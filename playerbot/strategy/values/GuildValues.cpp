@@ -682,7 +682,7 @@ GuildOrder GuildShareCraftOrderValue::Calculate()
 
         uint32 craftSpellId = craftIt->second;
 
-        if (!ai->HasCheat(BotCheatMask::item) && !AI_VALUE2(bool, "can craft spell", craftSpellId))
+        if (!ai->HasFreeCraftingCheat() && !AI_VALUE2(bool, "can craft spell", craftSpellId))
             continue;
 
         ItemPrototype const* proto = sObjectMgr.GetItemPrototype(itemId);

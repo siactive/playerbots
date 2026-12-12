@@ -177,6 +177,7 @@ bool PlayerbotAIConfig::Initialize()
     randomBotRpgChance = config.GetFloatDefault("AiPlayerbot.RandomBotRpgChance", 0.35f);
     usePotionChance = config.GetFloatDefault("AiPlayerbot.UsePotionChance", 1.0f);
     cheatFreePotions = config.GetBoolDefault("AiPlayerbot.CheatFreePotions", true);
+    cheatFreeCrafting = config.GetBoolDefault("AiPlayerbot.CheatFreeCrafting", true);
     attackEmoteChance = config.GetFloatDefault("AiPlayerbot.AttackEmoteChance", 0.0f);
 
     jumpNoCombatChance = config.GetFloatDefault("AiPlayerbot.JumpNoCombatChance", 0.5f);

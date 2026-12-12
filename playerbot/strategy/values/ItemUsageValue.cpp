@@ -179,7 +179,7 @@ ItemUsage ItemUsageValue::Calculate()
             bool lowBagSpace = AI_VALUE(uint8, "bag space") > 50;
 
             if (proto->Class == ITEM_CLASS_TRADE_GOODS || proto->Class == ITEM_CLASS_MISC || proto->Class == ITEM_CLASS_REAGENT)
-                needItem =!ai->HasCheat(BotCheatMask::item) && IsItemNeededForUsefullCraft(proto, lowBagSpace);
+                needItem = !ai->HasFreeCraftingCheat() && IsItemNeededForUsefullCraft(proto, lowBagSpace);
             else if (proto->Class == ITEM_CLASS_RECIPE)
             {
                 if (bot->HasSpell(GetRecipeSpell(proto)))
@@ -1071,6 +1071,40 @@ bool ItemUsageValue::IsItemNeededForUsefullCraft(ItemPrototype const* proto, boo
             continue;
 
         return true;
+    }
+
+    if (!ai->HasFreeCraftingCheat() && ai->HasSkill(SKILL_ENCHANTING))
+    {
+        std::vector<uint32> enchantIds = AI_VALUE(std::vector<uint32>, "enchant spells");
+        for (uint32 spellId : enchantIds)
+        {
+            const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+            if (!pSpellInfo)
+                continue;
+
+            bool isReagentFor = false;
+            bool hasOtherReagents = true;
+            for (uint8 i = 0; i < MAX_SPELL_REAGENTS; i++)
+            {
+                if (!pSpellInfo->ReagentCount[i] || !pSpellInfo->Reagent[i])
+                    continue;
+
+                if (pSpellInfo->Reagent[i] == proto->ItemId)
+                    isReagentFor = true;
+                else if (checkAllReagents)
+                {
+                    const ItemPrototype* reqProto = sObjectMgr.GetItemPrototype(pSpellInfo->Reagent[i]);
+                    if (!reqProto || AI_VALUE2(uint32, "item count", reqProto->Name1) < pSpellInfo->ReagentCount[i])
+                        hasOtherReagents = false;
+                }
+            }
+
+            if (!isReagentFor || !hasOtherReagents)
+                continue;
+
+            if (ShouldCraftSpellValue::SpellGivesSkillUp(spellId, bot))
+                return true;
+        }
     }
 
     return false;

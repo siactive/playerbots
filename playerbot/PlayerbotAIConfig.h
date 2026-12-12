@@ -173,6 +173,7 @@ public:
     float randomBotRpgChance;
     float usePotionChance;
     bool cheatFreePotions;
+    bool cheatFreeCrafting;
     float attackEmoteChance;
     bool randomBotAutoCreate;
     uint32 minRandomBots, maxRandomBots;

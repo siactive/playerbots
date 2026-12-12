@@ -54,7 +54,7 @@ bool GuildCraftOrderAction::Execute(Event& event)
         return false;
     }
 
-    if (!ai->HasCheat(BotCheatMask::item) && !AI_VALUE2(bool, "can craft spell", craftSpellId))
+    if (!ai->HasFreeCraftingCheat() && !AI_VALUE2(bool, "can craft spell", craftSpellId))
     {
         ai->TellDebug(ai->GetMaster(), "Guild craft order: missing reagents for: " + order.target, "debug travel");
         return false;

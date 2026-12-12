@@ -829,6 +829,9 @@ bool RpgEnchantAction::Execute(Event& event)
 
     for (auto& spellId : enchantSpells)
     {
+        if (!AI_VALUE2(uint32, "has reagents for", spellId))
+            continue;
+
         Item* item = PAI_VALUE2(Item*, "item for spell", spellId);
 
         if (std::find(items.begin(), items.end(), item) == items.end())

@@ -724,6 +724,8 @@ public:
     bool AllowActivity(ActivityType activityType = ALL_ACTIVITY, bool checkNow = false);
 
     bool HasCheat(BotCheatMask mask) const;
+    bool HasFreeCraftingCheat() const;
+    static bool IsTradeCraftSpell(uint32 spellId);
     BotCheatMask GetCheat() { return cheatMask; }
     void SetCheat(BotCheatMask mask) { cheatMask = mask; }
 

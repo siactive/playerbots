@@ -255,6 +255,17 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             case ItemUsage::ITEM_USAGE_BAD_EQUIP:
                 power = sRandomItemMgr.GetLiveStatWeight(bot, auction->itemTemplate);
                 break;
+            case ItemUsage::ITEM_USAGE_SKILL:
+            {
+                if (!sPlayerbotAIConfig.cheatFreeCrafting && proto->Class != ITEM_CLASS_RECIPE)
+                {
+                    uint32 maxUnitPrice = std::max(ItemUsageValue::GetBotAHSellMaxPrice(proto), proto->BuyPrice);
+                    if (maxUnitPrice > 0 && (totalCost / auction->itemCount) > static_cast<uint32>(maxUnitPrice * 1.5f))
+                        continue;
+                }
+                power = 500;
+                break;
+            }
             case ItemUsage::ITEM_USAGE_AH:
             {
                 auto pmo = sPerformanceMonitor.start(PERF_MON_VALUE, "IsWorthBuyingFromAhToResellAtAH", ai);

@@ -6450,6 +6450,53 @@ bool PlayerbotAI::IsHerb(const GameObject* go)
     return false;
 }
 
+bool PlayerbotAI::IsTradeCraftSpell(uint32 spellId)
+{
+    const SpellEntry* spellEntry = sSpellTemplate.LookupEntry<SpellEntry>(spellId);
+    if (!spellEntry)
+        return false;
+
+    bool isCraftOrEnchant = false;
+    for (uint8 i = 0; i < MAX_EFFECT_INDEX; ++i)
+    {
+        if (spellEntry->Effect[i] == SPELL_EFFECT_CREATE_ITEM || spellEntry->Effect[i] == SPELL_EFFECT_ENCHANT_ITEM)
+        {
+            isCraftOrEnchant = true;
+            break;
+        }
+    }
+
+    if (!isCraftOrEnchant)
+        return false;
+
+    SkillLineAbilityMapBounds bounds = sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(spellId);
+    for (SkillLineAbilityMap::const_iterator itr = bounds.first; itr != bounds.second; ++itr)
+    {
+        switch (itr->second->skillId)
+        {
+            case SKILL_BLACKSMITHING:
+            case SKILL_LEATHERWORKING:
+            case SKILL_ALCHEMY:
+            case SKILL_TAILORING:
+            case SKILL_ENGINEERING:
+            case SKILL_ENCHANTING:
+            case SKILL_MINING:
+            case SKILL_COOKING:
+            case SKILL_FIRST_AID:
+                return true;
+            default:
+                break;
+        }
+    }
+
+    return false;
+}
+
+bool PlayerbotAI::HasFreeCraftingCheat() const
+{
+    return HasCheat(BotCheatMask::item) && sPlayerbotAIConfig.cheatFreeCrafting;
+}
+
 bool PlayerbotAI::HasSpellItems(uint32 spellId, const Item* castItem) const
 {
     const SpellEntry* spellEntry = sSpellTemplate.LookupEntry<SpellEntry>(spellId);
@@ -6457,7 +6504,8 @@ bool PlayerbotAI::HasSpellItems(uint32 spellId, const Item* castItem) const
     {
         if (HasCheat(BotCheatMask::item))
         {
-            return true;
+            if (sPlayerbotAIConfig.cheatFreeCrafting || !IsTradeCraftSpell(spellId))
+                return true;
         }
         else
         {

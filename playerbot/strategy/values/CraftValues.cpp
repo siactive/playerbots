@@ -66,9 +66,7 @@ std::vector<uint32> EnchantSpellsValue::Calculate()
         if (pSpellInfo->Effect[0] != SPELL_EFFECT_ENCHANT_ITEM || !pSpellInfo->ReagentCount[0])
             continue;
 
-
         spellIds.push_back(spellId);
-        break;
     }
 
     return spellIds;
@@ -76,10 +74,10 @@ std::vector<uint32> EnchantSpellsValue::Calculate()
 
 uint32 HasReagentsForValue::Calculate()
 {
-    if (ai->HasCheat(BotCheatMask::item))
-        return true;
-
     uint32 spellId = stoi(getQualifier());
+
+    if (ai->HasCheat(BotCheatMask::item) && (sPlayerbotAIConfig.cheatFreeCrafting || !PlayerbotAI::IsTradeCraftSpell(spellId)))
+        return true;
 
     const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
 
@@ -158,10 +156,14 @@ bool ShouldCraftSpellValue::Calculate()
                     break;
                 }
                 case ItemUsage::ITEM_USAGE_SKILL:
-                case ItemUsage::ITEM_USAGE_AMMO:
                 case ItemUsage::ITEM_USAGE_DISENCHANT:
                 case ItemUsage::ITEM_USAGE_AH:
                 case ItemUsage::ITEM_USAGE_BROKEN_AH:
+                {
+                    needItem = !ai->HasFreeCraftingCheat();
+                    break;
+                }
+                case ItemUsage::ITEM_USAGE_AMMO:
                 case ItemUsage::ITEM_USAGE_VENDOR:
                 case ItemUsage::ITEM_USAGE_FORCE_GREED:
                 {
