@@ -652,8 +652,11 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // Update facing
     UpdateFaceTarget(elapsed, minimal);
 
+    if (!bot->IsInWorld())
+        return;
+
     bool idleOverworldBot = !inCombat && !HasRealPlayerMaster() && !bot->InBattleGround() &&
-        !bot->GetMap()->Instanceable() && bot->GetHealth() >= bot->GetMaxHealth() && chatCommands.empty();
+        !bot->IsBeingTeleported() && !bot->GetMap()->Instanceable() && bot->GetHealth() >= bot->GetMaxHealth() && chatCommands.empty();
     bool doMinimalReaction = minimal || !AllowActivity(REACT_ACTIVITY) || idleOverworldBot;
 
 #ifdef PLAYERBOT_ELUNA
