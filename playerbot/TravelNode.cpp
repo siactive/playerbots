@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <mutex>
 #include <regex>
+#include <unordered_map>
 
 #include "Globals/ObjectMgr.h"
 #include "PlayerbotAI.h"
@@ -37,6 +38,7 @@ namespace
         std::atomic<uint64_t> fallbackHit{ 0 };
         std::atomic<uint64_t> fallbackFail{ 0 };
         std::atomic<uint64_t> nodeEmpty{ 0 };
+        std::atomic<uint64_t> negCacheHit{ 0 };
         std::atomic<uint64_t> longDetour{ 0 };
         std::atomic<uint64_t> totalUs{ 0 };
         std::atomic<uint64_t> maxUs{ 0 };
@@ -62,6 +64,94 @@ namespace
     };
 
     TravelPathDiagStats g_travelPathDiag;
+
+    struct FailedPathKey
+    {
+        uint32 unitGuid;
+        uint32 mapId;
+        int32 sx, sy;
+        int32 ex, ey;
+
+        bool operator==(const FailedPathKey& o) const noexcept
+        {
+            return unitGuid == o.unitGuid && mapId == o.mapId && sx == o.sx && sy == o.sy && ex == o.ex && ey == o.ey;
+        }
+    };
+
+    struct FailedPathKeyHash
+    {
+        size_t operator()(const FailedPathKey& k) const noexcept
+        {
+            uint64_t h = static_cast<uint64_t>(k.unitGuid) * 0x9e3779b97f4a7c15ULL;
+            h ^= static_cast<uint64_t>(k.mapId) + 0x9e3779b9 + (h << 6) + (h >> 2);
+            h ^= static_cast<uint64_t>(static_cast<uint32>(k.sx)) + 0x9e3779b9 + (h << 6) + (h >> 2);
+            h ^= static_cast<uint64_t>(static_cast<uint32>(k.sy)) + 0x9e3779b9 + (h << 6) + (h >> 2);
+            h ^= static_cast<uint64_t>(static_cast<uint32>(k.ex)) + 0x9e3779b9 + (h << 6) + (h >> 2);
+            h ^= static_cast<uint64_t>(static_cast<uint32>(k.ey)) + 0x9e3779b9 + (h << 6) + (h >> 2);
+            return static_cast<size_t>(h);
+        }
+    };
+
+    struct FailedPathCache
+    {
+        static constexpr int64_t kTtlMs = 60000;
+        static constexpr size_t kMaxEntries = 8192;
+
+        std::mutex mtx;
+        std::unordered_map<FailedPathKey, int64_t, FailedPathKeyHash> entries;
+
+        static int64_t NowMs()
+        {
+            return std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
+
+        static FailedPathKey MakeKey(const WorldPosition& startPos, const WorldPosition& endPos, const Unit* unit)
+        {
+            return FailedPathKey{
+                unit ? unit->GetObjectGuid().GetCounter() : 0u,
+                startPos.getMapId(),
+                static_cast<int32>(std::floor(startPos.getX() * 0.25f)),
+                static_cast<int32>(std::floor(startPos.getY() * 0.25f)),
+                static_cast<int32>(std::floor(endPos.getX() * 0.25f)),
+                static_cast<int32>(std::floor(endPos.getY() * 0.25f))
+            };
+        }
+
+        bool IsCachedFailure(const FailedPathKey& key)
+        {
+            const int64_t now = NowMs();
+            std::lock_guard<std::mutex> lock(mtx);
+            auto it = entries.find(key);
+            if (it == entries.end())
+                return false;
+            if (now < it->second)
+                return true;
+            entries.erase(it);
+            return false;
+        }
+
+        void RecordFailure(const FailedPathKey& key)
+        {
+            const int64_t now = NowMs();
+            std::lock_guard<std::mutex> lock(mtx);
+            if (entries.size() >= kMaxEntries)
+            {
+                for (auto it = entries.begin(); it != entries.end(); )
+                {
+                    if (now >= it->second)
+                        it = entries.erase(it);
+                    else
+                        ++it;
+                }
+                if (entries.size() >= kMaxEntries)
+                    entries.clear();
+            }
+            entries[key] = now + kTtlMs;
+        }
+    };
+
+    FailedPathCache g_failedPathCache;
 }
 
 void TravelNodeMap::LogPathDiagSummary(bool force)
@@ -96,7 +186,7 @@ void TravelNodeMap::LogPathDiagSummary(bool force)
     const double maxMs = static_cast<double>(maxUs) / 1000.0;
 
     sLog.outString(
-        "[TravelPath] summary: calls=%llu avg=%.2fms max=%.2fms | direct=%llu nodeWalk=%llu nodeRide=%llu crossMap=%llu | fallbackHit=%llu fallbackFail=%llu nodeEmpty=%llu longDetour=%llu",
+        "[TravelPath] summary: calls=%llu avg=%.2fms max=%.2fms | direct=%llu nodeWalk=%llu nodeRide=%llu crossMap=%llu | fallbackHit=%llu fallbackFail=%llu nodeEmpty=%llu negCache=%llu longDetour=%llu",
         static_cast<unsigned long long>(calls),
         avgMs,
         maxMs,
@@ -107,6 +197,7 @@ void TravelNodeMap::LogPathDiagSummary(bool force)
         static_cast<unsigned long long>(g_travelPathDiag.fallbackHit.load(std::memory_order_relaxed)),
         static_cast<unsigned long long>(g_travelPathDiag.fallbackFail.load(std::memory_order_relaxed)),
         static_cast<unsigned long long>(g_travelPathDiag.nodeEmpty.load(std::memory_order_relaxed)),
+        static_cast<unsigned long long>(g_travelPathDiag.negCacheHit.load(std::memory_order_relaxed)),
         static_cast<unsigned long long>(g_travelPathDiag.longDetour.load(std::memory_order_relaxed)));
 
     if (!force || (now - g_travelPathDiag.lastSummaryTime) >= static_cast<time_t>(sPlayerbotAIConfig.travelPathDiagInterval))
@@ -2149,6 +2240,15 @@ TravelPath TravelNodeMap::getFullPath(WorldPosition startPos, WorldPosition endP
     std::vector<WorldPosition> beginPath, endPath;
 
     const bool sameMap = (startPos.getMapId() == endPos.getMapId());
+    const bool useNegCache = (sameMap && !sTravelNodeMap.gethasToGen() && !(unit && unit->GetTransport()));
+    const FailedPathKey negCacheKey = useNegCache ? FailedPathCache::MakeKey(startPos, endPos, unit) : FailedPathKey{};
+    if (useNegCache && g_failedPathCache.IsCachedFailure(negCacheKey))
+    {
+        if (diagEnabled)
+            g_travelPathDiag.negCacheHit.fetch_add(1, std::memory_order_relaxed);
+        return movePath;
+    }
+
     const float straightDist = sameMap ? startPos.distance(endPos) : 0.0f;
     const uint8 directAttempts = static_cast<uint8>(std::clamp<uint32>(sPlayerbotAIConfig.travelDirectPathMaxAttempts, 1u, 40u));
     const float directMaxDist = sPlayerbotAIConfig.travelDirectPathMaxDist;
@@ -2223,6 +2323,8 @@ TravelPath TravelNodeMap::getFullPath(WorldPosition startPos, WorldPosition endP
         {
             g_travelPathDiag.nodeEmpty.fetch_add(1, std::memory_order_relaxed);
         }
+        if (useNegCache)
+            g_failedPathCache.RecordFailure(negCacheKey);
         return movePath;
     }
 
