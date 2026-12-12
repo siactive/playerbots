@@ -179,6 +179,9 @@ public:
         // OnZoneUnderAttack may be called from map update threads; it only queues the event.
         void OnZoneUnderAttack(Creature const* victim, Player const* attacker);
         bool GetWorldPvpDefenseOrder(uint32 botGuid, uint32& areaId, std::string& location);
+
+        // Thread-safe delayed packet delivery for async bot LLM chat (drained on World thread).
+        void QueueDelayedBotPacket(uint32 botGuidLow, WorldPacket&& packet);
     protected:
         virtual void OnBotLoginInternal(Player * const bot) override;
     private:
@@ -205,6 +208,14 @@ public:
         std::map<uint32, WorldPvpDefenseOrder> worldPvpDefenseOrders;
         std::map<uint32, time_t> worldPvpDefenseCooldowns;
         void ProcessZoneAttacks();
+
+        std::mutex delayedBotPacketsMutex;
+        std::vector<std::pair<uint32, WorldPacket>> pendingDelayedBotPackets;
+        void DrainDelayedBotPackets();
+
+        std::map<uint64, time_t> ambientGeneralNextTime;
+        std::map<uint64, uint32> lastAmbientSpeakerByZone;
+        void ProcessAmbientGeneralChat();
 #ifdef GenerateBotTests
         time_t AutoTestTimer = 0;
         size_t AutoTestSmokeCursor = 0;

@@ -801,8 +801,14 @@ bool PlayerbotAIConfig::Initialize()
     llmMaxChannelResponders = config.GetIntDefault("AiPlayerbot.LLMMaxChannelResponders", 0);
     llmMaxSayResponders = config.GetIntDefault("AiPlayerbot.LLMMaxSayResponders", 0);
     llmMaxPartyResponders = config.GetIntDefault("AiPlayerbot.LLMMaxPartyResponders", 0);
+    llmMinBotToBotResponders = config.GetIntDefault("AiPlayerbot.LLMMinBotToBotResponders", 1);
     llmMaxBotToBotResponders = config.GetIntDefault("AiPlayerbot.LLMMaxBotToBotResponders", 0);
+    llmBotToBotCooldownSec = config.GetIntDefault("AiPlayerbot.LLMBotToBotCooldownSec", 20);
     llmTypingMsPerChar = config.GetIntDefault("AiPlayerbot.LLMTypingMsPerChar", 200);
+    llmAmbientGeneralMinSec = config.GetIntDefault("AiPlayerbot.LLMAmbientGeneralMinSec", 0);
+    llmAmbientGeneralMaxSec = config.GetIntDefault("AiPlayerbot.LLMAmbientGeneralMaxSec", 0);
+    llmAmbientGeneralPrompt = config.GetStringDefault("AiPlayerbot.LLMAmbientGeneralPrompt",
+        "You are a real person playing World of Warcraft: <expansion name> in 2005. Your character is <bot name>, a level <bot level> <bot gender> <bot race> <bot class> in <bot subzone>, <bot zone>. Post one brief, natural, unprompted remark or question in zone General chat (/1) based on the topic prompt. Sound like an actual player in 2005 WoW—never like an AI assistant, never overly theatrical, never invent fake item or quest names, no hashtags, no roleplay asterisks, no wrapping quotes, and no name prefix. Follow your assigned personality, typing style, and reply length strictly.");
 
     std::list<std::string> blockedChannels;
     LoadListString<std::list<std::string>>(config.GetStringDefault("AiPlayerbot.LLMBlockedReplyChannels", ""), blockedChannels);

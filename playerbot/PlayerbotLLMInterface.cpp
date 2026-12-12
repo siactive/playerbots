@@ -839,12 +839,27 @@ namespace
     struct ResponderBucket
     {
         uint32_t count = 0;
+        uint32_t targetMax = 0;
         time_t createdAt = 0;
     };
 
     std::mutex s_responderMutex;
     std::unordered_map<std::string, ResponderBucket> s_responderBuckets;
     std::unordered_map<std::string, time_t> s_botToBotCooldown;
+    std::unordered_map<std::string, time_t> s_channelLastActivity;
+    std::atomic<size_t> s_lastAmbientOpenWorldTopic{ static_cast<size_t>(-1) };
+    std::atomic<size_t> s_lastAmbientCityTopic{ static_cast<size_t>(-1) };
+
+    std::string MakeChanKey(uint32_t msgType, const std::string& chanName)
+    {
+        return std::to_string(msgType) + "|" + chanName;
+    }
+
+    std::string MakeBucketKey(const std::string& chanKey, uint32_t senderGuidLow, const std::string& msg)
+    {
+        std::string msgPrefix = msg.size() > 120 ? msg.substr(0, 120) : msg;
+        return chanKey + "|" + std::to_string(senderGuidLow) + "|" + msgPrefix;
+    }
 }
 
 std::string PlayerbotLLMInterface::BuildBotPersonaPrompt(uint32_t botGuidLow, uint8_t race, uint8_t cls, uint8_t level, bool isRpgAmbient)
@@ -943,13 +958,77 @@ std::string PlayerbotLLMInterface::BuildBotPersonaPrompt(uint32_t botGuidLow, ui
     return out.str();
 }
 
-bool PlayerbotLLMInterface::TryClaimResponderSlot(uint32_t msgType, const std::string& chanName, uint32_t senderGuidLow, const std::string& msg, bool isFromBot, uint32_t maxResponders, uint32_t& outSlotIndex)
+std::string PlayerbotLLMInterface::BuildAmbientGeneralTopicPrompt(uint8_t cls, uint8_t level, bool isCapitalCity)
+{
+    static const char* kOpenWorldTopics[] = {
+        "Ask casually in General chat where a local mob camp, cave, quest area, or landmark is near <bot subzone> in <bot zone> without inventing fake quest names.",
+        "Grumble playfully about terrible quest item drop rates while farming mobs in <bot zone>.",
+        "Comment casually on crowded spawns, fast respawns, or accidentally pulling an extra patrol in <bot subzone>.",
+        "Joke or complain lightly about all the running on foot across <bot zone> without a mount.",
+        "Ask if anyone around level <bot level> is questing in <bot zone> and wants to group up for tougher mobs or elites.",
+        "Ask a casual question to other players about playing a level <bot level> <bot class> (talents, weapon choice, rotation, or leveling tips).",
+        "Make a casual comment about gathering or crafting professions (empty herb/ore nodes, full bags of leather/cloth, or gray vendor trash).",
+        "Ask where the closest mailbox, repair vendor, class trainer, or flight path is from <bot subzone>.",
+        "Make a brief laid-back comment about the scenery, weather, music, or vibe of <bot zone>.",
+        "Mention casually that you just scored a nice green gear drop or weapon upgrade while grinding in <bot zone>.",
+        "Ask what zone people usually move on to next after <bot zone> around level <bot level>.",
+        "Joke briefly about dying to a sloppy pull, falling off a ledge, or doing the corpse run back from the spirit healer.",
+        "Drop a casual 2005 gamer remark while grinding (playing way too late, grabbing snacks, or comparing the grind to Diablo 2 or EQ).",
+        "Ask casually if anyone has spotted enemy faction players around or make a lighthearted remark about lowbie PvP/duels.",
+        "Grumble lightly about going broke after buying new skills from the <bot class> trainer at level <bot level>.",
+        "Ask what level people usually start running the nearest dungeon around level <bot level> or if it is worth running.",
+        "Ask casually if anyone nearby needs food/water, a quick buff, or wants to swap some low-level crafting mats.",
+        "Toss out a short friendly zone check or casual remark to see who else is hanging out grinding in <bot zone> right now."
+    };
+
+    static const char* kCityTopics[] = {
+        "Complain playfully about auction house prices in <bot zone> or debate saving silver for skills versus buying a gear upgrade.",
+        "Ask casually where a specific class trainer, auction house, bank, or tram/flight master is inside <bot zone>.",
+        "Comment briefly on how busy <bot zone> feels today or joke about lag near the bank and auction house.",
+        "Ask for a quick tip or talent opinion for a level <bot level> <bot class> while you are in town training.",
+        "Mention stopping into <bot zone> to clear bags, repair, and train new skills before heading back out to quest.",
+        "Ask where people recommend questing next at level <bot level> once you leave <bot zone>.",
+        "Make a casual remark about players dueling outside the gates of <bot zone> or inspecting high-level gear in town.",
+        "Chat briefly about leveling a profession (cooking, first aid, blacksmithing, tailoring, engineering, or enchanting) in <bot zone>.",
+        "Drop a casual 2005 gamer remark while hanging out in <bot zone> (city music, staying up too late, altaholism).",
+        "Grumble playfully about the <bot class> trainer draining all your silver at level <bot level>.",
+        "Ask if anyone in the level <bot level> range is thinking about putting a dungeon group together soon.",
+        "Mention grabbing food, water, and repairs in <bot zone> before heading back out on the road."
+    };
+
+    (void)cls;
+    (void)level;
+
+    const char* const* pool = isCapitalCity ? kCityTopics : kOpenWorldTopics;
+    const size_t poolSize = isCapitalCity
+        ? (sizeof(kCityTopics) / sizeof(kCityTopics[0]))
+        : (sizeof(kOpenWorldTopics) / sizeof(kOpenWorldTopics[0]));
+    std::atomic<size_t>& lastIdx = isCapitalCity ? s_lastAmbientCityTopic : s_lastAmbientOpenWorldTopic;
+
+    thread_local std::mt19937 rng(std::random_device{}());
+    std::uniform_int_distribution<size_t> dist(0, poolSize - 1);
+
+    size_t idx = dist(rng);
+    size_t prev = lastIdx.load(std::memory_order_relaxed);
+    if (poolSize > 1 && idx == prev)
+        idx = (idx + 1 + (dist(rng) % (poolSize - 1))) % poolSize;
+    lastIdx.store(idx, std::memory_order_relaxed);
+
+    return std::string("Topic: ") + pool[idx] + " Write ONLY one short casual General chat line that naturally invites other players to respond.";
+}
+
+bool PlayerbotLLMInterface::TryClaimResponderSlot(uint32_t msgType, const std::string& chanName, uint32_t senderGuidLow, const std::string& msg, bool isFromBot, uint32_t minResponders, uint32_t maxResponders, uint32_t botToBotCooldownSec, uint32_t& outSlotIndex)
 {
     if (maxResponders == 0)
     {
         outSlotIndex = 0;
         return true;
     }
+
+    if (minResponders == 0)
+        minResponders = 1;
+    if (minResponders > maxResponders)
+        minResponders = maxResponders;
 
     std::lock_guard<std::mutex> lock(s_responderMutex);
     time_t now = std::time(nullptr);
@@ -958,39 +1037,97 @@ bool PlayerbotLLMInterface::TryClaimResponderSlot(uint32_t msgType, const std::s
     {
         for (auto it = s_responderBuckets.begin(); it != s_responderBuckets.end(); )
         {
-            if (now - it->second.createdAt > 20)
+            if (now - it->second.createdAt > 25)
                 it = s_responderBuckets.erase(it);
             else
                 ++it;
         }
     }
 
-    std::string chanKey = std::to_string(msgType) + "|" + chanName;
-    if (isFromBot)
-    {
-        auto cdIt = s_botToBotCooldown.find(chanKey);
-        if (cdIt != s_botToBotCooldown.end() && (now - cdIt->second) < 20)
-            return false;
-    }
+    const std::string chanKey = MakeChanKey(msgType, chanName);
+    const std::string bucketKey = MakeBucketKey(chanKey, senderGuidLow, msg);
 
-    std::string msgPrefix = msg.size() > 120 ? msg.substr(0, 120) : msg;
-    std::string bucketKey = chanKey + "|" + std::to_string(senderGuidLow) + "|" + msgPrefix;
+    auto bucketIt = s_responderBuckets.find(bucketKey);
+    const bool isExistingBucket = (bucketIt != s_responderBuckets.end() && bucketIt->second.createdAt != 0 && (now - bucketIt->second.createdAt) <= 20);
 
-    ResponderBucket& bucket = s_responderBuckets[bucketKey];
-    if (bucket.createdAt == 0 || (now - bucket.createdAt) > 20)
+    if (!isExistingBucket)
     {
-        bucket.count = 0;
+        if (isFromBot)
+        {
+            auto cdIt = s_botToBotCooldown.find(chanKey);
+            if (cdIt != s_botToBotCooldown.end() && (now - cdIt->second) < static_cast<time_t>(botToBotCooldownSec))
+                return false;
+        }
+
+        uint32_t target = maxResponders;
+        if (minResponders < maxResponders)
+        {
+            thread_local std::mt19937 rng(std::random_device{}());
+            std::uniform_int_distribution<uint32_t> dist(minResponders, maxResponders);
+            target = dist(rng);
+        }
+
+        ResponderBucket& bucket = s_responderBuckets[bucketKey];
+        bucket.count = 1;
+        bucket.targetMax = target;
         bucket.createdAt = now;
+
+        // Stamp cooldown when starting a bot-to-bot reply wave (so replies to this opener
+        // cannot trigger cascading reply-to-reply chains) and also when a real player speaks
+        // (so bots focus on replying to the real player rather than piling onto each other).
+        s_botToBotCooldown[chanKey] = now;
+        s_channelLastActivity[chanKey] = now;
+
+        outSlotIndex = 0;
+        return true;
     }
 
-    if (bucket.count >= maxResponders)
+    ResponderBucket& bucket = bucketIt->second;
+    if (bucket.count >= bucket.targetMax)
         return false;
 
     outSlotIndex = bucket.count;
     bucket.count++;
+    s_channelLastActivity[chanKey] = now;
+    return true;
+}
 
-    if (isFromBot)
-        s_botToBotCooldown[chanKey] = now;
+bool PlayerbotLLMInterface::CanBotJoinOrStartReplyWave(uint32_t msgType, const std::string& chanName, uint32_t senderGuidLow, const std::string& msg, uint32_t botToBotCooldownSec)
+{
+    std::lock_guard<std::mutex> lock(s_responderMutex);
+    time_t now = std::time(nullptr);
+
+    const std::string chanKey = MakeChanKey(msgType, chanName);
+    const std::string bucketKey = MakeBucketKey(chanKey, senderGuidLow, msg);
+
+    auto bucketIt = s_responderBuckets.find(bucketKey);
+    if (bucketIt != s_responderBuckets.end() && bucketIt->second.createdAt != 0 && (now - bucketIt->second.createdAt) <= 20)
+        return bucketIt->second.count < bucketIt->second.targetMax;
+
+    auto cdIt = s_botToBotCooldown.find(chanKey);
+    if (cdIt != s_botToBotCooldown.end() && (now - cdIt->second) < static_cast<time_t>(botToBotCooldownSec))
+        return false;
 
     return true;
+}
+
+void PlayerbotLLMInterface::TouchChannelActivity(uint32_t msgType, const std::string& chanName, bool setBotToBotCooldown)
+{
+    std::lock_guard<std::mutex> lock(s_responderMutex);
+    time_t now = std::time(nullptr);
+    const std::string chanKey = MakeChanKey(msgType, chanName);
+    s_channelLastActivity[chanKey] = now;
+    if (setBotToBotCooldown)
+        s_botToBotCooldown[chanKey] = now;
+}
+
+time_t PlayerbotLLMInterface::SecondsSinceChannelActivity(uint32_t msgType, const std::string& chanName)
+{
+    std::lock_guard<std::mutex> lock(s_responderMutex);
+    const std::string chanKey = MakeChanKey(msgType, chanName);
+    auto it = s_channelLastActivity.find(chanKey);
+    if (it == s_channelLastActivity.end())
+        return 3600;
+    time_t now = std::time(nullptr);
+    return now > it->second ? (now - it->second) : 0;
 }

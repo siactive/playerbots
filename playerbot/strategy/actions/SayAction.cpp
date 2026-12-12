@@ -423,7 +423,7 @@ delayedPackets ChatReplyAction::LinesToPackets(const std::vector<std::string>& l
 }
 
 delayedPackets ChatReplyAction::GenerateResponsePackets(const std::string json
-    , const WorldPacket chatTemplate, const WorldPacket emoteTemplate, const WorldPacket systemTemplate, const std::string startPattern, const std::string endPattern, const std::string deletePattern, const std::string splitPattern, bool debug)
+    , const WorldPacket chatTemplate, const WorldPacket emoteTemplate, const WorldPacket systemTemplate, const std::string startPattern, const std::string endPattern, const std::string deletePattern, const std::string splitPattern, bool debug, uint32 extraDelayMs)
 {
     std::vector<std::string> debugLines;
 
@@ -442,6 +442,9 @@ delayedPackets ChatReplyAction::GenerateResponsePackets(const std::string json
     delayedPackets packets, debugPackets;
 
     packets = LinesToPackets(lines, chatTemplate, false, sPlayerbotAIConfig.llmTypingMsPerChar, emoteTemplate, timeDiff);
+
+    if (extraDelayMs > 0 && !packets.empty())
+        packets.front().second += extraDelayMs;
 
     if (!debugLines.empty())
     {
@@ -535,6 +538,7 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
         {
             std::string playerName = player->GetName();
             bool shouldGenerateLlm = false;
+            uint32 slotIdx = 0;
 
             if (player != bot)
             {
@@ -571,8 +575,7 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
                         }
                         else
                         {
-                            uint32 slotIdx = 0;
-                            shouldGenerateLlm = PlayerbotLLMInterface::TryClaimResponderSlot(type, chanName, guid1, msg, false, maxResp, slotIdx);
+                            shouldGenerateLlm = PlayerbotLLMInterface::TryClaimResponderSlot(type, chanName, guid1, msg, false, maxResp, maxResp, sPlayerbotAIConfig.llmBotToBotCooldownSec, slotIdx);
                         }
                     }
                 }
@@ -584,15 +587,25 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
                     }
                     else
                     {
-                        uint32 slotIdx = 0;
-                        shouldGenerateLlm = PlayerbotLLMInterface::TryClaimResponderSlot(type, chanName, guid1, msg, true, sPlayerbotAIConfig.llmMaxBotToBotResponders, slotIdx);
+                        uint32 maxResp = sPlayerbotAIConfig.llmMaxBotToBotResponders;
+                        uint32 minResp = sPlayerbotAIConfig.llmMinBotToBotResponders;
+                        if ((chatChannelSource == ChatChannelSource::SRC_SAY || chatChannelSource == ChatChannelSource::SRC_YELL
+                            || chatChannelSource == ChatChannelSource::SRC_EMOTE || chatChannelSource == ChatChannelSource::SRC_TEXT_EMOTE)
+                            && sPlayerbotAIConfig.llmMaxSayResponders > 0 && sPlayerbotAIConfig.llmMaxSayResponders < maxResp)
+                        {
+                            maxResp = sPlayerbotAIConfig.llmMaxSayResponders;
+                        }
+                        if (minResp > maxResp)
+                            minResp = maxResp;
+
+                        shouldGenerateLlm = PlayerbotLLMInterface::TryClaimResponderSlot(type, chanName, guid1, msg, true, minResp, maxResp, sPlayerbotAIConfig.llmBotToBotCooldownSec, slotIdx);
                     }
                 }
             }
 
             if (shouldGenerateLlm)
             {
-                if (sPlayerbotAIConfig.llmMaxChannelResponders || sPlayerbotAIConfig.llmMaxSayResponders || sPlayerbotAIConfig.llmMaxPartyResponders)
+                if (sPlayerbotAIConfig.llmMaxChannelResponders || sPlayerbotAIConfig.llmMaxSayResponders || sPlayerbotAIConfig.llmMaxPartyResponders || sPlayerbotAIConfig.llmMaxBotToBotResponders)
                     context->GetValue<time_t>("last said", "chat")->Set(time(0) + urand(5, 25));
 
                 std::map<std::string, std::string> placeholders;
@@ -709,15 +722,15 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
 
                 bool debug = bot->GetPlayerbotAI()->HasStrategy("debug llm", BotState::BOT_STATE_NON_COMBAT);
 
-                WorldSession* session = bot->GetSession();
-
                 WorldPacket chatTemplate = GetPacketTemplate(CMSG_MESSAGECHAT, type, bot, player, channelName);
                 WorldPacket emoteTemplate = (type == CHAT_MSG_SAY || type == CHAT_MSG_WHISPER) ? GetPacketTemplate(CMSG_MESSAGECHAT, CHAT_MSG_EMOTE, bot, player) : WorldPacket();
                 WorldPacket systemTemplate = GetPacketTemplate(CMSG_MESSAGECHAT, CHAT_MSG_WHISPER, bot, player);
 
-                futurePackets futPackets = std::async(std::launch::async, ChatReplyAction::GenerateResponsePackets, json, chatTemplate, emoteTemplate, systemTemplate, startPattern, endPattern, deletePattern, splitPattern, debug);
+                uint32 staggerMs = slotIdx > 0 ? (slotIdx * urand(1800, 3400)) : 0;
 
-                ai->SendDelayedPacket(session, std::move(futPackets));
+                futurePackets futPackets = std::async(std::launch::async, ChatReplyAction::GenerateResponsePackets, json, chatTemplate, emoteTemplate, systemTemplate, startPattern, endPattern, deletePattern, splitPattern, debug, staggerMs);
+
+                PlayerbotAI::SendDelayedPacket(bot->GetGUIDLow(), std::move(futPackets));
             }
             else if (player != bot || sPlayerbotAIConfig.llmBotToBotChatChance)
             {

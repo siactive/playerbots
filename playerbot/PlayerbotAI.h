@@ -658,6 +658,7 @@ public:
     std::list<Unit*> GetAllHostileNPCNonPetUnitsAroundWO(WorldObject* wo, float distanceAround);
 
     static void SendDelayedPacket(WorldSession* session, std::future<std::vector<std::pair<WorldPacket, uint32>>> futurePacket);
+    static void SendDelayedPacket(uint32 botGuidLow, std::future<std::vector<std::pair<WorldPacket, uint32>>> futurePacket);
     void ReceiveDelayedPacket(std::future<std::vector<std::pair<WorldPacket, uint32>>> futurePacket);
  public:
     std::vector<Bag*> GetEquippedAnyBags();

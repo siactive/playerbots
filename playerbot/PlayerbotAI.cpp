@@ -2414,10 +2414,13 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
 
                 bool noDelay = isAiChat;
                 uint32 customMaxDelaySec = 0;
-                bool hasResponderCap = (sPlayerbotAIConfig.llmMaxChannelResponders || sPlayerbotAIConfig.llmMaxSayResponders || sPlayerbotAIConfig.llmMaxPartyResponders);
+                bool hasResponderCap = (sPlayerbotAIConfig.llmMaxChannelResponders || sPlayerbotAIConfig.llmMaxSayResponders || sPlayerbotAIConfig.llmMaxPartyResponders || sPlayerbotAIConfig.llmMaxBotToBotResponders);
 
                 if (isAiChat && !isFromFreeBot)
                 {
+                    if (msgtype == CHAT_MSG_CHANNEL && !chanName.empty())
+                        PlayerbotLLMInterface::TouchChannelActivity(msgtype, chanName, true);
+
                     if (!isMentioned && msgtype != CHAT_MSG_WHISPER)
                     {
                         if (isPaused && hasResponderCap && msgtype == CHAT_MSG_CHANNEL)
@@ -2429,6 +2432,37 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
                             customMaxDelaySec = 3;
                         }
                     }
+                }
+                else if (isAiChat && isFromFreeBot && sPlayerbotAIConfig.llmBotToBotChatChance > 0 && sPlayerbotAIConfig.llmMaxBotToBotResponders > 0)
+                {
+                    if (isPaused || bot->InBattleGround() || HasRealPlayerMaster() || lang == LANG_ADDON)
+                        return;
+
+                    if (chatChannelSource == ChatChannelSource::SRC_UNDEFINED
+                        || sPlayerbotAIConfig.llmBlockedReplyChannels.find(chatChannelSource) != sPlayerbotAIConfig.llmBlockedReplyChannels.end())
+                        return;
+
+                    if (boost::algorithm::istarts_with(message, "LFG") || boost::algorithm::istarts_with(message, "LFM")
+                        || boost::algorithm::istarts_with(message, "WTB")
+                        || boost::algorithm::istarts_with(message, sPlayerbotAIConfig.toxicLinksPrefix)
+                        || GetChatHelper()->ExtractAllItemIds(message).count(19019))
+                        return;
+
+                    if (msgtype == CHAT_MSG_CHANNEL)
+                    {
+                        if (chanName.empty() || !ChannelHasRealPlayer(chanName))
+                            return;
+                    }
+                    else if (!HasPlayerNearby())
+                    {
+                        return;
+                    }
+
+                    if (!PlayerbotLLMInterface::CanBotJoinOrStartReplyWave(msgtype, chanName, guid1.GetCounter(), message, sPlayerbotAIConfig.llmBotToBotCooldownSec))
+                        return;
+
+                    noDelay = false;
+                    customMaxDelaySec = 3;
                 }
                 else
                 {
@@ -8701,6 +8735,32 @@ void PlayerbotAI::SendDelayedPacket(WorldSession* session, futurePackets futPack
 
             std::unique_ptr<WorldPacket> packetPtr(new WorldPacket(delayedPacket.first));
             session->QueuePacket(std::move(packetPtr));
+        }
+    });
+
+    t.detach();
+}
+
+void PlayerbotAI::SendDelayedPacket(uint32 botGuidLow, futurePackets futPackets)
+{
+    std::thread t([botGuidLow, futPacket = std::move(futPackets)]() mutable {
+        for (auto& delayedPacket : futPacket.get())
+        {
+            uint32 remainingMs = delayedPacket.second;
+            while (remainingMs > 0)
+            {
+                if (sWorld.IsStopped())
+                    return;
+
+                uint32 step = remainingMs > 200 ? 200 : remainingMs;
+                std::this_thread::sleep_for(std::chrono::milliseconds(step));
+                remainingMs -= step;
+            }
+
+            if (sWorld.IsStopped())
+                return;
+
+            sRandomPlayerbotMgr.QueueDelayedBotPacket(botGuidLow, std::move(delayedPacket.first));
         }
     });
 

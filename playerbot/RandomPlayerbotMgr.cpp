@@ -54,6 +54,10 @@
 #endif
 
 #include "playerbot/TravelMgr.h"
+#include "playerbot/PlayerbotLLMInterface.h"
+#include "playerbot/PlayerbotTextMgr.h"
+#include "strategy/actions/SayAction.h"
+#include <future>
 #include <iomanip>
 #include <float.h>
 
@@ -890,7 +894,10 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
 #endif
 
     if (sPlayerbotAIConfig.enabled)
+    {
         LogLiveMapPositions();
+        DrainDelayedBotPackets();
+    }
 
     if (!sPlayerbotAIConfig.randomBotAutologin || !sPlayerbotAIConfig.enabled)
         return;
@@ -980,6 +987,9 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     if (sPlayerbotAIConfig.worldPvpDefenseEnabled)
         ProcessZoneAttacks();
 
+    if (sPlayerbotAIConfig.llmEnabled > 0 && sPlayerbotAIConfig.llmAmbientGeneralMinSec > 0 && !players.empty())
+        ProcessAmbientGeneralChat();
+
     if (time(nullptr) > (OfflineGroupBotsTimer + 5) && players.size())
         AddOfflineGroupBots();
 
@@ -1058,6 +1068,218 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     CharacterDatabase.AsyncPQuery(&RandomPlayerbotMgr::DatabasePing, sWorld.GetCurrentMSTime(), std::string("CharacterDatabase"), "SELECT 1");
 
     PlayerbotHolder::UpdateAIInternal(elapsed, minimal);
+}
+
+void RandomPlayerbotMgr::QueueDelayedBotPacket(uint32 botGuidLow, WorldPacket&& packet)
+{
+    std::lock_guard<std::mutex> guard(delayedBotPacketsMutex);
+    if (pendingDelayedBotPackets.size() < 256)
+        pendingDelayedBotPackets.emplace_back(botGuidLow, std::move(packet));
+}
+
+void RandomPlayerbotMgr::DrainDelayedBotPackets()
+{
+    std::vector<std::pair<uint32, WorldPacket>> packets;
+    {
+        std::lock_guard<std::mutex> guard(delayedBotPacketsMutex);
+        if (pendingDelayedBotPackets.empty())
+            return;
+        packets.swap(pendingDelayedBotPackets);
+    }
+
+    if (sWorld.IsStopped())
+        return;
+
+    for (auto& entry : packets)
+    {
+        Player* bot = sObjectAccessor.FindPlayer(ObjectGuid(HIGHGUID_PLAYER, entry.first));
+        if (!bot || !bot->IsInWorld())
+            continue;
+
+        WorldSession* session = bot->GetSession();
+        if (!session)
+            continue;
+
+        session->QueuePacket(std::make_unique<WorldPacket>(std::move(entry.second)));
+    }
+}
+
+void RandomPlayerbotMgr::ProcessAmbientGeneralChat()
+{
+    if (!sPlayerbotAIConfig.llmEnabled || !sPlayerbotAIConfig.llmAmbientGeneralMinSec)
+        return;
+
+    if (players.empty() || sWorld.IsStopped() || sWorld.IsShutdowning())
+        return;
+
+    if (sPlayerbotAIConfig.llmBlockedReplyChannels.count(static_cast<uint32>(ChatChannelSource::SRC_GENERAL)))
+        return;
+
+    struct AmbientTarget
+    {
+        uint32 zoneId = 0;
+        Team team = TEAM_NONE;
+        std::string channelName;
+        ChannelAcces* channelAcces = nullptr;
+    };
+
+    std::map<uint64, AmbientTarget> targets;
+    for (auto const& [guid, plr] : players)
+    {
+        if (!plr || !plr->IsInWorld() || !plr->GetMap() || plr->GetMap()->Instanceable() || plr->InBattleGround())
+            continue;
+
+        uint32 zoneId = plr->GetZoneId();
+        Team team = plr->GetTeam();
+        if (!zoneId || team == TEAM_NONE)
+            continue;
+
+        uint64 key = (static_cast<uint64>(zoneId) << 32) | static_cast<uint64>(team);
+        if (targets.count(key))
+            continue;
+
+        ChannelMgr* cMgr = channelMgr(team);
+        if (!cMgr)
+            continue;
+
+        for (auto const& [chanKey, channel] : cMgr->GetChannels())
+        {
+            if (!channel || channel->GetChannelId() != ChatChannelId::GENERAL)
+                continue;
+
+            ChannelAcces* chna = reinterpret_cast<ChannelAcces*>(channel);
+            if (chna->IsOn(plr->GetObjectGuid()))
+            {
+                targets[key] = { zoneId, team, channel->GetName(), chna };
+                break;
+            }
+        }
+    }
+
+    if (targets.empty())
+        return;
+
+    const time_t now = time(nullptr);
+    const uint32 minSec = sPlayerbotAIConfig.llmAmbientGeneralMinSec;
+    const uint32 maxSec = std::max(minSec, sPlayerbotAIConfig.llmAmbientGeneralMaxSec);
+
+    for (auto const& [key, target] : targets)
+    {
+        auto timerIt = ambientGeneralNextTime.find(key);
+        if (timerIt == ambientGeneralNextTime.end())
+        {
+            // First time observing a real player in this zone: schedule a quick initial opener (20-60s).
+            uint32 initMax = std::min<uint32>(60, maxSec);
+            uint32 initMin = std::min<uint32>(20, initMax);
+            ambientGeneralNextTime[key] = now + urand(initMin, initMax);
+            continue;
+        }
+
+        if (now < timerIt->second)
+            continue;
+
+        if (PlayerbotLLMInterface::SecondsSinceChannelActivity(CHAT_MSG_CHANNEL, target.channelName) < 60)
+        {
+            timerIt->second = now + urand(45, 90);
+            continue;
+        }
+
+        timerIt->second = now + urand(minSec, maxSec);
+
+        std::vector<Player*> candidates;
+        ForEachPlayerbot([&](Player* bot)
+        {
+            if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->IsBeingTeleported() || bot->InBattleGround())
+                return;
+
+            if (bot->GetTeam() != target.team || bot->GetZoneId() != target.zoneId)
+                return;
+
+            PlayerbotAI* ai = bot->GetPlayerbotAI();
+            if (!ai || ai->HasRealPlayerMaster() || ai->HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT))
+                return;
+
+            if (!ai->HasStrategy("ai chat", BotState::BOT_STATE_NON_COMBAT) && sPlayerbotAIConfig.llmEnabled != 3)
+                return;
+
+            if (!target.channelAcces->IsOn(bot->GetObjectGuid()))
+                return;
+
+            candidates.push_back(bot);
+        });
+
+        if (candidates.empty())
+            continue;
+
+        uint32 lastSpeaker = 0;
+        auto lastIt = lastAmbientSpeakerByZone.find(key);
+        if (lastIt != lastAmbientSpeakerByZone.end())
+            lastSpeaker = lastIt->second;
+
+        if (candidates.size() > 1 && lastSpeaker != 0)
+        {
+            candidates.erase(
+                std::remove_if(candidates.begin(), candidates.end(),
+                    [lastSpeaker](Player* b) { return b->GetGUIDLow() == lastSpeaker; }),
+                candidates.end());
+        }
+
+        Player* speaker = candidates[urand(0, candidates.size() - 1)];
+        lastAmbientSpeakerByZone[key] = speaker->GetGUIDLow();
+
+        std::map<std::string, std::string> placeholders;
+        // Pass speaker for both sender & receiver so <receiver name> is non-empty and
+        // LLMResponseDeletePattern (<receiver name>:) never turns into a bare ":".
+        ChatReplyAction::GetAIChatPlaceholders(placeholders, speaker, speaker);
+        ChatReplyAction::GetAIChatPlaceholders(placeholders, speaker, "bot");
+        placeholders["<channel name>"] = "in the general channel";
+
+        AreaTableEntry const* zoneEntry = GetAreaEntryByAreaID(target.zoneId);
+        bool isCapitalCity = zoneEntry && ((zoneEntry->flags & AREA_FLAG_CAPITAL) != 0);
+
+        PlayerbotAI* speakerAi = speaker->GetPlayerbotAI();
+        std::string persona = speakerAi->GetAiObjectContext()->GetValue<std::string>("manual saved string", "llmdefaultprompt")->Get();
+        if (sPlayerbotAIConfig.llmPersonasEnabled && persona.empty())
+            persona = PlayerbotLLMInterface::BuildBotPersonaPrompt(speaker->GetGUIDLow(), speaker->getRace(), speaker->getClass(), speaker->GetLevel(), true);
+
+        std::string topicPrompt = PlayerbotLLMInterface::BuildAmbientGeneralTopicPrompt(speaker->getClass(), speaker->GetLevel(), isCapitalCity);
+
+        std::map<std::string, std::string> jsonFill;
+        jsonFill["<pre prompt>"] = sPlayerbotAIConfig.llmAmbientGeneralPrompt + (persona.empty() ? "" : (" " + persona));
+        jsonFill["<prompt>"] = topicPrompt;
+        jsonFill["<post prompt>"] = sPlayerbotAIConfig.llmPostPrompt;
+        jsonFill["<context>"] = "";
+
+        for (auto& prompt : jsonFill)
+            prompt.second = PlayerbotTextMgr::GetReplacePlaceholders(prompt.second, placeholders);
+
+        for (auto& prompt : jsonFill)
+            prompt.second = PlayerbotLLMInterface::SanitizeForJson(prompt.second);
+
+        for (auto& placeholder : placeholders)
+            placeholder.second = PlayerbotLLMInterface::SanitizeForJson(placeholder.second);
+
+        std::string startPattern = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmResponseStartPattern, placeholders);
+        std::string endPattern = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmResponseEndPattern, placeholders);
+        std::string deletePattern = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmResponseDeletePattern, placeholders);
+        std::string splitPattern = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmResponseSplitPattern, placeholders);
+
+        std::string json = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmApiJson, jsonFill);
+        json = PlayerbotTextMgr::GetReplacePlaceholders(json, placeholders);
+
+        // Refresh channel activity without blocking bot-to-bot replies to this opener.
+        PlayerbotLLMInterface::TouchChannelActivity(CHAT_MSG_CHANNEL, target.channelName, false);
+
+        bool debug = speakerAi->HasStrategy("debug llm", BotState::BOT_STATE_NON_COMBAT);
+        WorldPacket chatTemplate = ChatReplyAction::GetPacketTemplate(CMSG_MESSAGECHAT, CHAT_MSG_CHANNEL, speaker, nullptr, target.channelName);
+        WorldPacket emoteTemplate;
+        WorldPacket systemTemplate = ChatReplyAction::GetPacketTemplate(CMSG_MESSAGECHAT, CHAT_MSG_WHISPER, speaker, speaker);
+
+        futurePackets futPackets = std::async(std::launch::async, ChatReplyAction::GenerateResponsePackets,
+            json, chatTemplate, emoteTemplate, systemTemplate, startPattern, endPattern, deletePattern, splitPattern, debug, 0u);
+
+        PlayerbotAI::SendDelayedPacket(speaker->GetGUIDLow(), std::move(futPackets));
+    }
 }
 
 void RandomPlayerbotMgr::OnZoneUnderAttack(Creature const* victim, Player const* attacker)
