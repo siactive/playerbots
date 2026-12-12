@@ -194,6 +194,14 @@ bool RpgAHSellTrigger::IsActive()
     if (!guidP.HasNpcFlag(UNIT_NPC_FLAG_AUCTIONEER))
         return false;
 
+    if (!sWorld.getConfig(CONFIG_BOOL_ALLOW_TWO_SIDE_INTERACTION_AUCTION))
+    {
+        FactionTemplateEntry const* fte = guidP.GetFactionTemplateEntry();
+        const uint32 teamMask = bot->GetTeam() == ALLIANCE ? FACTION_GROUP_MASK_ALLIANCE : FACTION_GROUP_MASK_HORDE;
+        if (!fte || !(fte->factionGroupMask & teamMask))
+            return false;
+    }
+
     if (guidP.IsHostileTo(bot))
         return false;
 
@@ -212,6 +220,14 @@ bool RpgAHBuyTrigger::IsActive()
 
     if (!guidP.HasNpcFlag(UNIT_NPC_FLAG_AUCTIONEER))
         return false;
+
+    if (!sWorld.getConfig(CONFIG_BOOL_ALLOW_TWO_SIDE_INTERACTION_AUCTION))
+    {
+        FactionTemplateEntry const* fte = guidP.GetFactionTemplateEntry();
+        const uint32 teamMask = bot->GetTeam() == ALLIANCE ? FACTION_GROUP_MASK_ALLIANCE : FACTION_GROUP_MASK_HORDE;
+        if (!fte || !(fte->factionGroupMask & teamMask))
+            return false;
+    }
 
     if (guidP.IsHostileTo(bot))
         return false;

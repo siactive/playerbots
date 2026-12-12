@@ -16,6 +16,8 @@ float TravelActionMultiplier::GetValue(Action* action)
     {
         if (name.find("guild meeting") != std::string::npos)
             return 1.0f;
+        if (name.find("pvp defense") != std::string::npos)
+            return 1.0f;
         if (name.find("reagent vendor") != std::string::npos)
             return 1.0f;
         if (name.find("guild order") != std::string::npos)
@@ -84,7 +86,8 @@ void TravelStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         {"val::should travel named::mount","request named travel target::mount", 6.86f},                      // 25%
         {"val::should travel named::city","request named travel target::city", 6.85f},                        // 10%
         {"val::and::{has strategy::rpg quest,has focus travel target}","request quest travel target", 6.84f}, //100%
-        {"val::should travel named::pvp","request named travel target::pvp", 6.83f},                          // 25%
+        {"val::should travel named::pvp","request named travel target::pvp", 6.83f},                          // WorldPvp.RollChance
+        {"val::should travel named::pvp defense","request named travel target::pvp defense", 6.97f},        //100% (defense response)
         {"val::should travel named::guild meeting","request named travel target::guild meeting", 6.96f},      //100%
         {"val::should travel named::reagent vendor","request named travel target::reagent vendor", 6.955f},   //100%
         {"val::should travel named::guild order","request named travel target::guild order", 6.95f},          //100%

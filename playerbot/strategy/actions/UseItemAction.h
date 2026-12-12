@@ -108,6 +108,9 @@ namespace ai
             std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", getName());
             if (items.empty())
             {
+                if (!sPlayerbotAIConfig.cheatFreePotions)
+                    return 0;
+
                 return sRandomItemMgr.GetRandomPotion(bot->GetLevel(), effect);
             }
 

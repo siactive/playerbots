@@ -56,6 +56,7 @@ void AhBot::Init()
 
 AhBot::~AhBot()
 {
+    WaitForWorker();
 }
 
 ObjectGuid AhBot::GetAHBplayerGUID()
@@ -84,9 +85,44 @@ void activateAhbotThread()
     thread->activate();
 #endif
 #ifdef CMANGOS
-    boost::thread t(AhbotThread);
-    t.detach();
+    auctionbot.StartWorker();
 #endif
+}
+
+void AhBot::StartWorker()
+{
+    if (!sAhBotConfig.enabled || World::IsStopped() || updating.load(std::memory_order_acquire))
+        return;
+
+    std::lock_guard<std::mutex> lock(m_workerMutex);
+    if (World::IsStopped() || updating.load(std::memory_order_acquire))
+        return;
+
+    if (m_workerThread.joinable())
+        m_workerThread.join();
+
+    m_workerThread = std::thread([this]()
+    {
+        ForceUpdate();
+    });
+}
+
+void AhBot::WaitForWorker()
+{
+    std::thread worker;
+    {
+        std::lock_guard<std::mutex> lock(m_workerMutex);
+        if (m_workerThread.joinable())
+            worker = std::move(m_workerThread);
+    }
+
+    if (worker.joinable())
+    {
+        if (worker.get_id() == std::this_thread::get_id())
+            worker.detach();
+        else
+            worker.join();
+    }
 }
 
 void AhBot::Update()
@@ -105,7 +141,7 @@ void AhBot::Update()
     if (now < nextAICheckTime)
         return;
 
-    if (updating)
+    if (updating.load(std::memory_order_acquire))
         return;
 
     nextAICheckTime = time(0) + sAhBotConfig.updateInterval;
@@ -115,20 +151,29 @@ void AhBot::Update()
 
 void AhBot::ForceUpdate()
 {
-	if (!sAhBotConfig.enabled)
+	if (!sAhBotConfig.enabled || World::IsStopped())
 		return;
 
-	if (updating)
+	bool expected = false;
+	if (!updating.compare_exchange_strong(expected, true, std::memory_order_acq_rel))
 		return;
+
+	struct UpdatingGuard
+	{
+		std::atomic<bool>& flag;
+		~UpdatingGuard() { flag.store(false, std::memory_order_release); }
+	} guard{ updating };
 
     std::string msg = "AhBot is now checking auctions in the background";
 	sLog.outString("%s", msg.c_str());
 	//ostringstream out1; out1 << "|c070cc700 " << msg << " |r";
 	//sWorld.SendWorldText(3, out1.str().c_str());
-	updating = true;
 
 	if (!allBidders.size())
 		LoadRandomBots();
+
+	if (World::IsStopped())
+		return;
 
 	if (!allBidders.size())
 	{
@@ -141,16 +186,27 @@ void AhBot::ForceUpdate()
 	int answered = 0, added = 0;
 	for (int i = 0; i < MAX_AUCTIONS; i++)
 	{
+		if (World::IsStopped())
+			return;
+
 		InAuctionItemsBag inAuctionItems(auctionIds[i]);
 		inAuctionItems.Init(true);
 
 		for (int j = 0; j < CategoryList::instance.size(); j++)
 		{
+			if (World::IsStopped())
+				return;
+
 			Category* category = CategoryList::instance[j];
 			answered += Answer(i, category, &inAuctionItems);
+			if (World::IsStopped())
+				return;
 			added += AddAuctions(i, category, &inAuctionItems);
 		}
 	}
+
+	if (World::IsStopped())
+		return;
 
 	CleanupHistory();
 
@@ -168,7 +224,6 @@ void AhBot::ForceUpdate()
 		ostringstream out; out << "|c070cc700 "  << answered << (answered == 1 ? " auction has been" : " auctions have been") << " answered.|r";
 		sWorld.SendWorldText(3, out.str().c_str());
 	}*/ // disable in game ahbot spam
-    updating = false;
 }
 
 struct SortByPricePredicate
@@ -259,6 +314,9 @@ int AhBot::Answer(int auction, Category* category, ItemBag* inAuctionItems)
     std::vector<AuctionEntry*> entries = LoadAuctions(auctionEntryMap, category, auction);
     for (std::vector<AuctionEntry*>::iterator itr = entries.begin(); itr != entries.end(); ++itr)
     {
+        if (World::IsStopped())
+            break;
+
         AuctionEntry *entry = *itr;
         uint32 owner = entry->owner;
         if (owner == sAhBotConfig.guid)
@@ -490,6 +548,9 @@ int AhBot::AddAuctions(int auction, Category* category, ItemBag* inAuctionItems)
     std::vector<uint32> available = availableItems.Get(category);
     for (int32 i = 0; i <= maxAllowedAuctionCount && available.size() > 0 && inAuctionItems->GetCount(category) < maxAllowedAuctionCount; ++i)
     {
+        if (World::IsStopped())
+            break;
+
         uint32 index = urand(0, available.size() - 1);
         uint32 itemId = available[index];
 

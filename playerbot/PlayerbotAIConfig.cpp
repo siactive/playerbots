@@ -176,6 +176,7 @@ bool PlayerbotAIConfig::Initialize()
     rollBadItemsWithPlayer = config.GetBoolDefault("AiPlayerbot.RollBadItemsWithPlayer", false);
     randomBotRpgChance = config.GetFloatDefault("AiPlayerbot.RandomBotRpgChance", 0.35f);
     usePotionChance = config.GetFloatDefault("AiPlayerbot.UsePotionChance", 1.0f);
+    cheatFreePotions = config.GetBoolDefault("AiPlayerbot.CheatFreePotions", true);
     attackEmoteChance = config.GetFloatDefault("AiPlayerbot.AttackEmoteChance", 0.0f);
 
     jumpNoCombatChance = config.GetFloatDefault("AiPlayerbot.JumpNoCombatChance", 0.5f);
@@ -578,8 +579,26 @@ bool PlayerbotAIConfig::Initialize()
     limitCombatActivity = config.GetBoolDefault("AiPlayerbot.LimitCombatActivity", false);
     guildOrderAlwaysActive = config.GetBoolDefault("AiPlayerbot.GuildOrderAlwaysActive", true);
     botActiveAlone = config.GetIntDefault("AiPlayerbot.botActiveAlone", 10);
+    activeZonePlayerRange = config.GetFloatDefault("AiPlayerbot.ActiveZonePlayerRange", 0.0f);
+    travelDirectPathMaxAttempts = config.GetIntDefault("AiPlayerbot.TravelDirectPathMaxAttempts", 40);
+    travelDirectPathMaxDist = config.GetFloatDefault("AiPlayerbot.TravelDirectPathMaxDist", 0.0f);
+    travelPathDiagInterval = config.GetIntDefault("AiPlayerbot.TravelPathDiagInterval", 0);
     diffWithPlayer = config.GetIntDefault("AiPlayerbot.DiffWithPlayer", 100);
     diffEmpty = config.GetIntDefault("AiPlayerbot.DiffEmpty", 200);
+
+    // World PvP. Defaults reproduce the original upstream behavior (lvl 51+, 11% of bots, first 15 min/hour, 1-in-5 roll).
+    worldPvpEnabled = config.GetBoolDefault("AiPlayerbot.WorldPvp.Enabled", true);
+    worldPvpMinLevel = config.GetIntDefault("AiPlayerbot.WorldPvp.MinLevel", 51);
+    worldPvpChance = config.GetIntDefault("AiPlayerbot.WorldPvp.Chance", 11);
+    worldPvpWindowMinutes = config.GetIntDefault("AiPlayerbot.WorldPvp.WindowMinutes", 16);
+    worldPvpRollChance = config.GetIntDefault("AiPlayerbot.WorldPvp.RollChance", 20);
+    worldPvpIgnoreQuestObjectives = config.GetBoolDefault("AiPlayerbot.WorldPvp.IgnoreQuestObjectives", false);
+    worldPvpDefenseEnabled = config.GetBoolDefault("AiPlayerbot.WorldPvp.Defense.Enabled", false);
+    worldPvpDefenseMaxResponders = config.GetIntDefault("AiPlayerbot.WorldPvp.Defense.MaxResponders", 10);
+    worldPvpDefenseLevelRange = config.GetIntDefault("AiPlayerbot.WorldPvp.Defense.LevelRange", 10);
+    worldPvpDefenseMaxDistance = config.GetFloatDefault("AiPlayerbot.WorldPvp.Defense.MaxDistance", 2000.0f);
+    worldPvpDefenseCooldown = config.GetIntDefault("AiPlayerbot.WorldPvp.Defense.Cooldown", 300);
+    worldPvpDefenseDuration = config.GetIntDefault("AiPlayerbot.WorldPvp.Defense.Duration", 900);
     RandombotsWalkingRPG = config.GetBoolDefault("AiPlayerbot.RandombotsWalkingRPG", false);
     RandombotsWalkingRPGInDoors = config.GetBoolDefault("AiPlayerbot.RandombotsWalkingRPG.InDoors", false);
     minEnchantingBotLevel = config.GetIntDefault("AiPlayerbot.minEnchantingBotLevel", 60);
@@ -777,6 +796,12 @@ bool PlayerbotAIConfig::Initialize()
     llmGlobalContext = config.GetBoolDefault("AiPlayerbot.LLMGlobalContext", false);
     llmBotToBotChatChance = config.GetIntDefault("AiPlayerbot.LLMBotToBotChatChance", 0);
     llmRpgAIChatChance = config.GetIntDefault("AiPlayerbot.LLMRpgAIChatChance", 100);
+    llmPersonasEnabled = config.GetBoolDefault("AiPlayerbot.LLMPersonasEnabled", false);
+    llmMaxChannelResponders = config.GetIntDefault("AiPlayerbot.LLMMaxChannelResponders", 0);
+    llmMaxSayResponders = config.GetIntDefault("AiPlayerbot.LLMMaxSayResponders", 0);
+    llmMaxPartyResponders = config.GetIntDefault("AiPlayerbot.LLMMaxPartyResponders", 0);
+    llmMaxBotToBotResponders = config.GetIntDefault("AiPlayerbot.LLMMaxBotToBotResponders", 0);
+    llmTypingMsPerChar = config.GetIntDefault("AiPlayerbot.LLMTypingMsPerChar", 200);
 
     std::list<std::string> blockedChannels;
     LoadListString<std::list<std::string>>(config.GetStringDefault("AiPlayerbot.LLMBlockedReplyChannels", ""), blockedChannels);

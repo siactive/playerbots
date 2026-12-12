@@ -4,15 +4,21 @@
 
 #include "PlayerbotLLMInterface.h"
 
-#include <iostream>
-#include <string>
-#include <cstring>
-#include <sstream>
-#include <regex>
+#include <algorithm>
+#include <cctype>
 #include <chrono>
+#include <ctime>
+#include <iostream>
+#include <mutex>
 #include <openssl/ssl.h>
 #include <openssl/err.h>
+#include <random>
+#include <regex>
+#include <sstream>
+#include <string>
+#include <cstring>
 #include <thread>
+#include <unordered_map>
 #include "Log/Log.h"
 #include "PlayerbotAIConfig.h"
 #include "PlayerbotTextMgr.h"
@@ -761,10 +767,33 @@ std::vector<std::string> PlayerbotLLMInterface::ParseResponse(const std::string&
 
     std::vector<std::string> responses = splitResponse(actualResponse, splitPattern);   
 
-    if (debug)
-        debugLines.insert(debugLines.end(), responses.begin(), responses.end());
+    std::vector<std::string> cleaned;
+    cleaned.reserve(responses.size());
+    for (std::string& entry : responses)
+    {
+        auto isSpace = [](unsigned char ch) { return std::isspace(ch) != 0; };
+        while (!entry.empty() && isSpace(static_cast<unsigned char>(entry.front())))
+            entry.erase(entry.begin());
+        while (!entry.empty() && isSpace(static_cast<unsigned char>(entry.back())))
+            entry.pop_back();
 
-    return responses;
+        if (entry.size() >= 2 && ((entry.front() == '"' && entry.back() == '"') || (entry.front() == '\'' && entry.back() == '\'')))
+        {
+            entry = entry.substr(1, entry.size() - 2);
+            while (!entry.empty() && isSpace(static_cast<unsigned char>(entry.front())))
+                entry.erase(entry.begin());
+            while (!entry.empty() && isSpace(static_cast<unsigned char>(entry.back())))
+                entry.pop_back();
+        }
+
+        if (!entry.empty())
+            cleaned.push_back(std::move(entry));
+    }
+
+    if (debug)
+        debugLines.insert(debugLines.end(), cleaned.begin(), cleaned.end());
+
+    return cleaned;
 }
 
 void PlayerbotLLMInterface::LimitContext(std::string& context, int currentLength)
@@ -795,4 +824,173 @@ void PlayerbotLLMInterface::LimitContext(std::string& context, int currentLength
             }
         }
     }
+}
+
+namespace
+{
+    uint64_t SplitMix64Next(uint64_t& state)
+    {
+        uint64_t z = (state += 0x9E3779B97F4A7C15ULL);
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+        return z ^ (z >> 31);
+    }
+
+    struct ResponderBucket
+    {
+        uint32_t count = 0;
+        time_t createdAt = 0;
+    };
+
+    std::mutex s_responderMutex;
+    std::unordered_map<std::string, ResponderBucket> s_responderBuckets;
+    std::unordered_map<std::string, time_t> s_botToBotCooldown;
+}
+
+std::string PlayerbotLLMInterface::BuildBotPersonaPrompt(uint32_t botGuidLow, uint8_t race, uint8_t cls, uint8_t level, bool isRpgAmbient)
+{
+    static const char* kArchetypes[] = {
+        "Terse, blunt speed-leveler who hates wasting time and skips small talk.",
+        "Friendly, laid-back casual player relaxing after work or school.",
+        "Brand-new MMO player coming from Warcraft 3 or Diablo 2 who is still figuring out WoW.",
+        "Grumpy EverQuest veteran who compares everything to older MMOs with dry humor.",
+        "Deadpan sarcastic joker who teases people lightly without being mean.",
+        "Loot and AH gold goblin always calculating silver, vendor trash, and mount savings.",
+        "Scrappy World PvP and battleground brawler always itching for a Horde/Alliance scrap.",
+        "Quiet Warcraft lore nerd who actually reads quest text and likes the world.",
+        "Tired late-night grinder running on low sleep who zones out mid-sentence.",
+        "Helpful altaholic with too many characters who knows random low-level tips.",
+        "Impatient dungeon hopper who always wants faster pulls and fewer wipes.",
+        "Unbothered explorer and fisher who wanders off the beaten path for scenery.",
+        "2005 theorycrafter obsessed with weapon speed, hit rating, and talent builds.",
+        "Chatty social butterfly who treats zone chat like a hangout spot.",
+        "Stoic minimalist of very few words who answers as plainly as possible.",
+        "Self-deprecating disaster magnet who constantly pulls extra mobs or falls off cliffs.",
+        "Crafting and gathering nerd who gets distracted chasing every herb, vein, or skin.",
+        "Superstitious RNG theorist convinced certain mobs or spots are cursed or blessed.",
+        "Upbeat 2005 teen gamer having a blast exploring Azeroth for the first time.",
+        "Pragmatic group-minded player focused on pulls, aggro, and keeping things moving.",
+        "Good-natured complainer grumbling about awful quest drop rates and long walks.",
+        "Curious tinkerer who loves weird class tricks, kiting, and pushing solo limits.",
+        "Light roleplay flavor tied naturally to your race and class without stiff medieval speech.",
+        "Old-school Thottbot and Allakhazam browser who half-remembers quest coordinates."
+    };
+
+    static const char* kTypingStyles[] = {
+        "strictly all lowercase with no trailing periods.",
+        "clean standard capitalization and punctuation.",
+        "ultra-concise fragments rather than full sentences.",
+        "casual lowercase with occasional trailing ellipses like '...'.",
+        "relaxed everyday phrasing with light natural 2005 shorthand like 'idk', 'tbh', or 'gl' only when it fits.",
+        "dry deadpan phrasing with short, clipped sentences.",
+        "upbeat casual tone with occasional exclamation marks.",
+        "clipped subject-dropped chat like 'been farming bears all morning'.",
+        "punchy one-liners with zero filler.",
+        "easygoing natural contractions and conversational flow."
+    };
+
+    static const char* kVibes[] = {
+        "saving silver for a mount or next skill rank",
+        "having awful luck with quest item drops",
+        "bags almost full of gray trash and leather",
+        "looking forward to hitting the next dungeon or talent tier",
+        "sick of running everywhere on foot without a mount",
+        "hyped about a decent gear upgrade you just got",
+        "half-watching TV on the side while grinding",
+        "hoping to put a group together soon",
+        "still annoyed about getting jumped by a patrol earlier",
+        "trying to keep a gathering or crafting profession caught up",
+        "actually enjoying the music and vibe of this zone",
+        "debating whether a slow weapon or fast weapon feels better"
+    };
+
+    (void)race;
+    (void)cls;
+    (void)level;
+
+    uint64_t seed = (static_cast<uint64_t>(botGuidLow) ^ 0xA5A55A5A12345678ULL) | 1ULL;
+    uint64_t h1 = SplitMix64Next(seed);
+    uint64_t h2 = SplitMix64Next(seed);
+    uint64_t h3 = SplitMix64Next(seed);
+
+    const size_t archIdx = static_cast<size_t>(h1 % (sizeof(kArchetypes) / sizeof(kArchetypes[0])));
+    const size_t styleIdx = static_cast<size_t>(h2 % (sizeof(kTypingStyles) / sizeof(kTypingStyles[0])));
+    const size_t vibeIdx = static_cast<size_t>(h3 % (sizeof(kVibes) / sizeof(kVibes[0])));
+
+    std::string lengthRule;
+    if (isRpgAmbient)
+    {
+        lengthRule = "Reply length: 1 short casual line under 120 characters.";
+    }
+    else
+    {
+        thread_local std::mt19937 rng(std::random_device{}());
+        std::uniform_int_distribution<int> dist(0, 99);
+        int roll = dist(rng);
+        if (roll < 35)
+            lengthRule = "Reply length: ultra-short (2 to 9 words, one quick casual reaction).";
+        else if (roll < 80)
+            lengthRule = "Reply length: short (1 concise sentence, under ~110 characters).";
+        else
+            lengthRule = "Reply length: brief conversational (1-2 short sentences, under ~210 characters).";
+    }
+
+    std::ostringstream out;
+    out << "Personality: " << kArchetypes[archIdx]
+        << " Typing style: " << kTypingStyles[styleIdx]
+        << " Background vibe (only weave in if natural): " << kVibes[vibeIdx] << "."
+        << " " << lengthRule;
+    return out.str();
+}
+
+bool PlayerbotLLMInterface::TryClaimResponderSlot(uint32_t msgType, const std::string& chanName, uint32_t senderGuidLow, const std::string& msg, bool isFromBot, uint32_t maxResponders, uint32_t& outSlotIndex)
+{
+    if (maxResponders == 0)
+    {
+        outSlotIndex = 0;
+        return true;
+    }
+
+    std::lock_guard<std::mutex> lock(s_responderMutex);
+    time_t now = std::time(nullptr);
+
+    if (s_responderBuckets.size() > 64)
+    {
+        for (auto it = s_responderBuckets.begin(); it != s_responderBuckets.end(); )
+        {
+            if (now - it->second.createdAt > 20)
+                it = s_responderBuckets.erase(it);
+            else
+                ++it;
+        }
+    }
+
+    std::string chanKey = std::to_string(msgType) + "|" + chanName;
+    if (isFromBot)
+    {
+        auto cdIt = s_botToBotCooldown.find(chanKey);
+        if (cdIt != s_botToBotCooldown.end() && (now - cdIt->second) < 20)
+            return false;
+    }
+
+    std::string msgPrefix = msg.size() > 120 ? msg.substr(0, 120) : msg;
+    std::string bucketKey = chanKey + "|" + std::to_string(senderGuidLow) + "|" + msgPrefix;
+
+    ResponderBucket& bucket = s_responderBuckets[bucketKey];
+    if (bucket.createdAt == 0 || (now - bucket.createdAt) > 20)
+    {
+        bucket.count = 0;
+        bucket.createdAt = now;
+    }
+
+    if (bucket.count >= maxResponders)
+        return false;
+
+    outSlotIndex = bucket.count;
+    bucket.count++;
+
+    if (isFromBot)
+        s_botToBotCooldown[chanKey] = now;
+
+    return true;
 }

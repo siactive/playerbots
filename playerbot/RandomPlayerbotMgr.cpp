@@ -977,6 +977,9 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
             CheckBgQueue();
     }
 
+    if (sPlayerbotAIConfig.worldPvpDefenseEnabled)
+        ProcessZoneAttacks();
+
     if (time(nullptr) > (OfflineGroupBotsTimer + 5) && players.size())
         AddOfflineGroupBots();
 
@@ -1040,7 +1043,11 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
 
     DelayedFacingFix();
 
-    MirrorAh();
+    if (time(nullptr) > (MirrorAhTimer + 10))
+    {
+        MirrorAhTimer = time(nullptr);
+        MirrorAh();
+    }
 
     for (auto& [mapId, map] : sMapMgr.Maps())
     {
@@ -1051,6 +1058,172 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     CharacterDatabase.AsyncPQuery(&RandomPlayerbotMgr::DatabasePing, sWorld.GetCurrentMSTime(), std::string("CharacterDatabase"), "SELECT 1");
 
     PlayerbotHolder::UpdateAIInternal(elapsed, minimal);
+}
+
+void RandomPlayerbotMgr::OnZoneUnderAttack(Creature const* victim, Player const* attacker)
+{
+    if (!sPlayerbotAIConfig.enabled || !sPlayerbotAIConfig.worldPvpDefenseEnabled || !victim || !attacker)
+        return;
+
+    if (!victim->IsInWorld() || victim->GetMap()->Instanceable())
+        return;
+
+    // Filter out neutral and contested-guard creatures (Booty Bay, Gadgetzan, Ratchet, Everlook, Cenarion Hold, etc.).
+    FactionTemplateEntry const* fte = victim->GetFactionTemplateEntry();
+    if (!fte || fte->IsContestedGuardFaction())
+        return;
+
+    const bool isAllianceVictim = (fte->factionGroupMask & FACTION_GROUP_MASK_ALLIANCE) != 0;
+    const bool isHordeVictim = (fte->factionGroupMask & FACTION_GROUP_MASK_HORDE) != 0;
+    if (isAllianceVictim == isHordeVictim)
+        return;
+
+    const Team defendingTeam = isAllianceVictim ? ALLIANCE : HORDE;
+    if (attacker->GetTeam() == defendingTeam)
+        return;
+
+    // Filter out PvP-prohibited zones, areas without exploreFlag, and capital cities.
+    const uint32 areaId = victim->GetAreaId();
+    const uint32 zoneId = victim->GetZoneId();
+    if (sPlayerbotAIConfig.IsInPvpProhibitedZone(areaId) || sPlayerbotAIConfig.IsInPvpProhibitedZone(zoneId))
+        return;
+
+    AreaTableEntry const* area = GetAreaEntryByAreaID(areaId);
+    AreaTableEntry const* zone = GetAreaEntryByAreaID(zoneId);
+    if (!area || !area->exploreFlag || (area->flags & AREA_FLAG_CAPITAL) || (zone && (zone->flags & AREA_FLAG_CAPITAL)))
+        return;
+
+    ZoneAttackEvent attackEvent;
+    attackEvent.mapId = victim->GetMapId();
+    attackEvent.areaId = areaId;
+    attackEvent.zoneId = zoneId;
+    attackEvent.x = victim->GetPositionX();
+    attackEvent.y = victim->GetPositionY();
+    attackEvent.defendingTeam = defendingTeam;
+    attackEvent.attackerLevel = attacker->GetLevel();
+
+    std::lock_guard<std::mutex> guard(worldPvpMutex);
+    if (pendingZoneAttacks.size() < 100)
+        pendingZoneAttacks.push_back(attackEvent);
+}
+
+bool RandomPlayerbotMgr::GetWorldPvpDefenseOrder(uint32 botGuid, uint32& areaId, std::string& location)
+{
+    std::lock_guard<std::mutex> guard(worldPvpMutex);
+
+    auto order = worldPvpDefenseOrders.find(botGuid);
+    if (order == worldPvpDefenseOrders.end())
+        return false;
+
+    if (order->second.expire <= time(nullptr))
+    {
+        worldPvpDefenseOrders.erase(order);
+        return false;
+    }
+
+    areaId = order->second.areaId;
+    location = order->second.location;
+    return true;
+}
+
+void RandomPlayerbotMgr::ProcessZoneAttacks()
+{
+    const time_t now = time(nullptr);
+    std::vector<ZoneAttackEvent> attackEvents;
+
+    {
+        std::lock_guard<std::mutex> guard(worldPvpMutex);
+        attackEvents.swap(pendingZoneAttacks);
+
+        for (auto order = worldPvpDefenseOrders.begin(); order != worldPvpDefenseOrders.end();)
+        {
+            if (order->second.expire <= now)
+                order = worldPvpDefenseOrders.erase(order);
+            else
+                ++order;
+        }
+    }
+
+    const int32 maxPlayerLevel = (int32)sWorld.getConfig(CONFIG_UINT32_MAX_PLAYER_LEVEL);
+
+    for (auto const& attackEvent : attackEvents)
+    {
+        AreaTableEntry const* area = GetAreaEntryByAreaID(attackEvent.areaId);
+        if (!area || !area->exploreFlag)
+            continue;
+
+        const std::string location = area->area_name[0];
+        if (location.empty())
+            continue;
+
+        {
+            std::lock_guard<std::mutex> guard(worldPvpMutex);
+            auto cooldown = worldPvpDefenseCooldowns.find(attackEvent.areaId);
+            if (cooldown != worldPvpDefenseCooldowns.end() && cooldown->second > now)
+                continue;
+
+            worldPvpDefenseCooldowns[attackEvent.areaId] = now + sPlayerbotAIConfig.worldPvpDefenseCooldown;
+        }
+
+        // Pick the closest eligible defenders. Never pull bots out of groups (incl. dungeon/raid groups),
+        // battlegrounds, combat or flight paths, and skip sleeping or under-leveled bots.
+        std::vector<std::pair<float, uint32>> candidates;
+        ForEachPlayerbot([&](Player* bot)
+        {
+            if (!bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported())
+                return;
+
+            if (bot->GetTeam() != attackEvent.defendingTeam || bot->GetMapId() != attackEvent.mapId)
+                return;
+
+            if (bot->GetGroup() || bot->InBattleGround() || bot->IsInCombat() || bot->IsTaxiFlying())
+                return;
+
+            if (!IsRandomBot(bot) || !bot->GetPlayerbotAI())
+                return;
+
+            if (!bot->GetPlayerbotAI()->AllowActivity(TRAVEL_ACTIVITY))
+                return;
+
+            const int32 level = (int32)bot->GetLevel();
+            if (level < (int32)sPlayerbotAIConfig.worldPvpMinLevel)
+                return;
+
+            if (area->area_level > 0 && level < area->area_level && level < maxPlayerLevel)
+                return;
+
+            if (std::abs(level - (int32)attackEvent.attackerLevel) > (int32)sPlayerbotAIConfig.worldPvpDefenseLevelRange)
+                return;
+
+            const float distance = bot->GetDistance2d(attackEvent.x, attackEvent.y);
+            if (distance > sPlayerbotAIConfig.worldPvpDefenseMaxDistance)
+                return;
+
+            candidates.push_back(std::make_pair(distance, bot->GetObjectGuid().GetCounter()));
+        });
+
+        std::sort(candidates.begin(), candidates.end());
+
+        uint32 responders = 0;
+        {
+            std::lock_guard<std::mutex> guard(worldPvpMutex);
+            for (auto const& [distance, botGuid] : candidates)
+            {
+                if (responders >= sPlayerbotAIConfig.worldPvpDefenseMaxResponders)
+                    break;
+
+                if (worldPvpDefenseOrders.find(botGuid) != worldPvpDefenseOrders.end())
+                    continue; // Already responding elsewhere.
+
+                worldPvpDefenseOrders[botGuid] = { attackEvent.areaId, location, now + (time_t)sPlayerbotAIConfig.worldPvpDefenseDuration };
+                ++responders;
+            }
+        }
+
+        sLog.outDetail("World PvP defense: %s under attack by level %u %s, %u of %u eligible bots responding",
+            location.c_str(), attackEvent.attackerLevel, attackEvent.defendingTeam == ALLIANCE ? "Horde" : "Alliance",
+            responders, (uint32)candidates.size());
+    }
 }
 
 void RandomPlayerbotMgr::ScaleBotActivity()

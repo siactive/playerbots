@@ -27,6 +27,48 @@ inline std::string GetTravelPurposeName(std::string purpose)
     return purpose;
 }
 
+bool ChooseTravelTargetAction::GetWorldPvpTarget(Player* bot, uint32& areaId, std::string& areaName)
+{
+    // Symmetric town pairs by bot level, gated by the higher area_level of each pair (AreaTable ids).
+    // Each faction raids the other faction's town.
+    struct WorldPvpPair { uint32 minLevel; uint32 maxLevel; uint32 hordeTargetArea; uint32 allianceTargetArea; };
+    static const WorldPvpPair pairs[] =
+    {
+        { 22, 60, 271, 272 }, // Hillsbrad Foothills: Southshore (22) / Tarren Mill (20)
+        { 25, 29, 415, 431 }, // Ashenvale: Astranaar (20) / Splintertree Post (25)
+        { 30, 39, 320, 321 }, // Arathi Highlands: Refuge Pointe (30) / Hammerfall (30)
+        { 35, 39,  99, 117 }, // Stranglethorn Vale: Rebel Camp (30) / Grom'gol Base Camp (35)
+        { 40, 60,  42, 380 }, // Iconic raids: Darkshire (25) / The Crossroads (15)
+    };
+
+    const uint32 level = bot->GetLevel();
+    const bool isHorde = bot->GetTeam() == HORDE;
+
+    std::vector<WorldPvpPair const*> eligible;
+    for (auto const& pair : pairs)
+    {
+        if (level < pair.minLevel || level > pair.maxLevel)
+            continue;
+
+        eligible.push_back(&pair);
+    }
+
+    if (eligible.empty())
+        return false;
+
+    // Monotonic 200-minute slot across all bots so eligible pairs split evenly and survive restarts.
+    const uint32 rotationSlot = static_cast<uint32>(time(nullptr) / (200 * 60));
+    WorldPvpPair const* chosen = eligible[rotationSlot % eligible.size()];
+
+    AreaTableEntry const* area = GetAreaEntryByAreaID(isHorde ? chosen->hordeTargetArea : chosen->allianceTargetArea);
+    if (!area)
+        return false;
+
+    areaId = area->ID;
+    areaName = area->area_name[0];
+    return true;
+}
+
 bool ChooseTravelTargetAction::Execute(Event& event)
 {
     TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
@@ -76,10 +118,14 @@ bool ChooseTravelTargetAction::Execute(Event& event)
 
     TravelTarget newTarget = TravelTarget(ai);
 
-    if (futureTravelPurpose == "pvp")
+    if (futureTravelPurpose == "pvp" || futureTravelPurpose == "pvp defense")
         newTarget.SetForced(true);
 
-    if (AI_VALUE2(std::string, "manual string", "future travel condition") == "should travel named::guild meeting")
+    if (AI_VALUE2(std::string, "manual string", "future travel condition") == "should travel named::pvp defense")
+    {
+        newTarget.SetRelevance(std::max<uint32>(targetRelevance, 199u));
+    }
+    else if (AI_VALUE2(std::string, "manual string", "future travel condition") == "should travel named::guild meeting")
     {
         newTarget.SetForced(true);
         newTarget.SetRelevance(std::max<uint32>(targetRelevance, 199u));
@@ -845,28 +891,28 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
 
     ai->TellDebug(ai->GetMaster(), "Getting new destination ranges for travel " + getQualifier(), "debug travel");
 
-    if (travelName == "pvp")
+    if (travelName == "pvp" || travelName == "pvp defense")
     {
-        std::string WorldPvpLocation;
+        uint32 worldPvpAreaId = 0;
+        std::string worldPvpLocation;
 
-        //Number between 0 and 100 synced for all bots that shifts 1 every 10 minutes.
-        uint32 pvpLocationNumber = ai->GetFixedBotNumber(BotTypeNumber::WORLD_PVP_LOCATION, 100, 0.1f, true);
+        if (travelName == "pvp defense")
+        {
+            if (!sRandomPlayerbotMgr.GetWorldPvpDefenseOrder(bot->GetObjectGuid().GetCounter(), worldPvpAreaId, worldPvpLocation))
+                return false;
+        }
+        else if (!ChooseTravelTargetAction::GetWorldPvpTarget(bot, worldPvpAreaId, worldPvpLocation))
+        {
+            ai->TellDebug(ai->GetMaster(), "No world pvp target for this level and faction", "debug travel");
+            return false;
+        }
 
-        if (pvpLocationNumber < 20) //First 200 minutes
-            WorldPvpLocation = "Tarren Mill";
-        else if (pvpLocationNumber >= 20 && pvpLocationNumber < 40) //Second 200 minutes
-            WorldPvpLocation = "The Barrens";
-        else if (pvpLocationNumber >= 40 && pvpLocationNumber < 60) //Third 200 minutes
-            WorldPvpLocation = "Silithus";
-        else if (pvpLocationNumber >= 60 && pvpLocationNumber < 80) //Fourth 200 minutes
-            WorldPvpLocation = "Eastern Plaguelands";
-        else                                                        //Last 200 minutes
-            WorldPvpLocation = "Strangletorn Vale";
+        ai->TellDebug(ai->GetMaster(), "World pvp " + travelName + " target: " + worldPvpLocation, "debug travel");
 
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [travelInfo = PlayerTravelInfo(bot), center, WorldPvpLocation]()
+        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [travelInfo = PlayerTravelInfo(bot), center, worldPvpAreaId]()
             {
                 PartitionedTravelList list;
-                for (auto& destination : ChooseTravelTargetAction::FindDestination(travelInfo, WorldPvpLocation, true, false, false, false, false, false))
+                for (auto& destination : sTravelMgr.GetDestinations(travelInfo, (uint32)TravelDestinationPurpose::Explore, { (int32)worldPvpAreaId }, false, 1000000.0f))
                 {
                     std::list<uint8> chancesToGoFar = { 10,50,90 }; //Closest map, grid, cell.
                     WorldPosition* point = destination->GetNextPoint(center, chancesToGoFar);
@@ -1211,20 +1257,30 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         }
         else if (order.type == GuildOrderType::AuctionHouse)
         {
-            *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center]()
+            const uint32 teamMask = bot->GetTeam() == ALLIANCE ? FACTION_GROUP_MASK_ALLIANCE : FACTION_GROUP_MASK_HORDE;
+            const bool allowTwoSideAh = sWorld.getConfig(CONFIG_BOOL_ALLOW_TWO_SIDE_INTERACTION_AUCTION);
+            *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, teamMask, allowTwoSideAh]()
                 {
                     PartitionedTravelList list = sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::GenericRpg);
 
                     for (auto& [partition, travelPoints] : list)
                     {
-                        travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(), [](TravelPoint point)
+                        travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(), [teamMask, allowTwoSideAh](TravelPoint point)
                             {
                                 EntryTravelDestination* dest = (EntryTravelDestination*)std::get<TravelDestination*>(point);
                                 if (!dest->GetCreatureInfo())
                                     return true;
 
                                 if (dest->GetCreatureInfo()->NpcFlags & UNIT_NPC_FLAG_AUCTIONEER)
+                                {
+                                    if (!allowTwoSideAh)
+                                    {
+                                        FactionTemplateEntry const* fte = sFactionTemplateStore.LookupEntry(dest->GetCreatureInfo()->Faction);
+                                        if (!fte || !(fte->factionGroupMask & teamMask))
+                                            return true;
+                                    }
                                     return false;
+                                }
 
                                 return true;
                             }), travelPoints.end());
@@ -1337,8 +1393,11 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
     }
 
     AI_VALUE(TravelTarget*, "travel target")->SetStatus(TravelStatus::TRAVEL_STATUS_PREPARE);
+    RESET_AI_VALUE(bool, "travel target active");
     SET_AI_VALUE2(std::string, "manual string", "future travel purpose", getQualifier());
     SET_AI_VALUE2(std::string, "manual string", "future travel condition",
+        travelName == "pvp" ? "should travel named::pvp" :
+        travelName == "pvp defense" ? "should travel named::pvp defense" :
         travelName == "guild meeting" ? "should travel named::guild meeting" :
         travelName == "guild order" ? "should travel named::guild order" :
         event.getSource());
@@ -1349,13 +1408,44 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
 
 bool RequestNamedTravelTargetAction::isUseful()
 {
+	std::string travelName = getQualifier();
+
+	// Defense orders may interrupt the current travel target, but never group, battleground or instance activity.
+	if (travelName == "pvp defense")
+	{
+		if (bot->InBattleGround() || bot->GetGroup() || !WorldPosition(bot).isOverworld())
+			return false;
+
+		if (!ai->AllowActivity(TRAVEL_ACTIVITY))
+			return false;
+
+		TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
+		if (travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_PREPARE)
+			return false;
+
+		if (travelTarget->IsActive())
+			for (auto& cond : travelTarget->GetConditions())
+				if (cond == "should travel named::pvp defense")
+					return false; // Already responding.
+
+		if (AI_VALUE2(bool, "no active travel destinations", travelName))
+			return false;
+
+		if (!AI_VALUE(bool, "can move around"))
+			return false;
+
+		return true;
+	}
+
 	if (!RequestTravelTargetAction::isUseful())
 		return false;
 
-	std::string travelName = getQualifier();
+	if (travelName == "pvp" && bot->GetGroup())
+		return false;
+
 	bool objectivePending = NeedQuestObjectiveValue::HasIncompleteObjective(ai);
 
-	if (objectivePending && (travelName == "city" || travelName == "pvp"))
+	if (objectivePending && (travelName == "city" || (travelName == "pvp" && !sPlayerbotAIConfig.worldPvpIgnoreQuestObjectives)))
 	{
 		ai->TellDebug(ai->GetMaster(), "Skipped " + GetTravelPurposeName(qualifier) + " (a quest objective still needs work)", "debug travel");
 		return false;
@@ -1384,10 +1474,12 @@ bool RequestNamedTravelTargetAction::isAllowed() const
     }
     else if (name == "pvp")
     {
-        if (urand(0, 4))
+        if (urand(1, 100) > sPlayerbotAIConfig.worldPvpRollChance)
             return false;
         return true;
     }
+    else if (name == "pvp defense")
+        return true;
     else if (name == "guild meeting")
         return true;
     else if (name == "reagent vendor")

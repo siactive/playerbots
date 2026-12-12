@@ -6,6 +6,9 @@
 #include "AuctionHouse/AuctionHouseMgr.h"
 #include "Entities/ObjectGuid.h"
 #include "Server/WorldSession.h"
+#include <atomic>
+#include <mutex>
+#include <thread>
 
 
 #define MAX_AUCTIONS 3
@@ -36,6 +39,8 @@ namespace ahbot
         void Init();
         void Update();
         void ForceUpdate();
+        void StartWorker();
+        void WaitForWorker();
         void HandleCommand(std::string command);
         void Won(AuctionEntry* entry) { AddToHistory(entry); }
         void Expired(AuctionEntry* entry) {}
@@ -92,7 +97,9 @@ namespace ahbot
         std::map<std::string, uint64> categoryMultiplierExpireTimes;
         std::map<uint32, std::vector<uint32>> bidders;
         std::set<uint32> allBidders;
-        bool updating;
+        std::atomic<bool> updating;
+        std::mutex m_workerMutex;
+        std::thread m_workerThread;
     };
 };
 

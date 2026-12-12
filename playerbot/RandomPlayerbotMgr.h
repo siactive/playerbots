@@ -9,6 +9,9 @@
 #include <map>
 #include <list>
 #include <mutex>
+#include <vector>
+
+class Creature;
 
 class WorldPacket;
 class Player;
@@ -171,6 +174,11 @@ public:
             auto it = ahMirror.find(itemId);
             return (it != ahMirror.end()) ? it->second : emptyVector;}
         uint32 GetPlayersLevel() { return playersLevel; }
+
+        // World PvP defense response.
+        // OnZoneUnderAttack may be called from map update threads; it only queues the event.
+        void OnZoneUnderAttack(Creature const* victim, Player const* attacker);
+        bool GetWorldPvpDefenseOrder(uint32 botGuid, uint32& areaId, std::string& location);
     protected:
         virtual void OnBotLoginInternal(Player * const bot) override;
     private:
@@ -188,6 +196,15 @@ public:
         time_t PlayersCheckTimer;
         time_t EventTimeSyncTimer;
         time_t OfflineGroupBotsTimer;
+        time_t MirrorAhTimer = 0;
+
+        struct ZoneAttackEvent { uint32 mapId; uint32 areaId; uint32 zoneId; float x; float y; Team defendingTeam; uint32 attackerLevel; };
+        struct WorldPvpDefenseOrder { uint32 areaId; std::string location; time_t expire; };
+        std::mutex worldPvpMutex;
+        std::vector<ZoneAttackEvent> pendingZoneAttacks;
+        std::map<uint32, WorldPvpDefenseOrder> worldPvpDefenseOrders;
+        std::map<uint32, time_t> worldPvpDefenseCooldowns;
+        void ProcessZoneAttacks();
 #ifdef GenerateBotTests
         time_t AutoTestTimer = 0;
         size_t AutoTestSmokeCursor = 0;

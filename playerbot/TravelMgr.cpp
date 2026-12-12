@@ -465,6 +465,16 @@ bool RpgTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     if (ClosestMapId(info.GetPosition()) == 449 && info.GetTeam() == HORDE)
         return false;
 
+    // Keep random bots off neutral goblin AHs (Booty Bay / Gadgetzan / Everlook) while faction AHs are separate.
+    if (GetPurpose() == TravelDestinationPurpose::AH && !sWorld.getConfig(CONFIG_BOOL_ALLOW_TWO_SIDE_INTERACTION_AUCTION))
+    {
+        CreatureInfo const* cInfo = GetCreatureInfo();
+        FactionTemplateEntry const* fte = cInfo ? sFactionTemplateStore.LookupEntry(cInfo->Faction) : nullptr;
+        const uint32 teamMask = info.GetTeam() == ALLIANCE ? FACTION_GROUP_MASK_ALLIANCE : FACTION_GROUP_MASK_HORDE;
+        if (!fte || !(fte->factionGroupMask & teamMask))
+            return false;
+    }
+
     return true;
 }
 
@@ -1018,7 +1028,23 @@ void TravelTarget::CheckStatus()
             SetStatus(TravelStatus::TRAVEL_STATUS_WORK);
             return;
         }
-        else if(IsForced()) return; //While traveling do not go into cooldown
+        else
+        {
+            if (IsForced() && (bot->GetGroup() || bot->InBattleGround()))
+            {
+                for (auto const& cond : travelConditions)
+                {
+                    if (cond == "should travel named::pvp" || cond == "should travel named::pvp defense")
+                    {
+                        forced = false;
+                        SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
+                        return;
+                    }
+                }
+            }
+
+            if (IsForced()) return; //While traveling do not go into cooldown
+        }
     }
 
     if (GetStatus() != TravelStatus::TRAVEL_STATUS_COOLDOWN)
@@ -2711,6 +2737,9 @@ DestinationList TravelMgr::GetDestinations(const PlayerTravelInfo& info, uint32 
             if (onlyPossible && !dest->IsPossible(info))
                 continue;
 
+            if (!World::IsMapUnlockedByContentPhase(dest->ClosestMapId(center)))
+                continue;
+
             float distance = dest->DistanceTo(center);
             if (distance == FLT_MAX || (maxDistance > 0 && distance > maxDistance))
                 continue;
@@ -2827,6 +2856,9 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
         for (auto it = points.rbegin(); it != points.rend(); ++it)
         {
             WorldPosition* position = *it;
+            if (!World::IsMapUnlockedByContentPhase(position->getMapId()))
+                continue;
+
             if (!IsLocationLevelValid(*position, info))
                 continue;
 

@@ -86,6 +86,8 @@ void PacketHandlingHelper::AddHandler(uint16 opcode, std::string handler, bool s
 {
     handlers[opcode] = handler;
     delay[opcode] = shouldDelay;
+    if (opcode < kMaxFastOpcode)
+        handlerMask.set(opcode);
 }
 
 void PacketHandlingHelper::Handle(ExternalEventHelper &helper)
@@ -112,9 +114,13 @@ void PacketHandlingHelper::AddPacket(const WorldPacket& packet)
     if (packet.empty() && packet.GetOpcode() != MSG_RAID_READY_CHECK)
         return;
 
+    uint16 const opcode = packet.GetOpcode();
+    if (opcode < kMaxFastOpcode && !handlerMask.test(opcode))
+        return;
+
     m_botPacketMutex.lock(); //We are going to add packets. Stop any new handling and add them.
 
-	if (handlers.find(packet.GetOpcode()) != handlers.end())
+	if (handlers.find(opcode) != handlers.end())
         queue.push(WorldPacket(packet));
 
     m_botPacketMutex.unlock();
@@ -285,8 +291,12 @@ PlayerbotAI::~PlayerbotAI()
 void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 {
     AiObjectContext* context = aiObjectContext;
-    std::string mapString = WorldPosition(bot).isInstance() ? "I" : std::to_string(bot->GetMapId());
-    auto pmo = sPerformanceMonitor.start(PERF_MON_TOTAL, "PlayerbotAI::UpdateAI " + mapString, nullptr, bot->GetMapId(), bot->GetInstanceId());
+    std::unique_ptr<PerformanceMonitorOperation> pmo;
+    if (sPlayerbotAIConfig.perfMonEnabled)
+    {
+        std::string mapString = WorldPosition(bot).isInstance() ? "I" : std::to_string(bot->GetMapId());
+        pmo = sPerformanceMonitor.start(PERF_MON_TOTAL, "PlayerbotAI::UpdateAI " + mapString, nullptr, bot->GetMapId(), bot->GetInstanceId());
+    }
 
     if (NeedsVehicleDetach(bot))
         DetachFromVehicle(bot);
@@ -431,7 +441,10 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         // might be not needed
         if (GetJumpDestination())
         {
-            bot->Relocate(jumpDestination.getX(), jumpDestination.getY(), jumpDestination.getZ());
+            if (bot->IsInWorld() && bot->GetMap() && MaNGOS::IsValidMapCoord(jumpDestination.getX(), jumpDestination.getY(), jumpDestination.getZ()))
+                bot->GetMap()->PlayerRelocation(bot, jumpDestination.getX(), jumpDestination.getY(), jumpDestination.getZ(), bot->GetOrientation());
+            else
+                bot->Relocate(jumpDestination.getX(), jumpDestination.getY(), jumpDestination.getZ());
         }
 
         // normal landing
@@ -639,7 +652,9 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // Update facing
     UpdateFaceTarget(elapsed, minimal);
 
-    bool doMinimalReaction = minimal || !AllowActivity(REACT_ACTIVITY);
+    bool idleOverworldBot = !inCombat && !HasRealPlayerMaster() && !bot->InBattleGround() &&
+        !bot->GetMap()->Instanceable() && bot->GetHealth() >= bot->GetMaxHealth() && chatCommands.empty();
+    bool doMinimalReaction = minimal || !AllowActivity(REACT_ACTIVITY) || idleOverworldBot;
 
 #ifdef PLAYERBOT_ELUNA
     // used by eluna
@@ -705,8 +720,12 @@ bool PlayerbotAI::TryMountWithGroupMaster(Group const& group)
 bool PlayerbotAI::UpdateAIReaction(uint32 elapsed, bool minimal, bool isStunned)
 {
     bool reactionFound;
-    std::string mapString = WorldPosition(bot).isInstance() ? "I" : std::to_string(bot->GetMapId());
-    auto pmo = sPerformanceMonitor.start(PERF_MON_TOTAL, "PlayerbotAI::UpdateAIReaction " + mapString, nullptr, bot->GetMapId(), bot->GetInstanceId());
+    std::unique_ptr<PerformanceMonitorOperation> pmo;
+    if (sPlayerbotAIConfig.perfMonEnabled)
+    {
+        std::string mapString = WorldPosition(bot).isInstance() ? "I" : std::to_string(bot->GetMapId());
+        pmo = sPerformanceMonitor.start(PERF_MON_TOTAL, "PlayerbotAI::UpdateAIReaction " + mapString, nullptr, bot->GetMapId(), bot->GetInstanceId());
+    }
     const bool reactionInProgress = reactionEngine->Update(elapsed, minimal, isStunned, reactionFound);
     pmo.reset();
 
@@ -1028,6 +1047,9 @@ void PlayerbotAI::UpdateTalentSpec(PlayerTalentSpec spec)
 
 bool PlayerbotAI::CanEnterArea(const AreaTrigger* area)
 {
+    if (!area || !World::IsMapUnlockedByContentPhase(area->target_mapId))
+        return false;
+
     if (sRandomPlayerbotMgr.IsRandomBot(GetBot()))
     {
         DungeonPersistentState* state = bot->GetBoundInstanceSaveForSelfOrGroup(area->target_mapId);
@@ -1587,8 +1609,12 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
 
     aiTick++;
 
-    std::string mapString = WorldPosition(bot).isInstance() ? "I" : std::to_string(bot->GetMapId());
-    auto pmo = sPerformanceMonitor.start(PERF_MON_TOTAL, "PlayerbotAI::UpdateAIInternal " + mapString, nullptr, bot->GetMapId(), bot->GetInstanceId());
+    std::unique_ptr<PerformanceMonitorOperation> pmo;
+    if (sPlayerbotAIConfig.perfMonEnabled)
+    {
+        std::string mapString = WorldPosition(bot).isInstance() ? "I" : std::to_string(bot->GetMapId());
+        pmo = sPerformanceMonitor.start(PERF_MON_TOTAL, "PlayerbotAI::UpdateAIInternal " + mapString, nullptr, bot->GetMapId(), bot->GetInstanceId());
+    }
 
     ExternalEventHelper helper(aiObjectContext);
 
@@ -2383,7 +2409,25 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
 
                 ChatChannelSource chatChannelSource = GetChatChannelSource(bot, msgtype, chanName);
 
-                if (!isAiChat || isFromFreeBot)
+                bool noDelay = isAiChat;
+                uint32 customMaxDelaySec = 0;
+                bool hasResponderCap = (sPlayerbotAIConfig.llmMaxChannelResponders || sPlayerbotAIConfig.llmMaxSayResponders || sPlayerbotAIConfig.llmMaxPartyResponders);
+
+                if (isAiChat && !isFromFreeBot)
+                {
+                    if (!isMentioned && msgtype != CHAT_MSG_WHISPER)
+                    {
+                        if (isPaused && hasResponderCap && msgtype == CHAT_MSG_CHANNEL)
+                            return;
+
+                        if (hasResponderCap)
+                        {
+                            noDelay = false;
+                            customMaxDelaySec = 3;
+                        }
+                    }
+                }
+                else
                 {
                     // random bot speaks, chat CD
                     if ((isFromFreeBot || isAiChat) && isPaused)
@@ -2434,10 +2478,17 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
                                 return;
                         }
                     }
+
+                    if (isAiChat && sPlayerbotAIConfig.llmMaxBotToBotResponders)
+                    {
+                        noDelay = false;
+                        customMaxDelaySec = 2;
+                    }
                 }
 
-                QueueChatResponse(msgtype, guid1, ObjectGuid(), message, chanName, name, isAiChat);
-                GetAiObjectContext()->GetValue<time_t>("last said", "chat")->Set(time(0) + urand(5, 25));
+                QueueChatResponse(msgtype, guid1, ObjectGuid(), message, chanName, name, noDelay, customMaxDelaySec);
+                if (!isAiChat || !hasResponderCap)
+                    GetAiObjectContext()->GetValue<time_t>("last said", "chat")->Set(time(0) + urand(5, 25));
 
                 return;
             }
@@ -2557,7 +2608,10 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
                 highestPoint = point;
         }
 
-        bot->Relocate(highestPoint.getX(), highestPoint.getY(), highestPoint.getZ());
+        if (bot->IsInWorld() && bot->GetMap() && MaNGOS::IsValidMapCoord(highestPoint.getX(), highestPoint.getY(), highestPoint.getZ()))
+            bot->GetMap()->PlayerRelocation(bot, highestPoint.getX(), highestPoint.getY(), highestPoint.getZ(), bot->GetOrientation());
+        else
+            bot->Relocate(highestPoint.getX(), highestPoint.getY(), highestPoint.getZ());
         //bot->m_movementInfo.ChangePosition(dest_calculated.getX(), dest_calculated.getY(), dest_calculated.getZ(), bot->GetOrientation());
         sLog.outDetail("%s: KNOCKBACK x: %f, y: %f, z: %f, time: %f, dist: %f, maxHeight: %f inPlace: %u, landTime: %u", bot->GetName(), dest_calculated.getX(), dest_calculated.getY(), dest_calculated.getZ(), timeToLand, distToLand, maxHeight, jumpInPlace, jumpTime);
         return;
@@ -9301,10 +9355,13 @@ bool PlayerbotAI::HasPlayerRelation()
     return false;
 }
 
-void PlayerbotAI::QueueChatResponse(uint32 msgType, ObjectGuid guid1, ObjectGuid guid2, std::string message, std::string chanName, std::string name, bool noDelay)
+void PlayerbotAI::QueueChatResponse(uint32 msgType, ObjectGuid guid1, ObjectGuid guid2, std::string message, std::string chanName, std::string name, bool noDelay, uint32 customMaxDelaySec)
 {
     std::scoped_lock lock(chatRepliesMutex);
-    chatReplies.push(ChatQueuedReply(msgType, guid1.GetCounter(), guid2.GetCounter(), message, chanName, name, time(0) + (noDelay ? 0 : urand(inCombat ? 15 : 10, inCombat ? 30 : 20))));
+    uint32 delaySec = 0;
+    if (!noDelay)
+        delaySec = customMaxDelaySec > 0 ? urand(0, customMaxDelaySec) : urand(inCombat ? 15 : 10, inCombat ? 30 : 20);
+    chatReplies.push(ChatQueuedReply(msgType, guid1.GetCounter(), guid2.GetCounter(), message, chanName, name, time(0) + delaySec));
 }
 
 bool PlayerbotAI::PlayAttackEmote(float chanceMultiplier)

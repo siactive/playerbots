@@ -9,6 +9,7 @@
 #include "PlayerbotTextMgr.h"
 #include "BotState.h"
 #include "PlayerTalentSpec.h"
+#include <bitset>
 #include <stack>
 #include <deque>
 #include <functional>
@@ -388,6 +389,8 @@ public:
     void AddPacket(const WorldPacket& packet);
 
 private:
+    static constexpr uint16 kMaxFastOpcode = 2048;
+    std::bitset<kMaxFastOpcode> handlerMask;
     std::map<uint16, std::string> handlers;
     std::map<uint16, bool> delay;
     std::stack<WorldPacket> queue;
@@ -474,7 +477,7 @@ public:
     void EnsureDefaultMovementStrategy(Player* requester = nullptr);
 	std::string HandleRemoteCommand(std::string command);
     void HandleCommand(uint32 type, const std::string& text, Player& fromPlayer, const uint32 lang = LANG_UNIVERSAL);
-    void QueueChatResponse(uint32 msgType, ObjectGuid guid1, ObjectGuid guid2, std::string message, std::string chanName, std::string name, bool noDelay = false);
+    void QueueChatResponse(uint32 msgType, ObjectGuid guid1, ObjectGuid guid2, std::string message, std::string chanName, std::string name, bool noDelay = false, uint32 customMaxDelaySec = 0);
 	void HandleBotOutgoingPacket(const WorldPacket& packet);
     void HandleMasterIncomingPacket(const WorldPacket& packet);
     void HandleMasterOutgoingPacket(const WorldPacket& packet);

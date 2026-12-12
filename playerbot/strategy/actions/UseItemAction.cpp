@@ -192,6 +192,10 @@ bool RequiresItemToUse(const ItemPrototype* itemProto, PlayerbotAI* ai, Player* 
     if (!ai->HasCheat(BotCheatMask::item))
         return true;
 
+    if (!sPlayerbotAIConfig.cheatFreePotions &&
+        (ItemUsageValue::IsHealingPotion(itemProto) || ItemUsageValue::IsManaPotion(itemProto)))
+        return true;
+
     // Exception items                                  Jujus                                            Holy water    
     const std::unordered_set<uint32> itemExceptions = { 12450, 12451, 12455, 12457, 12458, 12459, 12460, 13180, 7189 };
     if (itemExceptions.find(itemProto->ItemId) != itemExceptions.end())
@@ -1249,7 +1253,7 @@ bool UseItemIdAction::isPossible()
     if (HasItemCooldown(itemId))
         return false;
 
-        if (!ai->HasCheat(BotCheatMask::item) && !bot->HasItemCount(itemId, 1))
+    if (RequiresItemToUse(proto, ai, bot) && !bot->HasItemCount(itemId, 1))
         return false;
 
 

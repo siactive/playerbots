@@ -4,6 +4,7 @@
 
 #include "Database/DatabaseEnv.h"
 #include "PlayerbotAI.h"
+#include "TravelNode.h"
 
 PerformanceMonitor::PerformanceMonitor() 
 {
@@ -20,6 +21,8 @@ std::unique_ptr<PerformanceMonitorOperation> PerformanceMonitor::start(Performan
     {
         return {};
     }
+
+    std::lock_guard<std::mutex> guard(mapsLock);
 
     auto md = mapsData.find(mapId);
 
@@ -97,46 +100,58 @@ std::string StackString(const std::vector<std::string>& stack, bool fullStack = 
 
 void PerformanceMonitor::PrintStats(bool perTick, bool fullStack, bool showMap)
 {
-    if (mapsData.empty())
-        return;
-
     uint32 total = 0;
 
     performanceMetricMap data;
 
-    for (auto& [mapId, mapData] : mapsData)
     {
-        for (auto& [instanceId, instanceData] : mapData)
+        std::lock_guard<std::mutex> guard(mapsLock);
+        if (mapsData.empty())
+            return;
+
+        for (auto& [mapId, mapData] : mapsData)
         {
-            for (auto& [metric, namedData] : instanceData)
+            for (auto& [instanceId, instanceData] : mapData)
             {
-                for (auto& [stack, performanceData] : namedData)
+                for (auto& [metric, namedData] : instanceData)
                 {
-                    std::vector<std::string> newStack = stack;
-                    
-                    if (showMap)
+                    for (auto& [stack, performanceData] : namedData)
                     {
-                        if (metric != PERF_MON_TOTAL)
-                            newStack[0] = newStack[0] + " " + std::to_string(mapId) + (instanceId ? " (" + std::to_string(instanceId) + ")" : "");
-                        else if (newStack[0].find(" I") != std::string::npos)
-                            newStack[0] = newStack[0] + " " + std::to_string(mapId) + (instanceId ? " (" + std::to_string(instanceId) + ")" : "");
-                        else if (newStack[0].find("PlayerbotAI::UpdateAI") == std::string::npos && newStack[0].find("PlayerbotAIBase::FullTick") == std::string::npos)
-                            newStack[0] = newStack[0] + " " + std::to_string(mapId) + (instanceId ? " (" + std::to_string(instanceId) + ")" : "");                           
-                        else
-                            newStack[0] = newStack[0];
-                    }                    
+                        std::vector<std::string> newStack = stack;
 
-                    PerformanceData& pd = data[metric][newStack];
+                        if (showMap)
+                        {
+                            if (metric != PERF_MON_TOTAL)
+                                newStack[0] = newStack[0] + " " + std::to_string(mapId) + (instanceId ? " (" + std::to_string(instanceId) + ")" : "");
+                            else if (newStack[0].find(" I") != std::string::npos)
+                                newStack[0] = newStack[0] + " " + std::to_string(mapId) + (instanceId ? " (" + std::to_string(instanceId) + ")" : "");
+                            else if (newStack[0].find("PlayerbotAI::UpdateAI") == std::string::npos && newStack[0].find("PlayerbotAIBase::FullTick") == std::string::npos)
+                                newStack[0] = newStack[0] + " " + std::to_string(mapId) + (instanceId ? " (" + std::to_string(instanceId) + ")" : "");
+                            else
+                                newStack[0] = newStack[0];
+                        }
 
-                    if (performanceData.totalTime > 0)
-                    {
-                        if (!pd.minTime || pd.minTime > performanceData.minTime)
-                            pd.minTime = performanceData.minTime;
-                        if (!pd.maxTime || pd.maxTime < performanceData.minTime)
-                            pd.maxTime = performanceData.minTime;
-                        pd.totalTime += performanceData.totalTime;
+                        uint32 snapMin = 0, snapMax = 0, snapTotal = 0, snapCount = 0;
+                        {
+                            std::lock_guard<std::mutex> dataGuard(performanceData.lock);
+                            snapMin = performanceData.minTime;
+                            snapMax = performanceData.maxTime;
+                            snapTotal = performanceData.totalTime;
+                            snapCount = performanceData.count;
+                        }
+
+                        PerformanceData& pd = data[metric][newStack];
+
+                        if (snapTotal > 0)
+                        {
+                            if (!pd.minTime || pd.minTime > snapMin)
+                                pd.minTime = snapMin;
+                            if (!pd.maxTime || pd.maxTime < snapMax)
+                                pd.maxTime = snapMax;
+                            pd.totalTime += snapTotal;
+                        }
+                        pd.count += snapCount;
                     }
-                    pd.count += performanceData.count;
                 }
             }
         }
@@ -273,10 +288,13 @@ void PerformanceMonitor::PrintStats(bool perTick, bool fullStack, bool showMap)
 
         sLog.outString(" ");
     }
+
+    ai::TravelNodeMap::LogPathDiagSummary(true);
 }
 
 void PerformanceMonitor::Reset()
 {
+    std::lock_guard<std::mutex> guard(mapsLock);
     for (auto& [mapId, mapData] : mapsData)
     {
         for (auto& [instanceId, instanceData] : mapData)
@@ -285,6 +303,7 @@ void PerformanceMonitor::Reset()
             {
                 for (auto& [name, performanceData] : namedData)
                 {
+                    std::lock_guard<std::mutex> dataGuard(performanceData.lock);
                     performanceData.minTime = performanceData.maxTime = performanceData.totalTime = performanceData.count = 0;
                 }
             }
@@ -296,6 +315,7 @@ void PerformanceMonitor::Init(uint32 mapId, uint32 instanceId)
 {    
     if (sPlayerbotAIConfig.perfMonEnabled)
     {
+        std::lock_guard<std::mutex> guard(mapsLock);
         mapsData[mapId][instanceId];
     }
 }                       
@@ -318,7 +338,7 @@ void PerformanceMonitorOperation::finish()
     std::chrono::milliseconds finished = (std::chrono::time_point_cast<std::chrono::milliseconds>(std::chrono::high_resolution_clock::now())).time_since_epoch();
     uint32 elapsed = (finished - started).count();
 
-   // std::lock_guard<std::mutex> guard(data.lock);
+    std::lock_guard<std::mutex> guard(data.lock);
     if (elapsed > 0)
     {
         if (!data.minTime || data.minTime > elapsed)

@@ -352,6 +352,36 @@ inline void LineToPacket(delayedPackets& delayedPackets, const WorldPacket packe
     delayedPackets.push_back(std::make_pair(packet, MsDelay));
 }
 
+namespace
+{
+    uint32 ComputeTypingDelay(size_t charLen, uint32 MsPerChar, uint32& timeDiff)
+    {
+        uint32 delay = static_cast<uint32>(charLen) * MsPerChar;
+        if (MsPerChar < 200)
+        {
+            if (timeDiff == 0 && delay < 800)
+                delay = 800;
+            if (delay > 6500)
+                delay = 6500;
+        }
+        if (timeDiff)
+        {
+            if (timeDiff >= delay)
+            {
+                delay = 0;
+                sLog.outDebug("delay packet removed: %u", delay);
+            }
+            else
+            {
+                delay -= timeDiff;
+                sLog.outDebug("delay packet reduced to %u", delay);
+            }
+            timeDiff = 0;
+        }
+        return delay;
+    }
+}
+
 delayedPackets ChatReplyAction::LinesToPackets(const std::vector<std::string>& lines, WorldPacket packetTemplate, bool debug, uint32 MsPerChar, WorldPacket emoteTemplate, uint32 timeDiff)
 {
     delayedPackets delayedPackets;
@@ -375,19 +405,7 @@ delayedPackets ChatReplyAction::LinesToPackets(const std::vector<std::string>& l
             if ((!isEmote || !emoteTemplate.empty()) && !sentence.substr(0, splitPos).empty())
             {
                 auto sentenceSplit = sentence.substr(0, splitPos);
-                auto delay = sentenceSplit.size() * MsPerChar;
-                if (timeDiff)
-                {
-                    if (timeDiff >= delay)
-                    {
-                        delay = 0;
-                    }
-                    else
-                    {
-                        delay -= timeDiff;
-                    }
-                    timeDiff = 0;
-                }
+                uint32 delay = ComputeTypingDelay(sentenceSplit.size(), MsPerChar, timeDiff);
 
                 LineToPacket(delayedPackets, isEmote ? emoteTemplate : packetTemplate, sentenceSplit, delay, debug);
             }
@@ -397,21 +415,7 @@ delayedPackets ChatReplyAction::LinesToPackets(const std::vector<std::string>& l
 
         if ((!isEmote || !emoteTemplate.empty()) && !sentence.empty())
         {
-            auto delay = sentence.size() * MsPerChar;
-            if (timeDiff)
-            {
-                if (timeDiff >= delay)
-                {
-                    delay = 0;
-                    sLog.outError("delay packet removed: %lu", delay);
-                }
-                else
-                {
-                    delay -= timeDiff;
-                    sLog.outError("delay packet reduced to %lu", delay);
-                }
-                timeDiff = 0;
-            }
+            uint32 delay = ComputeTypingDelay(sentence.size(), MsPerChar, timeDiff);
             LineToPacket(delayedPackets, isEmote ? emoteTemplate : packetTemplate, sentence, delay, debug);
         }
     }
@@ -437,7 +441,7 @@ delayedPackets ChatReplyAction::GenerateResponsePackets(const std::string json
 
     delayedPackets packets, debugPackets;
 
-    packets = LinesToPackets(lines, chatTemplate, false, 200, emoteTemplate, timeDiff);
+    packets = LinesToPackets(lines, chatTemplate, false, sPlayerbotAIConfig.llmTypingMsPerChar, emoteTemplate, timeDiff);
 
     if (!debugLines.empty())
     {
@@ -530,9 +534,67 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
         if (player)
         {
             std::string playerName = player->GetName();
+            bool shouldGenerateLlm = false;
 
-            if (player != bot && (player->isRealPlayer() || (sPlayerbotAIConfig.llmBotToBotChatChance && urand(0, 99) < sPlayerbotAIConfig.llmBotToBotChatChance)))
+            if (player != bot)
             {
+                bool isDirectMention = (chatChannelSource == ChatChannelSource::SRC_WHISPER) || (msg.find(bot->GetName()) != std::string::npos);
+                if (player->isRealPlayer())
+                {
+                    if (isDirectMention)
+                    {
+                        shouldGenerateLlm = true;
+                    }
+                    else
+                    {
+                        uint32 maxResp = sPlayerbotAIConfig.llmMaxChannelResponders;
+                        switch (chatChannelSource)
+                        {
+                        case ChatChannelSource::SRC_SAY:
+                        case ChatChannelSource::SRC_YELL:
+                        case ChatChannelSource::SRC_EMOTE:
+                        case ChatChannelSource::SRC_TEXT_EMOTE:
+                            maxResp = sPlayerbotAIConfig.llmMaxSayResponders;
+                            break;
+                        case ChatChannelSource::SRC_PARTY:
+                        case ChatChannelSource::SRC_RAID:
+                            maxResp = sPlayerbotAIConfig.llmMaxPartyResponders;
+                            break;
+                        default:
+                            maxResp = sPlayerbotAIConfig.llmMaxChannelResponders;
+                            break;
+                        }
+
+                        if (maxResp == 0)
+                        {
+                            shouldGenerateLlm = true;
+                        }
+                        else
+                        {
+                            uint32 slotIdx = 0;
+                            shouldGenerateLlm = PlayerbotLLMInterface::TryClaimResponderSlot(type, chanName, guid1, msg, false, maxResp, slotIdx);
+                        }
+                    }
+                }
+                else if (sPlayerbotAIConfig.llmBotToBotChatChance && urand(0, 99) < sPlayerbotAIConfig.llmBotToBotChatChance)
+                {
+                    if (sPlayerbotAIConfig.llmMaxBotToBotResponders == 0)
+                    {
+                        shouldGenerateLlm = true;
+                    }
+                    else
+                    {
+                        uint32 slotIdx = 0;
+                        shouldGenerateLlm = PlayerbotLLMInterface::TryClaimResponderSlot(type, chanName, guid1, msg, true, sPlayerbotAIConfig.llmMaxBotToBotResponders, slotIdx);
+                    }
+                }
+            }
+
+            if (shouldGenerateLlm)
+            {
+                if (sPlayerbotAIConfig.llmMaxChannelResponders || sPlayerbotAIConfig.llmMaxSayResponders || sPlayerbotAIConfig.llmMaxPartyResponders)
+                    context->GetValue<time_t>("last said", "chat")->Set(time(0) + urand(5, 25));
+
                 std::map<std::string, std::string> placeholders;
 
                 GetAIChatPlaceholders(placeholders, bot, player);
@@ -562,6 +624,8 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
                 placeholders["<initial message>"] = msg;
 
                 std::string llmPromptCustom = AI_VALUE(std::string, "manual saved string::llmdefaultprompt");
+                if (sPlayerbotAIConfig.llmPersonasEnabled && llmPromptCustom.empty())
+                    llmPromptCustom = PlayerbotLLMInterface::BuildBotPersonaPrompt(bot->GetGUIDLow(), bot->getRace(), bot->getClass(), bot->GetLevel(), false);
 
                 std::map<std::string, std::string> jsonFill;
                 jsonFill["<pre prompt>"] = sPlayerbotAIConfig.llmPrePrompt + " " + llmPromptCustom;
@@ -573,9 +637,10 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
                     prompt.second = BOT_TEXT2(prompt.second, placeholders);
                 }
 
-                uint32 currentLength = jsonFill["<pre prompt>"].size() + jsonFill["<context>"].size() + jsonFill["<prompt>"].size() + llmContext.size();
-                PlayerbotLLMInterface::LimitContext(llmContext, currentLength);
-                jsonFill["<context>"] = llmContext;
+                std::string formattedContext = llmContext.empty() ? "" : ("Recent chat: " + llmContext);
+                uint32 currentLength = jsonFill["<pre prompt>"].size() + formattedContext.size() + jsonFill["<prompt>"].size();
+                PlayerbotLLMInterface::LimitContext(formattedContext, currentLength);
+                jsonFill["<context>"] = formattedContext;
 
                 llmContext += " " + jsonFill["<prompt>"];
 

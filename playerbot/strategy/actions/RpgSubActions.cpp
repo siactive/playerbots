@@ -433,7 +433,7 @@ bool RpgAIChatAction::RequestNewLines()
         return false;
 
     if (chatLine == 0)
-        chatLine = urand(5, 11);
+        chatLine = sPlayerbotAIConfig.llmPersonasEnabled ? urand(2, 4) : urand(5, 11);
 
     bool botIstalking = (chatLine % 2 == 0);
 
@@ -451,40 +451,94 @@ bool RpgAIChatAction::RequestNewLines()
     ChatReplyAction::GetAIChatPlaceholders(placeholders, bot, "bot");
     ChatReplyAction::GetAIChatPlaceholders(placeholders, unit, "unit", bot);
 
-    std::string prePrompt = sPlayerbotAIConfig.llmPreRpgPrompt;
+    std::string prePrompt;
+    std::string userPrompt;
 
-    if (AI_VALUE2(bool, "trigger active", "rpg start quest"))
-        prePrompt += " <unit name> can offer <bot name> a new quest.";
-    else if (AI_VALUE2(bool, "trigger active", "rpg end quest"))
-        prePrompt += " <bot name> has just finished a quest for <unit name>.";
-
-    if (AI_VALUE2(bool, "trigger active", "rpg repair"))
-        prePrompt += " <unit name> can repair <bot name>'s broken equipment.";
-    else if (AI_VALUE2(bool, "trigger active", "rpg sell"))
-        prePrompt += " <bot name> has items <unit name> will buy.";
-    else if (AI_VALUE2(bool, "trigger active", "rpg buy"))
-        prePrompt += " <unit name> has items <bot name> wants to buy.";
-
-    if (!placeholders["<unit gossip>"].empty())
-        prePrompt += " <unit name>: <unit gossip>";
-
-    switch (urand(0, 10))
+    if (sPlayerbotAIConfig.llmPersonasEnabled)
     {
-    case 0:
-        prePrompt += " <bot name> wants to ask <unit name> about the zone.";
-        break;
-    case 1:
-        prePrompt += " <bot name> wants to ask <unit name> about lore they know about.";
-        break;
-    case 2:
-        prePrompt += " <bot name> wants to ask <unit name> about recent events.";
-        break;
-    case 3:
-        prePrompt += " <bot name> wants to ask <unit name> about nearby npcs.";
-        break;
-    default:
-        prePrompt += " <bot name> wants to ask have a chat with <unit name>.";
-        break;
+        if (botIstalking)
+        {
+            prePrompt = sPlayerbotAIConfig.llmPreRpgPrompt + " " + PlayerbotLLMInterface::BuildBotPersonaPrompt(bot->GetGUIDLow(), bot->getRace(), bot->getClass(), bot->GetLevel(), true);
+
+            if (AI_VALUE2(bool, "trigger active", "rpg start quest"))
+                prePrompt += " <unit name> can offer <bot name> a new quest.";
+            else if (AI_VALUE2(bool, "trigger active", "rpg end quest"))
+                prePrompt += " <bot name> has just finished a quest for <unit name>.";
+
+            if (AI_VALUE2(bool, "trigger active", "rpg repair"))
+                prePrompt += " <bot name> needs repairs from <unit name>.";
+            else if (AI_VALUE2(bool, "trigger active", "rpg sell"))
+                prePrompt += " <bot name> is unloading loot to <unit name>.";
+            else if (AI_VALUE2(bool, "trigger active", "rpg buy"))
+                prePrompt += " <bot name> is checking supplies from <unit name>.";
+
+            if (!placeholders["<unit gossip>"].empty())
+                prePrompt += " <unit name>: <unit gossip>";
+
+            switch (urand(0, 11))
+            {
+            case 0:  prePrompt += " Mention needing repairs or how battered your gear got."; break;
+            case 1:  prePrompt += " Mention dumping vendor trash or running out of bag space."; break;
+            case 2:  prePrompt += " Ask about local mobs or good grinding spots nearby."; break;
+            case 3:  prePrompt += " Mention taking a quick breather in town before heading back out."; break;
+            case 4:  prePrompt += " Mention looking for trainers, skills, or upgrades."; break;
+            case 5:  prePrompt += " Comment casually on the zone weather, scenery, or vibe."; break;
+            case 6:  prePrompt += " Mention heading out toward the next quest hub soon."; break;
+            case 7:  prePrompt += " Joke briefly about a sketchy pull or close fight earlier."; break;
+            case 8:  prePrompt += " Grumble lightly about saving silver for skills or a mount."; break;
+            case 9:  prePrompt += " Ask if the area has been quiet or busy lately."; break;
+            case 10: prePrompt += " Make a brief remark about quest drop rates."; break;
+            default: prePrompt += " Greet <unit name> casually in passing."; break;
+            }
+
+            userPrompt = llmContext.empty() ? "Say one brief casual line to <unit name>." : "Reply briefly to <unit name>'s last line.";
+        }
+        else
+        {
+            prePrompt = "You are the Warcraft NPC <unit name> (<unit subname>) in <bot subzone>, <bot zone>. Reply in-character to <bot name> (a level <bot level> <bot race> <bot class>) in 1 short sentence under 120 characters. No quotes, no asterisks, no name prefix.";
+            if (!placeholders["<unit gossip>"].empty())
+                prePrompt += " <unit gossip>";
+
+            userPrompt = llmContext.empty() ? "Greet <bot name> briefly in-character." : "Reply briefly in-character to <bot name>'s last line.";
+        }
+    }
+    else
+    {
+        prePrompt = sPlayerbotAIConfig.llmPreRpgPrompt;
+
+        if (AI_VALUE2(bool, "trigger active", "rpg start quest"))
+            prePrompt += " <unit name> can offer <bot name> a new quest.";
+        else if (AI_VALUE2(bool, "trigger active", "rpg end quest"))
+            prePrompt += " <bot name> has just finished a quest for <unit name>.";
+
+        if (AI_VALUE2(bool, "trigger active", "rpg repair"))
+            prePrompt += " <unit name> can repair <bot name>'s broken equipment.";
+        else if (AI_VALUE2(bool, "trigger active", "rpg sell"))
+            prePrompt += " <bot name> has items <unit name> will buy.";
+        else if (AI_VALUE2(bool, "trigger active", "rpg buy"))
+            prePrompt += " <unit name> has items <bot name> wants to buy.";
+
+        if (!placeholders["<unit gossip>"].empty())
+            prePrompt += " <unit name>: <unit gossip>";
+
+        switch (urand(0, 10))
+        {
+        case 0:
+            prePrompt += " <bot name> wants to ask <unit name> about the zone.";
+            break;
+        case 1:
+            prePrompt += " <bot name> wants to ask <unit name> about lore they know about.";
+            break;
+        case 2:
+            prePrompt += " <bot name> wants to ask <unit name> about recent events.";
+            break;
+        case 3:
+            prePrompt += " <bot name> wants to ask <unit name> about nearby npcs.";
+            break;
+        default:
+            prePrompt += " <bot name> wants to ask have a chat with <unit name>.";
+            break;
+        }
     }
 
     std::string postPompt;
@@ -496,7 +550,7 @@ bool RpgAIChatAction::RequestNewLines()
 
     std::map<std::string, std::string> jsonFill;
     jsonFill["<pre prompt>"] = prePrompt;
-    jsonFill["<prompt>"] = "";
+    jsonFill["<prompt>"] = userPrompt;
     jsonFill["<post prompt>"] = postPompt;
 
     for (auto& prompt : jsonFill)
@@ -504,9 +558,10 @@ bool RpgAIChatAction::RequestNewLines()
         prompt.second = BOT_TEXT2(prompt.second, placeholders);
     }
 
-    uint32 currentLength = jsonFill["<pre prompt>"].size() + jsonFill["<context>"].size() + jsonFill["<prompt>"].size() + llmContext.size();
-    PlayerbotLLMInterface::LimitContext(llmContext, currentLength);
-    jsonFill["<context>"] = llmContext;
+    std::string formattedContext = llmContext.empty() ? "" : (sPlayerbotAIConfig.llmPersonasEnabled ? ("Recent dialogue: " + llmContext) : llmContext);
+    uint32 currentLength = jsonFill["<pre prompt>"].size() + formattedContext.size() + jsonFill["<prompt>"].size();
+    PlayerbotLLMInterface::LimitContext(formattedContext, currentLength);
+    jsonFill["<context>"] = formattedContext;
 
     for (auto& prompt : jsonFill)
     {

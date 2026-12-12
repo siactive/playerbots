@@ -389,6 +389,7 @@ namespace ai
 
         //Find the full path between those locations
         static TravelPath getFullPath(WorldPosition startPos, WorldPosition endPos, Unit* unit = nullptr);
+        static void LogPathDiagSummary(bool force = false);
 
         //Manage/update nodes
         void manageNodes(Unit* bot, bool mapFull = false);

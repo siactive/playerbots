@@ -207,7 +207,8 @@ ItemUsage ItemUsageValue::Calculate()
     if (proto->Class == ITEM_CLASS_KEY)
         return ItemUsage::ITEM_USAGE_USE;
 
-    if (proto->Class == ITEM_CLASS_CONSUMABLE && !ai->HasCheat(BotCheatMask::item))
+    bool const allowPotionUsage = !sPlayerbotAIConfig.cheatFreePotions && (IsHealingPotion(proto) || IsManaPotion(proto));
+    if (proto->Class == ITEM_CLASS_CONSUMABLE && (!ai->HasCheat(BotCheatMask::item) || allowPotionUsage))
     {
         std::string foodType = "";
 

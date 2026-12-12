@@ -3595,13 +3595,19 @@ bool MovementAction::FollowOnTransport(Unit* target)
         {
             sendHeartbeat = true;
             pMyTransport->RemovePassenger(bot);
-            bot->Relocate(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
+            if (bot->IsInWorld() && bot->GetMap() && MaNGOS::IsValidMapCoord(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()))
+                bot->GetMap()->PlayerRelocation(bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), bot->GetOrientation());
+            else
+                bot->Relocate(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
         }
 
         if (GenericTransport* pHisTransport = target->GetTransport())
         {
             sendHeartbeat = true;
-            bot->Relocate(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
+            if (bot->IsInWorld() && bot->GetMap() && MaNGOS::IsValidMapCoord(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()))
+                bot->GetMap()->PlayerRelocation(bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), bot->GetOrientation());
+            else
+                bot->Relocate(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
             pHisTransport->AddPassenger(bot);
         }
 
@@ -5172,7 +5178,10 @@ bool JumpAction::DoJump(const WorldPosition &dest, const WorldPosition& highestP
 
     // change position to highest position
     // todo add in between points to avoid mobs instant aggro before landing
-    bot->Relocate(highestPoint.getX(), highestPoint.getY(), highestPoint.getZ());
+    if (bot->IsInWorld() && bot->GetMap() && MaNGOS::IsValidMapCoord(highestPoint.getX(), highestPoint.getY(), highestPoint.getZ()))
+        bot->GetMap()->PlayerRelocation(bot, highestPoint.getX(), highestPoint.getY(), highestPoint.getZ(), bot->GetOrientation());
+    else
+        bot->Relocate(highestPoint.getX(), highestPoint.getY(), highestPoint.getZ());
 
     if (ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
     {

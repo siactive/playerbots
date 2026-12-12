@@ -1,9 +1,14 @@
 #include "TravelNode.h"
 #include "playerbot/TravelMgr.h"
 
-#include <iomanip>
-#include <regex>
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <ctime>
+#include <iomanip>
+#include <mutex>
+#include <regex>
 
 #include "Globals/ObjectMgr.h"
 #include "PlayerbotAI.h"
@@ -19,6 +24,97 @@
 
 using namespace ai;
 using namespace MaNGOS;
+
+namespace
+{
+    struct TravelPathDiagStats
+    {
+        std::atomic<uint64_t> totalCalls{ 0 };
+        std::atomic<uint64_t> directHit{ 0 };
+        std::atomic<uint64_t> nodeWalk{ 0 };
+        std::atomic<uint64_t> nodeRide{ 0 };
+        std::atomic<uint64_t> crossMap{ 0 };
+        std::atomic<uint64_t> fallbackHit{ 0 };
+        std::atomic<uint64_t> fallbackFail{ 0 };
+        std::atomic<uint64_t> nodeEmpty{ 0 };
+        std::atomic<uint64_t> longDetour{ 0 };
+        std::atomic<uint64_t> totalUs{ 0 };
+        std::atomic<uint64_t> maxUs{ 0 };
+        std::atomic<uint64_t> detailInWindow{ 0 };
+        std::mutex logMutex;
+        time_t lastSummaryTime = 0;
+
+        void RecordDuration(uint64_t us)
+        {
+            totalCalls.fetch_add(1, std::memory_order_relaxed);
+            totalUs.fetch_add(us, std::memory_order_relaxed);
+
+            uint64_t prevMax = maxUs.load(std::memory_order_relaxed);
+            while (us > prevMax && !maxUs.compare_exchange_weak(prevMax, us, std::memory_order_relaxed))
+            {
+            }
+        }
+
+        bool TryClaimDetailSlot()
+        {
+            return detailInWindow.fetch_add(1, std::memory_order_relaxed) < 10;
+        }
+    };
+
+    TravelPathDiagStats g_travelPathDiag;
+}
+
+void TravelNodeMap::LogPathDiagSummary(bool force)
+{
+    if (sPlayerbotAIConfig.travelPathDiagInterval == 0)
+        return;
+
+    std::lock_guard<std::mutex> guard(g_travelPathDiag.logMutex);
+    const time_t now = std::time(nullptr);
+
+    if (g_travelPathDiag.lastSummaryTime == 0)
+    {
+        g_travelPathDiag.lastSummaryTime = now;
+        if (!force)
+            return;
+    }
+    else if (!force && (now - g_travelPathDiag.lastSummaryTime) < static_cast<time_t>(sPlayerbotAIConfig.travelPathDiagInterval))
+    {
+        return;
+    }
+
+    const uint64_t calls = g_travelPathDiag.totalCalls.load(std::memory_order_relaxed);
+    if (calls == 0 && !force)
+    {
+        g_travelPathDiag.lastSummaryTime = now;
+        return;
+    }
+
+    const uint64_t us = g_travelPathDiag.totalUs.load(std::memory_order_relaxed);
+    const uint64_t maxUs = g_travelPathDiag.maxUs.load(std::memory_order_relaxed);
+    const double avgMs = calls ? (static_cast<double>(us) / static_cast<double>(calls) / 1000.0) : 0.0;
+    const double maxMs = static_cast<double>(maxUs) / 1000.0;
+
+    sLog.outString(
+        "[TravelPath] summary: calls=%llu avg=%.2fms max=%.2fms | direct=%llu nodeWalk=%llu nodeRide=%llu crossMap=%llu | fallbackHit=%llu fallbackFail=%llu nodeEmpty=%llu longDetour=%llu",
+        static_cast<unsigned long long>(calls),
+        avgMs,
+        maxMs,
+        static_cast<unsigned long long>(g_travelPathDiag.directHit.load(std::memory_order_relaxed)),
+        static_cast<unsigned long long>(g_travelPathDiag.nodeWalk.load(std::memory_order_relaxed)),
+        static_cast<unsigned long long>(g_travelPathDiag.nodeRide.load(std::memory_order_relaxed)),
+        static_cast<unsigned long long>(g_travelPathDiag.crossMap.load(std::memory_order_relaxed)),
+        static_cast<unsigned long long>(g_travelPathDiag.fallbackHit.load(std::memory_order_relaxed)),
+        static_cast<unsigned long long>(g_travelPathDiag.fallbackFail.load(std::memory_order_relaxed)),
+        static_cast<unsigned long long>(g_travelPathDiag.nodeEmpty.load(std::memory_order_relaxed)),
+        static_cast<unsigned long long>(g_travelPathDiag.longDetour.load(std::memory_order_relaxed)));
+
+    if (!force || (now - g_travelPathDiag.lastSummaryTime) >= static_cast<time_t>(sPlayerbotAIConfig.travelPathDiagInterval))
+    {
+        g_travelPathDiag.lastSummaryTime = now;
+        g_travelPathDiag.detailInWindow.store(0, std::memory_order_relaxed);
+    }
+}
 
 uint32 ai::TransportMode(PlayerbotAI* ai)
 {
@@ -2030,13 +2126,46 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
 
 TravelPath TravelNodeMap::getFullPath(WorldPosition startPos, WorldPosition endPos, Unit* unit)
 {
+    const bool diagEnabled = sPlayerbotAIConfig.travelPathDiagInterval > 0;
+    struct ScopedDiag
+    {
+        bool enabled;
+        std::chrono::steady_clock::time_point startTime;
+        explicit ScopedDiag(bool on)
+            : enabled(on), startTime(on ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{})
+        {
+        }
+        ~ScopedDiag()
+        {
+            if (!enabled)
+                return;
+            const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - startTime).count();
+            g_travelPathDiag.RecordDuration(us > 0 ? static_cast<uint64_t>(us) : 0);
+            TravelNodeMap::LogPathDiagSummary(false);
+        }
+    } scopedDiag(diagEnabled);
+
     TravelPath movePath;
     std::vector<WorldPosition> beginPath, endPath;
 
-    beginPath = endPos.getPathFromPath({ startPos }, unit, 40);
+    const bool sameMap = (startPos.getMapId() == endPos.getMapId());
+    const float straightDist = sameMap ? startPos.distance(endPos) : 0.0f;
+    const uint8 directAttempts = static_cast<uint8>(std::clamp<uint32>(sPlayerbotAIConfig.travelDirectPathMaxAttempts, 1u, 40u));
+    const float directMaxDist = sPlayerbotAIConfig.travelDirectPathMaxDist;
+    const bool skippedDirectByDist = (sameMap && directMaxDist > 0.0f && straightDist > directMaxDist);
+    const bool directWasRestricted = (sameMap && (skippedDirectByDist || directAttempts < 40));
 
-    if (endPos.isPathTo(beginPath,sPlayerbotAIConfig.spellDistance)) //If we can get within spell distance a longer route won't help.
-        return TravelPath(beginPath);
+    if (sameMap && !skippedDirectByDist)
+    {
+        beginPath = endPos.getPathFromPath({ startPos }, unit, directAttempts);
+
+        if (endPos.isPathTo(beginPath, sPlayerbotAIConfig.spellDistance)) //If we can get within spell distance a longer route won't help.
+        {
+            if (diagEnabled)
+                g_travelPathDiag.directHit.fetch_add(1, std::memory_order_relaxed);
+            return TravelPath(beginPath);
+        }
+    }
 
     std::vector<WorldPosition> walkPath = beginPath;
 
@@ -2053,10 +2182,51 @@ TravelPath TravelNodeMap::getFullPath(WorldPosition startPos, WorldPosition endP
     if (route.isEmpty())
     {
         route.cleanTempNodes();
+        if (directWasRestricted)
+        {
+            routeLock.unlock();
+            std::vector<WorldPosition> fallbackStart = beginPath.empty() ? std::vector<WorldPosition>{ startPos } : beginPath;
+            const uint8 remainingAttempts = skippedDirectByDist ? 40 : static_cast<uint8>(40 - directAttempts);
+            std::vector<WorldPosition> fallbackPath = endPos.getPathFromPath(fallbackStart, unit, remainingAttempts);
+
+            if (endPos.isPathTo(fallbackPath, sPlayerbotAIConfig.spellDistance))
+            {
+                if (diagEnabled)
+                {
+                    g_travelPathDiag.fallbackHit.fetch_add(1, std::memory_order_relaxed);
+                    if (g_travelPathDiag.TryClaimDetailSlot())
+                    {
+                        sLog.outString(
+                            "[TravelPath] fallback_hit: map=%u dist=%.0fy pts=%zu from=(%.1f,%.1f,%.1f) to=(%.1f,%.1f,%.1f)",
+                            startPos.getMapId(), straightDist, fallbackPath.size(),
+                            startPos.getX(), startPos.getY(), startPos.getZ(),
+                            endPos.getX(), endPos.getY(), endPos.getZ());
+                    }
+                }
+                return TravelPath(fallbackPath);
+            }
+
+            if (diagEnabled)
+            {
+                g_travelPathDiag.fallbackFail.fetch_add(1, std::memory_order_relaxed);
+                if (g_travelPathDiag.TryClaimDetailSlot())
+                {
+                    sLog.outString(
+                        "[TravelPath] fallback_fail: map=%u dist=%.0fy from=(%.1f,%.1f,%.1f) to=(%.1f,%.1f,%.1f)",
+                        startPos.getMapId(), straightDist,
+                        startPos.getX(), startPos.getY(), startPos.getZ(),
+                        endPos.getX(), endPos.getY(), endPos.getZ());
+                }
+            }
+        }
+        else if (diagEnabled)
+        {
+            g_travelPathDiag.nodeEmpty.fetch_add(1, std::memory_order_relaxed);
+        }
         return movePath;
     }
 
-    if (startPos.getMapId() == endPos.getMapId() && walkPath.size() > 1 && !(unit && unit->GetTransport()) && endPos.isPathTo(walkPath, 40.0f))
+    if (sameMap && walkPath.size() > 1 && !(unit && unit->GetTransport()) && endPos.isPathTo(walkPath, 40.0f))
     {
         std::vector<TravelNode*> routeNodes = route.getNodes();
         bool hasRide = false, dangerousWalk = false;
@@ -2098,6 +2268,8 @@ TravelPath TravelNodeMap::getFullPath(WorldPosition startPos, WorldPosition endP
             if (!swimming && walkCost <= routeCost)
             {
                 route.cleanTempNodes();
+                if (diagEnabled)
+                    g_travelPathDiag.directHit.fetch_add(1, std::memory_order_relaxed);
                 return TravelPath(walkPath);
             }
         }
@@ -2106,6 +2278,51 @@ TravelPath TravelNodeMap::getFullPath(WorldPosition startPos, WorldPosition endP
     movePath = route.buildPath(beginPath, endPath);
 
     route.cleanTempNodes();
+
+    if (diagEnabled)
+    {
+        if (!sameMap)
+        {
+            g_travelPathDiag.crossMap.fetch_add(1, std::memory_order_relaxed);
+        }
+        else
+        {
+            bool walkOnly = true;
+            float pathLen = 0.0f;
+            const auto& pts = movePath.getPath();
+            for (size_t i = 0; i < pts.size(); ++i)
+            {
+                if (!pts[i].isWalkable())
+                {
+                    walkOnly = false;
+                    break;
+                }
+                if (i > 0 && pts[i].point.getMapId() == pts[i - 1].point.getMapId())
+                    pathLen += pts[i - 1].point.distance(pts[i].point);
+            }
+
+            if (!walkOnly)
+            {
+                g_travelPathDiag.nodeRide.fetch_add(1, std::memory_order_relaxed);
+            }
+            else
+            {
+                g_travelPathDiag.nodeWalk.fetch_add(1, std::memory_order_relaxed);
+                if (straightDist >= 100.0f && straightDist <= 1500.0f && pathLen > straightDist * 2.5f)
+                {
+                    g_travelPathDiag.longDetour.fetch_add(1, std::memory_order_relaxed);
+                    if (g_travelPathDiag.TryClaimDetailSlot())
+                    {
+                        sLog.outString(
+                            "[TravelPath] long_detour: map=%u straight=%.0fy path=%.0fy (%.1fx) from=(%.1f,%.1f,%.1f) to=(%.1f,%.1f,%.1f)",
+                            startPos.getMapId(), straightDist, pathLen, pathLen / straightDist,
+                            startPos.getX(), startPos.getY(), startPos.getZ(),
+                            endPos.getX(), endPos.getY(), endPos.getZ());
+                    }
+                }
+            }
+        }
+    }
 
     return movePath;
 }

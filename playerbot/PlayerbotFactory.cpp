@@ -283,8 +283,11 @@ void PlayerbotFactory::Randomize(bool incremental, bool syncWithMaster)
         sLog.outDetail("Initializing food...");
         InitFood();
 
-        sLog.outDetail("Initializing potions...");
-        InitPotions();
+        if (sPlayerbotAIConfig.cheatFreePotions)
+        {
+            sLog.outDetail("Initializing potions...");
+            InitPotions();
+        }
 
         sLog.outDetail("Initializing reagents...");
         InitReagents();
@@ -368,7 +371,8 @@ void PlayerbotFactory::Refresh()
 
     InitAmmo();
     InitFood();
-    InitPotions();
+    if (sPlayerbotAIConfig.cheatFreePotions)
+        InitPotions();
     InitReagents();
     AddConsumables();
     if(sRandomPlayerbotMgr.GetDatabaseDelay("CharacterDatabase") < 10 * IN_MILLISECONDS)

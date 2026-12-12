@@ -5,6 +5,8 @@
 #include "BudgetValues.h"
 #include "GuildValues.h"
 #include "Guilds/GuildMgr.h"
+#include "playerbot/strategy/actions/ChooseTravelTargetAction.h"
+#include "playerbot/RandomPlayerbotMgr.h"
 
 using namespace ai;
 
@@ -348,7 +350,13 @@ bool ShouldTravelNamedValue::Calculate()
     }
     else if (name == "pvp")
     {
-        if (bot->GetLevel() <= 50)
+        if (!sPlayerbotAIConfig.worldPvpEnabled)
+            return false;
+
+        if (bot->GetGroup() || bot->InBattleGround())
+            return false;
+
+        if (bot->GetLevel() < sPlayerbotAIConfig.worldPvpMinLevel)
             return false;
 
         int32 rpgStyle = AI_VALUE2(int32, "manual saved int", "rpg style override");
@@ -356,18 +364,39 @@ bool ShouldTravelNamedValue::Calculate()
         if (rpgStyle < 0)
             rpgStyle = ai->GetFixedBotNumber(BotTypeNumber::RPG_STYLE_NUMBER, 100);
 
-        if (rpgStyle > 10) //Only 10% of the bots like to go to world-pvp.
+        if ((uint32)rpgStyle >= sPlayerbotAIConfig.worldPvpChance) //Only WorldPvp.Chance % of the bots like to go to world-pvp.
             return false;
 
         uint32 rpgPhase = ai->GetFixedBotNumber(BotTypeNumber::RPG_PHASE_NUMBER, 60, 1);
 
-        if (rpgPhase > 15) //Only first 15 minutes of the hour allow world pvp.
+        if (rpgPhase >= sPlayerbotAIConfig.worldPvpWindowMinutes) //Only the first WorldPvp.WindowMinutes of the (per-bot) hour allow world pvp.
             return false;
 
         if (!botPos.isOverworld())
             return false;
 
+        uint32 targetAreaId = 0;
+        std::string targetName;
+        if (!ChooseTravelTargetAction::GetWorldPvpTarget(bot, targetAreaId, targetName))
+            return false;
+
         return true;
+    }
+    else if (name == "pvp defense")
+    {
+        if (!sPlayerbotAIConfig.worldPvpDefenseEnabled)
+            return false;
+
+        // Never pull bots out of groups (incl. dungeon/raid groups) or battlegrounds.
+        if (bot->GetGroup() || bot->InBattleGround())
+            return false;
+
+        if (!botPos.isOverworld())
+            return false;
+
+        uint32 areaId = 0;
+        std::string location;
+        return sRandomPlayerbotMgr.GetWorldPvpDefenseOrder(bot->GetObjectGuid().GetCounter(), areaId, location);
     }
     else if (name == "guild meeting")
     {

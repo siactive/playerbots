@@ -172,6 +172,7 @@ public:
     float randomBotMaxLevelChance;
     float randomBotRpgChance;
     float usePotionChance;
+    bool cheatFreePotions;
     float attackEmoteChance;
     bool randomBotAutoCreate;
     uint32 minRandomBots, maxRandomBots;
@@ -255,8 +256,26 @@ public:
     bool limitCombatActivity;
     bool guildOrderAlwaysActive;
     uint32 botActiveAlone;
+    float activeZonePlayerRange;
+    uint32 travelDirectPathMaxAttempts;
+    float travelDirectPathMaxDist;
+    uint32 travelPathDiagInterval;
     uint32 diffWithPlayer;
     uint32 diffEmpty;
+
+    // World PvP (faction-aware town raids + defense response)
+    bool worldPvpEnabled;
+    uint32 worldPvpMinLevel;
+    uint32 worldPvpChance;
+    uint32 worldPvpWindowMinutes;
+    uint32 worldPvpRollChance;
+    bool worldPvpIgnoreQuestObjectives;
+    bool worldPvpDefenseEnabled;
+    uint32 worldPvpDefenseMaxResponders;
+    uint32 worldPvpDefenseLevelRange;
+    float worldPvpDefenseMaxDistance;
+    uint32 worldPvpDefenseCooldown;
+    uint32 worldPvpDefenseDuration;
     uint32 minEnchantingBotLevel;
     uint32 randombotStartingLevel;
     bool randomBotSayWithoutMaster;
@@ -428,7 +447,8 @@ public:
     //LM BEGIN
     std::string llmApiEndpoint, llmApiKey, llmApiJson, llmPrePrompt, llmPreRpgPrompt, llmPrompt, llmPostPrompt, llmResponseStartPattern, llmResponseEndPattern, llmResponseDeletePattern, llmResponseSplitPattern;
     uint32 llmEnabled, llmContextLength, llmBotToBotChatChance, llmGenerationTimeout, llmMaxSimultaniousGenerations, llmRpgAIChatChance;
-    bool llmGlobalContext;
+    uint32 llmMaxChannelResponders, llmMaxSayResponders, llmMaxPartyResponders, llmMaxBotToBotResponders, llmTypingMsPerChar;
+    bool llmGlobalContext, llmPersonasEnabled;
     ParsedUrl llmEndPointUrl;
     std::set<uint32> llmBlockedReplyChannels;
     //LM END

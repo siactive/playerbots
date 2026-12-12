@@ -82,7 +82,7 @@ class PerformanceMonitor
     private:
         performanceMetricMap data;
         performanceMapMap mapsData;
-        //std::mutex lock;
+        std::mutex mapsLock;
 };
 
 
