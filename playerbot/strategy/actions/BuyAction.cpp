@@ -191,12 +191,12 @@ bool BuyAction::Execute(Event& event)
 
                     uint32 maxStack = reagentProto->GetMaxStackSize();
                     uint32 currentCount = ai->GetInventoryItemsCountWithId(reagentId);
-                    if (currentCount >= maxStack)
+                    if (currentCount >= maxStack || (maxStack == 1 && bot->HasItemCount(reagentId, 1)))
                         continue;
 
                     uint32 reagentPrice = uint32(floor(reagentProto->BuyPrice * bot->GetReputationPriceDiscount(pCreature)));
 
-                    while (currentCount < maxStack)
+                    while (currentCount < maxStack && !(maxStack == 1 && bot->HasItemCount(reagentId, 1)))
                     {
                         RESET_AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::tradeskill);
                         uint32 money = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::tradeskill);
@@ -212,6 +212,7 @@ bool BuyAction::Execute(Event& event)
                             break;
 
                         currentCount = ai->GetInventoryItemsCountWithId(reagentId);
+                        RESET_AI_VALUE2(ItemUsage, "item usage", reagentId);
                         RESET_AI_VALUE2(std::list<Item*>, "inventory items", ChatHelper::formatItem(reagentProto));
                     }
                 }

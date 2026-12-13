@@ -35,6 +35,8 @@ All new `aiplayerbot.conf` settings default to **upstream-compatible behavior** 
 
 - **Real Potion & Crafting Economy:**
   - `AiPlayerbot.CheatFreePotions = 0` and `AiPlayerbot.CheatFreeCrafting = 0` disable free potions and free crafting/enchanting reagents so bots consume real mats/tools and generate real Auction House demand while keeping QoL cheats for Hunter ammo, food/water, soul shards, and class spell reagents.
+  - Enabled `rpg craft` sub-strategy in `RpgStrategy` (`RpgStrategy.cpp`) so bots actively craft during RPG sessions.
+  - Guarded `GatherMining` (`2901` Mining Pick) and `GatherSkinning` (`7005` Skinning Knife) travel in `NeedTravelPurposeValue` (`TravelValues.cpp`) without affecting `GatherFishing`, and extended `NeedsProfessionReagentsValue` (`GuildValues.h`/`GuildValues.cpp`) and `BuyAction` (`BuyAction.cpp`) so bots missing vendor tools (`2901`, `7005`, `5956` Blacksmith Hammer) travel to reagent vendors and buy them when `can buy` and `NeedMoneyFor::tradeskill` budget allow.
   - Respects `AllowTwoSide.Interaction.Auction = 0` to keep bots off Neutral Goblin AHs.
 - **Symmetric World PvP Town Raids & Guard Defense (`AiPlayerbot.WorldPvp.*` & `WorldPvp.Defense.*`):**
   - **Rotating Symmetric Town Raids (`AiPlayerbot.WorldPvp.*`):** Replaces upstream's old hard-coded rotation with 5 balanced, faction-mirrored Vanilla contested hubs synced by the higher `area_level` and rotating evenly every 200 minutes by exact `AreaTable` ID:

@@ -286,6 +286,10 @@ bool NeedTravelPurposeValue::Calculate()
     case TravelDestinationPurpose::GatherSkinning:
     case TravelDestinationPurpose::GatherMining:
     case TravelDestinationPurpose::GatherHerbalism:
+        if (purpose == TravelDestinationPurpose::GatherMining && !bot->HasItemCount(2901, 1))
+            return false;
+        if (purpose == TravelDestinationPurpose::GatherSkinning && !bot->HasItemCount(7005, 1))
+            return false;
         skill = gatheringSkills.at(purpose);
         if (bot->GetSkillValue(skill) < std::min(bot->GetSkillMax(skill), bot->GetSkillMaxForLevel(bot)))
         {

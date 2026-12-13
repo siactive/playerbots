@@ -1130,12 +1130,87 @@ GuildShareTarget GuildShareTargetValue::Calculate()
     return result;
 }
 
+std::vector<uint32> NeedsProfessionReagentsValue::GetMissingProfessionTools(PlayerbotAI* ai)
+{
+    std::vector<uint32> missingTools;
+    if (!ai)
+        return missingTools;
+
+    AiObjectContext* context = ai->GetAiObjectContext();
+    Player* bot = ai->GetBot();
+    if (!context || !bot)
+        return missingTools;
+
+    if (!AI_VALUE(bool, "can buy"))
+        return missingTools;
+
+    uint32 tradeskillMoney = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::tradeskill);
+
+    struct RequiredTool
+    {
+        uint32 itemId;
+        SkillType primarySkill;
+        SkillType secondarySkill;
+    };
+
+    static const RequiredTool requiredTools[] =
+    {
+        { 2901, SKILL_MINING, SKILL_NONE },
+        { 7005, SKILL_SKINNING, SKILL_NONE },
+        { 5956, SKILL_BLACKSMITHING, SKILL_ENGINEERING },
+    };
+
+    for (const auto& tool : requiredTools)
+    {
+        bool needsTool = ai->HasSkill(tool.primarySkill) || (tool.secondarySkill != SKILL_NONE && ai->HasSkill(tool.secondarySkill));
+        if (!needsTool)
+            continue;
+
+        // Check both equipped+bags (HasItemCount) and bag/keyring inventory count to never double-buy equipped tools.
+        if (bot->HasItemCount(tool.itemId, 1) || ai->GetInventoryItemsCountWithId(tool.itemId) > 0)
+            continue;
+
+        ItemPrototype const* toolProto = sObjectMgr.GetItemPrototype(tool.itemId);
+        if (!toolProto)
+            continue;
+
+        if (GAI_VALUE2(std::list<int32>, "item vendor list", tool.itemId).empty())
+            continue;
+
+        if (toolProto->BuyPrice > tradeskillMoney)
+            continue;
+
+        missingTools.push_back(tool.itemId);
+    }
+
+    return missingTools;
+}
+
 std::vector<uint32> NeedsProfessionReagentsValue::GetMissingReagents(PlayerbotAI* ai)
 {
-    std::vector<uint32> missing;
-    Player* bot = ai->GetBot();
+    std::vector<uint32> missing = GetMissingProfessionTools(ai);
+    if (!ai)
+        return missing;
 
-    std::vector<GuildShareItemEntry> shareList = ai->GetAiObjectContext()->GetValue<std::vector<GuildShareItemEntry>>("guild share list")->Get();
+    AiObjectContext* context = ai->GetAiObjectContext();
+    Player* bot = ai->GetBot();
+    if (!context || !bot)
+        return missing;
+
+    bool hasAnyCraftingSkill =
+        ai->HasSkill(SKILL_ALCHEMY) || ai->HasSkill(SKILL_BLACKSMITHING) ||
+        ai->HasSkill(SKILL_ENGINEERING) || ai->HasSkill(SKILL_LEATHERWORKING) ||
+        ai->HasSkill(SKILL_TAILORING) || ai->HasSkill(SKILL_ENCHANTING) ||
+        ai->HasSkill(SKILL_COOKING) || ai->HasSkill(SKILL_FIRST_AID);
+
+    if (!hasAnyCraftingSkill)
+        return missing;
+
+    GuildOrder order = AI_VALUE(GuildOrder, "guild order");
+    if (!order.IsValid())
+        return missing;
+
+    std::vector<GuildShareItemEntry> shareList = AI_VALUE(std::vector<GuildShareItemEntry>, "guild share list");
     if (shareList.empty())
         return missing;
 
@@ -1160,7 +1235,6 @@ std::vector<uint32> NeedsProfessionReagentsValue::GetMissingReagents(PlayerbotAI
     if (remainingMap.empty())
         return missing;
 
-    GuildOrder order = ai->GetAiObjectContext()->GetValue<GuildOrder>("guild order")->Get();
     std::set<uint32> itemsToCheck;
 
     if (order.IsValid())
@@ -1229,7 +1303,7 @@ std::vector<uint32> NeedsProfessionReagentsValue::GetMissingReagents(PlayerbotAI
         }
     }
 
-    std::unordered_set<uint32> seen;
+    std::unordered_set<uint32> seen(missing.begin(), missing.end());
     for (uint32 itemId : itemsToCheck)
     {
         auto craftIt = craftSpells.find(itemId);
@@ -1273,19 +1347,6 @@ std::vector<uint32> NeedsProfessionReagentsValue::GetMissingReagents(PlayerbotAI
 
 bool NeedsProfessionReagentsValue::Calculate()
 {
-    bool hasAnyCraftingSkill =
-        ai->HasSkill(SKILL_ALCHEMY) || ai->HasSkill(SKILL_BLACKSMITHING) ||
-        ai->HasSkill(SKILL_ENGINEERING) || ai->HasSkill(SKILL_LEATHERWORKING) ||
-        ai->HasSkill(SKILL_TAILORING) || ai->HasSkill(SKILL_ENCHANTING) ||
-        ai->HasSkill(SKILL_COOKING) || ai->HasSkill(SKILL_FIRST_AID);
-
-    if (!hasAnyCraftingSkill)
-        return false;
-
-    GuildOrder order = AI_VALUE(GuildOrder, "guild order");
-    if (!order.IsValid())
-        return false;
-
     return !GetMissingReagents(ai).empty();
 }
 

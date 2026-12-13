@@ -161,6 +161,7 @@ namespace ai
         bool Calculate() override;
 
         static std::vector<uint32> GetMissingReagents(PlayerbotAI* ai);
+        static std::vector<uint32> GetMissingProfessionTools(PlayerbotAI* ai);
     };
 
     enum class GuildShareFilter : uint8
