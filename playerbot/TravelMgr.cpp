@@ -742,13 +742,12 @@ bool GatherTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     {
         skillId = SKILL_FISHING;
 
-        int32 reqSkillValue = sObjectMgr.GetFishingBaseSkillLevel(GetEntry());
+        int32 fishBaseSkill = sObjectMgr.GetFishingBaseSkillLevel(GetEntry());
 
-        if (!reqSkillValue) //no fishable zone or area should be 0
+        if (!fishBaseSkill) //no fishable zone or area should be 0
             return false;
 
-        if (reqSkillValue > 5)
-            reqSkillValue -= 5; //Give chance to levelup.
+        reqSkillValue = fishBaseSkill > 5 ? uint32(fishBaseSkill - 5) : 0; //Give chance to levelup.
     }
     else if (GetEntry() > 0)
     {

@@ -286,6 +286,8 @@ bool NeedTravelPurposeValue::Calculate()
     case TravelDestinationPurpose::GatherSkinning:
     case TravelDestinationPurpose::GatherMining:
     case TravelDestinationPurpose::GatherHerbalism:
+        if (purpose == TravelDestinationPurpose::GatherFishing && !bot->HasItemCount(6256, 1))
+            return false;
         if (purpose == TravelDestinationPurpose::GatherMining && !bot->HasItemCount(2901, 1))
             return false;
         if (purpose == TravelDestinationPurpose::GatherSkinning && !bot->HasItemCount(7005, 1))

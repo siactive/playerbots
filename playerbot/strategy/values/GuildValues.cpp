@@ -1158,6 +1158,7 @@ std::vector<uint32> NeedsProfessionReagentsValue::GetMissingProfessionTools(Play
         { 2901, SKILL_MINING, SKILL_NONE },
         { 7005, SKILL_SKINNING, SKILL_NONE },
         { 5956, SKILL_BLACKSMITHING, SKILL_ENGINEERING },
+        { 6256, SKILL_FISHING, SKILL_NONE },
     };
 
     for (const auto& tool : requiredTools)

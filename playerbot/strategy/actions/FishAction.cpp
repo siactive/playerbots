@@ -147,6 +147,9 @@ bool UseFishingBobberAction::Execute(Event& event)
         if (obj->GetOwnerGuid() != bot->GetObjectGuid())
             continue;
 
+        if (obj->GetLootState() == GO_JUST_DEACTIVATED)
+            continue;
+
         if (obj->GetLootState() != GO_READY)
         {
 #ifdef MANGOSBOT_TWO

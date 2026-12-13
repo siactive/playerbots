@@ -4838,6 +4838,11 @@ bool RandomPlayerbotMgr::GetBotStuck(Player* bot)
     if (!context->GetValue<bool>("travel target active")->Get())
         return false;
 
+    if (target->GetStatus() == TravelStatus::TRAVEL_STATUS_WORK &&
+        target->GetDestination() &&
+        target->GetDestination()->GetPurpose() == TravelDestinationPurpose::GatherFishing)
+        return false;
+
     uint32 posLastChange = 0;
     if (MemoryCalculatedValue<WorldPosition>* pos = dynamic_cast<MemoryCalculatedValue<WorldPosition>*>(context->GetUntypedValue("current position")))
         posLastChange = pos->LastChangeDelay();
