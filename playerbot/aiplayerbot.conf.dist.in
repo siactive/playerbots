@@ -100,6 +100,67 @@ AiPlayerbot.RandomBotAccountCount = 200
 # Percentage of fully active bots. Default is 10, higher numbers may affect performance
 # AiPlayerbot.botActiveAlone = 10
 
+###################################################################################################################
+# LOCAL CUSTOMIZATIONS (siactive/playerbots)
+# All defaults below match upstream-compatible behavior unless overridden in your active aiplayerbot.conf.
+###################################################################################################################
+
+# --- Performance & Multithreading ---
+# Force 10 Hz active-zone AI updates on continents only for bots within range (yd) of a real player (0 = off).
+# Grouped, raid, BG, and combat bots still update at full rate. (Recommended for high bot counts: 220)
+# AiPlayerbot.ActiveZonePlayerRange = 0
+
+# Cap upfront direct Detour walk probes in TravelNodeMap::getFullPath before using TravelNodes (with 40-step fallback).
+# Upstream C++ defaults: MaxAttempts = 40, MaxDist = 0 (unlimited). Recommended: 5 and 1000.
+# AiPlayerbot.TravelDirectPathMaxAttempts = 40
+# AiPlayerbot.TravelDirectPathMaxDist = 0
+
+# Periodic [TravelPath] pathfinding diagnostic summary interval in seconds (0 = disabled, Recommended: 60-300).
+# AiPlayerbot.TravelPathDiagInterval = 0
+
+# Bounded async worker threads for TravelNodeMap::getFullPath & FleeManager Detour queries (0 = sync upstream, Recommended: 6).
+# AiPlayerbot.AsyncPathThreads = 0
+
+# Parallel read-only bot sense/think worker threads on continents (0 = disabled, Recommended: 8).
+# Requires mmap.preload = 1 in mangosd.conf and paired siactive/mangos-classic core.
+# AiPlayerbot.SenseThreads = 0
+
+# Throttle 1 Hz ProcessBot scans in RandomPlayerbotMgr (0 = unthrottled, Recommended: 100).
+# AiPlayerbot.RandomBotsPerInterval = 0
+
+# --- Economy & Potions ---
+# Set to 0 so bots only drink potions or craft/enchant using real reagents/tools they loot, craft, or buy on AH
+# (while preserving item cheats for arrows, food/water, soul shards, and class spell reagents). C++ defaults: 1.
+# AiPlayerbot.CheatFreePotions = 1
+# AiPlayerbot.CheatFreeCrafting = 1
+
+# --- Symmetric World PvP Raids & Town Guard Defense ---
+# AiPlayerbot.WorldPvp.Enabled = 1
+# AiPlayerbot.WorldPvp.MinLevel = 51
+# AiPlayerbot.WorldPvp.Chance = 11
+# AiPlayerbot.WorldPvp.WindowMinutes = 16
+# AiPlayerbot.WorldPvp.RollChance = 20
+# AiPlayerbot.WorldPvp.IgnoreQuestObjectives = 0
+# AiPlayerbot.WorldPvp.Defense.Enabled = 0
+# AiPlayerbot.WorldPvp.Defense.MaxResponders = 10
+# AiPlayerbot.WorldPvp.Defense.LevelRange = 10
+# AiPlayerbot.WorldPvp.Defense.MaxDistance = 2000
+# AiPlayerbot.WorldPvp.Defense.Cooldown = 300
+# AiPlayerbot.WorldPvp.Defense.Duration = 900
+
+# --- Local LLM Personas, Anti-Spam Responder Caps & Ambient /1 General Chat ---
+# AiPlayerbot.LLMPersonasEnabled = 0
+# AiPlayerbot.LLMMaxChannelResponders = 0
+# AiPlayerbot.LLMMaxSayResponders = 0
+# AiPlayerbot.LLMMaxPartyResponders = 0
+# AiPlayerbot.LLMMinBotToBotResponders = 1
+# AiPlayerbot.LLMMaxBotToBotResponders = 0
+# AiPlayerbot.LLMBotToBotCooldownSec = 20
+# AiPlayerbot.LLMTypingMsPerChar = 200
+# AiPlayerbot.LLMAmbientGeneralMinSec = 0
+# AiPlayerbot.LLMAmbientGeneralMaxSec = 0
+# AiPlayerbot.LLMAmbientGeneralPrompt = "You are a real person playing World of Warcraft: <expansion name> in 2005. Your character is <bot name>, a level <bot level> <bot gender> <bot race> <bot class> in <bot subzone>, <bot zone>. Post one brief, natural, unprompted remark or question in zone General chat (/1) based on the topic prompt. Sound like an actual player in 2005 WoW—never like an AI assistant, never overly theatrical, never invent fake item or quest names, no hashtags, no roleplay asterisks, no wrapping quotes, and no name prefix. Follow your assigned personality, typing style, and reply length strictly."
+
 # Limit random bot max level to online players max level + SyncLevelMaxAbove.
 # SyncLevelNoPlayer is the reference level used while no player is online.
 # It defaults to AiPlayerbot.randombotStartingLevel.

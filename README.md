@@ -1,6 +1,8 @@
 # Playerbots
 Bot AI Core from ike3 for cmangos classic, tbc and wotlk
 
+> **Custom Fork (`siactive/playerbots`):** Adds async Detour travel/flee pathfinding (`BotAsyncTaskPool`), parallel read-only bot sense/think (`BotSenseTaskPool`), `[MapProf]`/`[AIProf]` continent profiling, real crafting mat/potion economy, symmetric World PvP raids/defense, and an LLM persona/ambient chat overhaul. Paired with [siactive/mangos-classic](https://github.com/siactive/mangos-classic) (`local-custom`). See **[CUSTOM_CHANGES.md](CUSTOM_CHANGES.md)** for full details and `aiplayerbot.conf` options.
+
 This system brings the following features:
 - Populate the open world with playerbots
 - Populate BGs and Arenas with playerbots
