@@ -1,6 +1,7 @@
 #include "playerbot.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "PerformanceMonitor.h"
+#include "Maps/BotSenseState.h"
 
 #include "Database/DatabaseEnv.h"
 #include "PlayerbotAI.h"
@@ -17,7 +18,7 @@ PerformanceMonitor::~PerformanceMonitor()
 
 std::unique_ptr<PerformanceMonitorOperation> PerformanceMonitor::start(PerformanceMetric metric, std::string name, PerformanceStack* stack, uint32 mapId, uint32 instanceId)
 {
-    if (!sPlayerbotAIConfig.perfMonEnabled)
+    if (ai::IsInParallelBotSense() || !sPlayerbotAIConfig.perfMonEnabled)
     {
         return {};
     }
@@ -54,7 +55,7 @@ std::unique_ptr<PerformanceMonitorOperation> PerformanceMonitor::start(Performan
 
 std::unique_ptr<PerformanceMonitorOperation> PerformanceMonitor::start(PerformanceMetric metric, std::string name, PlayerbotAI * ai)
 {
-    if (!sPlayerbotAIConfig.perfMonEnabled) return NULL;
+    if (ai::IsInParallelBotSense() || !sPlayerbotAIConfig.perfMonEnabled) return nullptr;
 
     if (ai->GetAiObjectContext())
         return start(metric, name, &ai->GetAiObjectContext()->performanceStack, ai->GetBot()->GetMapId(), ai->GetBot()->GetInstanceId());
@@ -364,8 +365,9 @@ bool ChatHandler::HandlePerfMonCommand(char* args)
 
     if (!strcmp(args, "toggle"))
     {
-        sPlayerbotAIConfig.perfMonEnabled = !sPlayerbotAIConfig.perfMonEnabled;
-        if (sPlayerbotAIConfig.perfMonEnabled)
+        bool newState = !sPlayerbotAIConfig.perfMonEnabled;
+        sPlayerbotAIConfig.perfMonEnabled = newState;
+        if (newState)
             sLog.outString("Performance monitor enabled");
         else
             sLog.outString("Performance monitor disabled");

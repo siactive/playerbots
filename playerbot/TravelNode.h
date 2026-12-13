@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+#include <queue>
 #include <shared_mutex>
 #include "WorldPosition.h"
 #include "MotionGenerators/PathFinder.h"
@@ -50,6 +52,31 @@ namespace ai
     // 0 still means "no override".
     uint32 TransportMode(PlayerbotAI* ai);
 
+    // Pure value snapshot for lock-free off-thread TravelNodeMap::getFullPathSnapshot.
+    struct TravelPathRequest
+    {
+        WorldPosition startPos;
+        WorldPosition endPos;
+        uint32 botGuidLow = 0;
+        uint32 botLevel = 1;
+        uint32 currentGold = 0;
+        uint32 deathCount = 0;
+        FactionTemplateEntry const* factionTemplate = nullptr;
+        Team team = ALLIANCE;
+        bool isTaxiCheater = false;
+        bool isAlive = true;
+        bool isInCombat = false;
+        bool isAlliance = true;
+        bool canHearthstone = false;
+        float runSpeed = 8.0f;
+        float swimSpeed = 4.0f;
+        WorldPosition homeBind;
+        std::vector<uint32> readyTeleSpells;
+        PlayerTaxi taxi;
+
+        static TravelPathRequest FromPlayer(Player* bot, const WorldPosition& start, const WorldPosition& end);
+    };
+
     //A connection between two nodes. 
     class TravelNodePath
     {
@@ -98,6 +125,7 @@ namespace ai
         void calculateCost(bool distanceOnly = false);
 
         float getCost(Unit* unit = nullptr, uint32 cGold = 0);
+        float getCostSnapshot(const TravelPathRequest& req, uint32 cGold) const;
         uint32 getPrice();
     private:
         //Does the path have all the points to get to the destination?
@@ -206,9 +234,37 @@ namespace ai
         std::vector<TravelNode*> getNodeMap(bool importantOnly = false, std::vector<TravelNode*> ignoreNodes = {}, bool mapOnly = false);
 
         //Checks if it is even possible to route to this node.
-        bool hasRouteTo(TravelNode* node, bool mapOnly = false) { if (routes.empty()) for (auto mNode : getNodeMap(false, {}, mapOnly)) routes[mNode] = true; return routes.find(node) != routes.end(); };
-        uint32 getRouteSize(bool mapOnly = false) { if (routes.empty()) for (auto mNode : getNodeMap(false, {}, mapOnly)) routes[mNode] = true; return routes.size(); }
-        void clearRoutes() { routes.clear(); }
+        bool hasRouteTo(TravelNode* node, bool mapOnly = false)
+        {
+            {
+                std::shared_lock<std::shared_mutex> readLock(m_routesMutex);
+                if (!routes.empty())
+                    return routes.find(node) != routes.end();
+            }
+            std::unique_lock<std::shared_mutex> writeLock(m_routesMutex);
+            if (routes.empty())
+                for (auto mNode : getNodeMap(false, {}, mapOnly))
+                    routes[mNode] = true;
+            return routes.find(node) != routes.end();
+        }
+        uint32 getRouteSize(bool mapOnly = false)
+        {
+            {
+                std::shared_lock<std::shared_mutex> readLock(m_routesMutex);
+                if (!routes.empty())
+                    return routes.size();
+            }
+            std::unique_lock<std::shared_mutex> writeLock(m_routesMutex);
+            if (routes.empty())
+                for (auto mNode : getNodeMap(false, {}, mapOnly))
+                    routes[mNode] = true;
+            return routes.size();
+        }
+        void clearRoutes()
+        {
+            std::unique_lock<std::shared_mutex> writeLock(m_routesMutex);
+            routes.clear();
+        }
 
         void print(bool printFailed = true);
     protected:
@@ -224,6 +280,7 @@ namespace ai
 
         //List of nodes and if there is 'any' route possible
         std::unordered_map<TravelNode*, bool> routes;
+        mutable std::shared_mutex m_routesMutex;
 
         //This node should not be removed
         bool important = false;
@@ -327,6 +384,7 @@ namespace ai
         bool hasNode(TravelNode* node) { return findNode(node) != nodes.end(); }
         float getTotalDistance();
         float getTotalCost(Unit* unit = nullptr, uint32 cGold = 0);
+        float getTotalCostSnapshot(const TravelPathRequest& req, uint32 cGold) const;
 
         void setNodes(std::vector<TravelNode*> nodes1) { nodes = nodes1; }
         std::vector<TravelNode*>& getNodes() { return nodes; }
@@ -335,6 +393,7 @@ namespace ai
         void cleanTempNodes() { for (auto node : tempNodes) delete node; }
 
         TravelPath buildPath(std::vector<WorldPosition> pathToStart = {}, std::vector<WorldPosition> pathToEnd = {}, Unit* bot = nullptr);
+        TravelPath buildPathSnapshot(std::vector<WorldPosition> pathToStart = {}, std::vector<WorldPosition> pathToEnd = {}) const;
 
         std::ostringstream print();
     private:
@@ -383,12 +442,16 @@ namespace ai
 
         //Finds the best nodePath between two nodes
         TravelNodeRoute getRoute(TravelNode* start, TravelNode* goal, Unit* unit = nullptr);
+        TravelNodeRoute getRouteSnapshot(TravelNode* start, TravelNode* goal, const TravelPathRequest& req);
 
         //Find the best node between two positions
         TravelNodeRoute getRoute(WorldPosition startPos, WorldPosition endPos, std::vector<WorldPosition>& startPath, std::vector<WorldPosition>& endPath, Unit* unit = nullptr);
+        TravelNodeRoute getRouteSnapshot(const TravelPathRequest& req, std::vector<WorldPosition>& startPath, std::vector<WorldPosition>& endPath);
 
         //Find the full path between those locations
         static TravelPath getFullPath(WorldPosition startPos, WorldPosition endPos, Unit* unit = nullptr);
+        static TravelPath getFullPathSnapshot(const TravelPathRequest& req);
+        static bool IsCachedFailure(const WorldPosition& startPos, const WorldPosition& endPos, const Unit* unit);
         static void LogPathDiagSummary(bool force = false);
 
         //Manage/update nodes

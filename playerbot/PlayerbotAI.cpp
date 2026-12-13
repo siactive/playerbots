@@ -30,6 +30,7 @@
 #include "playerbot/TravelMgr.h"
 #include "Movement/MoveSplineInitArgs.h"
 #include "Maps/InstanceData.h"
+#include "Maps/BotSenseState.h"
 #include "ChatHelper.h"
 #include "strategy/values/BudgetValues.h"
 #include "strategy/values/MountValues.h"
@@ -42,6 +43,7 @@
 #include "Entities/Transports.h"
 #include "playerbot/TransportTrace.h"
 #include "strategy/actions/MovementActions.h"
+#include "playerbot/MapTickProfiler.h"
 #include "Guilds/GuildMgr.h"
 #include "Chat/ChannelMgr.h"
 #include "PlayerbotLLMInterface.h"
@@ -278,6 +280,9 @@ PlayerbotAI::PlayerbotAI(Player* bot) :
 
 PlayerbotAI::~PlayerbotAI()
 {
+    if (indexedMasterGuid && bot)
+        sRandomPlayerbotMgr.UpdateBotMasterIndex(bot->GetGUIDLow(), indexedMasterGuid, 0);
+
     for (uint8 i = 0 ; i < (uint8)BotState::BOT_STATE_ALL; i++)
     {
         if (engines[i])
@@ -288,8 +293,69 @@ PlayerbotAI::~PlayerbotAI()
         delete aiObjectContext;
 }
 
+void PlayerbotAI::SetMaster(Player* master)
+{
+    this->master = master;
+    uint32 newGuid = master ? master->GetGUIDLow() : 0;
+    if (indexedMasterGuid != newGuid && bot)
+    {
+        sRandomPlayerbotMgr.UpdateBotMasterIndex(bot->GetGUIDLow(), indexedMasterGuid, newGuid);
+        indexedMasterGuid = newGuid;
+    }
+}
+
+namespace MapProf
+{
+    static alignas(64) ContinentStats s_continentStats[2];
+    static thread_local ContinentStats* t_activeProfiler = nullptr;
+
+    ContinentStats* GetContinentStats(uint32_t mapId)
+    {
+        return (mapId < 2U) ? &s_continentStats[mapId] : nullptr;
+    }
+
+    ContinentStats* GetActiveProfiler()
+    {
+        if (ai::IsInParallelBotSense())
+            return nullptr;
+        return t_activeProfiler;
+    }
+
+    void SetActiveProfiler(ContinentStats* prof)
+    {
+        t_activeProfiler = prof;
+    }
+}
+
 void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 {
+    MapProf::ContinentStats* const mapProf = MapProf::GetActiveProfiler();
+    const bool profTopLevel = (mapProf && mapProf->aiDepth == 0);
+    struct AiDepthGuard
+    {
+        MapProf::ContinentStats* prof;
+        bool top;
+        MapProf::TimePoint t0;
+        AiDepthGuard(MapProf::ContinentStats* p, bool isTop)
+            : prof(p), top(isTop), t0(isTop ? MapProf::Clock::now() : MapProf::TimePoint{})
+        {
+            if (prof)
+                ++prof->aiDepth;
+        }
+        ~AiDepthGuard()
+        {
+            if (prof)
+            {
+                --prof->aiDepth;
+                if (top)
+                {
+                    ++prof->aiCalls;
+                    prof->aiTotalUs += MapProf::ElapsedUs(t0, MapProf::Clock::now());
+                }
+            }
+        }
+    } aiProfGuard(mapProf, profTopLevel);
+
     AiObjectContext* context = aiObjectContext;
     std::unique_ptr<PerformanceMonitorOperation> pmo;
     if (sPlayerbotAIConfig.perfMonEnabled)
@@ -298,10 +364,109 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         pmo = sPerformanceMonitor.start(PERF_MON_TOTAL, "PlayerbotAI::UpdateAI " + mapString, nullptr, bot->GetMapId(), bot->GetInstanceId());
     }
 
+    (void)context;
+    RunPreEngineMaintenance(elapsed, minimal);
+
+    if (profTopLevel)
+        mapProf->aiPreEngineUs += MapProf::ElapsedUs(aiProfGuard.t0, MapProf::Clock::now());
+
+    if (!bot->IsInWorld())
+        return;
+
+    bool idleOverworldBot = !inCombat && !HasRealPlayerMaster() && !bot->InBattleGround() &&
+        !bot->IsBeingTeleported() && !bot->GetMap()->Instanceable() && bot->GetHealth() >= bot->GetMaxHealth() && chatCommands.empty();
+    bool doMinimalReaction = minimal || !AllowActivity(REACT_ACTIVITY) || idleOverworldBot;
+
+#ifdef PLAYERBOT_ELUNA
+    // used by eluna
+    if (Eluna* e = bot->GetEluna())
+        e->OnUpdateAI(this, bot->GetName());
+#endif
+
+    // Only update the internal ai when no reaction is running and the internal ai can be updated
+    const MapProf::TimePoint reactT0 = profTopLevel ? MapProf::Clock::now() : MapProf::TimePoint{};
+    bool reactionRunning = UpdateAIReaction(elapsed, doMinimalReaction, bot->IsTaxiFlying());
+    if (profTopLevel)
+        mapProf->aiReactionWallUs += MapProf::ElapsedUs(reactT0, MapProf::Clock::now());
+
+    if (Group const* group = bot->GetGroup();
+        group && !reactionRunning && !inCombat && !isWaiting)
+    {
+        const MapProf::TimePoint mgT0 = profTopLevel ? MapProf::Clock::now() : MapProf::TimePoint{};
+        const bool mounted = TryMountWithGroupMaster(*group);
+        if (profTopLevel)
+            mapProf->aiMountGroupUs += MapProf::ElapsedUs(mgT0, MapProf::Clock::now());
+        if (mounted)
+            return;
+    }
+
+    if (!reactionRunning && CanUpdateAIInternal())
+    {
+        struct AiInternalWallGuard
+        {
+            MapProf::ContinentStats* prof;
+            bool active;
+            MapProf::TimePoint t0;
+            AiInternalWallGuard(MapProf::ContinentStats* p, bool a)
+                : prof(p), active(a), t0(a ? MapProf::Clock::now() : MapProf::TimePoint{})
+            {
+            }
+            ~AiInternalWallGuard()
+            {
+                if (active)
+                    prof->aiInternalWallUs += MapProf::ElapsedUs(t0, MapProf::Clock::now());
+            }
+        } aiIntWallGuard(mapProf, profTopLevel);
+
+        // Update the delay with the spell cast time
+        Spell* currentSpell = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+        if (currentSpell && (currentSpell->getState() == SPELL_STATE_CASTING) && (currentSpell->GetCastedTime() > 0U))
+        {
+            SetAIInternalUpdateDelay(currentSpell->GetCastedTime() + sPlayerbotAIConfig.reactDelay + sWorld.GetAverageDiff());
+
+            // Cancel the update if the new delay increased
+            if (!CanUpdateAIInternal())
+            {
+                return;
+            }
+        }
+
+        if (profTopLevel)
+            ++mapProf->aiInternalCalls;
+
+        UpdateAIInternal(elapsed, minimal);
+
+        bool min = minimal;
+        // test fix lags because of BG
+        if (!inCombat)
+            min = true;
+
+        if (bot && HasRealPlayerMaster())
+            min = false;
+
+        YieldAIInternalThread(min);
+    }
+}
+
+void PlayerbotAI::RunPreEngineMaintenance(uint32 elapsed, bool minimal)
+{
+    AiObjectContext* context = aiObjectContext;
+
     if (NeedsVehicleDetach(bot))
         DetachFromVehicle(bot);
 
-    if(aiInternalUpdateDelay > elapsed)
+    {
+        std::deque<WorldPacket> deferredPackets;
+        {
+            std::lock_guard<std::mutex> guard(m_deferredOutgoingMutex);
+            if (!m_deferredOutgoingPackets.empty())
+                deferredPackets.swap(m_deferredOutgoingPackets);
+        }
+        for (const WorldPacket& pkt : deferredPackets)
+            ProcessDeferredOutgoingPacket(pkt);
+    }
+
+    if (aiInternalUpdateDelay > elapsed)
     {
         aiInternalUpdateDelay -= elapsed;
     }
@@ -324,12 +489,11 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 
     // Leontiesh - fix movement desync
     bool botMoving = false;
-    if (!bot->IsStopped() || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE) 
+    if (!bot->IsStopped() || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
         botMoving = true;
     if (!bot->GetMotionMaster()->empty())
         if (MovementGenerator* movgen = bot->GetMotionMaster()->top())
             botMoving = true;
-
 
     if (botMoving && !bot->IsBeingTeleported() && bot->IsInWorld())
     {
@@ -346,35 +510,28 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
             else if (lootObject.GetWorldObject(bot->GetInstanceId()) && bot->GetDistance(lootObject.GetWorldObject(bot->GetInstanceId())) < INTERACTION_DISTANCE)
                 shouldRelease = false;
 
-            
             if (Loot* loot = sLootMgr.GetLoot(bot, bot->GetLootGuid()))
             {
                 if (lootObject.IsUnit())
                 {
                     Unit* unitTarget = (Unit*)loot->GetLootTarget();
                     LootAccess const* lootAccess = reinterpret_cast<LootAccess const*>(unitTarget->m_loot);
-                    // If the bot is actually one of the players looting
                     if (!lootAccess->m_playersLooting.contains(bot->GetObjectGuid()))
                     {
-                        // You shouldn't release if you aren't looting already
                         shouldRelease = false;
-                    }    
+                    }
                 }
                 else if (lootObject.IsGameObject())
                 {
                     GameObject* gameobjectTarget = (GameObject*)loot->GetLootTarget();
                     LootAccess const* lootAccess = reinterpret_cast<LootAccess const*>(gameobjectTarget->m_loot);
-                    // If the bot is actually one of the players looting
                     if (!lootAccess->m_playersLooting.contains(bot->GetObjectGuid()))
                     {
-                        // You shouldn't release if you aren't looting already
                         shouldRelease = false;
                     }
                 }
                 else
                 {
-                    // If it's not a unit or GO, what looting would this be?
-                    // safe to assume you probably shouldn't release
                     shouldRelease = false;
                 }
                 // release loot if moving and far from object.
@@ -438,7 +595,6 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     uint32 curTime = sWorld.GetCurrentMSTime();
     if (jumpTime && (jumpTime < curTime || (jumpTime + 10000 < curTime)))
     {
-        // might be not needed
         if (GetJumpDestination())
         {
             if (bot->IsInWorld() && bot->GetMap() && MaNGOS::IsValidMapCoord(jumpDestination.getX(), jumpDestination.getY(), jumpDestination.getZ()))
@@ -447,7 +603,6 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                 bot->Relocate(jumpDestination.getX(), jumpDestination.getY(), jumpDestination.getZ());
         }
 
-        // normal landing
         if (!fallAfterJump)
         {
 #ifdef MANGOSBOT_ZERO
@@ -480,16 +635,13 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 
             bot->InterruptMoving();
         }
-        // falling after hitting something
         else
         {
-            //bot->SetFallInformation(0, bot->m_movementInfo.pos.z);
 #ifdef MANGOSBOT_ZERO
             bot->m_movementInfo.AddMovementFlag(MOVEFLAG_JUMPING);
 #else
             bot->m_movementInfo.AddMovementFlag(MOVEFLAG_FALLING);
 #endif
-            // use motion master (disabled for now, makes bot move to ceiling it just hit)
             static bool useMoveFall = false;
             if (useMoveFall && bot->GetMotionMaster()->MoveFall())
             {
@@ -498,18 +650,16 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                 ResetJumpDestination();
                 sLog.outDetail("%s: Jump: MoveFall activated", bot->GetName());
             }
-            // simulate falling
             else
             {
                 float landingHeight = bot->m_movementInfo.pos.z;
                 bot->UpdateAllowedPositionZ(bot->m_movementInfo.pos.x, bot->m_movementInfo.pos.y, landingHeight);
 
-                // calculate fall time
                 float gravity = 19.2911f;
                 float terminalVelocity = 60.148f;
                 float time;
 
-                const float terminal_length = float(terminalVelocity* terminalVelocity) / (2.f* gravity);
+                const float terminal_length = float(terminalVelocity * terminalVelocity) / (2.f * gravity);
                 const float terminalFallTime = float(terminalVelocity / gravity);
 
                 float path_length = fabs(bot->m_movementInfo.pos.z - landingHeight);
@@ -549,30 +699,57 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         }
         if (HasCheat(BotCheatMask::item) && (bot->getClass() == CLASS_HUNTER || bot->getClass() == CLASS_ROGUE || bot->getClass() == CLASS_WARRIOR))
         {
-            uint32 itemId = bot->GetUInt32Value(PLAYER_AMMO_ID);
-            if (itemId && bot->GetItemCount(itemId))
-            {                
-                std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", this->chatHelper.formatQItem(itemId));
-
-                for (auto item : items)
-                {
-                    if (bot->getClass() == CLASS_HUNTER && item->GetProto()->SubClass == ITEM_SUBCLASS_WEAPON_THROWN) //Do not replenish thrown weapons for hunters.
-                        break;
-
-                    item->SetCount(item->GetProto()->GetMaxStackSize());
-                    break;
-                }
-            }
+            if (m_ammoCheckTimer > elapsed)
+                m_ammoCheckTimer -= elapsed;
             else
             {
-#ifndef MANGOSBOT_ZERO
-                if (!bot->HasAura(46699)) // Thori'dal
+                m_ammoCheckTimer = 5000;
+                if (Item* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
                 {
-                    PlayerbotFactory(bot, bot->GetLevel(), 0).InitAmmo();
-                }
+                    if (ranged->GetProto()->SubClass == ITEM_SUBCLASS_WEAPON_THROWN && bot->getClass() != CLASS_HUNTER)
+                    {
+                        uint32 maxStack = ranged->GetProto()->GetMaxStackSize();
+                        if (ranged->GetCount() < maxStack)
+                            ranged->SetCount(maxStack);
+                    }
+                    else
+                    {
+                        uint32 itemId = bot->GetUInt32Value(PLAYER_AMMO_ID);
+                        if (itemId)
+                        {
+                            uint32 ammoCount = bot->GetItemCount(itemId);
+                            if (ammoCount > 0 && ammoCount < 100)
+                            {
+                                std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", this->chatHelper.formatQItem(itemId));
+                                for (auto item : items)
+                                {
+                                    if (bot->getClass() == CLASS_HUNTER && item->GetProto()->SubClass == ITEM_SUBCLASS_WEAPON_THROWN)
+                                        break;
+                                    item->SetCount(item->GetProto()->GetMaxStackSize());
+                                    break;
+                                }
+                            }
+                            else if (ammoCount == 0)
+                            {
+#ifndef MANGOSBOT_ZERO
+                                if (!bot->HasAura(46699)) // Thori'dal
+                                    PlayerbotFactory(bot, bot->GetLevel(), 0).InitAmmo();
 #else
-                PlayerbotFactory(bot, bot->GetLevel(), 0).InitAmmo();
+                                PlayerbotFactory(bot, bot->GetLevel(), 0).InitAmmo();
 #endif
+                            }
+                        }
+                        else
+                        {
+#ifndef MANGOSBOT_ZERO
+                            if (!bot->HasAura(46699)) // Thori'dal
+                                PlayerbotFactory(bot, bot->GetLevel(), 0).InitAmmo();
+#else
+                            PlayerbotFactory(bot, bot->GetLevel(), 0).InitAmmo();
+#endif
+                        }
+                    }
+                }
             }
         }
     }
@@ -588,7 +765,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         if (botLevel < masterLevel && botLevel < maxLevel)
         {
             bot->GiveLevel(botLevel + 1);
-         
+
             if (sPlayerbotAIConfig.hasLog("bot_events.csv"))
             {
                 sPlayerbotAIConfig.logEvent(this, "AltLevelSync", ObjectGuid(),
@@ -651,53 +828,393 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 
     // Update facing
     UpdateFaceTarget(elapsed, minimal);
+}
+
+bool PlayerbotAI::PrepareInternalAIUpdate(bool& outMainMinimal)
+{
+    if (bot->IsBeingTeleported() || !bot->IsInWorld())
+        return false;
+
+    ExternalEventHelper helper(aiObjectContext);
+
+    // Drain chat replies serially
+    std::queue<ChatQueuedReply> pendingReplies;
+    {
+        std::scoped_lock lock(chatRepliesMutex);
+        if (!chatReplies.empty())
+            pendingReplies.swap(chatReplies);
+    }
+
+    std::list<ChatQueuedReply> delayedResponses;
+    while (!pendingReplies.empty())
+    {
+        ChatQueuedReply holder = pendingReplies.front();
+        time_t checkTime = holder.m_time;
+        if (checkTime && time(0) < checkTime)
+        {
+            delayedResponses.push_back(holder);
+            pendingReplies.pop();
+            continue;
+        }
+        ChatReplyAction::ChatReplyDo(bot, holder.m_type, holder.m_guid1, holder.m_guid2, holder.m_msg, holder.m_chanName, holder.m_name);
+        pendingReplies.pop();
+    }
+
+    if (!delayedResponses.empty())
+    {
+        std::scoped_lock lock(chatRepliesMutex);
+        for (std::list<ChatQueuedReply>::iterator i = delayedResponses.begin(); i != delayedResponses.end(); ++i)
+        {
+            chatReplies.push(*i);
+        }
+    }
+
+    // Logout if logout timer is ready or if instant logout is possible
+    if (bot->IsStunnedByLogout() || bot->GetSession()->isLogingOut())
+    {
+        WorldSession* botWorldSessionPtr = bot->GetSession();
+        bool logout = botWorldSessionPtr->ShouldLogOut(time(nullptr));
+        if (!master || master->GetSession()->GetState() != WORLD_SESSION_STATE_READY)
+            logout = true;
+
+        if (bot->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_RESTING) || bot->IsTaxiFlying() ||
+            botWorldSessionPtr->GetSecurity() >= (AccountTypes)sWorld.getConfig(CONFIG_UINT32_INSTANT_LOGOUT))
+        {
+            logout = true;
+        }
+
+        if (master && (master->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_RESTING) || master->IsTaxiFlying() ||
+            (master->GetSession() && master->GetSession()->GetSecurity() >= (AccountTypes)sWorld.getConfig(CONFIG_UINT32_INSTANT_LOGOUT))))
+        {
+            logout = true;
+        }
+
+        if (logout && !bot->GetSession()->ShouldLogOut(time(nullptr)))
+        {
+            SetShouldLogOut(true);
+            return false;
+        }
+
+        SetAIInternalUpdateDelay(sPlayerbotAIConfig.reactDelay);
+        return false;
+    }
+
+    // Drain packet queues serially so external triggers are armed before Stage A
+    botOutgoingPacketHandlers.Handle(helper);
+    masterIncomingPacketHandlers.Handle(helper);
+    masterOutgoingPacketHandlers.Handle(helper);
+
+    if (!bot->IsInWorld() || bot->IsBeingTeleported() || (GetMaster() && GetMaster()->IsBeingTeleported()))
+    {
+        SetAIInternalUpdateDelay(sPlayerbotAIConfig.globalCoolDown);
+        return false;
+    }
+
+    // Clear stale combat targets if in non-combat engine while in combat
+    if (currentEngine == engines[(uint8)BotState::BOT_STATE_NON_COMBAT] && sServerFacade.IsInCombat(bot))
+    {
+        if (aiObjectContext->GetValue<ObjectGuid>("current target")->Get() != NULL ||
+            aiObjectContext->GetValue<ObjectGuid>("attack target")->Get() != ObjectGuid() ||
+            aiObjectContext->GetValue<ObjectGuid>("dps target")->Get() != NULL)
+        {
+            Reset();
+        }
+    }
+
+    // Clear stale combat start time after leaving combat
+    if (currentEngine == engines[(uint8)BotState::BOT_STATE_NON_COMBAT] && !sServerFacade.IsInCombat(bot) && aiObjectContext->GetValue<time_t>("combat start time")->Get())
+    {
+        aiObjectContext->GetValue<time_t>("combat start time")->Set(0);
+    }
+
+    outMainMinimal = !AllowActivity();
+    return true;
+}
+
+bool PlayerbotAI::UpdateAIPreSense(uint32 elapsed, bool minimal, BotSenseJob& outJob)
+{
+    outJob = BotSenseJob{};
+    outJob.bot = bot;
+    outJob.ai = this;
+    outJob.elapsed = elapsed;
+    outJob.minimal = minimal;
+
+    MapProf::ContinentStats* const mapProf = MapProf::GetActiveProfiler();
+    const bool profTopLevel = (mapProf && mapProf->aiDepth == 0);
+    struct AiPreDepthGuard
+    {
+        MapProf::ContinentStats* prof;
+        bool top;
+        MapProf::TimePoint t0;
+        AiPreDepthGuard(MapProf::ContinentStats* p, bool isTop)
+            : prof(p), top(isTop), t0(isTop ? MapProf::Clock::now() : MapProf::TimePoint{})
+        {
+            if (prof)
+                ++prof->aiDepth;
+        }
+        ~AiPreDepthGuard()
+        {
+            if (prof)
+            {
+                --prof->aiDepth;
+                if (top)
+                {
+                    ++prof->aiCalls;
+                    prof->aiTotalUs += MapProf::ElapsedUs(t0, MapProf::Clock::now());
+                }
+            }
+        }
+    } aiProfGuard(mapProf, profTopLevel);
+
+    outJob.profileSense = profTopLevel;
+
+    RunPreEngineMaintenance(elapsed, minimal);
+
+    if (profTopLevel)
+        mapProf->aiPreEngineUs += MapProf::ElapsedUs(aiProfGuard.t0, MapProf::Clock::now());
 
     if (!bot->IsInWorld())
-        return;
+        return false;
 
     bool idleOverworldBot = !inCombat && !HasRealPlayerMaster() && !bot->InBattleGround() &&
         !bot->IsBeingTeleported() && !bot->GetMap()->Instanceable() && bot->GetHealth() >= bot->GetMaxHealth() && chatCommands.empty();
     bool doMinimalReaction = minimal || !AllowActivity(REACT_ACTIVITY) || idleOverworldBot;
 
+    outJob.doMinimalReaction = doMinimalReaction;
+    outJob.isStunned = bot->IsTaxiFlying();
+
 #ifdef PLAYERBOT_ELUNA
-    // used by eluna
     if (Eluna* e = bot->GetEluna())
         e->OnUpdateAI(this, bot->GetName());
 #endif
 
-    // Only update the internal ai when no reaction is running and the internal ai can be updated
-    bool reactionRunning = UpdateAIReaction(elapsed, doMinimalReaction, bot->IsTaxiFlying());
+    // Stage 0 Reaction: tick ongoing reaction, start prior tick's incoming reaction,
+    // and drain chat commands via HandleCommands() if a new reaction search is needed.
+    const MapProf::TimePoint reactT0 = profTopLevel ? MapProf::Clock::now() : MapProf::TimePoint{};
+    bool needReactionFind = false;
+    const bool reactionRunning = reactionEngine->UpdatePreSense(elapsed, doMinimalReaction, needReactionFind);
+    if (profTopLevel)
+        mapProf->aiReactionWallUs += MapProf::ElapsedUs(reactT0, MapProf::Clock::now());
 
+    if (reactionRunning)
+        return false;
+
+    // Per #24 Catch #4: evaluate TryMountWithGroupMaster serially in Stage 0; if it triggers
+    // a mount cast, return false so no parallel work runs for this bot this tick.
     if (Group const* group = bot->GetGroup();
-        group && !reactionRunning && !inCombat && !isWaiting && TryMountWithGroupMaster(*group))
-        return;
-
-    if (!reactionRunning && CanUpdateAIInternal())
+        group && !inCombat && !isWaiting)
     {
-        // Update the delay with the spell cast time
+        const MapProf::TimePoint mgT0 = profTopLevel ? MapProf::Clock::now() : MapProf::TimePoint{};
+        const bool mounted = TryMountWithGroupMaster(*group);
+        if (profTopLevel)
+            mapProf->aiMountGroupUs += MapProf::ElapsedUs(mgT0, MapProf::Clock::now());
+        if (mounted)
+        {
+            if (needReactionFind)
+                reactionEngine->FinalizeNoReactionDelay(doMinimalReaction);
+            return false;
+        }
+    }
+
+    outJob.needReactionFind = needReactionFind;
+
+    // Main engine gate & Stage 0 preparation (cast-time gate, chatReplies, packet queues, stale targets)
+    if (CanUpdateAIInternal())
+    {
+        const MapProf::TimePoint intT0 = profTopLevel ? MapProf::Clock::now() : MapProf::TimePoint{};
+        bool allowInternal = true;
+
         Spell* currentSpell = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
         if (currentSpell && (currentSpell->getState() == SPELL_STATE_CASTING) && (currentSpell->GetCastedTime() > 0U))
         {
             SetAIInternalUpdateDelay(currentSpell->GetCastedTime() + sPlayerbotAIConfig.reactDelay + sWorld.GetAverageDiff());
-
-            // Cancel the update if the new delay increased
             if (!CanUpdateAIInternal())
+                allowInternal = false;
+        }
+
+        if (allowInternal)
+        {
+            bool mainMinimal = false;
+            if (PrepareInternalAIUpdate(mainMinimal))
             {
-                return;
+                outJob.needMainSense = true;
+                outJob.mainMinimal = mainMinimal;
+            }
+            else
+            {
+                bool min = minimal;
+                if (!inCombat)
+                    min = true;
+                if (bot && HasRealPlayerMaster())
+                    min = false;
+                YieldAIInternalThread(min);
             }
         }
 
-        UpdateAIInternal(elapsed, minimal);
+        if (profTopLevel)
+            mapProf->aiInternalWallUs += MapProf::ElapsedUs(intT0, MapProf::Clock::now());
+    }
 
-        bool min = minimal;
-        // test fix lags because of BG
+    if (outJob.needReactionFind || outJob.needMainSense)
+    {
+        if (Group const* group = bot->GetGroup())
+            outJob.groupId = group->GetId();
+        else
+            outJob.groupId = 0;
+        return true;
+    }
+
+    return false;
+}
+
+void PlayerbotAI::SenseParallel(BotSenseJob& job)
+{
+    MapProf::SenseProfDelta* const profDelta = job.profileSense ? &job.prof : nullptr;
+    const MapProf::TimePoint senseT0 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
+
+    if (job.needReactionFind)
+    {
+        const MapProf::TimePoint rt0 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
+        reactionEngine->FindReactionParallel(job.isStunned, job.deferredReactionTriggers, job.reactionParallelFound, profDelta);
+        if (profDelta)
+            profDelta->reactWallUs += MapProf::ElapsedUs(rt0, MapProf::Clock::now());
+    }
+
+    if (!job.reactionParallelFound && job.needMainSense)
+    {
+        const MapProf::TimePoint et0 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
+        currentEngine->PlanNextActionParallel((job.mainMinimal || job.minimal), job.isStunned, job.mainPlan, profDelta);
+        if (profDelta)
+        {
+            const uint64_t engUs = MapProf::ElapsedUs(et0, MapProf::Clock::now());
+            profDelta->engTotalUs += engUs;
+            profDelta->aiInternalWallUs += engUs;
+        }
+    }
+
+    if (profDelta)
+        profDelta->aiTotalUs += MapProf::ElapsedUs(senseT0, MapProf::Clock::now());
+}
+
+void PlayerbotAI::ApplySenseResult(BotSenseJob& job)
+{
+    MapProf::ContinentStats* const mapProf = MapProf::GetActiveProfiler();
+    const bool profTopLevel = (mapProf && mapProf->aiDepth == 0);
+
+    // Fold Stage A per-job profiler counters serially (zero contention).
+    if (profTopLevel && job.profileSense)
+        mapProf->FoldSenseProfDelta(job.prof);
+
+    struct AiApplyDepthGuard
+    {
+        MapProf::ContinentStats* prof;
+        bool top;
+        MapProf::TimePoint t0;
+        AiApplyDepthGuard(MapProf::ContinentStats* p, bool isTop)
+            : prof(p), top(isTop), t0(isTop ? MapProf::Clock::now() : MapProf::TimePoint{})
+        {
+            if (prof)
+                ++prof->aiDepth;
+        }
+        ~AiApplyDepthGuard()
+        {
+            if (prof)
+            {
+                --prof->aiDepth;
+                if (top)
+                    prof->aiTotalUs += MapProf::ElapsedUs(t0, MapProf::Clock::now());
+            }
+        }
+    } aiApplyGuard(mapProf, profTopLevel);
+
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
+    {
+        job.mainPlan.Reset();
+        return;
+    }
+
+    bool reactionRunning = false;
+    if (job.needReactionFind)
+    {
+        const MapProf::TimePoint rt0 = profTopLevel ? MapProf::Clock::now() : MapProf::TimePoint{};
+        bool reactionFound = false;
+        reactionRunning = reactionEngine->ApplyReactionSense(
+            job.doMinimalReaction,
+            job.isStunned,
+            job.deferredReactionTriggers,
+            job.reactionParallelFound,
+            reactionFound);
+
+        if (reactionFound)
+        {
+            const Reaction* reaction = reactionEngine->GetReaction();
+            if (reaction)
+            {
+                if (reaction->ShouldInterruptCast())
+                    InterruptSpell();
+                if (reaction->ShouldInterruptMovement())
+                    StopMoving();
+            }
+        }
+
+        if (profTopLevel)
+            mapProf->aiReactionWallUs += MapProf::ElapsedUs(rt0, MapProf::Clock::now());
+    }
+    else
+    {
+        reactionRunning = reactionEngine->HasIncomingReaction() || reactionEngine->IsReacting();
+    }
+
+    if (reactionRunning)
+    {
+        // Reaction found/active: discard or restore any mainPlan cleanly without leaking ActionNode*.
+        if (job.mainPlan.hasPlan())
+            currentEngine->CancelPlannedAction(job.mainPlan);
+        else
+            job.mainPlan.Reset();
+        return;
+    }
+
+    if (job.needMainSense)
+    {
+        if (!bot->IsInWorld() || bot->IsBeingTeleported() || (GetMaster() && GetMaster()->IsBeingTeleported()))
+        {
+            job.mainPlan.Reset();
+            SetAIInternalUpdateDelay(sPlayerbotAIConfig.globalCoolDown);
+            return;
+        }
+
+        const MapProf::TimePoint intT0 = profTopLevel ? MapProf::Clock::now() : MapProf::TimePoint{};
+        if (profTopLevel)
+            ++mapProf->aiInternalCalls;
+
+        aiTick++;
+
+        const bool combinedMinimal = (job.mainMinimal || job.minimal);
+        const bool isStunnedNow = bot->IsTaxiFlying();
+
+        if (job.mainPlan.wasPlanned)
+            currentEngine->ExecutePlannedAction(job.mainPlan, combinedMinimal, isStunnedNow);
+        else
+            currentEngine->DoNextAction(nullptr, 0, combinedMinimal, isStunnedNow);
+
+        RunPostDoNextActionCleanup(job.mainMinimal);
+        LogKillEvents();
+
+        bool min = job.minimal;
         if (!inCombat)
             min = true;
-
         if (bot && HasRealPlayerMaster())
             min = false;
 
         YieldAIInternalThread(min);
+
+        if (profTopLevel)
+            mapProf->aiInternalWallUs += MapProf::ElapsedUs(intT0, MapProf::Clock::now());
+    }
+    else
+    {
+        job.mainPlan.Reset();
     }
 }
 
@@ -1674,14 +2191,7 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
 
         if (logout && !bot->GetSession()->ShouldLogOut(time(nullptr)))
         {
-            if (master && master->GetPlayerbotMgr())
-            {
-                master->GetPlayerbotMgr()->LogoutPlayerBot(bot->GetObjectGuid().GetRawValue());
-            }
-            else
-            {
-                sRandomPlayerbotMgr.LogoutPlayerBot(bot->GetObjectGuid().GetRawValue());
-            }
+            SetShouldLogOut(true);
             return;
         }
 
@@ -2150,9 +2660,143 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
 
 void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
 {
-    //if (packet.empty())
-    //    return;
+    switch (packet.GetOpcode())
+    {
+    case SMSG_SPELL_FAILURE:
+    case MSG_CHANNEL_UPDATE:
+    case SMSG_SPELL_DELAYED:
+    case SMSG_MESSAGECHAT:
+#ifndef MANGOSBOT_ZERO
+    case SMSG_GM_MESSAGECHAT:
+#endif
+    {
+        std::lock_guard<std::mutex> guard(m_deferredOutgoingMutex);
+        m_deferredOutgoingPackets.emplace_back(packet);
+        return;
+    }
+    case SMSG_EMOTE: // do not react to NPC emotes
+    {
+        WorldPacket p(packet);
+        ObjectGuid source;
+        uint32 emoteId;
+        p.rpos(0);
+        p >> emoteId >> source;
+        if (source.IsPlayer())
+            botOutgoingPacketHandlers.AddPacket(packet);
 
+        return;
+    }
+    case SMSG_MOVE_KNOCK_BACK: // handle knockbacks
+    {
+        if (!sPlayerbotAIConfig.useKnockback || !HasPlayerNearby())
+            return;
+
+        WorldPacket p(packet);
+        p.rpos(0);
+
+        ObjectGuid guid;
+        uint32 counter;
+        float vcos, vsin, horizontalSpeed, verticalSpeed = 0.f;
+
+        p >> guid.ReadAsPacked() >> counter >> vcos >> vsin >> horizontalSpeed >> verticalSpeed;
+        verticalSpeed = -verticalSpeed;
+
+        // stop casting
+        InterruptSpell(false);
+
+        // stop movement
+        StopMoving();
+
+        float timeToLand, distToLand, maxHeight;
+        bool goodLanding = true;
+        float angleRadian = (vsin > 0) ? acos(vcos) : -acos(vcos);
+        float angle = angleRadian;
+        std::vector<WorldPosition> path;
+        WorldPosition dest_calculated = JumpAction::CalculateJumpParameters(WorldPosition(bot), bot, angle, verticalSpeed, horizontalSpeed, timeToLand, distToLand, maxHeight, goodLanding, path, 200.f);
+        bool jumpInPlace = horizontalSpeed == 0.f;
+        if (!dest_calculated)
+        {
+            sLog.outDetail("Knockback fail to calculate");
+            return;
+        }
+
+        // set fall height for fall damage calculations
+        bot->SetFallInformation(0, maxHeight);
+
+        // fix height
+        if (goodLanding)
+        {
+            float ox = dest_calculated.getX();
+            float oy = dest_calculated.getY();
+            float oz = dest_calculated.getZ();
+            bot->UpdateAllowedPositionZ(ox, oy, oz);
+            // set to fall after land if not at the ground
+            if (fabs(oz - dest_calculated.getZ()) > 5.0f)
+            {
+                SetFallAfterJump();
+            }
+            else
+            {
+                dest_calculated = WorldPosition(dest_calculated.getMapId(), ox, oy, oz);
+            }
+
+        }
+        else
+            SetFallAfterJump();
+
+
+        // add moveflags
+#ifdef MANGOSBOT_ZERO
+        bot->m_movementInfo.SetMovementFlags(MOVEFLAG_JUMPING);
+        bot->m_movementInfo.AddMovementFlag(MOVEFLAG_BACKWARD);
+#else
+        bot->m_movementInfo.SetMovementFlags(MOVEFLAG_FALLING);
+        bot->m_movementInfo.AddMovementFlag(MOVEFLAG_BACKWARD);
+#endif
+
+        // send ack
+        WorldPacket ack(CMSG_MOVE_KNOCK_BACK_ACK);
+        bot->m_movementInfo.jump.cosAngle = vcos;
+        bot->m_movementInfo.jump.sinAngle = vsin;
+        bot->m_movementInfo.jump.zspeed = -verticalSpeed;
+        bot->m_movementInfo.jump.xyspeed = horizontalSpeed;
+#ifdef MANGOSBOT_TWO
+        ack << bot->GetObjectGuid().WriteAsPacked();
+#else
+        ack << bot->GetObjectGuid();
+#endif
+        ack << uint32(0);
+        ack << bot->m_movementInfo;
+        bot->GetSession()->HandleMoveKnockBackAck(ack);
+
+        // write jump time
+        uint32 curTime = sWorld.GetCurrentMSTime();
+        jumpTime = curTime + sWorld.GetAverageDiff() + (uint32)(timeToLand * static_cast<uint32>(IN_MILLISECONDS)) + 1000;
+        SetJumpDestination(dest_calculated);
+
+        // set highest jump point to relocate
+        WorldPosition highestPoint = dest_calculated;
+        for (auto& point : path)
+        {
+            if (point.getZ() > highestPoint.getZ())
+                highestPoint = point;
+        }
+
+        if (bot->IsInWorld() && bot->GetMap() && MaNGOS::IsValidMapCoord(highestPoint.getX(), highestPoint.getY(), highestPoint.getZ()))
+            bot->GetMap()->PlayerRelocation(bot, highestPoint.getX(), highestPoint.getY(), highestPoint.getZ(), bot->GetOrientation());
+        else
+            bot->Relocate(highestPoint.getX(), highestPoint.getY(), highestPoint.getZ());
+        //bot->m_movementInfo.ChangePosition(dest_calculated.getX(), dest_calculated.getY(), dest_calculated.getZ(), bot->GetOrientation());
+        sLog.outDetail("%s: KNOCKBACK x: %f, y: %f, z: %f, time: %f, dist: %f, maxHeight: %f inPlace: %u, landTime: %u", bot->GetName(), dest_calculated.getX(), dest_calculated.getY(), dest_calculated.getZ(), timeToLand, distToLand, maxHeight, jumpInPlace, jumpTime);
+        return;
+    }
+    default:
+        botOutgoingPacketHandlers.AddPacket(packet);
+    }
+}
+
+void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
+{
 	switch (packet.GetOpcode())
 	{
 	case SMSG_SPELL_FAILURE:
@@ -2205,19 +2849,10 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
             IncreaseAIInternalUpdateDelay(delaytime);
 		return;
 	}
-    case SMSG_EMOTE: // do not react to NPC emotes
-    {
-        WorldPacket p(packet);
-        ObjectGuid source;
-        uint32 emoteId;
-        p.rpos(0);
-        p >> emoteId >> source;
-        if (source.IsPlayer())
-            botOutgoingPacketHandlers.AddPacket(packet);
-
-        return;
-    }
     case SMSG_MESSAGECHAT: // do not react to self or if not ready to reply
+#ifndef MANGOSBOT_ZERO
+    case SMSG_GM_MESSAGECHAT:
+#endif
     {
         if (!AllowActivity())
             return;
@@ -2549,112 +3184,8 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
 
         return;
     }
-    case SMSG_MOVE_KNOCK_BACK: // handle knockbacks
-    {
-        if (!sPlayerbotAIConfig.useKnockback || !HasPlayerNearby())
-            return;
-
-        WorldPacket p(packet);
-        p.rpos(0);
-
-        ObjectGuid guid;
-        uint32 counter;
-        float vcos, vsin, horizontalSpeed, verticalSpeed = 0.f;
-
-        p >> guid.ReadAsPacked() >> counter >> vcos >> vsin >> horizontalSpeed >> verticalSpeed;
-        verticalSpeed = -verticalSpeed;
-
-        // stop casting
-        InterruptSpell(false);
-
-        // stop movement
-        StopMoving();
-
-        float timeToLand, distToLand, maxHeight;
-        bool goodLanding = true;
-        float angleRadian = (vsin > 0) ? acos(vcos) : -acos(vcos);
-        float angle = angleRadian;
-        std::vector<WorldPosition> path;
-        WorldPosition dest_calculated = JumpAction::CalculateJumpParameters(WorldPosition(bot), bot, angle, verticalSpeed, horizontalSpeed, timeToLand, distToLand, maxHeight, goodLanding, path, 200.f);
-        bool jumpInPlace = horizontalSpeed == 0.f;
-        if (!dest_calculated)
-        {
-            sLog.outDetail("Knockback fail to calculate");
-            return;
-        }
-
-        // set fall height for fall damage calculations
-        bot->SetFallInformation(0, maxHeight);
-
-        // fix height
-        if (goodLanding)
-        {
-            float ox = dest_calculated.getX();
-            float oy = dest_calculated.getY();
-            float oz = dest_calculated.getZ();
-            bot->UpdateAllowedPositionZ(ox, oy, oz);
-            // set to fall after land if not at the ground
-            if (fabs(oz - dest_calculated.getZ()) > 5.0f)
-            {
-                SetFallAfterJump();
-            }
-            else
-            {
-                dest_calculated = WorldPosition(dest_calculated.getMapId(), ox, oy, oz);
-            }
-
-        }
-        else
-            SetFallAfterJump();
-
-
-        // add moveflags
-#ifdef MANGOSBOT_ZERO
-        bot->m_movementInfo.SetMovementFlags(MOVEFLAG_JUMPING);
-        bot->m_movementInfo.AddMovementFlag(MOVEFLAG_BACKWARD);
-#else
-        bot->m_movementInfo.SetMovementFlags(MOVEFLAG_FALLING);
-        bot->m_movementInfo.AddMovementFlag(MOVEFLAG_BACKWARD);
-#endif
-
-        // send ack
-        WorldPacket ack(CMSG_MOVE_KNOCK_BACK_ACK);
-        bot->m_movementInfo.jump.cosAngle = vcos;
-        bot->m_movementInfo.jump.sinAngle = vsin;
-        bot->m_movementInfo.jump.zspeed = -verticalSpeed;
-        bot->m_movementInfo.jump.xyspeed = horizontalSpeed;
-#ifdef MANGOSBOT_TWO
-        ack << bot->GetObjectGuid().WriteAsPacked();
-#else
-        ack << bot->GetObjectGuid();
-#endif
-        ack << uint32(0);
-        ack << bot->m_movementInfo;
-        bot->GetSession()->HandleMoveKnockBackAck(ack);
-
-        // write jump time
-        uint32 curTime = sWorld.GetCurrentMSTime();
-        jumpTime = curTime + sWorld.GetAverageDiff() + (uint32)(timeToLand * static_cast<uint32>(IN_MILLISECONDS)) + 1000;
-        SetJumpDestination(dest_calculated);
-
-        // set highest jump point to relocate
-        WorldPosition highestPoint = dest_calculated;
-        for (auto& point : path)
-        {
-            if (point.getZ() > highestPoint.getZ())
-                highestPoint = point;
-        }
-
-        if (bot->IsInWorld() && bot->GetMap() && MaNGOS::IsValidMapCoord(highestPoint.getX(), highestPoint.getY(), highestPoint.getZ()))
-            bot->GetMap()->PlayerRelocation(bot, highestPoint.getX(), highestPoint.getY(), highestPoint.getZ(), bot->GetOrientation());
-        else
-            bot->Relocate(highestPoint.getX(), highestPoint.getY(), highestPoint.getZ());
-        //bot->m_movementInfo.ChangePosition(dest_calculated.getX(), dest_calculated.getY(), dest_calculated.getZ(), bot->GetOrientation());
-        sLog.outDetail("%s: KNOCKBACK x: %f, y: %f, z: %f, time: %f, dist: %f, maxHeight: %f inPlace: %u, landTime: %u", bot->GetName(), dest_calculated.getX(), dest_calculated.getY(), dest_calculated.getZ(), timeToLand, distToLand, maxHeight, jumpInPlace, jumpTime);
-        return;
-    }
-	default:
-		botOutgoingPacketHandlers.AddPacket(packet);
+    default:
+        break;
 	}
 }
 
@@ -2795,6 +3326,11 @@ void PlayerbotAI::DoNextAction(bool min)
 
     currentEngine->DoNextAction(NULL, 0, (minimal || min), bot->IsTaxiFlying());
 
+    RunPostDoNextActionCleanup(minimal);
+}
+
+void PlayerbotAI::RunPostDoNextActionCleanup(bool minimal)
+{
     if (!bot->IsInWorld()) //Teleport out of bg
         return;
 
@@ -3463,6 +3999,14 @@ Unit* PlayerbotAI::GetUnit(CreatureDataPair const* creatureDataPair)
     if (!guid)
         return NULL;
 
+    if (ai::IsInParallelBotSense())
+    {
+        PlayerbotAI const* ownerAi = static_cast<PlayerbotAI const*>(ai::g_parallelSenseOwner);
+        Player* ownerBot = ownerAi ? const_cast<PlayerbotAI*>(ownerAi)->GetBot() : nullptr;
+        if (!ownerBot || ownerBot->GetMapId() != creatureDataPair->second.mapid)
+            return nullptr;
+    }
+
     Map* map = sMapMgr.FindMap(creatureDataPair->second.mapid);
 
     if (!map)
@@ -3517,6 +4061,14 @@ GameObject* PlayerbotAI::GetGameObject(GameObjectDataPair const* gameObjectDataP
 
     if (!guid)
         return NULL;
+
+    if (ai::IsInParallelBotSense())
+    {
+        PlayerbotAI const* ownerAi = static_cast<PlayerbotAI const*>(ai::g_parallelSenseOwner);
+        Player* ownerBot = ownerAi ? const_cast<PlayerbotAI*>(ownerAi)->GetBot() : nullptr;
+        if (!ownerBot || ownerBot->GetMapId() != gameObjectDataPair->second.mapid)
+            return nullptr;
+    }
 
     Map* map = sMapMgr.FindMap(gameObjectDataPair->second.mapid);
 
@@ -4310,6 +4862,9 @@ bool PlayerbotAI::Whisper(std::string msg, std::string receiverName, bool likePl
 
 bool PlayerbotAI::TellPlayerNoFacing(Player* player, std::string text, PlayerbotSecurityLevel securityLevel, bool isPrivate, bool noRepeat, bool ignoreSilent)
 {
+    if (ai::IsInParallelBotSense())
+        return false;
+
     if(!player)
         return false;
 
@@ -4438,6 +4993,9 @@ bool PlayerbotAI::TellPlayerNoFacing(Player* player, std::string text, Playerbot
 
 bool PlayerbotAI::TellError(Player* player, std::string text, PlayerbotSecurityLevel securityLevel, bool ignoreSilent)
 {
+    if (ai::IsInParallelBotSense())
+        return false;
+
     if (!IsTellAllowed(player, securityLevel) || !IsSafe(player) || player->GetPlayerbotAI())
         return false;
 
@@ -5208,7 +5766,8 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, GameObject* goTarget, uint8 effec
     }
 
     //ObjectGuid oldSel = bot->GetSelectionGuid();
-    bot->SetSelectionGuid(goTarget->GetObjectGuid());
+    if (!ai::IsInParallelBotSense())
+        bot->SetSelectionGuid(goTarget->GetObjectGuid());
     Spell* spell = new Spell(bot, spellInfo, false);
 
     spell->m_targets.setGOTarget(goTarget);

@@ -4,8 +4,11 @@
 #include <iomanip>
 
 #include "Engine.h"
+#include "Maps/BotSenseState.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/PerformanceMonitor.h"
+#include "playerbot/MapTickProfiler.h"
+#include <algorithm>
 
 #ifdef BUILD_ELUNA
 #include "LuaEngine/LuaEngine.h"
@@ -77,6 +80,7 @@ Engine::~Engine(void)
 
 void Engine::Reset()
 {
+    ++resetGeneration;
     queue.Clear();
 
     // Swap the lists out before deleting. A strategy lifecycle hook can call
@@ -122,6 +126,30 @@ void Engine::Init()
 
 bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
 {
+    MapProf::ContinentStats* const mapProf = MapProf::GetActiveProfiler();
+    const bool profActive = (mapProf && mapProf->doNextDepth == 0 && mapProf->execDepth == 0);
+    struct DoNextDepthGuard
+    {
+        MapProf::ContinentStats* prof;
+        explicit DoNextDepthGuard(MapProf::ContinentStats* p) : prof(p)
+        {
+            if (prof)
+                ++prof->doNextDepth;
+        }
+        ~DoNextDepthGuard()
+        {
+            if (prof)
+                --prof->doNextDepth;
+        }
+    } doNextDepthGuard(mapProf);
+    const MapProf::TimePoint engT0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
+    if (profActive)
+    {
+        ++mapProf->doNextCalls;
+        if (minimal)
+            ++mapProf->doNextMinimalCalls;
+    }
+
     LogAction("--- AI Tick ---");
     if (sPlayerbotAIConfig.logValuesPerTick)
         LogValues();
@@ -130,9 +158,24 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
     ActionBasket* basket = NULL;
 
     time_t currentTime = time(0);
+    const MapProf::TimePoint engT1 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
     aiObjectContext->Update();
+    const MapProf::TimePoint engT2 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
     ProcessTriggers(minimal);
+    const MapProf::TimePoint engT3 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
     PushDefaultActions();
+    const MapProf::TimePoint engT4 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
+    if (profActive)
+    {
+        mapProf->engCtxUpdateUs += MapProf::ElapsedUs(engT1, engT2);
+        mapProf->engTriggersUs += MapProf::ElapsedUs(engT2, engT3);
+        mapProf->engPushDefUs += MapProf::ElapsedUs(engT3, engT4);
+    }
+
+    uint64_t callUsefulUs = 0;
+    uint64_t callMultUs = 0;
+    uint64_t callPossUs = 0;
+    uint64_t callExecUs = 0;
 
     std::vector<Action*> modifiedActions;
 
@@ -197,7 +240,13 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                 if (!isStunned || action->isUsefulWhenStunned())
                 {
                     auto pmo2 = sPerformanceMonitor.start(PERF_MON_ACTION, "isUseful", ai);
+                    const MapProf::TimePoint tu0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
                     isUseful = action->isUseful();
+                    if (profActive)
+                    {
+                        callUsefulUs += MapProf::ElapsedUs(tu0, MapProf::Clock::now());
+                        ++mapProf->engIsUsefulCalls;
+                    }
                     pmo2.reset();
                 }
 
@@ -205,6 +254,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                 {
                     if (std::find(modifiedActions.begin(), modifiedActions.end(), action) == modifiedActions.end())
                     {
+                        const MapProf::TimePoint tm0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
                         for (std::list<Multiplier*>::iterator i = multipliers.begin(); i != multipliers.end(); i++)
                         {
                             Multiplier* multiplier = *i;
@@ -217,6 +267,8 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                                 break;
                             }
                         }
+                        if (profActive)
+                            callMultUs += MapProf::ElapsedUs(tm0, MapProf::Clock::now());
                     }
 
                     if (relevance < oldRelevance) //Relevance changed. Try again.
@@ -241,14 +293,32 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                     }
 
                     auto pmo3 = sPerformanceMonitor.start(PERF_MON_ACTION, "isPossible", ai);
+                    const MapProf::TimePoint tp0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
                     bool isPossible = action->isPossible();
+                    if (profActive)
+                    {
+                        callPossUs += MapProf::ElapsedUs(tp0, MapProf::Clock::now());
+                        ++mapProf->engIsPossibleCalls;
+                    }
                     pmo3.reset();
 
                     if (isPossible && relevance)
                     {
                         auto pmo4 = sPerformanceMonitor.start(PERF_MON_ACTION, "Execute", ai);
                         uint32 reactionStart = WorldTimer::getMSTime();
+                        const MapProf::TimePoint te0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
+                        if (mapProf)
+                            ++mapProf->execDepth;
                         actionExecuted = ListenAndExecute(action, event);
+                        if (mapProf)
+                            --mapProf->execDepth;
+                        if (profActive)
+                        {
+                            callExecUs += MapProf::ElapsedUs(te0, MapProf::Clock::now());
+                            ++mapProf->engExecCalls;
+                            if (actionExecuted)
+                                ++mapProf->engExecOk;
+                        }
                         uint32 reactionElapsed = WorldTimer::getMSTimeDiff(reactionStart, WorldTimer::getMSTime());
                         pmo4.reset();
 
@@ -369,6 +439,20 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
         LogAction("no actions executed");
 
     queue.RemoveExpired();
+    if (profActive)
+    {
+        const MapProf::TimePoint engT5 = MapProf::Clock::now();
+        const uint64_t totalCall = MapProf::ElapsedUs(engT0, engT5);
+        const uint64_t preCall = MapProf::ElapsedUs(engT0, engT1);
+        const uint64_t loopCall = MapProf::ElapsedUs(engT4, engT5);
+        const uint64_t subMeasured = callUsefulUs + callMultUs + callPossUs + callExecUs;
+        mapProf->engTotalUs += totalCall;
+        mapProf->engIsUsefulUs += callUsefulUs;
+        mapProf->engMultipliersUs += callMultUs;
+        mapProf->engIsPossibleUs += callPossUs;
+        mapProf->engExecuteUs += callExecUs;
+        mapProf->engScoringRestUs += preCall + (loopCall > subMeasured ? (loopCall - subMeasured) : 0ULL);
+    }
     return actionExecuted;
 }
 
@@ -442,8 +526,20 @@ bool Engine::MultiplyAndPush(NextAction** actions, float forceRelevance, bool sk
             NextAction* nextAction = actions[j];
             if (nextAction)
             {
-                ActionNode* actionNode = CreateActionNode(nextAction->getName());
-                InitializeAction(actionNode);
+                ActionNode* actionNode = nullptr;
+                try
+                {
+                    actionNode = CreateActionNode(nextAction->getName());
+                    InitializeAction(actionNode);
+                }
+                catch (...)
+                {
+                    delete actionNode;
+                    for (int k = j; actions[k]; ++k)
+                        delete actions[k];
+                    delete[] actions;
+                    throw;
+                }
 
                 bool shouldPush = false;
                 float k = nextAction->getRelevance();
@@ -711,6 +807,847 @@ void Engine::ProcessTriggers(bool minimal)
     }
 }
 
+void Engine::ProcessTriggersParallel(bool minimal, std::vector<TriggerNode*>& outDeferred)
+{
+    outDeferred.clear();
+
+    for (std::list<TriggerNode*>::iterator i = triggers.begin(); i != triggers.end(); i++)
+    {
+        TriggerNode* node = *i;
+        if (!node)
+            continue;
+
+        Trigger* trigger = node->getTrigger();
+        if (!trigger)
+        {
+            try
+            {
+                trigger = aiObjectContext->GetTrigger(node->getName());
+                node->setTrigger(trigger);
+            }
+            catch (const ai::SenseDeferredException&)
+            {
+                outDeferred.push_back(node);
+                continue;
+            }
+        }
+        if (!trigger)
+            continue;
+
+        if (testMode || trigger->IsAlreadyTriggered() || trigger->needCheck())
+        {
+            if (minimal && node->getFirstRelevance() < 100)
+                continue;
+
+            if (!trigger->IsThreadSafeSense())
+            {
+                outDeferred.push_back(node);
+                continue;
+            }
+
+            try
+            {
+                Event event = trigger->Check();
+
+                if (!event)
+                    continue;
+
+                NextAction** handlers = node->getHandlers();
+                if (MultiplyAndPush(handlers, 0.0f, false, event, "trigger") && trigger->IsExternalEvent())
+                    unhandledExternalEvents[trigger->getName()] = trigger;
+
+                LogAction("T:%s - %f", trigger->getName().c_str(), node->getFirstRelevance());
+            }
+            catch (const ai::SenseDeferredException&)
+            {
+                outDeferred.push_back(node);
+                continue;
+            }
+        }
+    }
+
+    for (std::list<TriggerNode*>::iterator i = triggers.begin(); i != triggers.end(); i++)
+    {
+        TriggerNode* node = *i;
+        if (!node)
+            continue;
+
+        // Keep deferred triggers intact until serial Phase B processes them.
+        if (!outDeferred.empty() && std::find(outDeferred.begin(), outDeferred.end(), node) != outDeferred.end())
+            continue;
+
+        Trigger* trigger = node->getTrigger();
+        if (!trigger)
+            continue;
+
+        // Deliberately left armed: its event has not reached an action yet.
+        if (unhandledExternalEvents.find(trigger->getName()) != unhandledExternalEvents.end())
+            continue;
+
+        trigger->Reset();
+    }
+}
+
+bool Engine::ProcessDeferredTriggers(bool minimal, std::vector<TriggerNode*>& deferred)
+{
+    bool anyPushed = false;
+    if (deferred.empty())
+        return false;
+
+    for (TriggerNode* node : deferred)
+    {
+        if (!node)
+            continue;
+
+        Trigger* trigger = node->getTrigger();
+        bool wasResolved = (trigger != nullptr);
+        if (!trigger)
+        {
+            trigger = aiObjectContext->GetTrigger(node->getName());
+            node->setTrigger(trigger);
+        }
+        if (!trigger)
+            continue;
+
+        // Triggers already resolved in Stage A already passed needCheck() & minimal gate.
+        // Only unresolved triggers (GetTrigger threw) still need the needCheck() gate.
+        if (!wasResolved && !(testMode || trigger->IsAlreadyTriggered() || trigger->needCheck()))
+            continue;
+
+        if (minimal && node->getFirstRelevance() < 100)
+            continue;
+
+        auto pmo = sPerformanceMonitor.start(PERF_MON_TRIGGER, trigger->getName(), ai);
+        Event event = trigger->Check();
+
+#ifdef PLAYERBOT_ELUNA
+        if (Eluna* e = ai->GetBot()->GetEluna())
+            e->OnTriggerCheck(ai, trigger->getName(), !event ? false : true);
+#endif
+
+        if (!event)
+            continue;
+
+        if (MultiplyAndPush(node->getHandlers(), 0.0f, false, event, "trigger"))
+        {
+            anyPushed = true;
+            if (trigger->IsExternalEvent())
+                unhandledExternalEvents[trigger->getName()] = trigger;
+        }
+
+        LogAction("T:%s - %f", trigger->getName().c_str(), node->getFirstRelevance());
+    }
+
+    for (TriggerNode* node : deferred)
+    {
+        if (!node)
+            continue;
+
+        Trigger* trigger = node->getTrigger();
+        if (!trigger)
+            continue;
+
+        if (unhandledExternalEvents.find(trigger->getName()) != unhandledExternalEvents.end())
+            continue;
+
+        trigger->Reset();
+    }
+
+    deferred.clear();
+    return anyPushed;
+}
+
+void Engine::PlanNextActionParallel(bool minimal, bool isStunned, PlannedAction& outPlan, MapProf::SenseProfDelta* profDelta)
+{
+    outPlan.Reset();
+    outPlan.wasPlanned = true;
+    outPlan.plannedEngine = this;
+    outPlan.engineGeneration = resetGeneration;
+
+    LogAction("--- AI Tick ---");
+
+    const MapProf::TimePoint engT1 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
+    aiObjectContext->Update();
+    const MapProf::TimePoint engT2 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
+    ProcessTriggersParallel(minimal, outPlan.deferredTriggers);
+    const MapProf::TimePoint engT3 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
+    try
+    {
+        PushDefaultActions();
+    }
+    catch (const ai::SenseDeferredException&)
+    {
+        outPlan.stoppedEarly = true;
+    }
+    const MapProf::TimePoint engT4 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
+    if (profDelta)
+    {
+        profDelta->engCtxUpdateUs += MapProf::ElapsedUs(engT1, engT2);
+        profDelta->engTriggersUs += MapProf::ElapsedUs(engT2, engT3);
+        profDelta->engPushDefUs += MapProf::ElapsedUs(engT3, engT4);
+    }
+
+    uint64_t callUsefulUs = 0;
+    uint64_t callMultUs = 0;
+    uint64_t callUsefulCalls = 0;
+
+    ActionBasket* basket = nullptr;
+    int iterations = 0;
+    outPlan.initialQueueSize = queue.Size();
+    int iterationsPerTick = outPlan.initialQueueSize * (minimal ? (uint32)(sPlayerbotAIConfig.iterationsPerTick / 2) : sPlayerbotAIConfig.iterationsPerTick);
+
+    do
+    {
+        basket = queue.Peek();
+        if (!basket)
+            break;
+
+        float relevance = basket->getRelevance();
+        const float oldRelevance = relevance;
+        if (minimal && relevance < 100.0f)
+            break;
+
+        const bool skipPrerequisites = basket->isSkipPrerequisites();
+        Event event = basket->getEvent();
+        ActionNode* actionNode = queue.Pop(basket);
+        if (!actionNode)
+            continue;
+
+        Action* action = nullptr;
+        try
+        {
+            action = InitializeAction(actionNode);
+        }
+        catch (const ai::SenseDeferredException&)
+        {
+            queue.Push(actionNode, oldRelevance, skipPrerequisites, event);
+            outPlan.stoppedEarly = true;
+            break;
+        }
+
+        if (!action)
+        {
+            ReleaseExternalEvent(event.getSource());
+            LogAction("A:%s - UNKNOWN", actionNode->getName().c_str());
+            delete actionNode;
+            continue;
+        }
+
+        // Unsafe action for parallel sense: return to queue untouched so serial Stage B
+        // evaluates it in exact priority order.
+        if (!action->IsThreadSafeSense())
+        {
+            queue.Push(actionNode, oldRelevance, skipPrerequisites, event);
+            outPlan.stoppedEarly = true;
+            break;
+        }
+
+        action->setRelevance(relevance);
+
+        bool isUseful = false;
+        bool deferred = false;
+        if (!isStunned || action->isUsefulWhenStunned())
+        {
+            const MapProf::TimePoint tu0 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
+            try
+            {
+                isUseful = action->isUseful();
+            }
+            catch (const ai::SenseDeferredException&)
+            {
+                deferred = true;
+            }
+            if (profDelta)
+            {
+                callUsefulUs += MapProf::ElapsedUs(tu0, MapProf::Clock::now());
+                ++callUsefulCalls;
+            }
+        }
+
+        if (deferred)
+        {
+            queue.Push(actionNode, oldRelevance, skipPrerequisites, event);
+            outPlan.stoppedEarly = true;
+            break;
+        }
+
+        if (isUseful)
+        {
+            if (std::find(outPlan.modifiedActions.begin(), outPlan.modifiedActions.end(), action) == outPlan.modifiedActions.end())
+            {
+                const MapProf::TimePoint tm0 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
+                try
+                {
+                    for (std::list<Multiplier*>::iterator i = multipliers.begin(); i != multipliers.end(); i++)
+                    {
+                        Multiplier* multiplier = *i;
+                        relevance *= multiplier->GetValue(action);
+
+                        action->setRelevance(relevance);
+                        if (!relevance)
+                        {
+                            LogAction("Multiplier %s made action %s useless", multiplier->getName().c_str(), action->getName().c_str());
+                            break;
+                        }
+                    }
+                }
+                catch (const ai::SenseDeferredException&)
+                {
+                    deferred = true;
+                }
+                if (profDelta)
+                    callMultUs += MapProf::ElapsedUs(tm0, MapProf::Clock::now());
+
+                if (deferred)
+                {
+                    action->setRelevance(oldRelevance);
+                    queue.Push(actionNode, oldRelevance, skipPrerequisites, event);
+                    outPlan.stoppedEarly = true;
+                    break;
+                }
+            }
+
+            if (relevance < oldRelevance)
+            {
+                ActionBasket* peekAction = queue.Peek();
+                if (peekAction && peekAction->getRelevance() > relevance)
+                {
+                    ReleaseExternalEvent(event.getSource());
+                    outPlan.modifiedActions.push_back(action);
+                    PushAgain(actionNode, relevance, event);
+                    continue;
+                }
+            }
+
+            if (!skipPrerequisites)
+            {
+                LogAction("A:%s - PREREQ", action->getName().c_str());
+                NextAction** prereqs = nullptr;
+                try
+                {
+                    prereqs = actionNode->getPrerequisites();
+                }
+                catch (const ai::SenseDeferredException&)
+                {
+                    deferred = true;
+                }
+                if (deferred)
+                {
+                    action->setRelevance(oldRelevance);
+                    queue.Push(actionNode, oldRelevance, skipPrerequisites, event);
+                    outPlan.stoppedEarly = true;
+                    break;
+                }
+
+                try
+                {
+                    if (MultiplyAndPush(prereqs, relevance + 0.02f, false, event, "prereq"))
+                    {
+                        ReleaseExternalEvent(event.getSource());
+                        PushAgain(actionNode, relevance + 0.01f, event);
+                        continue;
+                    }
+                }
+                catch (const ai::SenseDeferredException&)
+                {
+                    action->setRelevance(oldRelevance);
+                    queue.Push(actionNode, oldRelevance, skipPrerequisites, event);
+                    outPlan.stoppedEarly = true;
+                    break;
+                }
+            }
+
+            // Stop at the first highest-relevance candidate that passed isUseful/multipliers/prereqs.
+            // Keep isPossible() (Spell::CheckCast) and ListenAndExecute() strictly serial in Stage B!
+            outPlan.actionNode.reset(actionNode);
+            outPlan.action = action;
+            outPlan.event = event;
+            outPlan.relevance = relevance;
+            outPlan.skipPrerequisites = true;
+            outPlan.iterationsUsed = iterations + 1;
+            break;
+        }
+        else
+        {
+            ReleaseExternalEvent(event.getSource());
+            lastRelevance = relevance;
+            LogAction("A:%s - USELESS", action->getName().c_str());
+            delete actionNode;
+        }
+    }
+    while (basket && ++iterations <= iterationsPerTick);
+
+    if (!outPlan.hasPlan())
+        outPlan.iterationsUsed = iterations;
+
+    if (profDelta)
+    {
+        const MapProf::TimePoint engT5 = MapProf::Clock::now();
+        const uint64_t loopCall = MapProf::ElapsedUs(engT4, engT5);
+        const uint64_t subMeasured = callUsefulUs + callMultUs;
+        profDelta->engIsUsefulUs += callUsefulUs;
+        profDelta->engMultipliersUs += callMultUs;
+        profDelta->engIsUsefulCalls += callUsefulCalls;
+        profDelta->engScoringRestUs += (loopCall > subMeasured ? (loopCall - subMeasured) : 0ULL);
+    }
+}
+
+void Engine::CancelPlannedAction(PlannedAction& plan)
+{
+    if (plan.hasPlan() && plan.plannedEngine == this && plan.engineGeneration == resetGeneration)
+    {
+        ActionNode* retry = CreateActionNode(plan.actionNode->getName());
+        InitializeAction(retry);
+        queue.Push(retry, plan.relevance, true, plan.event);
+    }
+    plan.Reset();
+}
+
+bool Engine::ExecutePlannedAction(PlannedAction& plan, bool minimal, bool isStunned)
+{
+    // Safety guard: if engine changed or was Reset()/Init()'d since Stage A, discard stale plan
+    // (avoiding any dangling TriggerNode* dereference) and fall back cleanly to serial DoNextAction.
+    if (!plan.wasPlanned || plan.plannedEngine != this || plan.engineGeneration != resetGeneration)
+    {
+        plan.Reset();
+        return DoNextAction(nullptr, 0, minimal, isStunned);
+    }
+
+    MapProf::ContinentStats* const mapProf = MapProf::GetActiveProfiler();
+    const bool profActive = (mapProf && mapProf->doNextDepth == 0 && mapProf->execDepth == 0);
+    struct DoNextDepthGuard
+    {
+        MapProf::ContinentStats* prof;
+        explicit DoNextDepthGuard(MapProf::ContinentStats* p) : prof(p)
+        {
+            if (prof)
+                ++prof->doNextDepth;
+        }
+        ~DoNextDepthGuard()
+        {
+            if (prof)
+                --prof->doNextDepth;
+        }
+    } doNextDepthGuard(mapProf);
+
+    const MapProf::TimePoint engT0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
+    if (profActive)
+    {
+        ++mapProf->doNextCalls;
+        if (minimal)
+            ++mapProf->doNextMinimalCalls;
+    }
+
+    if (sPlayerbotAIConfig.logValuesPerTick)
+        LogValues();
+
+    bool actionExecuted = false;
+    time_t currentTime = time(0);
+
+    uint64_t callDeferredTrigUs = 0;
+    uint64_t callUsefulUs = 0;
+    uint64_t callMultUs = 0;
+    uint64_t callPossUs = 0;
+    uint64_t callExecUs = 0;
+
+    // 1. Evaluate any triggers deferred from Stage A serially.
+    if (!plan.deferredTriggers.empty())
+    {
+        const MapProf::TimePoint td0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
+        ProcessDeferredTriggers(minimal, plan.deferredTriggers);
+        if (profActive)
+            callDeferredTrigUs = MapProf::ElapsedUs(td0, MapProf::Clock::now());
+    }
+
+    // 2. If a deferred trigger pushed a higher-relevance action into queue, re-queue the
+    //    planned candidate so strict priority ordering is preserved 100% faithfully.
+    if (plan.hasPlan())
+    {
+        ActionBasket* topBasket = queue.Peek();
+        if ((topBasket && topBasket->getRelevance() > plan.relevance) || (minimal && plan.relevance < 100.0f))
+        {
+            ActionNode* retry = CreateActionNode(plan.actionNode->getName());
+            InitializeAction(retry);
+            queue.Push(retry, plan.relevance, true, plan.event);
+            if (std::find(plan.modifiedActions.begin(), plan.modifiedActions.end(), plan.action) == plan.modifiedActions.end())
+                plan.modifiedActions.push_back(plan.action);
+            plan.actionNode.reset();
+            plan.action = nullptr;
+        }
+    }
+
+    // 3. Execute the planned winner (isPossible + ListenAndExecute) if still top priority.
+    if (plan.hasPlan())
+    {
+        std::shared_ptr<ActionNode> actionNode = std::move(plan.actionNode);
+        Action* action = plan.action;
+        Event event = plan.event;
+        float relevance = plan.relevance;
+        plan.action = nullptr;
+
+        ReleaseExternalEvent(event.getSource());
+        action->setRelevance(relevance);
+
+        std::string actionName = action->getName();
+        if (!event.getSource().empty())
+            actionName += " <" + event.getSource() + ">";
+
+        auto pmo1 = sPerformanceMonitor.start(PERF_MON_ACTION, actionName, ai);
+
+        auto pmo3 = sPerformanceMonitor.start(PERF_MON_ACTION, "isPossible", ai);
+        const MapProf::TimePoint tp0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
+        bool isPossible = action->isPossible();
+        if (profActive)
+        {
+            callPossUs += MapProf::ElapsedUs(tp0, MapProf::Clock::now());
+            ++mapProf->engIsPossibleCalls;
+        }
+        pmo3.reset();
+
+        if (isPossible && relevance)
+        {
+            auto pmo4 = sPerformanceMonitor.start(PERF_MON_ACTION, "Execute", ai);
+            uint32 reactionStart = WorldTimer::getMSTime();
+            const MapProf::TimePoint te0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
+            if (mapProf)
+                ++mapProf->execDepth;
+            actionExecuted = ListenAndExecute(action, event);
+            if (mapProf)
+                --mapProf->execDepth;
+            if (profActive)
+            {
+                callExecUs += MapProf::ElapsedUs(te0, MapProf::Clock::now());
+                ++mapProf->engExecCalls;
+                if (actionExecuted)
+                    ++mapProf->engExecOk;
+            }
+            uint32 reactionElapsed = WorldTimer::getMSTimeDiff(reactionStart, WorldTimer::getMSTime());
+            pmo4.reset();
+
+            if (actionExecuted && sPlayerbotAIConfig.hasLog("bot_reactions.csv") && ai->HasStrategy("debug reactions", BotState::BOT_STATE_NON_COMBAT))
+            {
+                std::ostringstream out;
+                out << sPlayerbotAIConfig.GetTimestampStr() << "+00,";
+                out << ai->GetBot()->GetName() << ",";
+                out << (event.getSource().empty() ? "default" : event.getSource()) << ",";
+                out << std::fixed << std::setprecision(2) << relevance << ",";
+                out << actionName << ",";
+                out << reactionElapsed << ",";
+                out << (ai->GetBot()->IsInCombat() ? "combat" : "non-combat") << ",";
+                WorldPosition(ai->GetBot()).printWKT(out);
+
+                sPlayerbotAIConfig.logRaw("bot_reactions.csv", out.str());
+            }
+
+#ifdef PLAYERBOT_ELUNA
+            if (Eluna* e = ai->GetBot()->GetEluna())
+                e->OnActionExecute(ai, action->getName(), actionExecuted);
+#endif
+
+            if (actionExecuted)
+            {
+                TrackLoop(action);
+
+                LogAction("A:%s - OK", action->getName().c_str());
+                MultiplyAndPush(actionNode->getContinuers(), 0, false, event, "cont");
+                lastRelevance = relevance;
+            }
+            else
+            {
+                LogAction("A:%s - FAILED", action->getName().c_str());
+                MultiplyAndPush(actionNode->getAlternatives(), relevance + 0.03f, false, event, "alt");
+            }
+        }
+        else
+        {
+            if (sPlayerbotAIConfig.CanLogAction(ai, actionNode->getName(), false, ""))
+            {
+                std::ostringstream out;
+                out << "try: ";
+                out << action->getName();
+                out << " impossible (";
+
+                out << std::fixed << std::setprecision(3);
+                out << action->getRelevance() << ")";
+
+                if (!event.getSource().empty())
+                    out << " [" << event.getSource() << "]";
+
+                ai->TellPlayerNoFacing(ai->GetMaster() ? ai->GetMaster() : ai->GetBot(), out, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);
+
+                if (sPlayerbotAIConfig.hasLog("bot_events.csv"))
+                    sPlayerbotAIConfig.logEvent(ai, "try", action->getName(), "impossible r=" + std::to_string(action->getRelevance()));
+            }
+            LogAction("A:%s - IMPOSSIBLE", action->getName().c_str());
+            MultiplyAndPush(actionNode->getAlternatives(), relevance + 0.03f, false, event, "alt");
+        }
+    }
+
+    // 4. If not yet executed (plan failed isPossible/Execute, deferred trigger preempted,
+    //    or Stage A stopped early on an unsafe action), seamlessly continue the serial queue loop.
+    if (!actionExecuted)
+    {
+        std::vector<Action*>& modifiedActions = plan.modifiedActions;
+        int iterations = plan.iterationsUsed;
+        const int baseQueueSize = std::max(plan.initialQueueSize, queue.Size());
+        const int iterationsPerTick = baseQueueSize * (minimal ? (uint32)(sPlayerbotAIConfig.iterationsPerTick / 2) : sPlayerbotAIConfig.iterationsPerTick);
+
+        ActionBasket* basket = nullptr;
+        while (iterations <= iterationsPerTick)
+        {
+            basket = queue.Peek();
+            if (!basket)
+                break;
+
+            float relevance = basket->getRelevance(), oldRelevance = relevance;
+            if (minimal && relevance < 100.0f)
+                break;
+
+            bool skipPrerequisites = basket->isSkipPrerequisites();
+            Event event = basket->getEvent();
+            ActionNode* actionNode = queue.Pop(basket);
+
+            ReleaseExternalEvent(event.getSource());
+
+            Action* action = InitializeAction(actionNode);
+
+            std::string actionName = (action ? action->getName() : "unknown");
+            if (!event.getSource().empty())
+                actionName += " <" + event.getSource() + ">";
+
+            auto pmo1 = sPerformanceMonitor.start(PERF_MON_ACTION, actionName, ai);
+
+            if (action)
+                action->setRelevance(relevance);
+
+            if (!action)
+            {
+                if (sPlayerbotAIConfig.CanLogAction(ai, actionNode->getName(), false, ""))
+                {
+                    std::ostringstream out;
+                    out << "try: ";
+                    out << actionNode->getName();
+                    out << " unknown (";
+
+                    out << std::fixed << std::setprecision(3);
+                    out << relevance << ")";
+
+                    if (!event.getSource().empty())
+                        out << " [" << event.getSource() << "]";
+
+                    ai->TellPlayerNoFacing(ai->GetMaster() ? ai->GetMaster() : ai->GetBot(), out, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);
+
+                    if (sPlayerbotAIConfig.hasLog("bot_events.csv"))
+                        sPlayerbotAIConfig.logEvent(ai, "try", actionNode->getName(), "unknown r=" + std::to_string(relevance));
+                }
+                LogAction("A:%s - UNKNOWN", actionNode->getName().c_str());
+            }
+            else
+            {
+                bool isUseful = false;
+                if (!isStunned || action->isUsefulWhenStunned())
+                {
+                    auto pmo2 = sPerformanceMonitor.start(PERF_MON_ACTION, "isUseful", ai);
+                    const MapProf::TimePoint tu0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
+                    isUseful = action->isUseful();
+                    if (profActive)
+                    {
+                        callUsefulUs += MapProf::ElapsedUs(tu0, MapProf::Clock::now());
+                        ++mapProf->engIsUsefulCalls;
+                    }
+                    pmo2.reset();
+                }
+
+                if (isUseful)
+                {
+                    if (std::find(modifiedActions.begin(), modifiedActions.end(), action) == modifiedActions.end())
+                    {
+                        const MapProf::TimePoint tm0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
+                        for (std::list<Multiplier*>::iterator i = multipliers.begin(); i != multipliers.end(); i++)
+                        {
+                            Multiplier* multiplier = *i;
+                            relevance *= multiplier->GetValue(action);
+
+                            action->setRelevance(relevance);
+                            if (!relevance)
+                            {
+                                LogAction("Multiplier %s made action %s useless", multiplier->getName().c_str(), action->getName().c_str());
+                                break;
+                            }
+                        }
+                        if (profActive)
+                            callMultUs += MapProf::ElapsedUs(tm0, MapProf::Clock::now());
+                    }
+
+                    if (relevance < oldRelevance)
+                    {
+                        ActionBasket* peekAction = queue.Peek();
+                        if (peekAction && peekAction->getRelevance() > relevance)
+                        {
+                            modifiedActions.push_back(action);
+                            PushAgain(actionNode, relevance, event);
+                            ++iterations;
+                            continue;
+                        }
+                    }
+
+                    if (!skipPrerequisites)
+                    {
+                        LogAction("A:%s - PREREQ", action->getName().c_str());
+                        if (MultiplyAndPush(actionNode->getPrerequisites(), relevance + 0.02f, false, event, "prereq"))
+                        {
+                            PushAgain(actionNode, relevance + 0.01f, event);
+                            ++iterations;
+                            continue;
+                        }
+                    }
+
+                    auto pmo3 = sPerformanceMonitor.start(PERF_MON_ACTION, "isPossible", ai);
+                    const MapProf::TimePoint tp0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
+                    bool isPossible = action->isPossible();
+                    if (profActive)
+                    {
+                        callPossUs += MapProf::ElapsedUs(tp0, MapProf::Clock::now());
+                        ++mapProf->engIsPossibleCalls;
+                    }
+                    pmo3.reset();
+
+                    if (isPossible && relevance)
+                    {
+                        auto pmo4 = sPerformanceMonitor.start(PERF_MON_ACTION, "Execute", ai);
+                        uint32 reactionStart = WorldTimer::getMSTime();
+                        const MapProf::TimePoint te0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
+                        if (mapProf)
+                            ++mapProf->execDepth;
+                        actionExecuted = ListenAndExecute(action, event);
+                        if (mapProf)
+                            --mapProf->execDepth;
+                        if (profActive)
+                        {
+                            callExecUs += MapProf::ElapsedUs(te0, MapProf::Clock::now());
+                            ++mapProf->engExecCalls;
+                            if (actionExecuted)
+                                ++mapProf->engExecOk;
+                        }
+                        uint32 reactionElapsed = WorldTimer::getMSTimeDiff(reactionStart, WorldTimer::getMSTime());
+                        pmo4.reset();
+
+                        if (actionExecuted && sPlayerbotAIConfig.hasLog("bot_reactions.csv") && ai->HasStrategy("debug reactions", BotState::BOT_STATE_NON_COMBAT))
+                        {
+                            std::ostringstream out;
+                            out << sPlayerbotAIConfig.GetTimestampStr() << "+00,";
+                            out << ai->GetBot()->GetName() << ",";
+                            out << (event.getSource().empty() ? "default" : event.getSource()) << ",";
+                            out << std::fixed << std::setprecision(2) << relevance << ",";
+                            out << actionName << ",";
+                            out << reactionElapsed << ",";
+                            out << (ai->GetBot()->IsInCombat() ? "combat" : "non-combat") << ",";
+                            WorldPosition(ai->GetBot()).printWKT(out);
+
+                            sPlayerbotAIConfig.logRaw("bot_reactions.csv", out.str());
+                        }
+
+#ifdef PLAYERBOT_ELUNA
+                        if (Eluna* e = ai->GetBot()->GetEluna())
+                            e->OnActionExecute(ai, action->getName(), actionExecuted);
+#endif
+
+                        if (actionExecuted)
+                        {
+                            TrackLoop(action);
+
+                            LogAction("A:%s - OK", action->getName().c_str());
+                            MultiplyAndPush(actionNode->getContinuers(), 0, false, event, "cont");
+                            lastRelevance = relevance;
+                            delete actionNode;
+                            break;
+                        }
+                        else
+                        {
+                            LogAction("A:%s - FAILED", action->getName().c_str());
+                            MultiplyAndPush(actionNode->getAlternatives(), relevance + 0.03f, false, event, "alt");
+                        }
+                    }
+                    else
+                    {
+                        if (sPlayerbotAIConfig.CanLogAction(ai, actionNode->getName(), false, ""))
+                        {
+                            std::ostringstream out;
+                            out << "try: ";
+                            out << action->getName();
+                            out << " impossible (";
+
+                            out << std::fixed << std::setprecision(3);
+                            out << action->getRelevance() << ")";
+
+                            if (!event.getSource().empty())
+                                out << " [" << event.getSource() << "]";
+
+                            ai->TellPlayerNoFacing(ai->GetMaster() ? ai->GetMaster() : ai->GetBot(), out, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);
+
+                            if (sPlayerbotAIConfig.hasLog("bot_events.csv"))
+                                sPlayerbotAIConfig.logEvent(ai, "try", action->getName(), "impossible r=" + std::to_string(action->getRelevance()));
+                        }
+                        LogAction("A:%s - IMPOSSIBLE", action->getName().c_str());
+                        MultiplyAndPush(actionNode->getAlternatives(), relevance + 0.03f, false, event, "alt");
+                    }
+                }
+                else
+                {
+                    if (sPlayerbotAIConfig.CanLogAction(ai, actionNode->getName(), false, ""))
+                    {
+                        std::ostringstream out;
+                        out << "try: ";
+                        out << action->getName();
+                        out << " useless (";
+
+                        out << std::fixed << std::setprecision(3);
+                        out << action->getRelevance() << ")";
+
+                        if (!event.getSource().empty())
+                            out << " [" << event.getSource() << "]";
+
+                        ai->TellPlayerNoFacing(ai->GetMaster() ? ai->GetMaster() : ai->GetBot(), out, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);
+
+                        if (sPlayerbotAIConfig.hasLog("bot_events.csv"))
+                            sPlayerbotAIConfig.logEvent(ai, "try", action->getName(), "useless r=" + std::to_string(action->getRelevance()));
+                    }
+                    lastRelevance = relevance;
+                    LogAction("A:%s - USELESS", action->getName().c_str());
+                }
+            }
+            delete actionNode;
+            ++iterations;
+        }
+    }
+
+    if (time(0) - currentTime > 1)
+    {
+        LogAction("too long execution");
+    }
+
+    if (!actionExecuted)
+        LogAction("no actions executed");
+
+    queue.RemoveExpired();
+    plan.Reset();
+
+    if (profActive)
+    {
+        const MapProf::TimePoint engT5 = MapProf::Clock::now();
+        const uint64_t totalCall = MapProf::ElapsedUs(engT0, engT5);
+        const uint64_t subMeasured = callDeferredTrigUs + callUsefulUs + callMultUs + callPossUs + callExecUs;
+        mapProf->engTotalUs += totalCall;
+        mapProf->engTriggersUs += callDeferredTrigUs;
+        mapProf->engIsUsefulUs += callUsefulUs;
+        mapProf->engMultipliersUs += callMultUs;
+        mapProf->engIsPossibleUs += callPossUs;
+        mapProf->engExecuteUs += callExecUs;
+        mapProf->engScoringRestUs += (totalCall > subMeasured ? (totalCall - subMeasured) : 0ULL);
+    }
+    return actionExecuted;
+}
+
 void Engine::PushDefaultActions()
 {
     for (std::map<std::string, Strategy*>::iterator i = strategies.begin(); i != strategies.end(); i++)
@@ -878,7 +1815,7 @@ void Engine::LogAction(const char* format, ...)
         lastAction = (pos == std::string::npos ? "" : lastAction.substr(pos));
     }
 
-    if (testMode)
+    if (testMode && !ai::IsInParallelBotSense())
     {
         FILE* file = fopen("test.log", "a");
         fprintf(file, "%s",buf);

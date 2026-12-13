@@ -2,6 +2,9 @@
 #include "playerbot/playerbot.h"
 
 #include "ReactionEngine.h"
+#include "Maps/BotSenseState.h"
+#include "playerbot/MapTickProfiler.h"
+#include <algorithm>
 #include <iomanip>
 
 using namespace ai;
@@ -39,12 +42,18 @@ bool ReactionEngine::FindReaction(bool isStunned)
     // Don't find a new reaction if the previous reaction is still running
     if(!IsReacting())
     {
+        MapProf::ContinentStats* const mapProf = MapProf::GetActiveProfiler();
+        const bool profActive = (mapProf && mapProf->execDepth == 0);
+        const MapProf::TimePoint rt0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
+
         aiObjectContext->Update();
 
         ai->HandleCommands();
 
         // This will populate the queue to be processed with the reactions that can be triggered
+        const MapProf::TimePoint rt1 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
         ProcessTriggers(false);
+        const MapProf::TimePoint rt2 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
 
         ActionBasket* reactionItem = NULL;
 
@@ -130,6 +139,14 @@ bool ReactionEngine::FindReaction(bool isStunned)
         // Remove the expired reactions
         queue.RemoveExpired();
 
+        if (profActive)
+        {
+            const MapProf::TimePoint rt3 = MapProf::Clock::now();
+            ++mapProf->reactFindCalls;
+            mapProf->reactTriggersUs += MapProf::ElapsedUs(rt1, rt2);
+            mapProf->reactScoringUs += MapProf::ElapsedUs(rt0, rt1) + MapProf::ElapsedUs(rt2, rt3);
+        }
+
         return incomingReaction.IsValid();
     }
 
@@ -141,8 +158,24 @@ bool ReactionEngine::StartReaction()
     bool reactionExecuted = false;
     if (incomingReaction.IsValid())
     {
+        MapProf::ContinentStats* const mapProf = MapProf::GetActiveProfiler();
+        const bool profActive = (mapProf && mapProf->execDepth == 0);
+        const MapProf::TimePoint rt0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
+        if (mapProf)
+            ++mapProf->execDepth;
+
         // Execute the incoming reaction
         reactionExecuted = ListenAndExecute(incomingReaction.GetAction(), incomingReaction.GetEvent());
+        if (mapProf)
+            --mapProf->execDepth;
+        if (profActive)
+        {
+            ++mapProf->reactStartCalls;
+            ++mapProf->reactExecCalls;
+            if (reactionExecuted)
+                ++mapProf->reactExecOk;
+            mapProf->reactExecuteUs += MapProf::ElapsedUs(rt0, MapProf::Clock::now());
+        }
         if (reactionExecuted)
         {
             // Move the incoming reaction to the ongoing reaction
@@ -212,6 +245,411 @@ bool ReactionEngine::Update(uint32 elapsed, bool minimal, bool isStunned, bool& 
     }
 
     // Return true if a reaction is pending or currently running
+    return HasIncomingReaction() || IsReacting();
+}
+
+void ReactionEngine::FinalizeNoReactionDelay(bool minimal)
+{
+    if (!HasIncomingReaction() && !IsReacting())
+    {
+        if (aiReactionUpdateDelay < sPlayerbotAIConfig.reactDelay)
+            aiReactionUpdateDelay = minimal ? sPlayerbotAIConfig.reactDelay * 10 : sPlayerbotAIConfig.reactDelay;
+    }
+}
+
+bool ReactionEngine::UpdatePreSense(uint32 elapsed, bool minimal, bool& outNeedFind)
+{
+    outNeedFind = false;
+    aiReactionUpdateDelay = aiReactionUpdateDelay > elapsed ? aiReactionUpdateDelay - elapsed : 0U;
+
+    bool reactionFinished = false;
+
+    if (CanUpdateAIReaction())
+    {
+        if (IsReacting())
+        {
+            if (ongoingReaction.Update(elapsed))
+            {
+                StopReaction();
+                reactionFinished = true;
+            }
+        }
+        else
+            reactionFinished = true;
+
+        if (reactionFinished)
+        {
+            if (HasIncomingReaction())
+            {
+                // Start the incoming reaction serially (may call ChangeEngine).
+                StartReaction();
+            }
+            else
+            {
+                // Drain chat commands serially before parallel Stage A trigger evaluation.
+                ai->HandleCommands();
+                outNeedFind = true;
+                return false;
+            }
+        }
+
+        FinalizeNoReactionDelay(minimal);
+    }
+
+    return HasIncomingReaction() || IsReacting();
+}
+
+void ReactionEngine::FindReactionParallel(bool isStunned, std::vector<TriggerNode*>& outDeferred, bool& outFound, MapProf::SenseProfDelta* profDelta)
+{
+    outFound = false;
+    outDeferred.clear();
+    parallelReactionPlan.Reset();
+    parallelSenseGeneration = resetGeneration;
+    parallelInitialQueueSize = 0;
+    parallelIterationsUsed = 0;
+    parallelReactionPlanned = false;
+
+    if (IsReacting())
+        return;
+
+    parallelReactionPlanned = true;
+
+    const MapProf::TimePoint rt0 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
+
+    aiObjectContext->Update();
+
+    // Note: ai->HandleCommands() already ran serially in UpdatePreSense.
+    const MapProf::TimePoint rt1 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
+    ProcessTriggersParallel(false, outDeferred);
+    const MapProf::TimePoint rt2 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
+
+    ActionBasket* reactionItem = nullptr;
+
+    int iterations = 0;
+    parallelInitialQueueSize = queue.Size();
+    int iterationsPerTick = parallelInitialQueueSize * sPlayerbotAIConfig.iterationsPerTick;
+
+    do
+    {
+        reactionItem = queue.Peek();
+        if (!reactionItem)
+            break;
+
+        const bool skipReactionPrerequisites = reactionItem->isSkipPrerequisites();
+        float reactionRelevance = reactionItem->getRelevance();
+        const float origRelevance = reactionRelevance;
+        Event reactionEvent = reactionItem->getEvent();
+
+        ActionNode* reactionNode = queue.Pop(reactionItem);
+        if (!reactionNode)
+            continue;
+
+        Action* reaction = nullptr;
+        try
+        {
+            reaction = InitializeAction(reactionNode);
+        }
+        catch (const ai::SenseDeferredException&)
+        {
+            queue.Push(reactionNode, origRelevance, skipReactionPrerequisites, reactionEvent);
+            break;
+        }
+
+        if (!reaction)
+        {
+            ReleaseExternalEvent(reactionEvent.getSource());
+            delete reactionNode;
+            continue;
+        }
+
+        // Unsafe action for parallel sense: push back untouched so Stage B evaluates in order.
+        if (!reaction->IsThreadSafeSense())
+        {
+            queue.Push(reactionNode, origRelevance, skipReactionPrerequisites, reactionEvent);
+            break;
+        }
+
+        reaction->setRelevance(reactionRelevance);
+
+        bool isUseful = false;
+        bool deferred = false;
+        if (!isStunned || reaction->isUsefulWhenStunned())
+        {
+            try
+            {
+                isUseful = reaction->isUseful();
+            }
+            catch (const ai::SenseDeferredException&)
+            {
+                deferred = true;
+            }
+        }
+
+        if (deferred)
+        {
+            queue.Push(reactionNode, origRelevance, skipReactionPrerequisites, reactionEvent);
+            break;
+        }
+
+        if (isUseful)
+        {
+            try
+            {
+                for (std::list<Multiplier*>::iterator i = multipliers.begin(); i != multipliers.end(); i++)
+                {
+                    reactionRelevance *= (*i)->GetValue(reaction);
+                    reaction->setRelevance(reactionRelevance);
+                    if (reactionRelevance <= 0.0f)
+                        break;
+                }
+            }
+            catch (const ai::SenseDeferredException&)
+            {
+                deferred = true;
+            }
+
+            if (deferred)
+            {
+                reaction->setRelevance(origRelevance);
+                queue.Push(reactionNode, origRelevance, skipReactionPrerequisites, reactionEvent);
+                break;
+            }
+
+            if (!skipReactionPrerequisites)
+            {
+                NextAction** prereqs = nullptr;
+                try
+                {
+                    prereqs = reactionNode->getPrerequisites();
+                }
+                catch (const ai::SenseDeferredException&)
+                {
+                    deferred = true;
+                }
+                if (deferred)
+                {
+                    reaction->setRelevance(origRelevance);
+                    queue.Push(reactionNode, origRelevance, skipReactionPrerequisites, reactionEvent);
+                    break;
+                }
+
+                try
+                {
+                    if (MultiplyAndPush(prereqs, reactionRelevance + 0.02f, false, reactionEvent, "prereq"))
+                    {
+                        ReleaseExternalEvent(reactionEvent.getSource());
+                        PushAgain(reactionNode, reactionRelevance + 0.01f, reactionEvent);
+                        continue;
+                    }
+                }
+                catch (const ai::SenseDeferredException&)
+                {
+                    reaction->setRelevance(origRelevance);
+                    queue.Push(reactionNode, origRelevance, skipReactionPrerequisites, reactionEvent);
+                    break;
+                }
+            }
+
+            if (reactionRelevance > 0.0f)
+            {
+                // Defer isPossible() to serial ApplyReactionSense!
+                parallelReactionPlan.actionNode.reset(reactionNode);
+                parallelReactionPlan.action = reaction;
+                parallelReactionPlan.event = reactionEvent;
+                parallelReactionPlan.relevance = reactionRelevance;
+                parallelReactionPlan.skipPrerequisites = true;
+                parallelReactionPlan.plannedEngine = this;
+                parallelReactionPlan.engineGeneration = resetGeneration;
+                parallelIterationsUsed = iterations + 1;
+                outFound = true;
+                break;
+            }
+            else
+            {
+                ReleaseExternalEvent(reactionEvent.getSource());
+                try
+                {
+                    MultiplyAndPush(reactionNode->getAlternatives(), reactionRelevance + 0.03f, false, reactionEvent, "alt");
+                }
+                catch (const ai::SenseDeferredException&)
+                {
+                    delete reactionNode;
+                    break;
+                }
+            }
+        }
+        else
+        {
+            ReleaseExternalEvent(reactionEvent.getSource());
+        }
+
+        delete reactionNode;
+    }
+    while (reactionItem && ++iterations <= iterationsPerTick);
+
+    if (!outFound)
+        parallelIterationsUsed = iterations;
+
+    if (profDelta)
+    {
+        const MapProf::TimePoint rt3 = MapProf::Clock::now();
+        ++profDelta->reactFindCalls;
+        profDelta->reactTriggersUs += MapProf::ElapsedUs(rt1, rt2);
+        profDelta->reactScoringUs += MapProf::ElapsedUs(rt0, rt1) + MapProf::ElapsedUs(rt2, rt3);
+    }
+}
+
+bool ReactionEngine::ApplyReactionSense(bool minimal, bool isStunned, std::vector<TriggerNode*>& deferred, bool parallelFound, bool& outReactionFound)
+{
+    outReactionFound = false;
+
+    if (IsReacting())
+    {
+        parallelReactionPlan.Reset();
+        deferred.clear();
+        parallelReactionPlanned = false;
+        return true;
+    }
+
+    // Safety fallback if ReactionEngine was Reset()/Init()'d between Stage A and Stage B.
+    if (!parallelReactionPlanned || parallelSenseGeneration != resetGeneration)
+    {
+        parallelReactionPlan.Reset();
+        deferred.clear();
+        parallelReactionPlanned = false;
+        if (FindReaction(isStunned))
+            outReactionFound = true;
+        FinalizeNoReactionDelay(minimal);
+        return HasIncomingReaction() || IsReacting();
+    }
+
+    MapProf::ContinentStats* const mapProf = MapProf::GetActiveProfiler();
+    const bool profActive = (mapProf && mapProf->execDepth == 0);
+    const MapProf::TimePoint rt0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
+
+    uint64_t deferredTrigUs = 0;
+    if (!deferred.empty())
+    {
+        const MapProf::TimePoint td0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
+        ProcessDeferredTriggers(false, deferred);
+        if (profActive)
+            deferredTrigUs = MapProf::ElapsedUs(td0, MapProf::Clock::now());
+    }
+
+    // Check planned candidate from Stage A against any higher-priority deferred trigger.
+    if (parallelFound && parallelReactionPlan.hasPlan())
+    {
+        ActionBasket* topBasket = queue.Peek();
+        if (topBasket && topBasket->getRelevance() > parallelReactionPlan.relevance)
+        {
+            ActionNode* retry = CreateActionNode(parallelReactionPlan.actionNode->getName());
+            InitializeAction(retry);
+            queue.Push(retry, parallelReactionPlan.relevance, true, parallelReactionPlan.event);
+            parallelReactionPlan.Reset();
+        }
+        else
+        {
+            std::shared_ptr<ActionNode> reactionNode = std::move(parallelReactionPlan.actionNode);
+            Action* reaction = parallelReactionPlan.action;
+            Event reactionEvent = parallelReactionPlan.event;
+            float reactionRelevance = parallelReactionPlan.relevance;
+            parallelReactionPlan.Reset();
+
+            ReleaseExternalEvent(reactionEvent.getSource());
+            reaction->setRelevance(reactionRelevance);
+
+            if ((reactionRelevance > 0.0f) && reaction->isPossible())
+            {
+                incomingReaction.SetAction(reaction);
+                incomingReaction.SetEvent(reactionEvent);
+            }
+            else
+            {
+                MultiplyAndPush(reactionNode->getAlternatives(), reactionRelevance + 0.03f, false, reactionEvent, "alt");
+            }
+        }
+    }
+
+    // Continue serial reaction queue loop if no reaction accepted yet.
+    if (!incomingReaction.IsValid())
+    {
+        int iterations = parallelIterationsUsed;
+        const int baseQueueSize = std::max(parallelInitialQueueSize, queue.Size());
+        const int iterationsPerTick = baseQueueSize * sPlayerbotAIConfig.iterationsPerTick;
+
+        ActionBasket* reactionItem = nullptr;
+        while (iterations <= iterationsPerTick)
+        {
+            reactionItem = queue.Peek();
+            if (!reactionItem)
+                break;
+
+            const bool skipReactionPrerequisites = reactionItem->isSkipPrerequisites();
+            float reactionRelevance = reactionItem->getRelevance();
+            Event reactionEvent = reactionItem->getEvent();
+
+            ActionNode* reactionNode = queue.Pop(reactionItem);
+            ReleaseExternalEvent(reactionEvent.getSource());
+            if (reactionNode)
+            {
+                Action* reaction = InitializeAction(reactionNode);
+                if (reaction)
+                {
+                    reaction->setRelevance(reactionRelevance);
+
+                    if ((!isStunned || reaction->isUsefulWhenStunned()) && reaction->isUseful())
+                    {
+                        for (std::list<Multiplier*>::iterator i = multipliers.begin(); i != multipliers.end(); i++)
+                        {
+                            reactionRelevance *= (*i)->GetValue(reaction);
+                            reaction->setRelevance(reactionRelevance);
+                            if (reactionRelevance <= 0.0f)
+                                break;
+                        }
+
+                        if (!skipReactionPrerequisites)
+                        {
+                            if (MultiplyAndPush(reactionNode->getPrerequisites(), reactionRelevance + 0.02f, false, reactionEvent, "prereq"))
+                            {
+                                PushAgain(reactionNode, reactionRelevance + 0.01f, reactionEvent);
+                                ++iterations;
+                                continue;
+                            }
+                        }
+
+                        if ((reactionRelevance > 0.0f) && reaction->isPossible())
+                        {
+                            incomingReaction.SetAction(reaction);
+                            incomingReaction.SetEvent(reactionEvent);
+                            delete reactionNode;
+                            break;
+                        }
+                        else
+                        {
+                            MultiplyAndPush(reactionNode->getAlternatives(), reactionRelevance + 0.03f, false, reactionEvent, "alt");
+                        }
+                    }
+                }
+
+                delete reactionNode;
+            }
+            ++iterations;
+        }
+    }
+
+    queue.RemoveExpired();
+    parallelReactionPlan.Reset();
+    parallelReactionPlanned = false;
+
+    if (profActive)
+    {
+        const uint64_t totalSerialUs = MapProf::ElapsedUs(rt0, MapProf::Clock::now());
+        mapProf->reactTriggersUs += deferredTrigUs;
+        mapProf->reactScoringUs += (totalSerialUs > deferredTrigUs ? (totalSerialUs - deferredTrigUs) : 0ULL);
+    }
+
+    outReactionFound = incomingReaction.IsValid();
+    FinalizeNoReactionDelay(minimal);
     return HasIncomingReaction() || IsReacting();
 }
 
@@ -292,8 +730,11 @@ void ReactionEngine::SetReactionDuration(const Action* action)
 
 void ReactionEngine::Reset()
 {
+    ++resetGeneration;
     ongoingReaction.Reset();
     incomingReaction.Reset();
+    parallelReactionPlan.Reset();
+    parallelReactionPlanned = false;
     aiReactionUpdateDelay = 0U;
 }
 

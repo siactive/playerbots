@@ -5,11 +5,14 @@
 #include "Accounts/AccountMgr.h"
 #include "playerbot/PlayerbotFactory.h"
 #include "RandomItemMgr.h"
+#include "World/World.h"
 #include "World/WorldState.h"
 #include "playerbot/PlayerbotHelpMgr.h"
 #include "playerbot/strategy/actions/CheatAction.h"
 
 #include "playerbot/TravelMgr.h"
+#include "playerbot/BotAsyncTaskPool.h"
+#include "playerbot/BotSenseTaskPool.h"
 
 #include <iostream>
 #include <numeric>
@@ -584,6 +587,8 @@ bool PlayerbotAIConfig::Initialize()
     travelDirectPathMaxAttempts = config.GetIntDefault("AiPlayerbot.TravelDirectPathMaxAttempts", 40);
     travelDirectPathMaxDist = config.GetFloatDefault("AiPlayerbot.TravelDirectPathMaxDist", 0.0f);
     travelPathDiagInterval = config.GetIntDefault("AiPlayerbot.TravelPathDiagInterval", 0);
+    asyncPathThreads = config.GetIntDefault("AiPlayerbot.AsyncPathThreads", 0);
+    senseThreads = static_cast<uint32>(std::max<int32>(0, config.GetIntDefault("AiPlayerbot.SenseThreads", 0)));
     diffWithPlayer = config.GetIntDefault("AiPlayerbot.DiffWithPlayer", 100);
     diffEmpty = config.GetIntDefault("AiPlayerbot.DiffEmpty", 200);
 
@@ -910,6 +915,17 @@ bool PlayerbotAIConfig::Initialize()
 
     if (sPlayerbotAIConfig.randomBotJoinBG)
         sRandomPlayerbotMgr.LoadBattleMastersCache();
+
+    if (enabled && asyncPathThreads > 0)
+        sBotAsyncPool.Start(asyncPathThreads);
+
+    if (enabled && senseThreads > 0)
+    {
+        if (sWorld.getConfig(CONFIG_BOOL_PRELOAD_MMAP_TILES))
+            sBotSensePool.Start(senseThreads);
+        else
+            sLog.outError("PlayerBots: AiPlayerbot.SenseThreads=%u ignored because mmap.preload is disabled (CONFIG_BOOL_PRELOAD_MMAP_TILES must be 1 for parallel bot sense).", senseThreads);
+    }
 
     sLog.outString("---------------------------------------");
     sLog.outString("        AI Playerbot initialized       ");

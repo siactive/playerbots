@@ -1,5 +1,7 @@
 
 #include "playerbot/playerbot.h"
+#include "Entities/Player.h"
+#include "Groups/Group.h"
 #include "Action.h"
 #include "AiObjectContext.h"
 #include "NamedObjectContext.h"
@@ -35,6 +37,32 @@ AiObjectContext::AiObjectContext(PlayerbotAI* ai) : PlayerbotAIAware(ai)
     valueContexts.Add(new ValueContext());
 
     //valueContexts.Add(&sSharedValueContext);
+}
+
+void AiObjectContext::CheckCrossBotParallelSenseAccess() const
+{
+    if (ai == ai::g_parallelSenseOwner)
+        return;
+
+    if (ai::g_parallelSenseGroupId != 0 && ai && ai::g_parallelSenseOwner)
+    {
+        PlayerbotAI* ownerAi = const_cast<PlayerbotAI*>(static_cast<PlayerbotAI const*>(ai::g_parallelSenseOwner));
+        Player* ownerBot = ownerAi->GetBot();
+        Player* targetBot = ai->GetBot();
+        if (ownerBot && targetBot &&
+            targetBot->IsInWorld() &&
+            !targetBot->IsBeingTeleported() &&
+            targetBot->GetMap() == ownerBot->GetMap())
+        {
+            if (Group* group = targetBot->GetGroup())
+            {
+                if (group->GetId() == ai::g_parallelSenseGroupId)
+                    return;
+            }
+        }
+    }
+
+    throw ai::SenseDeferredException{};
 }
 
 void AiObjectContext::ClearValues(std::string findName)

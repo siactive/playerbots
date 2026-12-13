@@ -50,7 +50,8 @@ namespace ai
         TravelPath ResolveMovePath(const WorldPosition& startPosition,
             const WorldPosition& endPosition,
             Unit* mover,
-            LastMovement& lastMove);
+            LastMovement& lastMove,
+            bool* outAsyncPending = nullptr);
 
         bool HandleSpecialMovement(TravelPath& path);
 

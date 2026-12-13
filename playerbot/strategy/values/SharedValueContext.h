@@ -8,6 +8,8 @@
 #include "LootValues.h"
 #include "MountValues.h"
 #include "playerbot/PlayerbotAI.h"
+#include <memory>
+#include <shared_mutex>
 
 namespace ai
 {
@@ -49,15 +51,26 @@ namespace ai
     class SharedObjectContext
     {
     public:
-        SharedObjectContext() { valueContexts.Add(new SharedValueContext()); };
+        SharedObjectContext() { valueContexts.Add(new SharedValueContext()); }
+        virtual ~SharedObjectContext() = default;
 
     public:
         virtual UntypedValue* GetUntypedValue(const std::string& name)
         {
-            PlayerbotAI* ai = new PlayerbotAI();
-            UntypedValue* value = valueContexts.GetObject(name, ai);
-            delete ai;
-            return value;
+            {
+                std::shared_lock<std::shared_mutex> readLock(m_mutex);
+                if (UntypedValue* value = valueContexts.FindObject(name))
+                    return value;
+            }
+
+            std::unique_lock<std::shared_mutex> writeLock(m_mutex);
+            if (UntypedValue* value = valueContexts.FindObject(name))
+                return value;
+
+            if (!m_sharedAi)
+                m_sharedAi = std::make_unique<PlayerbotAI>();
+
+            return valueContexts.GetObject(name, m_sharedAi.get());
         }
 
         template<class T>
@@ -79,6 +92,8 @@ namespace ai
             return GetValue<T>(name, out.str());
         }
     protected:
+        mutable std::shared_mutex m_mutex;
+        std::unique_ptr<PlayerbotAI> m_sharedAi;
         NamedObjectContextList<UntypedValue> valueContexts;
     };
 #define sSharedObjectContext MaNGOS::Singleton<SharedObjectContext>::Instance()

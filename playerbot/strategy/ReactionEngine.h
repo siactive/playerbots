@@ -36,6 +36,10 @@ namespace ai
 
         void Reset();
         bool Update(uint32 elapsed, bool minimal, bool isStunned, bool& reactionFound);
+        bool UpdatePreSense(uint32 elapsed, bool minimal, bool& outNeedFind);
+        void FindReactionParallel(bool isStunned, std::vector<TriggerNode*>& outDeferred, bool& outFound, MapProf::SenseProfDelta* profDelta = nullptr);
+        bool ApplyReactionSense(bool minimal, bool isStunned, std::vector<TriggerNode*>& deferred, bool parallelFound, bool& outReactionFound);
+        void FinalizeNoReactionDelay(bool minimal);
         bool IsReacting() const { return ongoingReaction.IsValid(); }
         bool HasIncomingReaction() const { return incomingReaction.IsValid(); }
         void SetReactionDuration(const Action* action);
@@ -57,5 +61,10 @@ namespace ai
 
     private:
         uint32 aiReactionUpdateDelay;
+        PlannedAction parallelReactionPlan;
+        uint64_t parallelSenseGeneration = 0;
+        int parallelInitialQueueSize = 0;
+        int parallelIterationsUsed = 0;
+        bool parallelReactionPlanned = false;
     };
 }

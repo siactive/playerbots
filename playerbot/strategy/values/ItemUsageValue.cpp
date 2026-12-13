@@ -1526,7 +1526,8 @@ bool ItemUsageValue::IsItemSoldByAnyVendorButHasLimitedMaxCount(ItemPrototype co
 
 bool ItemUsageValue::IsItemUsedBySkill(ItemPrototype const* proto, SkillType skillType)
 {
-    return m_reagentItemIdsForCraftingSkills[skillType].count(proto->ItemId) > 0;
+    auto it = m_reagentItemIdsForCraftingSkills.find(skillType);
+    return it != m_reagentItemIdsForCraftingSkills.end() && it->second.count(proto->ItemId) > 0;
 }
 
 bool ItemUsageValue::IsItemUsedToCraftAnything(ItemPrototype const* proto)

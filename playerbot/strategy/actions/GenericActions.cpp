@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "Maps/BotSenseState.h"
 #include "GenericActions.h"
 #include "playerbot/PlayerbotFactory.h"
 
@@ -28,6 +29,8 @@ bool MeleeAction::isUseful()
                 // If the damage shield does at least 10% of our max hp on each hit we do, we shouldn't melee
                 if (damage >= bot->GetMaxHealth() * 0.10f)
                 {
+                    if (ai::IsInParallelBotSense())
+                        throw ai::SenseDeferredException{};
                     bot->AttackStop();
                     return false;
                 }
@@ -152,6 +155,8 @@ bool InitializePetAction::isUseful()
             bool hasTamedPet = bot->GetPet();
             if (!hasTamedPet)
             {
+                if (ai::IsInParallelBotSense())
+                    throw ai::SenseDeferredException{};
                 std::unique_ptr<QueryResult> queryResult = CharacterDatabase.PQuery("SELECT id, entry, owner "
                                                                                     "FROM character_pet WHERE owner = '%u' AND (slot = '%u' OR slot > '%u') ",
                                                                                     bot->GetGUIDLow(), PET_SAVE_AS_CURRENT, PET_SAVE_LAST_STABLE_SLOT);

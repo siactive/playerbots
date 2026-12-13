@@ -41,6 +41,27 @@ struct ActionHistoryEntry
 
 class PlayerbotAI;
 
+struct BotSenseJob
+{
+    Player* bot = nullptr;
+    PlayerbotAI* ai = nullptr;
+    uint32 elapsed = 0;
+    uint32 groupId = 0;
+    bool minimal = false;
+    bool doMinimalReaction = false;
+    bool isStunned = false;
+    bool needReactionFind = false;
+    bool needMainSense = false;
+    bool reactionParallelFound = false;
+    std::vector<ai::TriggerNode*> deferredReactionTriggers;
+    ai::PlannedAction mainPlan;
+
+    // Internal Option 1B state (default-initialized; callers do not need to populate)
+    bool mainMinimal = false;
+    bool profileSense = false;
+    MapProf::SenseProfDelta prof;
+};
+
 // Records every action the engines actually attempt into the owning bot's history.
 // Attached to the normal engines and to the reaction engine (two instances, so entries
 // can be tagged as reactions); looks after itself via Engine's listener ownership.
@@ -431,6 +452,14 @@ public:
 
     virtual void UpdateAI(uint32 elapsed, bool minimal = false);
 
+    // Option 1B two-phase AI pipeline (called by Map::Update on continents when BotSenseTaskPool is active):
+    //   Stage 0 (serial):   UpdateAIPreSense -> returns true if bot needs parallel sense work
+    //   Stage A (parallel): SenseParallel    -> read-only reaction & main trigger/candidate selection
+    //   Stage B (serial):   ApplySenseResult -> serial isPossible/Execute + post-engine housekeeping
+    bool UpdateAIPreSense(uint32 elapsed, bool minimal, BotSenseJob& outJob);
+    void SenseParallel(BotSenseJob& job);
+    void ApplySenseResult(BotSenseJob& job);
+
     void HandleCommands();
 private:
     void UpdateAIInternal(uint32 elapsed, bool minimal = false) override;
@@ -730,7 +759,7 @@ public:
     BotCheatMask GetCheat() { return cheatMask; }
     void SetCheat(BotCheatMask mask) { cheatMask = mask; }
 
-    void SetMaster(Player* master) { this->master = master; }
+    void SetMaster(Player* master);
     AiObjectContext* GetAiObjectContext() { return aiObjectContext; }
     void SetAiObjectContext(AiObjectContext* aiObjectContext) { this->aiObjectContext = aiObjectContext; }
     ChatHelper* GetChatHelper() { return &chatHelper; }
@@ -816,10 +845,14 @@ public:
 #endif
 
 private:
+    void RunPreEngineMaintenance(uint32 elapsed, bool minimal);
+    bool PrepareInternalAIUpdate(bool& outMainMinimal);
+    void RunPostDoNextActionCleanup(bool minimal);
     bool UpdateAIReaction(uint32 elapsed, bool minimal, bool isStunned);
     void UpdateFaceTarget(uint32 elapsed, bool minimal);
     bool TryMountWithGroupMaster(Group const& group);
     bool CountProgressKill(ObjectGuid guid);
+    void ProcessDeferredOutgoingPacket(const WorldPacket& packet);
 
 protected:
 	Player* bot;
@@ -868,6 +901,10 @@ protected:
     uint32 jumpTime;
     bool fallAfterJump;
     uint32 faceTargetUpdateDelay;
+    uint32 m_ammoCheckTimer = 0;
+    uint32 indexedMasterGuid = 0;
+    std::mutex m_deferredOutgoingMutex;
+    std::deque<WorldPacket> m_deferredOutgoingPackets;
     time_t lastTickResetStrategies = 0;
     bool tickResetStrategiesPending = false;
     bool isPlayerFriend = false;

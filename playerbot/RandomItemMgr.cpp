@@ -17,6 +17,17 @@
 
 char * strstri (const char* str1, const char* str2);
 
+namespace
+{
+    uint32 GetCachedItemWeight(ItemInfoEntry const* info, uint32 specId)
+    {
+        if (!info)
+            return 0;
+        auto it = info->weights.find(specId);
+        return (it != info->weights.end()) ? it->second : 0;
+    }
+}
+
 uint64 BotEquipKey::GetKey()
 {
     return level + 100 * clazz + 10000 * spec + 1000000 * slot + 100000000 * quality;
@@ -175,10 +186,20 @@ bool RandomItemMgr::HandleConsoleCommand(ChatHandler* handler, char const* args)
 
 RandomItemList RandomItemMgr::Query(uint32 level, RandomItemType type, RandomItemPredicate* predicate)
 {
-    RandomItemList &list = randomItemCache[(level - 1) / 10][type];
-
     RandomItemList result;
-    for (RandomItemList::iterator i = list.begin(); i != list.end(); ++i)
+    if (!level)
+        return result;
+
+    auto lvlIt = randomItemCache.find((level - 1) / 10);
+    if (lvlIt == randomItemCache.end())
+        return result;
+
+    auto typeIt = lvlIt->second.find(type);
+    if (typeIt == lvlIt->second.end())
+        return result;
+
+    const RandomItemList& list = typeIt->second;
+    for (RandomItemList::const_iterator i = list.begin(); i != list.end(); ++i)
     {
         uint32 itemId = *i;
         ItemPrototype const* proto = sObjectMgr.GetItemPrototype(itemId);
@@ -241,7 +262,8 @@ void RandomItemMgr::BuildRandomItemCache()
             for (uint32 type = RANDOM_ITEM_GUILD_TASK; type <= RANDOM_ITEM_GUILD_TASK_REWARD_TRADE_RARE; type++)
             {
                 RandomItemType rit = (RandomItemType)type;
-                if (predicates[rit] && !predicates[rit]->Apply(proto))
+                auto predIt = predicates.find(rit);
+                if (predIt != predicates.end() && predIt->second && !predIt->second->Apply(proto))
                     continue;
 
                 randomItemCache[level / 10][rit].push_back(itemId);
@@ -257,12 +279,18 @@ void RandomItemMgr::BuildRandomItemCache()
         {
             for (uint32 type = RANDOM_ITEM_GUILD_TASK; type <= RANDOM_ITEM_GUILD_TASK_REWARD_TRADE_RARE; type++)
             {
-                RandomItemList list = randomItemCache[level][(RandomItemType)type];
+                auto lvlIt = randomItemCache.find(level);
+                if (lvlIt == randomItemCache.end())
+                    continue;
+                auto typeIt = lvlIt->second.find((RandomItemType)type);
+                if (typeIt == lvlIt->second.end())
+                    continue;
+                const RandomItemList& list = typeIt->second;
                 sLog.outDetail("    Level %d..%d Type %d - %zu random items cached",
                         level * 10, level * 10 + 9,
                         type,
                         list.size());
-                for (RandomItemList::iterator i = list.begin(); i != list.end(); ++i)
+                for (RandomItemList::const_iterator i = list.begin(); i != list.end(); ++i)
                 {
                     uint32 itemId = *i;
                     ItemPrototype const* proto = sObjectMgr.GetItemPrototype(itemId);
@@ -302,8 +330,8 @@ bool RandomItemMgr::CanEquipItem(BotEquipKey key, ItemPrototype const* proto)
     if (proto->Class == ITEM_CLASS_CONTAINER)
         return true;
 
-    std::set<InventoryType> slots = viableSlots[(EquipmentSlots)key.slot];
-    if (slots.find((InventoryType)proto->InventoryType) == slots.end())
+    auto slotIt = viableSlots.find((EquipmentSlots)key.slot);
+    if (slotIt == viableSlots.end() || slotIt->second.find((InventoryType)proto->InventoryType) == slotIt->second.end())
         return false;
 
     uint32 requiredLevel = proto->RequiredLevel;
@@ -339,10 +367,9 @@ bool RandomItemMgr::CanEquipItemNew(ItemPrototype const* proto)
         return false;
 
     bool properSlot = false;
-    for (std::map<EquipmentSlots, std::set<InventoryType> >::iterator i = viableSlots.begin(); i != viableSlots.end(); ++i)
+    for (auto i = viableSlots.begin(); i != viableSlots.end(); ++i)
     {
-        std::set<InventoryType> slots = viableSlots[(EquipmentSlots)i->first];
-        if (slots.find((InventoryType)proto->InventoryType) != slots.end())
+        if (i->second.find((InventoryType)proto->InventoryType) != i->second.end())
             properSlot = true;
     }
 
@@ -413,9 +440,11 @@ bool RandomItemMgr::ShouldEquipArmorForSpec(uint8 playerclass, uint8 spec, ItemP
     if (proto->InventoryType == INVTYPE_TABARD)
         return true;
 
-    if (!m_weightScales[spec].info.id)
+    auto scaleIt = m_weightScales.find(spec);
+    if (scaleIt == m_weightScales.end() || !scaleIt->second.info.id)
         return false;
 
+    const std::string& specName = scaleIt->second.info.name;
     std::unordered_set<uint32> resultArmorSubClass = { ITEM_SUBCLASS_ARMOR_CLOTH };
 
     switch (playerclass)
@@ -425,7 +454,7 @@ bool RandomItemMgr::ShouldEquipArmorForSpec(uint8 playerclass, uint8 spec, ItemP
         if (proto->InventoryType == INVTYPE_HOLDABLE)
             return false;
 
-        if (m_weightScales[spec].info.name == "arms" || m_weightScales[spec].info.name == "fury")
+        if (specName == "arms" || specName == "fury")
         {
             resultArmorSubClass = { ITEM_SUBCLASS_ARMOR_LEATHER, ITEM_SUBCLASS_ARMOR_MAIL, ITEM_SUBCLASS_ARMOR_PLATE };
         }
@@ -445,10 +474,10 @@ bool RandomItemMgr::ShouldEquipArmorForSpec(uint8 playerclass, uint8 spec, ItemP
 #endif
     case CLASS_PALADIN:
     {
-        if (m_weightScales[spec].info.name != "holy" && proto->InventoryType == INVTYPE_HOLDABLE)
+        if (specName != "holy" && proto->InventoryType == INVTYPE_HOLDABLE)
             return false;
 
-        if (m_weightScales[spec].info.name != "holy")
+        if (specName != "holy")
             resultArmorSubClass = { ITEM_SUBCLASS_ARMOR_MAIL, ITEM_SUBCLASS_ARMOR_PLATE , ITEM_SUBCLASS_ARMOR_LIBRAM };
         else
             resultArmorSubClass = { ITEM_SUBCLASS_ARMOR_CLOTH, ITEM_SUBCLASS_ARMOR_LEATHER, ITEM_SUBCLASS_ARMOR_MAIL, ITEM_SUBCLASS_ARMOR_PLATE, ITEM_SUBCLASS_ARMOR_LIBRAM };
@@ -477,11 +506,11 @@ bool RandomItemMgr::ShouldEquipArmorForSpec(uint8 playerclass, uint8 spec, ItemP
     }
     case CLASS_SHAMAN:
     {
-        if (m_weightScales[spec].info.name == "enhance" && proto->InventoryType == INVTYPE_HOLDABLE)
+        if (specName == "enhance" && proto->InventoryType == INVTYPE_HOLDABLE)
             return false;
 
 #ifdef MANGOSBOT_ZERO
-        if (m_weightScales[spec].info.name == "enhance")
+        if (specName == "enhance")
             resultArmorSubClass = { ITEM_SUBCLASS_ARMOR_TOTEM, ITEM_SUBCLASS_ARMOR_LEATHER, ITEM_SUBCLASS_ARMOR_MAIL };
         else
             resultArmorSubClass = { ITEM_SUBCLASS_ARMOR_TOTEM, ITEM_SUBCLASS_ARMOR_CLOTH, ITEM_SUBCLASS_ARMOR_LEATHER, ITEM_SUBCLASS_ARMOR_MAIL };
@@ -499,10 +528,10 @@ bool RandomItemMgr::ShouldEquipArmorForSpec(uint8 playerclass, uint8 spec, ItemP
     }
     case CLASS_DRUID:
     {
-        if ((m_weightScales[spec].info.name == "feraltank" || m_weightScales[spec].info.name == "feraldps") && proto->InventoryType == INVTYPE_HOLDABLE)
+        if ((specName == "feraltank" || specName == "feraldps") && proto->InventoryType == INVTYPE_HOLDABLE)
             return false;
 
-        if (m_weightScales[spec].info.name == "feraltank" || m_weightScales[spec].info.name == "feraldps")
+        if (specName == "feraltank" || specName == "feraldps")
             resultArmorSubClass = { ITEM_SUBCLASS_ARMOR_IDOL, ITEM_SUBCLASS_ARMOR_LEATHER };
         else
             resultArmorSubClass = { ITEM_SUBCLASS_ARMOR_IDOL, ITEM_SUBCLASS_ARMOR_CLOTH, ITEM_SUBCLASS_ARMOR_LEATHER };
@@ -571,10 +600,9 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(uint8 playerclass, uint8 spec, Item
     EquipmentSlots slot_mh = EQUIPMENT_SLOT_START;
     EquipmentSlots slot_oh = EQUIPMENT_SLOT_START;
     EquipmentSlots slot_rh = EQUIPMENT_SLOT_START;
-    for (std::map<EquipmentSlots, std::set<InventoryType> >::iterator i = viableSlots.begin(); i != viableSlots.end(); ++i)
+    for (auto i = viableSlots.begin(); i != viableSlots.end(); ++i)
     {
-        std::set<InventoryType> slots = viableSlots[(EquipmentSlots)i->first];
-        if (slots.find((InventoryType)proto->InventoryType) != slots.end())
+        if (i->second.find((InventoryType)proto->InventoryType) != i->second.end())
         {
             if (i->first == EQUIPMENT_SLOT_MAINHAND)
                 slot_mh = i->first;
@@ -588,9 +616,11 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(uint8 playerclass, uint8 spec, Item
     if (slot_mh == EQUIPMENT_SLOT_START && slot_oh == EQUIPMENT_SLOT_START && slot_rh == EQUIPMENT_SLOT_START)
         return false;
 
-    if (!m_weightScales[spec].info.id)
+    auto scaleIt = m_weightScales.find(spec);
+    if (scaleIt == m_weightScales.end() || !scaleIt->second.info.id)
         return false;
 
+    const std::string& specName = scaleIt->second.info.name;
     std::unordered_set<uint32> mh_weapons;
     std::unordered_set<uint32> oh_weapons;
     std::unordered_set<uint32> r_weapons;
@@ -599,13 +629,13 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(uint8 playerclass, uint8 spec, Item
     {
     case CLASS_WARRIOR:
     {
-        if (m_weightScales[spec].info.name == "prot")
+        if (specName == "prot")
         {
             mh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_FIST };
             oh_weapons = { ITEM_SUBCLASS_ARMOR_SHIELD };
             r_weapons = { ITEM_SUBCLASS_WEAPON_BOW, ITEM_SUBCLASS_WEAPON_CROSSBOW, ITEM_SUBCLASS_WEAPON_GUN };
         }
-        else if (m_weightScales[spec].info.name == "arms")
+        else if (specName == "arms")
         {
             mh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD2, ITEM_SUBCLASS_WEAPON_AXE2, ITEM_SUBCLASS_WEAPON_MACE2, ITEM_SUBCLASS_WEAPON_POLEARM };
             r_weapons = { ITEM_SUBCLASS_WEAPON_BOW, ITEM_SUBCLASS_WEAPON_CROSSBOW, ITEM_SUBCLASS_WEAPON_GUN };
@@ -620,13 +650,13 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(uint8 playerclass, uint8 spec, Item
     }
     case CLASS_PALADIN:
     {
-        if (m_weightScales[spec].info.name == "prot")
+        if (specName == "prot")
         {
             mh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE };
             oh_weapons = { ITEM_SUBCLASS_ARMOR_SHIELD };
             r_weapons = { ITEM_SUBCLASS_ARMOR_LIBRAM };
         }
-        else if (m_weightScales[spec].info.name == "holy")
+        else if (specName == "holy")
         {
             mh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE };
             oh_weapons = { ITEM_SUBCLASS_ARMOR_SHIELD, ITEM_SUBCLASS_ARMOR_MISC };
@@ -647,12 +677,12 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(uint8 playerclass, uint8 spec, Item
     }
     case CLASS_ROGUE:
     {
-        if (m_weightScales[spec].info.name == "assas")
+        if (specName == "assas")
         {
             mh_weapons = { ITEM_SUBCLASS_WEAPON_DAGGER };
             oh_weapons = { ITEM_SUBCLASS_WEAPON_DAGGER };
         }
-        else if (m_weightScales[spec].info.name == "combat")
+        else if (specName == "combat")
         {
             mh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_MACE };
             oh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_MACE };
@@ -675,13 +705,13 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(uint8 playerclass, uint8 spec, Item
     }
     case CLASS_SHAMAN:
     {
-        if (m_weightScales[spec].info.name == "resto")
+        if (specName == "resto")
         {
             mh_weapons = { ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST };
             oh_weapons = { ITEM_SUBCLASS_ARMOR_MISC, ITEM_SUBCLASS_ARMOR_SHIELD };
             r_weapons = { ITEM_SUBCLASS_ARMOR_TOTEM };
         }
-        else if (m_weightScales[spec].info.name == "enhance")
+        else if (specName == "enhance")
         {
 #ifdef MANGOSBOT_ZERO
             mh_weapons = { ITEM_SUBCLASS_WEAPON_MACE2, ITEM_SUBCLASS_WEAPON_AXE2 };
@@ -708,19 +738,19 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(uint8 playerclass, uint8 spec, Item
     }
     case CLASS_DRUID:
     {
-        if (m_weightScales[spec].info.name == "feraltank")
+        if (specName == "feraltank")
         {
             mh_weapons = { ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_MACE2, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_MACE };
             oh_weapons = { ITEM_SUBCLASS_ARMOR_MISC };
             r_weapons = { ITEM_SUBCLASS_ARMOR_IDOL };
         }
-        else if (m_weightScales[spec].info.name == "resto")
+        else if (specName == "resto")
         {
             mh_weapons = { ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_MACE2 };
             oh_weapons = { ITEM_SUBCLASS_ARMOR_MISC };
             r_weapons = { ITEM_SUBCLASS_ARMOR_IDOL };
         }
-        else if (m_weightScales[spec].info.name == "feraldps")
+        else if (specName == "feraldps")
         {
             mh_weapons = { ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_MACE2, ITEM_SUBCLASS_WEAPON_MACE };
             oh_weapons = { ITEM_SUBCLASS_ARMOR_MISC };
@@ -1070,10 +1100,9 @@ void RandomItemMgr::BuildItemInfoCache()
 
         // check possible equip slots
         EquipmentSlots slot = EQUIPMENT_SLOT_END;
-        for (std::map<EquipmentSlots, std::set<InventoryType> >::iterator i = viableSlots.begin(); i != viableSlots.end(); ++i)
+        for (auto i = viableSlots.begin(); i != viableSlots.end(); ++i)
         {
-            std::set<InventoryType> slots = viableSlots[(EquipmentSlots)i->first];
-            if (slots.find((InventoryType)proto->InventoryType) != slots.end())
+            if (i->second.find((InventoryType)proto->InventoryType) != i->second.end())
                 slot = i->first;
         }
 
@@ -1385,10 +1414,11 @@ void RandomItemMgr::BuildItemInfoCache()
 
             for (uint32 spec = 1; spec <= MAX_STAT_SCALES; ++spec)
             {
-                if (!m_weightScales[spec].info.id)
+                auto scaleIt = m_weightScales.find(spec);
+                if (scaleIt == m_weightScales.end() || !scaleIt->second.info.id)
                     continue;
 
-                if (m_weightScales[spec].info.classId != clazz)
+                if (scaleIt->second.info.classId != clazz)
                     continue;
 
                 // check possible armor for spec
@@ -1467,7 +1497,7 @@ void RandomItemMgr::BuildItemInfoCache()
                 //statWeight.weight = statW;
                 // save item statWeight into ItemCache
                 cacheInfo->weights[spec] = statW;
-                sLog.outDetail("Item: %d, weight: %d, class: %d, spec: %s", proto->ItemId, statW, clazz, m_weightScales[spec].info.name.c_str());
+                sLog.outDetail("Item: %d, weight: %d, class: %d, spec: %s", proto->ItemId, statW, clazz, scaleIt->second.info.name.c_str());
             }
         }
 
@@ -2133,11 +2163,14 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
             return 0;
 
         bool playerCaster = false;
-        for (std::vector<WeightScaleStat>::iterator i = m_weightScales[spec].stats.begin(); i != m_weightScales[spec].stats.end(); ++i)
+        if (auto scaleIt = m_weightScales.find(spec); scaleIt != m_weightScales.end())
         {
-            if (i->stat == "splpwr" || i->stat == "int" || i->stat == "manargn" || i->stat == "splheal" || i->stat == "spellcritstrkrtng" || i->stat == "spellhitrtng")
+            for (auto i = scaleIt->second.stats.begin(); i != scaleIt->second.stats.end(); ++i)
             {
-                playerCaster = true;
+                if (i->stat == "splpwr" || i->stat == "int" || i->stat == "manargn" || i->stat == "splheal" || i->stat == "spellcritstrkrtng" || i->stat == "spellhitrtng")
+                {
+                    playerCaster = true;
+                }
             }
         }
 
@@ -2152,11 +2185,14 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
             return 0;
 
         bool playerAttacker = false;
-        for (std::vector<WeightScaleStat>::iterator i = m_weightScales[spec].stats.begin(); i != m_weightScales[spec].stats.end(); ++i)
+        if (auto scaleIt = m_weightScales.find(spec); scaleIt != m_weightScales.end())
         {
-            if (i->stat == "str" || i->stat == "agi" || i->stat == "atkpwr" || i->stat == "mledps" || i->stat == "rgddps" || i->stat == "hitrtng" || i->stat == "critstrkrtng")
+            for (auto i = scaleIt->second.stats.begin(); i != scaleIt->second.stats.end(); ++i)
             {
-                playerAttacker = true;
+                if (i->stat == "str" || i->stat == "agi" || i->stat == "atkpwr" || i->stat == "mledps" || i->stat == "rgddps" || i->stat == "hitrtng" || i->stat == "critstrkrtng")
+                {
+                    playerAttacker = true;
+                }
             }
         }
 
@@ -2297,10 +2333,11 @@ uint32 RandomItemMgr::CalculateEnchantWeight(uint8 playerclass, uint8 spec, uint
                     if (!value)
                         continue;
 
-                    if (ItemStatLink.find(stat) == ItemStatLink.end())
+                    auto statIt = ItemStatLink.find(stat);
+                    if (statIt == ItemStatLink.end())
                         continue;
 
-                    weight += CalculateSingleStatWeight(playerclass, spec, ItemStatLink[stat], value);
+                    weight += CalculateSingleStatWeight(playerclass, spec, statIt->second, value);
                 }
 #ifdef MANGOSBOT_TWO
                 // spell damage
@@ -2528,13 +2565,17 @@ uint32 RandomItemMgr::ItemStatWeight(Player* player, Item* item)
 uint32 RandomItemMgr::CalculateSingleStatWeight(uint8 playerclass, uint8 spec, std::string stat, uint32 value)
 {
     uint32 statWeight = 0;
-    for (std::vector<WeightScaleStat>::iterator i = m_weightScales[spec].stats.begin(); i != m_weightScales[spec].stats.end(); ++i)
+    auto scaleIt = m_weightScales.find(spec);
+    if (scaleIt == m_weightScales.end())
+        return statWeight;
+
+    for (auto i = scaleIt->second.stats.begin(); i != scaleIt->second.stats.end(); ++i)
     {
         if (stat == i->stat)
         {
             statWeight = i->weight * value;
             if (statWeight)
-                sLog.outDetail("stat: %s, val: %d, weight: %d, total: %d, class: %d, spec: %s", stat.c_str(), value, i->weight, statWeight, playerclass, m_weightScales[spec].info.name.c_str());
+                sLog.outDetail("stat: %s, val: %d, weight: %d, total: %d, class: %d, spec: %s", stat.c_str(), value, i->weight, statWeight, playerclass, scaleIt->second.info.name.c_str());
             return statWeight;
         }
     }
@@ -2756,25 +2797,30 @@ uint32 RandomItemMgr::GetUpgrade(Player* player, std::string spec, uint8 slot, u
 
     for (uint32 specNum = 1; specNum < 5; ++specNum)
     {
-        if (!m_weightScales[specNum].info.id)
+        auto scaleIt = m_weightScales.find(specNum);
+        if (scaleIt == m_weightScales.end() || !scaleIt->second.info.id)
             continue;
 
-        classspecs.push_back(m_weightScales[specNum].info.id);
+        classspecs.push_back(scaleIt->second.info.id);
 
-        if (m_weightScales[specNum].info.name == spec)
-            specId = m_weightScales[specNum].info.id;
+        if (scaleIt->second.info.name == spec)
+            specId = scaleIt->second.info.id;
     }
     if (!specId)
         return 0;
 
-    if (itemId && itemInfoCache[itemId])
+    if (itemId)
     {
-        oldStatWeight = itemInfoCache[itemId]->weights[specId];
+        auto it = itemInfoCache.find(itemId);
+        if (it != itemInfoCache.end() && it->second)
+        {
+            oldStatWeight = GetCachedItemWeight(it->second, specId);
 
-        if (oldStatWeight)
-            sLog.outString("Old Item: %d, weight: %d", itemId, oldStatWeight);
-        else
-            sLog.outString("Old item has no stat weight");
+            if (oldStatWeight)
+                sLog.outString("Old Item: %d, weight: %d", itemId, oldStatWeight);
+            else
+                sLog.outString("Old item has no stat weight");
+        }
     }
 
     for (std::map<uint32, ItemInfoEntry*>::iterator i = itemInfoCache.begin(); i != itemInfoCache.end(); ++i)
@@ -2784,7 +2830,8 @@ uint32 RandomItemMgr::GetUpgrade(Player* player, std::string spec, uint8 slot, u
             continue;
 
         // skip useless items
-        if (info->weights[specId] == 0)
+        uint32 specWeight = GetCachedItemWeight(info, specId);
+        if (specWeight == 0)
             continue;
 
         // skip higher lvl
@@ -2808,11 +2855,11 @@ uint32 RandomItemMgr::GetUpgrade(Player* player, std::string spec, uint8 slot, u
             continue;
 
         // skip worse items
-        if (info->weights[specId] <= oldStatWeight)
+        if (specWeight <= oldStatWeight)
             continue;
 
         // skip items that only fit in slot, but not stats
-        if (!itemId && info->weights[specId] == 1 && player->GetLevel() > 40)
+        if (!itemId && specWeight == 1 && player->GetLevel() > 40)
             continue;
 
         // skip quest items
@@ -2829,7 +2876,7 @@ uint32 RandomItemMgr::GetUpgrade(Player* player, std::string spec, uint8 slot, u
         }
 
         // skip no stats trinkets
-        if (info->weights[specId] == 1 &&
+        if (specWeight == 1 &&
             info->slot == EQUIPMENT_SLOT_NECK ||
             info->slot == EQUIPMENT_SLOT_TRINKET1 ||
             info->slot == EQUIPMENT_SLOT_TRINKET2 ||
@@ -2842,10 +2889,10 @@ uint32 RandomItemMgr::GetUpgrade(Player* player, std::string spec, uint8 slot, u
         uint32 bestSpecScore = 0;
         for (std::vector<uint32>::iterator i = classspecs.begin(); i != classspecs.end(); ++i)
         {
-            if (info->weights[*i] > bestSpecScore)
+            if (GetCachedItemWeight(info, *i) > bestSpecScore)
             {
                 bestSpecId = *i;
-                bestSpecScore = info->weights[specId];
+                bestSpecScore = specWeight;
             }
         }
 
@@ -2855,14 +2902,14 @@ uint32 RandomItemMgr::GetUpgrade(Player* player, std::string spec, uint8 slot, u
         if (!closestUpgrade)
         {
             closestUpgrade = info->itemId;
-            closestUpgradeWeight = info->weights[specId];
+            closestUpgradeWeight = specWeight;
         }
 
         // pick closest upgrade
-        if (info->weights[specId] < closestUpgradeWeight)
+        if (specWeight < closestUpgradeWeight)
         {
             closestUpgrade = info->itemId;
-            closestUpgradeWeight = info->weights[specId];
+            closestUpgradeWeight = specWeight;
         }
     }
 
@@ -2884,14 +2931,18 @@ std::vector<uint32> RandomItemMgr::GetUpgradeList(Player* player, uint32 specId,
     uint32 closestUpgradeWeight = 0;
     std::vector<uint32> classspecs;
 
-    if (itemId && itemInfoCache[itemId])
+    if (itemId)
     {
-        oldStatWeight = itemInfoCache[itemId]->weights[specId];
+        auto it = itemInfoCache.find(itemId);
+        if (it != itemInfoCache.end() && it->second)
+        {
+            oldStatWeight = GetCachedItemWeight(it->second, specId);
 
-        if (oldStatWeight)
-            sLog.outString("Old Item: %d, weight: %d", itemId, oldStatWeight);
-        else
-            sLog.outString("Old item has no stat weight");
+            if (oldStatWeight)
+                sLog.outString("Old Item: %d, weight: %d", itemId, oldStatWeight);
+            else
+                sLog.outString("Old item has no stat weight");
+        }
     }
 
     for (std::map<uint32, ItemInfoEntry*>::iterator i = itemInfoCache.begin(); i != itemInfoCache.end(); ++i)
@@ -2901,7 +2952,8 @@ std::vector<uint32> RandomItemMgr::GetUpgradeList(Player* player, uint32 specId,
             continue;
 
         // skip useless items
-        if (info->weights[specId] == 0)
+        uint32 specWeight = GetCachedItemWeight(info, specId);
+        if (specWeight == 0)
             continue;
 
         // skip higher lvl
@@ -2925,11 +2977,11 @@ std::vector<uint32> RandomItemMgr::GetUpgradeList(Player* player, uint32 specId,
             continue;
 
         // skip worse items
-        if (info->weights[specId] <= oldStatWeight)
+        if (specWeight <= oldStatWeight)
             continue;
 
         // skip items that only fit in slot, but not stats
-        if (!itemId && info->weights[specId] == 1 && player->GetLevel() > 20)
+        if (!itemId && specWeight == 1 && player->GetLevel() > 20)
             continue;
 
         // skip quest items
@@ -2946,7 +2998,7 @@ std::vector<uint32> RandomItemMgr::GetUpgradeList(Player* player, uint32 specId,
         }
 
         // skip no stats trinkets
-        if (info->weights[specId] < 2 && (
+        if (specWeight < 2 && (
             info->slot == EQUIPMENT_SLOT_NECK ||
             info->slot == EQUIPMENT_SLOT_TRINKET1 ||
             info->slot == EQUIPMENT_SLOT_TRINKET2 ||
@@ -2988,10 +3040,10 @@ std::vector<uint32> RandomItemMgr::GetUpgradeList(Player* player, uint32 specId,
         //continue;
 
         // pick closest upgrade
-        if (info->weights[specId] > closestUpgradeWeight)
+        if (specWeight > closestUpgradeWeight)
         {
             closestUpgrade = info->itemId;
-            closestUpgradeWeight = info->weights[specId];
+            closestUpgradeWeight = specWeight;
         }
     }
 
@@ -3006,7 +3058,8 @@ std::vector<uint32> RandomItemMgr::GetUpgradeList(Player* player, uint32 specId,
 
 bool RandomItemMgr::HasStatWeight(uint32 itemId)
 {
-    return itemInfoCache[itemId] != nullptr;
+    auto it = itemInfoCache.find(itemId);
+    return it != itemInfoCache.end() && it->second != nullptr;
 }
 
 bool RandomItemMgr::CanBuyFromVendor(Player *player, uint32 itemId, uint32 creatureId)
@@ -3052,7 +3105,8 @@ bool RandomItemMgr::CanBuyFromVendor(Player *player, uint32 itemId, uint32 creat
 
 bool RandomItemMgr::HasSameQuestRewards(Player *player, uint32 itemId)
 {
-    ItemInfoEntry* info = itemInfoCache[itemId];
+    auto it = itemInfoCache.find(itemId);
+    ItemInfoEntry* info = (it != itemInfoCache.end()) ? it->second : nullptr;
     if (!info)
         return false;
     if (info->source != ITEM_SOURCE_QUEST)
@@ -3089,7 +3143,8 @@ bool RandomItemMgr::HasSameQuestRewards(Player *player, uint32 itemId)
 
 uint32 RandomItemMgr::GetMinLevelFromCache(uint32 itemId)
 {
-    ItemInfoEntry* info = itemInfoCache[itemId];
+    auto it = itemInfoCache.find(itemId);
+    ItemInfoEntry* info = (it != itemInfoCache.end()) ? it->second : nullptr;
     if (!info)
         return 0;
 
@@ -3101,26 +3156,19 @@ uint32 RandomItemMgr::GetStatWeight(Player* player, uint32 itemId)
     if (!player || !itemId)
         return 0;
 
-    if (!itemInfoCache[itemId])
+    auto itr = itemInfoCache.find(itemId);
+    if (itr == itemInfoCache.end() || !itr->second)
         return 0;
 
-    uint32 statWeight = 0;
     uint32 specId = GetPlayerSpecId(player);
-    std::vector<uint32> classspecs;
-
     if (specId == 0)
         return 0;
 
-    if (!m_weightScales[specId].info.id)
+    auto scaleIt = m_weightScales.find(specId);
+    if (scaleIt == m_weightScales.end() || !scaleIt->second.info.id)
         return 0;
 
-    std::map<uint32, ItemInfoEntry*>::iterator itr = itemInfoCache.find(itemId);
-    if (itr != itemInfoCache.end())
-    {
-        statWeight = itr->second->weights[specId];
-    }
-
-    return statWeight;
+    return GetCachedItemWeight(itr->second, specId);
 }
 
 uint32 RandomItemMgr::GetStatWeight(uint32 itemId, uint32 specId)
@@ -3128,22 +3176,15 @@ uint32 RandomItemMgr::GetStatWeight(uint32 itemId, uint32 specId)
     if (!specId || !itemId)
         return 0;
 
-    if (!itemInfoCache[itemId])
+    auto itr = itemInfoCache.find(itemId);
+    if (itr == itemInfoCache.end() || !itr->second)
         return 0;
 
-    uint32 statWeight = 0;
-    std::vector<uint32> classspecs;
-
-    if (!m_weightScales[specId].info.id)
+    auto scaleIt = m_weightScales.find(specId);
+    if (scaleIt == m_weightScales.end() || !scaleIt->second.info.id)
         return 0;
 
-    std::map<uint32, ItemInfoEntry*>::iterator itr = itemInfoCache.find(itemId);
-    if (itr != itemInfoCache.end())
-    {
-        statWeight = itr->second->weights[specId];
-    }
-
-    return statWeight;
+    return GetCachedItemWeight(itr->second, specId);
 }
 
 uint32 RandomItemMgr::GetBestRandomEnchantStatWeight(uint32 itemId, uint32 specId)
@@ -3151,33 +3192,29 @@ uint32 RandomItemMgr::GetBestRandomEnchantStatWeight(uint32 itemId, uint32 specI
     if (!specId || !itemId)
         return 0;
 
-    if (!itemInfoCache[itemId])
+    auto itr = itemInfoCache.find(itemId);
+    if (itr == itemInfoCache.end() || !itr->second)
         return 0;
 
-    if (!m_weightScales[specId].info.id)
+    auto scaleIt = m_weightScales.find(specId);
+    if (scaleIt == m_weightScales.end() || !scaleIt->second.info.id)
         return 0;
 
     uint8 plrClass = 0;
     uint32 statWeight = 0;
 
-    for (auto itr : m_weightScales)
+    for (auto const& ws : m_weightScales)
     {
-        if (itr.second.info.id == specId)
-            plrClass = itr.second.info.classId;
+        if (ws.second.info.id == specId)
+            plrClass = ws.second.info.classId;
     }
 
     if (!plrClass)
         return 0;
 
-    std::map<uint32, ItemInfoEntry*>::iterator itr = itemInfoCache.find(itemId);
-    if (itr != itemInfoCache.end())
-    {
-        uint32 bestEnch = CalculateBestRandomEnchantId(plrClass, specId, itemId);
-        if (bestEnch)
-        {
-            statWeight = CalculateEnchantWeight(plrClass, specId, bestEnch);
-        }
-    }
+    uint32 bestEnch = CalculateBestRandomEnchantId(plrClass, specId, itemId);
+    if (bestEnch)
+        statWeight = CalculateEnchantWeight(plrClass, specId, bestEnch);
 
     return statWeight;
 }
@@ -3187,7 +3224,8 @@ uint32 RandomItemMgr::GetLiveStatWeight(Player* player, uint32 itemId, uint32 sp
     if (!player || !itemId)
         return 0;
 
-    if (!itemInfoCache[itemId])
+    auto infoIt = itemInfoCache.find(itemId);
+    if (infoIt == itemInfoCache.end() || !infoIt->second)
         return 0;
 
     uint32 statWeight = 0;
@@ -3195,14 +3233,13 @@ uint32 RandomItemMgr::GetLiveStatWeight(Player* player, uint32 itemId, uint32 sp
     if (specId == 0)
         return 0;
 
-    if (!m_weightScales[specId].info.id)
+    auto scaleIt = m_weightScales.find(specId);
+    if (scaleIt == m_weightScales.end() || !scaleIt->second.info.id)
         return 0;
 
-    ItemInfoEntry* info = itemInfoCache[itemId];
-    if (!info)
-        return 0;
+    ItemInfoEntry* info = infoIt->second;
 
-    statWeight = info->weights[specId];
+    statWeight = GetCachedItemWeight(info, specId);
 
     // skip higher lvl
     if (info->minLevel > player->GetLevel())
@@ -3295,7 +3332,7 @@ uint32 RandomItemMgr::GetLiveStatWeight(Player* player, uint32 itemId, uint32 sp
         return 0;
 
     // skip no stats trinkets
-    if (info->weights[specId] == 1 && (
+    if (statWeight == 1 && (
         info->slot == EQUIPMENT_SLOT_NECK ||
         info->slot == EQUIPMENT_SLOT_TRINKET1 ||
         info->slot == EQUIPMENT_SLOT_TRINKET2 ||
@@ -3374,7 +3411,8 @@ void RandomItemMgr::BuildEquipCache()
 
             for (uint32 spec = 1; spec <= MAX_STAT_SCALES; ++spec)
             {
-                if (m_weightScales[spec].info.id && m_weightScales[spec].info.classId == clazz)
+                auto scaleIt = m_weightScales.find(spec);
+                if (scaleIt != m_weightScales.end() && scaleIt->second.info.id && scaleIt->second.info.classId == clazz)
                     ++classSpecs;
             }
         }
@@ -3411,10 +3449,11 @@ void RandomItemMgr::BuildEquipCache()
                 {
                     for (uint32 spec = 1; spec <= MAX_STAT_SCALES; ++spec)
                     {
-                        if (!m_weightScales[spec].info.id)
+                        auto scaleIt = m_weightScales.find(spec);
+                        if (scaleIt == m_weightScales.end() || !scaleIt->second.info.id)
                             continue;
 
-                        if (m_weightScales[spec].info.classId != clazz)
+                        if (scaleIt->second.info.classId != clazz)
                             continue;
 
                         for (uint32 quality = ITEM_QUALITY_POOR; quality <= ITEM_QUALITY_ARTIFACT; ++quality)
@@ -3438,8 +3477,8 @@ void RandomItemMgr::BuildEquipCache()
 
                                 if ((slot == EQUIPMENT_SLOT_BODY || slot == EQUIPMENT_SLOT_TABARD))
                                 {
-                                    std::set<InventoryType> slots = viableSlots[(EquipmentSlots)key.slot];
-                                    if (slots.find((InventoryType)proto->InventoryType) == slots.end())
+                                    auto slotIt = viableSlots.find((EquipmentSlots)key.slot);
+                                    if (slotIt == viableSlots.end() || slotIt->second.find((InventoryType)proto->InventoryType) == slotIt->second.end())
                                         continue;
 
                                     if (slot == EQUIPMENT_SLOT_BODY && std::find(shirtsList.begin(), shirtsList.end(), itemId) == shirtsList.end())
@@ -3530,7 +3569,8 @@ void RandomItemMgr::BuildEquipCache()
 RandomItemList RandomItemMgr::Query(uint32 level, uint8 clazz, uint8 spec, uint8 slot, uint32 quality)
 {
     BotEquipKey key(level, clazz, spec, slot, quality);
-    return equipCache[key];
+    auto it = equipCache.find(key);
+    return (it != equipCache.end()) ? it->second : RandomItemList();
 }
 
 void RandomItemMgr::BuildAmmoCache()
@@ -3579,7 +3619,13 @@ void RandomItemMgr::BuildAmmoCache()
 
 uint32 RandomItemMgr::GetAmmo(uint32 level, uint32 subClass)
 {
-    return ammoCache[(level - 1) / 10][subClass];
+    if (!level)
+        return 0;
+    auto lvlIt = ammoCache.find((level - 1) / 10);
+    if (lvlIt == ammoCache.end())
+        return 0;
+    auto subIt = lvlIt->second.find(subClass);
+    return (subIt != lvlIt->second.end()) ? subIt->second : 0;
 }
 
 
@@ -3720,8 +3766,14 @@ uint32 RandomItemMgr::GetRandomPotion(uint32 level, uint32 effect)
 {
     if (!level)
         return 0;
+    auto lvlIt = potionCache.find((level - 1) / 10);
+    if (lvlIt == potionCache.end())
+        return 0;
+    auto effIt = lvlIt->second.find(effect);
+    if (effIt == lvlIt->second.end())
+        return 0;
     std::vector<uint32> potions;
-    for (uint32 itemId : potionCache[(level - 1) / 10][effect])
+    for (uint32 itemId : effIt->second)
     {
         ItemPrototype const* proto = sObjectMgr.GetItemPrototype(itemId);
         // The bucket covers ten levels, so check the caller's actual level.
@@ -3809,8 +3861,15 @@ uint32 RandomItemMgr::GetFood(uint32 level, uint32 category)
 
 uint32 RandomItemMgr::GetRandomFood(uint32 level, uint32 category)
 {
-    std::vector<uint32> food = foodCache[(level - 1) / 10][category];
-    if (food.empty()) return 0;
+    if (!level)
+        return 0;
+    auto lvlIt = foodCache.find((level - 1) / 10);
+    if (lvlIt == foodCache.end())
+        return 0;
+    auto catIt = lvlIt->second.find(category);
+    if (catIt == lvlIt->second.end() || catIt->second.empty())
+        return 0;
+    const std::vector<uint32>& food = catIt->second;
     return food[urand(0, food.size() - 1)];
 }
 
@@ -3859,8 +3918,12 @@ void RandomItemMgr::BuildTradeCache()
 
 uint32 RandomItemMgr::GetRandomTrade(uint32 level)
 {
-    std::vector<uint32> trade = tradeCache[(level - 1) / 10];
-    if (trade.empty()) return 0;
+    if (!level)
+        return 0;
+    auto lvlIt = tradeCache.find((level - 1) / 10);
+    if (lvlIt == tradeCache.end() || lvlIt->second.empty())
+        return 0;
+    const std::vector<uint32>& trade = lvlIt->second;
     return trade[urand(0, trade.size() - 1)];
 }
 
@@ -4079,5 +4142,6 @@ void RandomItemMgr::LoadRandomEnchantments()
 
 float RandomItemMgr::GetItemRarity(uint32 itemId)
 {
-    return rarityCache[itemId];
+    auto it = rarityCache.find(itemId);
+    return (it != rarityCache.end()) ? it->second : 0.0f;
 }

@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "Maps/BotSenseState.h"
 #include "ThreatStrategy.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/strategy/actions/GenericSpellActions.h"
@@ -22,7 +23,7 @@ float ThreatMultiplier::GetValue(Action* action)
     }    
     
 
-    if (ai->HasStrategy("debug threat", BotState::BOT_STATE_COMBAT))
+    if (!ai::IsInParallelBotSense() && ai->HasStrategy("debug threat", BotState::BOT_STATE_COMBAT))
     {
         if (ai->GetMaster())
         {

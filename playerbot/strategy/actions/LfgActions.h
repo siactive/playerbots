@@ -28,6 +28,7 @@ namespace ai
         LfgJoinAction(PlayerbotAI* ai, std::string name = "lfg join") : Action(ai, name) {}
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
+        virtual bool IsThreadSafeSense() const override { return false; }
 
     protected:
         bool JoinLFG();
@@ -59,6 +60,7 @@ namespace ai
         LfgLeaveAction(PlayerbotAI* ai) : Action(ai, "lfg leave") {}
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
+        virtual bool IsThreadSafeSense() const override { return false; }
     };
 
     class LfgTeleportAction : public Action

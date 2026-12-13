@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "Maps/BotSenseState.h"
 #include "GrindTargetValue.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomPlayerbotMgr.h"
@@ -34,6 +35,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
     uint32 memberCount = 1;
     Group* group = bot->GetGroup();
     Player* master = GetMaster();
+    const bool debugGrind = !ai::IsInParallelBotSense() && ai->HasStrategy("debug grind", BotState::BOT_STATE_NON_COMBAT);
 
     if (master && (master == bot || master->GetMapId() != bot->GetMapId() || master->IsBeingTeleported() || !master->GetPlayerbotAI()))
         master = nullptr;
@@ -47,12 +49,12 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
 
         if (!bot->InBattleGround() && !CanFreeMoveValue::CanFreeTarget(ai, GuidPosition(unit)))
         {
-            if (ai->HasStrategy("debug grind", BotState::BOT_STATE_NON_COMBAT))
+            if (debugGrind)
                 ai->TellPlayer(GetMaster(), chat->formatWorldobject(unit) + "(hostile) ignored (out of free range).");
             continue;
         }
 
-        if (ai->HasStrategy("debug grind", BotState::BOT_STATE_NON_COMBAT))
+        if (debugGrind)
             ai->TellPlayer(GetMaster(), chat->formatWorldobject(unit) +"(hostile) selected.");
        
         return unit;
@@ -154,14 +156,14 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
 
         if (abs(bot->GetPositionZ() - unit->GetPositionZ()) > sPlayerbotAIConfig.spellDistance)
         {
-            if (ai->HasStrategy("debug grind", BotState::BOT_STATE_NON_COMBAT))
+            if (debugGrind)
                 ai->TellPlayer(GetMaster(), chat->formatWorldobject(unit) + " ignored (to far above/below).");
             continue;
         }
 
         if (!bot->InBattleGround() && !CanFreeMoveValue::CanFreeTarget(ai, GuidPosition(unit))) //Do not grind mobs far away from master.
         {
-            if (ai->HasStrategy("debug grind", BotState::BOT_STATE_NON_COMBAT))
+            if (debugGrind)
                 ai->TellPlayer(GetMaster(), chat->formatWorldobject(unit) + " ignored (out of free range).");
             continue;
         }
@@ -171,14 +173,14 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
              ai->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT)) &&
             sServerFacade.GetDistance2d(master, unit) > sPlayerbotAIConfig.proximityDistance)
         {
-            if (ai->HasStrategy("debug grind", BotState::BOT_STATE_NON_COMBAT))
+            if (debugGrind)
                 ai->TellPlayer(GetMaster(), chat->formatWorldobject(unit) + " ignored (far from master).");
             continue;
         }
 
         if (!bot->InBattleGround() && (int)unit->GetLevel() - (int)bot->GetLevel() > 4 && !unit->GetObjectGuid().IsPlayer())
         {
-            if (ai->HasStrategy("debug grind", BotState::BOT_STATE_NON_COMBAT))
+            if (debugGrind)
                 ai->TellPlayer(GetMaster(), chat->formatWorldobject(unit) + " ignored (" + std::to_string((int)unit->GetLevel() - (int)bot->GetLevel()) + " levels above bot).");
             continue;
         }
@@ -187,28 +189,28 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         if (creature && creature->GetCreatureInfo() && creature->GetCreatureInfo()->Rank > CREATURE_ELITE_NORMAL && !AI_VALUE(bool, "can fight elite") &&
             !AI_VALUE2(bool, "trigger active", "in vehicle"))
         {
-            if (ai->HasStrategy("debug grind", BotState::BOT_STATE_NON_COMBAT))
+            if (debugGrind)
                 ai->TellPlayer(GetMaster(), chat->formatWorldobject(unit) + " ignored (can not fight elites currently).");
             continue;
         }
 
         if (!AttackersValue::IsValid(unit, bot, nullptr, false, false))
         {
-            if (ai->HasStrategy("debug grind", BotState::BOT_STATE_NON_COMBAT))
+            if (debugGrind)
                 ai->TellPlayer(GetMaster(), chat->formatWorldobject(unit) + " ignored (is pet or evading/unkillable).");
             continue;
         }
 
         if (!PossibleAttackTargetsValue::IsPossibleTarget(unit, bot, sPlayerbotAIConfig.sightDistance, false))
         {
-            if (ai->HasStrategy("debug grind", BotState::BOT_STATE_NON_COMBAT))
+            if (debugGrind)
                 ai->TellPlayer(GetMaster(), chat->formatWorldobject(unit) + " ignored (tapped, cced or out of range).");
             continue;
         }
 
         if (creature && creature->IsCritter() && urand(0, 10))
         {
-            if (ai->HasStrategy("debug grind", BotState::BOT_STATE_NON_COMBAT))
+            if (debugGrind)
                 ai->TellPlayer(GetMaster(), chat->formatWorldobject(unit) + " ignored (ignore critters).");
             continue;
         }
@@ -235,14 +237,14 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         {
             if (urand(0, 100) < 99 && travelTargetWorking && !isGrindTravelDest)
             {
-                if (ai->HasStrategy("debug grind", BotState::BOT_STATE_NON_COMBAT))
+                if (debugGrind)
                     ai->TellPlayer(GetMaster(), chat->formatWorldobject(unit) + " ignored (not needed for active quest).");
 
                 continue;
             }
             else if (creature && !MaNGOS::XP::Gain(bot, creature) && urand(0, 50))
             {
-                if (ai->HasStrategy("debug grind", BotState::BOT_STATE_NON_COMBAT))
+                if (debugGrind)
                     if ((AI_VALUE(bool, "travel target traveling") && typeid(*AI_VALUE(TravelTarget*, "travel target")->GetDestination()) != typeid(GrindTravelDestination)))
                         ai->TellPlayer(GetMaster(), chat->formatWorldobject(unit) + " ignored (not xp and not needed for quest).");
 
@@ -250,7 +252,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
             }
             else if (urand(0, 100) < 75)
             {
-                if (ai->HasStrategy("debug grind", BotState::BOT_STATE_NON_COMBAT))
+                if (debugGrind)
                     if (AI_VALUE(bool, "travel target traveling") && typeid(*AI_VALUE(TravelTarget*, "travel target")->GetDestination()) != typeid(GrindTravelDestination))
                         ai->TellPlayer(GetMaster(), chat->formatWorldobject(unit) + " increased distance (not needed for quest).");
 
@@ -260,7 +262,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
 
         if (needForQuest)
         {
-            if (ai->HasStrategy("debug grind", BotState::BOT_STATE_NON_COMBAT))
+            if (debugGrind)
                 ai->TellPlayer(GetMaster(), chat->formatWorldobject(unit) + " reduced distance (needed for active quest objective).");
 
             newdistance *= 0.5f;
@@ -268,7 +270,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
 
         if (!bot->InBattleGround() && GetTargetingPlayerCount(unit) > assistCount)
         {
-            if (ai->HasStrategy("debug grind", BotState::BOT_STATE_NON_COMBAT))
+            if (debugGrind)
                 ai->TellPlayer(GetMaster(), chat->formatWorldobject(unit) + " increased distance (" + std::to_string(GetTargetingPlayerCount(unit)) + " bots already targeting).");
 
             newdistance += GetTargetingPlayerCount(unit) * 5;
@@ -304,7 +306,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         }
     }
 
-    if (ai->HasStrategy("debug grind", BotState::BOT_STATE_NON_COMBAT))
+    if (debugGrind)
     {
         if(result)
         {

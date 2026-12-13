@@ -7,6 +7,8 @@
 #include "AiObject.h"
 #include "playerbot/GuidPosition.h"
 #include "NamedObjectContext.h"
+#include <atomic>
+#include <mutex>
 
 namespace ai
 {
@@ -95,16 +97,37 @@ namespace ai
 
         virtual T Get() override
         {
-            time_t now = time(0);
-            if (!this->lastCheckTime)
+            if (!m_calculated.load(std::memory_order_acquire))
             {
-                this->lastCheckTime = now;
-
-                auto pmo = sPerformanceMonitor.start(PERF_MON_VALUE, AiNamedObject::getName(), this->ai);
-                this->value = this->Calculate();
+                std::lock_guard<std::mutex> lock(m_calcMutex);
+                if (!m_calculated.load(std::memory_order_relaxed))
+                {
+                    this->lastCheckTime = time(0);
+                    auto pmo = sPerformanceMonitor.start(PERF_MON_VALUE, AiNamedObject::getName(), this->ai);
+                    this->value = this->Calculate();
+                    m_calculated.store(true, std::memory_order_release);
+                }
             }
             return this->value;
         }
+
+        virtual T LazyGet() override
+        {
+            if (!m_calculated.load(std::memory_order_acquire))
+                return Get();
+            return this->value;
+        }
+
+        virtual void Reset() override
+        {
+            std::lock_guard<std::mutex> lock(m_calcMutex);
+            m_calculated.store(false, std::memory_order_release);
+            CalculatedValue<T>::Reset();
+        }
+
+    private:
+        std::atomic<bool> m_calculated{ false };
+        mutable std::mutex m_calcMutex;
     };
 
     template<class T> class MemoryCalculatedValue : public CalculatedValue<T>
@@ -378,10 +401,38 @@ namespace ai
     public:
         StringManualSetValue(PlayerbotAI* ai, std::string defaultValue = "", std::string name = "manual string") : ManualSetValue<std::string>(ai, defaultValue, name), Qualified() {};
 
-        virtual std::string Format() override
+        virtual std::string Get() override
         {
+            std::lock_guard<std::mutex> lock(m_strMutex);
             return this->value;
         }
+
+        virtual std::string LazyGet() override
+        {
+            std::lock_guard<std::mutex> lock(m_strMutex);
+            return this->value;
+        }
+
+        virtual void Set(std::string value) override
+        {
+            std::lock_guard<std::mutex> lock(m_strMutex);
+            this->value = std::move(value);
+        }
+
+        virtual void Reset() override
+        {
+            std::lock_guard<std::mutex> lock(m_strMutex);
+            this->value = this->defaultValue;
+        }
+
+        virtual std::string Format() override
+        {
+            std::lock_guard<std::mutex> lock(m_strMutex);
+            return this->value;
+        }
+
+    private:
+        mutable std::mutex m_strMutex;
     };
 
     class StringManualSetSavedValue : public ManualSetValue<std::string>, public Qualified

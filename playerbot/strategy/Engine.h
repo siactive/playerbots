@@ -1,6 +1,8 @@
 #pragma once
 
 #include <map>
+#include <memory>
+#include <vector>
 
 #include "Action.h"
 #include "Queue.h"
@@ -9,6 +11,7 @@
 #include "AiObjectContext.h"
 #include "Strategy.h"
 #include "playerbot/BotState.h"
+#include "playerbot/MapTickProfiler.h"
 
 namespace ai
 {
@@ -61,6 +64,47 @@ namespace ai
         ACTION_RESULT_FAILED
     };
 
+    class Engine;
+
+    // Result of parallel read-only Stage A sensing/planning for one bot tick.
+    // Owns the popped candidate ActionNode via shared_ptr so BotSenseJob stays
+    // copyable/movable and leak-free even if Stage B is skipped (e.g. teleport).
+    struct PlannedAction
+    {
+        std::shared_ptr<ActionNode> actionNode;
+        Action* action = nullptr;
+        Event event;
+        float relevance = 0.0f;
+        bool skipPrerequisites = false;
+        bool wasPlanned = false;
+        bool stoppedEarly = false;
+        int iterationsUsed = 0;
+        int initialQueueSize = 0;
+        Engine* plannedEngine = nullptr;
+        uint64_t engineGeneration = 0;
+        std::vector<TriggerNode*> deferredTriggers;
+        std::vector<Action*> modifiedActions;
+
+        bool hasPlan() const { return actionNode != nullptr && action != nullptr; }
+
+        void Reset()
+        {
+            actionNode.reset();
+            action = nullptr;
+            event = Event();
+            relevance = 0.0f;
+            skipPrerequisites = false;
+            wasPlanned = false;
+            stoppedEarly = false;
+            iterationsUsed = 0;
+            initialQueueSize = 0;
+            plannedEngine = nullptr;
+            engineGeneration = 0;
+            deferredTriggers.clear();
+            modifiedActions.clear();
+        }
+    };
+
     class Engine : public PlayerbotAIAware
     {
     public:
@@ -84,6 +128,11 @@ namespace ai
 
     public:
 	    virtual bool DoNextAction(Unit*, int depth, bool minimal, bool isStunned);
+        void ProcessTriggersParallel(bool minimal, std::vector<TriggerNode*>& outDeferred);
+        void PlanNextActionParallel(bool minimal, bool isStunned, PlannedAction& outPlan, MapProf::SenseProfDelta* profDelta = nullptr);
+        bool ExecutePlannedAction(PlannedAction& plan, bool minimal, bool isStunned);
+        void CancelPlannedAction(PlannedAction& plan);
+        uint64_t GetResetGeneration() const { return resetGeneration; }
 	    ActionResult ExecuteAction(const std::string& name, Event& event);
         bool CanExecuteAction(const std::string& name, bool isUseful = true, bool isPossible = true);
 
@@ -104,6 +153,7 @@ namespace ai
         bool MultiplyAndPush(NextAction** actions, float forceRelevance, bool skipPrerequisites, const Event& event, const char* pushType);
         void Reset();
         void ProcessTriggers(bool minimal);
+        bool ProcessDeferredTriggers(bool minimal, std::vector<TriggerNode*>& deferred);
         void PushDefaultActions();
         void PushAgain(ActionNode* actionNode, float relevance, const Event& event);
         ActionNode* CreateActionNode(const std::string& name);
@@ -141,6 +191,7 @@ namespace ai
         ActionExecutionListeners actionExecutionListeners;
         BotState state;
         Action* lastExecutedAction;
+        uint64_t resetGeneration = 0;
 
         // External (packet) triggers whose event has been queued but not yet handed to its action,
         // keyed by trigger name (= the event source). They are exempt from the end-of-tick trigger

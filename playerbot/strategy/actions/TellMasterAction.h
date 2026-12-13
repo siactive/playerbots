@@ -1,4 +1,5 @@
 #pragma once
+#include "Maps/BotSenseState.h"
 #include "MovementActions.h"
 
 namespace ai
@@ -34,6 +35,8 @@ namespace ai
 
         virtual bool isUseful() override
         {
+            if (ai::IsInParallelBotSense())
+                throw ai::SenseDeferredException{};
             bool canFollow = Follow(ai->GetUnit(AI_VALUE(ObjectGuid, "master target")));
             if (!canFollow)
                 return false;
@@ -41,6 +44,7 @@ namespace ai
             return true;
         }
 
+        virtual bool IsThreadSafeSense() const override { return false; }
         virtual bool isUsefulWhenStunned() override { return true; }
     };
 }

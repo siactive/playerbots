@@ -27,9 +27,9 @@ bool WaitForAttackKeepSafeDistanceAction::Execute(Event& event)
                     if (pullerAI->HasStrategy("pull back", BotState::BOT_STATE_COMBAT))
                     {
                         PositionMap& posMap = PAI_VALUE(PositionMap&, "position");
-                        PositionEntry pullPosition = posMap["pull"];
-                        if (pullPosition.valueSet)
-                            basePos = pullPosition.Get();
+                        auto pullIt = posMap.find("pull");
+                        if (pullIt != posMap.end() && pullIt->second.valueSet)
+                            basePos = pullIt->second.Get();
                     }
                 }
             }

@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "Maps/BotSenseState.h"
 #include "TradeValues.h"
 #include "ItemUsageValue.h"
 #include "playerbot/TravelMgr.h"
@@ -39,6 +40,9 @@ std::list<Item*> ItemsUsefulToGiveValue::Calculate()
 
     if (ai->HasActivePlayerMaster() || !player->GetPlayerbotAI())
         return giveItems;
+
+    if (ai::IsInParallelBotSense())
+        throw ai::SenseDeferredException{};
 
     std::list<ItemUsage> myUsages = { ItemUsage::ITEM_USAGE_NONE , ItemUsage::ITEM_USAGE_VENDOR, ItemUsage::ITEM_USAGE_AH, ItemUsage::ITEM_USAGE_BROKEN_AH, ItemUsage::ITEM_USAGE_DISENCHANT };
 
@@ -89,8 +93,11 @@ std::list<Item*> ItemsUsefulToEnchantValue::Calculate()
 
     std::list<Item*> enchantItems;
 
-    if (ai->HasActivePlayerMaster() || !player->GetPlayerbotAI() || !ai->IsSafe(player))
+    if (!player || ai->HasActivePlayerMaster() || !player->GetPlayerbotAI() || !ai->IsSafe(player))
         return enchantItems;
+
+    if (ai::IsInParallelBotSense())
+        throw ai::SenseDeferredException{};
 
     std::vector<uint32> enchantSpells = AI_VALUE(std::vector<uint32>, "enchant spells");
 

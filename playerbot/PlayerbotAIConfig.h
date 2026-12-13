@@ -261,6 +261,8 @@ public:
     uint32 travelDirectPathMaxAttempts;
     float travelDirectPathMaxDist;
     uint32 travelPathDiagInterval;
+    uint32 asyncPathThreads;
+    uint32 senseThreads = 0;
     uint32 diffWithPlayer;
     uint32 diffEmpty;
 
@@ -442,7 +444,7 @@ public:
     std::vector<worldBuff> worldBuffs;
 
     int commandServerPort;
-    bool perfMonEnabled;
+    std::atomic<bool> perfMonEnabled{ false };
     bool bExplicitDbStoreSave = false;
 
     //LM BEGIN

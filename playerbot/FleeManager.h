@@ -1,6 +1,8 @@
 #pragma once
 
 #include "WorldPosition.h"
+#include <optional>
+#include <vector>
 
 class Player;
 
@@ -30,6 +32,31 @@ namespace ai
         PlayerbotAI* ai;
 	};
 
+    struct FleeEnemySnapshot
+    {
+        float x = 0.0f;
+        float y = 0.0f;
+        float zWithHeight = 0.0f;
+        float ori = 0.0f;
+    };
+
+    struct FleeRequestSnapshot
+    {
+        uint32 mapId = 0;
+        WorldPosition startPos;
+        float maxAllowedDistance = 0.0f;
+        float followDistance = 0.0f;
+        float tooCloseDistance = 0.0f;
+        float botCollisionHeight = 0.0f;
+        bool forceMaxDistance = false;
+        bool checkForEdges = false;
+        bool hasTarget = false;
+        float targetX = 0.0f;
+        float targetY = 0.0f;
+        float targetZWithHeight = 0.0f;
+        std::vector<FleeEnemySnapshot> enemies;
+    };
+
 	class FleeManager
 	{
 	public:
@@ -44,6 +71,9 @@ namespace ai
 	public:
 		bool CalculateDestination(float* rx, float* ry, float* rz);
         bool isUseful();
+
+        static FleeRequestSnapshot BuildSnapshot(Player* bot, float maxAllowedDistance, bool forceMaxDistance, const WorldPosition& startPosition);
+        static std::optional<WorldPosition> CalculateDestinationSnapshot(const FleeRequestSnapshot& req);
 
 	private:
 		void calculatePossibleDestinations(std::list<FleePoint*> &points);

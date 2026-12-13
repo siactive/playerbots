@@ -3,6 +3,7 @@
 #include "strategy/AiObject.h"
 #include <boost/functional/hash.hpp>
 #include <memory>
+#include <shared_mutex>
 #include "GuidPosition.h"
 #include "strategy/values/TravelValues.h"
 #include "WorldSquare.h"
@@ -490,6 +491,7 @@ namespace ai
 		void LoadAreaLevels();
 		std::string GetCacheCensus() const;
 	private:
+		int32 GetAreaLevelUnlocked(uint32 area_id);
 		void Clear();
 		void SetMobAvoidAreaMap(uint32 mapId);
 
@@ -530,6 +532,7 @@ namespace ai
 		GatherTravelDestination fishMap;
 		std::list<AsyncGuidPosition> fishPoints;
 		std::unordered_map<uint32, int32> areaLevels;
+		mutable std::shared_mutex m_areaLevelsMutex;
 
 		std::mutex getDestinationMutex;
 		std::condition_variable getDestinationVar;

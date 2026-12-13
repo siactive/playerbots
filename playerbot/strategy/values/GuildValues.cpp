@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "Maps/BotSenseState.h"
 #include "GuildValues.h"
 #include "playerbot/strategy/values/BudgetValues.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
@@ -139,6 +140,9 @@ uint32 ai::CountGuildFinishedItemDeficit(Player* bot, uint32 itemId, const std::
     if (!bot->GetGuildId())
         return 0;
 
+    if (ai::IsInParallelBotSense())
+        throw ai::SenseDeferredException{};
+
     Guild* guild = sGuildMgr.GetGuildById(bot->GetGuildId());
     if (!guild)
         return 0;
@@ -195,6 +199,9 @@ static std::unordered_map<uint32, uint32> CountGuildFinishedItemDeficits(
 
     if (!bot->GetGuildId())
         return deficits;
+
+    if (ai::IsInParallelBotSense())
+        throw ai::SenseDeferredException{};
 
     Guild* guild = sGuildMgr.GetGuildById(bot->GetGuildId());
     if (!guild)
@@ -1066,7 +1073,7 @@ GuildShareTarget GuildShareTargetValue::Calculate()
     for (auto& guid : nearGuids)
     {
         Player* player = sObjectMgr.GetPlayer(guid);
-        if (!player || player == bot)
+        if (!player || player == bot || !ai->IsSafe(player))
             continue;
 
         if (player->GetGuildId() != bot->GetGuildId())
@@ -1291,6 +1298,9 @@ uint8 PetitionSignsValue::Calculate()
 
     if (petitions.empty())
         return 0;
+
+    if (ai::IsInParallelBotSense())
+        throw ai::SenseDeferredException{};
 
     auto result = CharacterDatabase.PQuery("SELECT playerguid FROM petition_sign WHERE petitionguid = '%u'", petitions.front()->GetObjectGuid().GetCounter());
 

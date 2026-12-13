@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "Maps/BotSenseState.h"
 #include "GenericActions.h"
 #include "UseItemAction.h"
 
@@ -88,6 +89,8 @@ bool CastSpellAction::isPossible()
         }
         if (bot->IsInCombat())
         {
+            if (ai::IsInParallelBotSense())
+                throw ai::SenseDeferredException{};
             ai->Unmount();
             return false;
         }
@@ -172,6 +175,8 @@ bool CastSpellAction::isUseful()
                     // If the damage shield does at least 10% of our max hp on each hit we do, we shouldn't cast a melee spell
                     if (damage >= bot->GetMaxHealth() * 0.10f)
                     {
+                        if (ai::IsInParallelBotSense())
+                            throw ai::SenseDeferredException{};
                         bot->AttackStop();
                         return false;
                     }

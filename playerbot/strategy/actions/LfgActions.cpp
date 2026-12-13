@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "Maps/BotSenseState.h"
 #include "LfgActions.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/TravelMgr.h"
@@ -98,9 +99,10 @@ bool LfgJoinAction::JoinLFG()
     if (!stones.size())
         return false;
 
-    std::vector<uint32> dungeons = sRandomPlayerbotMgr.LfgDungeons[bot->GetTeam()];
-    if (!dungeons.size())
+    auto lfgDungeonsIt = sRandomPlayerbotMgr.LfgDungeons.find(bot->GetTeam());
+    if (lfgDungeonsIt == sRandomPlayerbotMgr.LfgDungeons.end() || lfgDungeonsIt->second.empty())
         return false;
+    std::vector<uint32> dungeons = lfgDungeonsIt->second;
 
     std::vector<MeetingStoneInfo> selected;
     for (std::vector<uint32>::iterator i = dungeons.begin(); i != dungeons.end(); ++i)
@@ -427,7 +429,8 @@ bool LfgJoinAction::JoinLFG()
                                         bot->GetSession()->HandleLfmSetAutoFillOpcode(p);
 
                                         // set auto invite if real player in queue
-                                        std::vector<uint32> player_dungeons = sRandomPlayerbotMgr.LfgDungeons[bot->GetTeam()];
+                                        auto lfgIt = sRandomPlayerbotMgr.LfgDungeons.find(bot->GetTeam());
+                                        std::vector<uint32> player_dungeons = (lfgIt != sRandomPlayerbotMgr.LfgDungeons.end()) ? lfgIt->second : std::vector<uint32>();
                                         if (!player_dungeons.empty())
                                         {
                                             for (std::vector<uint32>::iterator i = player_dungeons.begin(); i != player_dungeons.end(); ++i)
@@ -488,7 +491,8 @@ bool LfgJoinAction::JoinLFG()
         }
         
         // set auto invite if real player in queue 
-        std::vector<uint32> player_dungeons = sRandomPlayerbotMgr.LfgDungeons[bot->GetTeam()];
+        auto lfgIt2 = sRandomPlayerbotMgr.LfgDungeons.find(bot->GetTeam());
+        std::vector<uint32> player_dungeons = (lfgIt2 != sRandomPlayerbotMgr.LfgDungeons.end()) ? lfgIt2->second : std::vector<uint32>();
         if (!player_dungeons.empty() && !group)
         {
             for (std::vector<uint32>::iterator i = player_dungeons.begin(); i != player_dungeons.end(); ++i)
@@ -610,7 +614,8 @@ bool LfgJoinAction::JoinLFG()
             }
         }
         // lfg for dungeon if real player used LFM with auto invite
-        std::vector<uint32> player_dungeons = sRandomPlayerbotMgr.LfgDungeons[bot->GetTeam()];
+        auto lfgIt3 = sRandomPlayerbotMgr.LfgDungeons.find(bot->GetTeam());
+        std::vector<uint32> player_dungeons = (lfgIt3 != sRandomPlayerbotMgr.LfgDungeons.end()) ? lfgIt3->second : std::vector<uint32>();
         if (!player_dungeons.empty())
         {
             for (std::vector<uint32>::iterator i = player_dungeons.begin(); i != player_dungeons.end(); ++i)
@@ -827,9 +832,10 @@ bool LfgJoinAction::JoinLFG()
     LfgDungeonSet list;
     std::vector<uint32> selected;
 
-    std::vector<uint32> dungeons = sRandomPlayerbotMgr.LfgDungeons[bot->GetTeam()];
-    if (!dungeons.size())
+    auto lfgDungeonsIt = sRandomPlayerbotMgr.LfgDungeons.find(bot->GetTeam());
+    if (lfgDungeonsIt == sRandomPlayerbotMgr.LfgDungeons.end() || lfgDungeonsIt->second.empty())
         return false;
+    std::vector<uint32> dungeons = lfgDungeonsIt->second;
 
     for (std::vector<uint32>::iterator i = dungeons.begin(); i != dungeons.end(); ++i)
     {
@@ -1109,6 +1115,8 @@ bool LfgLeaveAction::Execute(Event& event)
 bool LfgLeaveAction::isUseful()
 {
 #ifdef MANGOSBOT_ZERO
+    if (ai::IsInParallelBotSense())
+        throw ai::SenseDeferredException{};
     if (!sWorld.GetLFGQueue().IsPlayerInQueue(bot->GetObjectGuid()))
         return false;
     else
@@ -1198,8 +1206,12 @@ bool LfgJoinAction::isUseful()
         return false;
     
 #ifdef MANGOSBOT_ZERO
-    if (sRandomPlayerbotMgr.LfgDungeons[bot->GetTeam()].empty())
+    auto lfgIt = sRandomPlayerbotMgr.LfgDungeons.find(bot->GetTeam());
+    if (lfgIt == sRandomPlayerbotMgr.LfgDungeons.end() || lfgIt->second.empty())
         return false;
+
+    if (ai::IsInParallelBotSense())
+        throw ai::SenseDeferredException{};
 
     if (sWorld.GetLFGQueue().IsPlayerInQueue(bot->GetObjectGuid()))
         return false;
@@ -1229,7 +1241,8 @@ bool LfgJoinAction::isUseful()
         */
 #endif
 #ifdef MANGOSBOT_TWO
-    if (sRandomPlayerbotMgr.LfgDungeons[bot->GetTeam()].empty())
+    auto lfgIt = sRandomPlayerbotMgr.LfgDungeons.find(bot->GetTeam());
+    if (lfgIt == sRandomPlayerbotMgr.LfgDungeons.end() || lfgIt->second.empty())
         return false;
 
     LFGData pState = bot->GetLfgData();

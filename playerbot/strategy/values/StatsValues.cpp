@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "Maps/BotSenseState.h"
 #include "StatsValues.h"
 
 #include "playerbot/ServerFacade.h"
@@ -27,12 +28,16 @@ bool PetIsDeadValue::Calculate()
 {
 #ifdef MANGOSBOT_ZERO
 #ifdef MANGOS
+    if (ai::IsInParallelBotSense())
+        throw ai::SenseDeferredException{};
     PetDatabaseStatus status = Pet::GetStatusFromDB(bot);
     if (status == PET_DB_DEAD)
 #endif
 #endif
     if (!bot->GetPet())
     {
+        if (ai::IsInParallelBotSense())
+            throw ai::SenseDeferredException{};
         uint32 ownerid = bot->GetGUIDLow();
         auto result = CharacterDatabase.PQuery("SELECT id FROM character_pet WHERE owner = '%u'", ownerid);
         if (!result)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "playerbot/PlayerbotAIAware.h"
+#include "Maps/BotSenseState.h"
 #include "Action.h"
 #include "Value.h"
 #include "NamedObjectContext.h"
@@ -22,11 +23,11 @@ namespace ai
         virtual ~AiObjectContext() {}
 
     public:
-        virtual Strategy* GetStrategy(const std::string& name) { return strategyContexts.GetObject(name, ai); }
+        virtual Strategy* GetStrategy(const std::string& name) { GuardParallelSenseAccess(); return strategyContexts.GetObject(name, ai); }
         virtual std::set<std::string> GetSiblingStrategy(const std::string& name) { return strategyContexts.GetSiblings(name); }
-        virtual Trigger* GetTrigger(const std::string& name) { return triggerContexts.GetObject(name, ai); }
-        virtual Action* GetAction(const std::string& name) { return actionContexts.GetObject(name, ai); }
-        virtual UntypedValue* GetUntypedValue(const std::string& name) { return valueContexts.GetObject(name, ai); }
+        virtual Trigger* GetTrigger(const std::string& name) { GuardParallelSenseAccess(); return triggerContexts.GetObject(name, ai); }
+        virtual Action* GetAction(const std::string& name) { GuardParallelSenseAccess(); return actionContexts.GetObject(name, ai); }
+        virtual UntypedValue* GetUntypedValue(const std::string& name) { GuardParallelSenseAccess(); return valueContexts.GetObject(name, ai); }
 
         template<class T>
         Value<T>* GetValue(const std::string& name)
@@ -49,6 +50,7 @@ namespace ai
 
         bool HasValue(const std::string& name)
         {
+            GuardParallelSenseAccess();
             return valueContexts.IsCreated(name);
         }
 
@@ -80,6 +82,7 @@ namespace ai
 
         std::set<std::string> GetValues()
         {
+            GuardParallelSenseAccess();
             return valueContexts.GetCreated();
         }
 
@@ -121,6 +124,13 @@ namespace ai
 
         std::vector<std::string> performanceStack;
     protected:
+        inline void GuardParallelSenseAccess() const
+        {
+            if (ai::IsInParallelBotSense() && ai != ai::g_parallelSenseOwner)
+                CheckCrossBotParallelSenseAccess();
+        }
+        void CheckCrossBotParallelSenseAccess() const;
+
         NamedObjectContextList<Strategy> strategyContexts;
         NamedObjectContextList<Action> actionContexts;
         NamedObjectContextList<Trigger> triggerContexts;

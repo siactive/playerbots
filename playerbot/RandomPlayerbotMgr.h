@@ -9,6 +9,8 @@
 #include <map>
 #include <list>
 #include <mutex>
+#include <shared_mutex>
+#include <unordered_set>
 #include <vector>
 
 class Creature;
@@ -163,7 +165,15 @@ public:
 
         void PrintTeleportCache();
 
-        void AddFacingFix(uint32 mapId, uint32 instanceId, ObjectGuid guid) { facingFix[mapId][instanceId].push_back(std::make_pair(guid,time(0))); }
+        void AddFacingFix(uint32 mapId, uint32 instanceId, ObjectGuid guid)
+        {
+            std::lock_guard<std::mutex> guard(facingFixMutex);
+            facingFix[mapId][instanceId].push_back(std::make_pair(guid, time(0)));
+        }
+
+        void UpdateBotMasterIndex(uint32 botGuidLow, uint32 oldMasterGuidLow, uint32 newMasterGuidLow);
+        void ClearMasterIndex(uint32 masterGuidLow);
+        void ForEachMasterRandomBot(Player* master, std::function<void(Player*)> fct) const;
 
         bool arenaTeamsDeleted, guildsDeleted = false;
 
@@ -335,7 +345,11 @@ public:
         float GetMetricDelta(botPerformanceMetric& metric) const;
 
         bool showLoginWarning;
+        std::mutex facingFixMutex;
         std::unordered_map<uint32, std::unordered_map<uint32, std::vector<std::pair<ObjectGuid, time_t>>>> facingFix;
+
+        mutable std::shared_mutex m_masterBotsMutex;
+        std::unordered_map<uint32, std::unordered_set<uint32>> m_botsByMaster;
 
         //                   itemId,             buyout, count
         std::unordered_map < uint32, std::vector<AuctionEntry>> ahMirror;

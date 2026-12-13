@@ -141,7 +141,7 @@ void PlayerbotHolder::UpdateSessions(uint32 elapsed)
             bot->GetSession()->HandleBotPackets();
         }
 
-        if (bot->GetPlayerbotAI() && bot->GetPlayerbotAI()->GetShouldLogOut() && !bot->IsStunnedByLogout() && !bot->GetSession()->isLogingOut())
+        if (bot->GetPlayerbotAI() && bot->GetPlayerbotAI()->GetShouldLogOut())
         {
             LogoutPlayerBot(bot->GetObjectGuid().GetRawValue());
         }
@@ -281,6 +281,7 @@ void PlayerbotHolder::LogoutPlayerBot(uint32 guid, bool allowInstant, bool forDe
         else if (bot && (logout || !botWorldSessionPtr->isLogingOut()))
         {
             ai->TellPlayer(ai->GetMaster(), BOT_TEXT("goodbye"));
+            sRandomPlayerbotMgr.UpdateBotMasterIndex(guid, master ? master->GetGUIDLow() : 0, 0);
             playerBots[guid] = nullptr;    // deletes bot player ptr inside this WorldSession PlayerBotMap
             botWorldSessionPtr->LogoutPlayer(); // this will delete the bot Player object and PlayerbotAI object
             //botWorldSessionPtr->LogoutPlayer(true); // this will delete the bot Player object and PlayerbotAI object
@@ -1027,6 +1028,8 @@ PlayerbotMgr::PlayerbotMgr(Player* const master) : PlayerbotHolder(),  master(ma
 
 PlayerbotMgr::~PlayerbotMgr()
 {
+    if (Player* m = GetMaster())
+        sRandomPlayerbotMgr.ClearMasterIndex(m->GetGUIDLow());
 }
 
 void PlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
@@ -1090,10 +1093,9 @@ void PlayerbotMgr::HandleMasterIncomingPacket(const WorldPacket& packet)
         bot->GetPlayerbotAI()->HandleMasterIncomingPacket(packet);
     });
 
-    sRandomPlayerbotMgr.ForEachPlayerbot([&](Player* bot)
+    sRandomPlayerbotMgr.ForEachMasterRandomBot(GetMaster(), [&](Player* bot)
     {
-        if (bot->GetPlayerbotAI()->GetMaster() == GetMaster())
-            bot->GetPlayerbotAI()->HandleMasterIncomingPacket(packet);
+        bot->GetPlayerbotAI()->HandleMasterIncomingPacket(packet);
     });
 
     switch (packet.GetOpcode())
@@ -1122,10 +1124,9 @@ void PlayerbotMgr::HandleMasterOutgoingPacket(const WorldPacket& packet)
         bot->GetPlayerbotAI()->HandleMasterOutgoingPacket(packet);
     });
 
-    sRandomPlayerbotMgr.ForEachPlayerbot([&](Player* bot)
+    sRandomPlayerbotMgr.ForEachMasterRandomBot(GetMaster(), [&](Player* bot)
     {
-        if (bot->GetPlayerbotAI()->GetMaster() == GetMaster())
-            bot->GetPlayerbotAI()->HandleMasterOutgoingPacket(packet);
+        bot->GetPlayerbotAI()->HandleMasterOutgoingPacket(packet);
     });
 }
 

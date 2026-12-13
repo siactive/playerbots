@@ -191,6 +191,12 @@ namespace ai
         NamedObjectContext(bool shared = false, bool supportsSiblings = false) :
             NamedObjectFactory<T>(), shared(shared), supportsSiblings(supportsSiblings) {}
 
+        T* FindCreated(const std::string& name) const
+        {
+            auto const it = created.find(name);
+            return (it != created.end()) ? it->second : nullptr;
+        }
+
         T* Create(const std::string& name, PlayerbotAI* ai)
         {
             auto const it = created.find(name);
@@ -279,6 +285,16 @@ namespace ai
         void Add(NamedObjectContext<T>* context)
         {
             contexts.push_back(context);
+        }
+
+        T* FindObject(const std::string& name) const
+        {
+            for (typename std::list<NamedObjectContext<T>*>::const_iterator i = contexts.begin(); i != contexts.end(); i++)
+            {
+                T* object = (*i)->FindCreated(name);
+                if (object) return object;
+            }
+            return NULL;
         }
 
         T* GetObject(const std::string& name, PlayerbotAI* ai)

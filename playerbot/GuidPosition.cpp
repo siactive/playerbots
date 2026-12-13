@@ -5,10 +5,39 @@
 
 #include "GameEvents/GameEventMgr.h"
 #include "Globals/ObjectAccessor.h"
+#include "Entities/Player.h"
+#include "Maps/Map.h"
+#include "Maps/BotSenseState.h"
 #include "PlayerbotAI.h"
 
 using namespace ai;
 using namespace MaNGOS;
+
+namespace
+{
+    bool IsSafeParallelSenseMap(uint32 targetMapId, uint32 instanceId)
+    {
+        if (!ai::IsInParallelBotSense())
+            return true;
+
+        if (!ai::g_parallelSenseOwner)
+            return false;
+
+        PlayerbotAI* ownerAi = const_cast<PlayerbotAI*>(static_cast<PlayerbotAI const*>(ai::g_parallelSenseOwner));
+        Player* ownerBot = ownerAi ? ownerAi->GetBot() : nullptr;
+        Map* ownerMap = ownerBot ? ownerBot->GetMap() : nullptr;
+        if (!ownerMap)
+            return false;
+
+        if (ownerMap->GetId() != targetMapId)
+            return false;
+
+        if (instanceId != 0 && ownerMap->GetInstanceId() != instanceId)
+            return false;
+
+        return true;
+    }
+}
 
 GuidPosition::GuidPosition(std::string qualifier)
 {
@@ -66,14 +95,18 @@ Creature* GuidPosition::GetCreature(uint32 instanceId) const
     if (!*this)
         return nullptr;
 
-    if (!getMap(instanceId))
+    if (!IsSafeParallelSenseMap(getMapId(), instanceId))
         return nullptr;
 
-    if (Creature* creature = getMap(instanceId)->GetAnyTypeCreature(*this))
+    Map* map = getMap(instanceId);
+    if (!map)
+        return nullptr;
+
+    if (Creature* creature = map->GetAnyTypeCreature(*this))
         return creature;
 
     if (GetHigh() == HIGHGUID_UNIT)
-        return getMap(instanceId)->GetCreature(GetCounter());
+        return map->GetCreature(GetCounter());
 
     return nullptr;
 }
@@ -94,10 +127,14 @@ GameObject* GuidPosition::GetGameObject(uint32 instanceId) const
     if (!*this)
         return nullptr;
 
-    if (!getMap(instanceId))
+    if (!IsSafeParallelSenseMap(getMapId(), instanceId))
         return nullptr;
 
-    return getMap(instanceId)->GetGameObject(*this);
+    Map* map = getMap(instanceId);
+    if (!map)
+        return nullptr;
+
+    return map->GetGameObject(*this);
 }
 
 Player* GuidPosition::GetPlayer() const
@@ -170,10 +207,14 @@ const ReputationRank GuidPosition::GetReactionTo(const GuidPosition& other, uint
 
 bool GuidPosition::isDead(uint32 instanceId)
 {
-    if (!getMap(instanceId))
+    if (!IsSafeParallelSenseMap(getMapId(), instanceId))
         return false;
 
-    if (!getMap(instanceId)->IsLoaded(getX(), getY()))
+    Map* map = getMap(instanceId);
+    if (!map)
+        return false;
+
+    if (!map->IsLoaded(getX(), getY()))
         return false;
 
     if (IsUnit() && GetUnit(instanceId) && GetUnit(instanceId)->IsInWorld() && GetUnit(instanceId)->IsAlive())

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Maps/BotSenseState.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 
 namespace ai
@@ -333,6 +334,9 @@ namespace ai
 
             if (bot->GetPetGuid())
             return false;
+
+            if (ai::IsInParallelBotSense())
+                throw ai::SenseDeferredException{};
 
             if (ai->CanCastSpell("call pet", bot, 0))
             return false;

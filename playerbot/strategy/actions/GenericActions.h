@@ -147,6 +147,7 @@ namespace ai
         InitializePetAction(PlayerbotAI* ai) : Action(ai, "initialize pet") {}
         bool Execute(Event& event) override;
         bool isUseful() override;
+        bool IsThreadSafeSense() const override { return false; }
     };
 
     class SetPetAction : public Action

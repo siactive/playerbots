@@ -16,6 +16,7 @@
 
 #include "Grids/GridNotifiers.h"
 #include "Maps/GridDefines.h"
+#include "Maps/BotSenseState.h"
 #include "MotionGenerators/MoveMap.h"
 
 #ifdef MANGOSBOT_TWO
@@ -1719,15 +1720,75 @@ void RandomPlayerbotMgr::LoginFreeBots()
     }
 }
 
+void RandomPlayerbotMgr::UpdateBotMasterIndex(uint32 botGuidLow, uint32 oldMasterGuidLow, uint32 newMasterGuidLow)
+{
+    if (!botGuidLow || oldMasterGuidLow == newMasterGuidLow)
+        return;
+
+    std::unique_lock<std::shared_mutex> lock(m_masterBotsMutex);
+    if (oldMasterGuidLow)
+    {
+        auto it = m_botsByMaster.find(oldMasterGuidLow);
+        if (it != m_botsByMaster.end())
+        {
+            it->second.erase(botGuidLow);
+            if (it->second.empty())
+                m_botsByMaster.erase(it);
+        }
+    }
+    if (newMasterGuidLow)
+        m_botsByMaster[newMasterGuidLow].insert(botGuidLow);
+}
+
+void RandomPlayerbotMgr::ClearMasterIndex(uint32 masterGuidLow)
+{
+    if (!masterGuidLow)
+        return;
+
+    std::unique_lock<std::shared_mutex> lock(m_masterBotsMutex);
+    m_botsByMaster.erase(masterGuidLow);
+}
+
+void RandomPlayerbotMgr::ForEachMasterRandomBot(Player* master, std::function<void(Player*)> fct) const
+{
+    if (!master)
+        return;
+
+    std::vector<uint32> guids;
+    {
+        std::shared_lock<std::shared_mutex> lock(m_masterBotsMutex);
+        auto it = m_botsByMaster.find(master->GetGUIDLow());
+        if (it == m_botsByMaster.end() || it->second.empty())
+            return;
+        guids.assign(it->second.begin(), it->second.end());
+    }
+
+    for (uint32 guid : guids)
+    {
+        Player* bot = GetPlayerBot(guid);
+        if (bot && bot->GetPlayerbotAI() && bot->GetPlayerbotAI()->GetMaster() == master)
+            fct(bot);
+    }
+}
+
 void RandomPlayerbotMgr::DelayedFacingFix()
 {
     if (!sPlayerbotAIConfig.turnInRpg)
         return;
 
-    for (auto& fMap : facingFix) {
+    std::unordered_map<uint32, std::unordered_map<uint32, std::vector<std::pair<ObjectGuid, time_t>>>> localFacingFix;
+    {
+        std::lock_guard<std::mutex> guard(facingFixMutex);
+        if (facingFix.empty())
+            return;
+        localFacingFix.swap(facingFix);
+    }
+
+    const time_t now = time(0);
+    for (auto& fMap : localFacingFix) {
         for (auto& fInstance : fMap.second) {
             for (auto obj : fInstance.second) {
-                if (time(0) - obj.second > 5)
+                if (now - obj.second > 5)
                 {
                     if (!obj.first.IsCreature())
                         continue;
@@ -1749,9 +1810,13 @@ void RandomPlayerbotMgr::DelayedFacingFix()
 
                     unit->SetFacingTo(data->orientation);
                 }
+                else
+                {
+                    std::lock_guard<std::mutex> guard(facingFixMutex);
+                    facingFix[fMap.first][fInstance.first].push_back(obj);
+                }
             }
         }
-        facingFix[fMap.first].clear();
     }
 }
 
@@ -3944,11 +4009,15 @@ uint32 RandomPlayerbotMgr::GetEventValue(uint32 bot, std::string event)
     bool needLoad;
     {
         std::lock_guard<std::mutex> guard(eventCacheLock);
-        needLoad = eventCache[bot].empty();
+        auto botIt = eventCache.find(bot);
+        needLoad = (botIt == eventCache.end() || botIt->second.empty());
     }
 
     if (needLoad)
     {
+        if (ai::IsInParallelBotSense())
+            throw ai::SenseDeferredException{};
+
         std::map<std::string, CachedEvent> loaded;
 
         auto results = CharacterDatabase.PQuery("SELECT `event`, `value`, `time`, validIn, `data` FROM ai_playerbot_random_bots WHERE owner = 0 AND bot = '%u'", bot);
@@ -3978,7 +4047,20 @@ uint32 RandomPlayerbotMgr::GetEventValue(uint32 bot, std::string event)
     CachedEvent e;
     {
         std::lock_guard<std::mutex> guard(eventCacheLock);
-        e = eventCache[bot][event];
+        if (ai::IsInParallelBotSense())
+        {
+            auto botIt = eventCache.find(bot);
+            if (botIt != eventCache.end())
+            {
+                auto evIt = botIt->second.find(event);
+                if (evIt != botIt->second.end())
+                    e = evIt->second;
+            }
+        }
+        else
+        {
+            e = eventCache[bot][event];
+        }
     }
 
     if ((time(0) - e.lastChangeTime) >= e.validIn && event != "specNo" && event != "specLink" && event != "init" && event != "current_time" && event != "always" && event != "selfbot")
@@ -4024,6 +4106,9 @@ std::string RandomPlayerbotMgr::GetEventData(uint32 bot, std::string event)
 
 uint32 RandomPlayerbotMgr::SetEventValue(uint32 bot, std::string event, uint32 value, uint32 validIn, std::string data)
 {
+    if (ai::IsInParallelBotSense())
+        throw ai::SenseDeferredException{};
+
     // data can come from chat (.bot create): escape copies for SQL, the cache keeps the text as given
     std::string sqlEvent = event;
     std::string sqlData = data;
@@ -5170,6 +5255,9 @@ double RandomPlayerbotMgr::GetBuyMultiplier(Player* bot)
     uint32 value = GetEventValue(id, "buymultiplier");
     if (!value)
     {
+        if (ai::IsInParallelBotSense())
+            return 1.0;
+
         value = urand(50, 120);
         uint32 validIn = urand(sPlayerbotAIConfig.minRandomBotsPriceChangeInterval, sPlayerbotAIConfig.maxRandomBotsPriceChangeInterval);
         SetEventValue(id, "buymultiplier", value, validIn);
@@ -5184,6 +5272,9 @@ double RandomPlayerbotMgr::GetSellMultiplier(Player* bot)
     uint32 value = GetEventValue(id, "sellmultiplier");
     if (!value)
     {
+        if (ai::IsInParallelBotSense())
+            return 1.0;
+
         value = urand(80, 250);
         uint32 validIn = urand(sPlayerbotAIConfig.minRandomBotsPriceChangeInterval, sPlayerbotAIConfig.maxRandomBotsPriceChangeInterval);
         SetEventValue(id, "sellmultiplier", value, validIn);

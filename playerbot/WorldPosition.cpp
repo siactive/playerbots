@@ -4,6 +4,10 @@
 #include "TravelNode.h"
 
 #include "Maps/Map.h"
+#include "Maps/MapManager.h"
+#include "Maps/BotSenseState.h"
+#include "Entities/Player.h"
+#include "PlayerbotAI.h"
 
 #include "World/World.h"
 #include "Grids/CellImpl.h"
@@ -18,6 +22,7 @@
 #include "vmap/VMapFactory.h"
 #endif
 
+#include <atomic>
 #include <numeric>
 #include <iomanip>
 #include <set>
@@ -62,22 +67,58 @@ namespace
         hit.setZ(z);
         return true;
     }
+    bool IsSafeParallelSenseMap(uint32 targetMapId, uint32 instanceId)
+    {
+        if (!ai::IsInParallelBotSense())
+            return true;
+
+        if (!ai::g_parallelSenseOwner)
+            return false;
+
+        PlayerbotAI* ownerAi = const_cast<PlayerbotAI*>(static_cast<PlayerbotAI const*>(ai::g_parallelSenseOwner));
+        Player* ownerBot = ownerAi ? ownerAi->GetBot() : nullptr;
+        Map* ownerMap = ownerBot ? ownerBot->GetMap() : nullptr;
+        if (!ownerMap)
+            return false;
+
+        if (ownerMap->GetId() != targetMapId)
+            return false;
+
+        if (instanceId != 0 && ownerMap->GetInstanceId() != instanceId)
+            return false;
+
+        return true;
+    }
+}
+
+uint32 WorldPosition::getFirstInstanceId() const
+{
+    const MapEntry* entry = getMapEntry();
+    if (!entry || !entry->Instanceable())
+        return 0;
+
+    MaNGOS::ClassLevelLockable<MapManager, std::recursive_mutex>::Lock guard(sMapMgr);
+    const auto& maps = sMapMgr.Maps();
+    auto it = maps.lower_bound(MapID(getMapId(), 0));
+    if (it != maps.end() && it->first.nMapId == getMapId())
+        return it->second->GetInstanceId();
+    return 0;
 }
 
 void WorldPosition::logNonFinite(char const* site, WorldPosition const& a, WorldPosition const* b)
 {
-    static uint32 logCount = 0;
-    ++logCount;
+    static std::atomic<uint32> logCount{ 0 };
+    uint32 count = ++logCount;
 
-    if (logCount > 100 && (logCount % 1000) != 0)
+    if (count > 100 && (count % 1000) != 0)
         return;
 
     if (b)
         sLog.outError("[BOT NANPOS] %s: non-finite position, call %u. A(map %u): %.2f,%.2f,%.2f B(map %u): %.2f,%.2f,%.2f",
-            site, logCount, a.getMapId(), a.coord_x, a.coord_y, a.coord_z, b->getMapId(), b->coord_x, b->coord_y, b->coord_z);
+            site, count, a.getMapId(), a.coord_x, a.coord_y, a.coord_z, b->getMapId(), b->coord_x, b->coord_y, b->coord_z);
     else
         sLog.outError("[BOT NANPOS] %s: non-finite position, call %u. A(map %u): %.2f,%.2f,%.2f",
-            site, logCount, a.getMapId(), a.coord_x, a.coord_y, a.coord_z);
+            site, count, a.getMapId(), a.coord_x, a.coord_y, a.coord_z);
 }
 
 WorldPosition::WorldPosition(const uint32 mapId, const GuidPosition& guidP, uint32 instanceId)
@@ -121,13 +162,16 @@ void WorldPosition::set(const ObjectGuid& guid, const uint32 mapId, const uint32
     {
         setMapId(mapId);
         setX(1); //Pretend to know so map can be loaded.
-        if (Map* map = getMap(instanceId))
+        if (IsSafeParallelSenseMap(mapId, instanceId))
         {
-            Creature* creature = map->GetAnyTypeCreature(guid);
-            if (creature)
+            if (Map* map = getMap(instanceId))
             {
-                set(creature);
-                return;
+                Creature* creature = map->GetAnyTypeCreature(guid);
+                if (creature)
+                {
+                    set(creature);
+                    return;
+                }
             }
         }
 
@@ -602,14 +646,21 @@ bool WorldPosition::HasFaction(const Team team) const
 std::set<GenericTransport*> WorldPosition::getTransports(uint32 entry)
 {
     std::set<GenericTransport*> transports;
-    for (auto transport : getMap(getFirstInstanceId())->GetTransports()) //Boats&Zeppelins.
+    if (ai::IsInParallelBotSense() && !IsSafeParallelSenseMap(getMapId(), 0))
+        throw ai::SenseDeferredException{};
+
+    Map* map = getMap(getFirstInstanceId());
+    if (!map)
+        return transports;
+
+    for (auto transport : map->GetTransports()) //Boats&Zeppelins.
         if (!entry || transport->GetEntry() == entry)
             transports.insert(transport);
 
     if (transports.empty() || !entry) //Elevators&rams
     {
         for (auto gopair : getGameObjectsNear(0.0f, entry))
-            if (GameObject* go = getMap(getFirstInstanceId())->GetGameObject(gopair->first))
+            if (GameObject* go = map->GetGameObject(gopair->first))
                 if (GenericTransport* transport = dynamic_cast<GenericTransport*>(go))
                     transports.insert(transport);
     }
@@ -944,6 +995,9 @@ bool WorldPosition::loadMapAndVMap(uint32 mapId, uint32 instanceId, int x, int y
 
     if (hasMmap)
         return true;
+
+    if (ai::IsInParallelBotSense())
+        return false;
 
     if (sTravelMgr.IsBadMmap(mapId, x, y))
         return false;

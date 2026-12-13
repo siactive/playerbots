@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "Maps/BotSenseState.h"
 #include "AttackersValue.h"
 #include "PossibleTargetsValue.h"
 #include "EnemyPlayerValue.h"
@@ -42,7 +43,7 @@ std::list<ObjectGuid> AttackersValue::Calculate()
         return result;
     }
 
-    if (sPlayerbotAIConfig.shareTargets)
+    if (sPlayerbotAIConfig.shareTargets && !ai::IsInParallelBotSense())
     {
         // Try to get the value from nearby friendly bots.
         std::list<ObjectGuid> nearGuids = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid> >("nearest friendly players")->Get();
@@ -108,7 +109,7 @@ std::list<ObjectGuid> AttackersValue::Calculate()
             //Add bot specific targets of this bot.
             for (auto& targetName : specificTargetNames)
             {
-                target = ai->GetUnit(PAI_VALUE(ObjectGuid, targetName));
+                target = ai->GetUnit(AI_VALUE(ObjectGuid, targetName));
                 if (target)
                     result.push_back(target->GetObjectGuid());
             }

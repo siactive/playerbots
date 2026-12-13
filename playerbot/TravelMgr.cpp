@@ -1130,6 +1130,19 @@ void TravelMgr::Clear()
 
 int32 TravelMgr::GetAreaLevel(uint32 area_id)
 {
+    {
+        std::shared_lock<std::shared_mutex> readLock(m_areaLevelsMutex);
+        auto lev = areaLevels.find(area_id);
+        if (lev != areaLevels.end())
+            return lev->second;
+    }
+
+    std::unique_lock<std::shared_mutex> writeLock(m_areaLevelsMutex);
+    return GetAreaLevelUnlocked(area_id);
+}
+
+int32 TravelMgr::GetAreaLevelUnlocked(uint32 area_id)
+{
     auto lev = areaLevels.find(area_id);
 
     if (lev != areaLevels.end())
@@ -1162,7 +1175,7 @@ int32 TravelMgr::GetAreaLevel(uint32 area_id)
         if (!subArea || subArea->zone != area->ID)
             continue;
 
-        int32 subLevel = GetAreaLevel(subArea->ID);
+        int32 subLevel = GetAreaLevelUnlocked(subArea->ID);
 
         if (!subLevel)
             continue;
@@ -1214,7 +1227,7 @@ int32 TravelMgr::GetAreaLevel(uint32 area_id)
     if (area->zone)
     {
         areaLevels[area_id] = 0; //Set a temporary value so it wont be counted.
-        level = GetAreaLevel(area->zone);
+        level = GetAreaLevelUnlocked(area->zone);
         areaLevels[area_id] = level;        
         return areaLevels[area_id];
     }
@@ -2830,9 +2843,20 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
     return true;
 }
 
+namespace
+{
+    struct ScopedPartitionsLock
+    {
+        ScopedPartitionsLock() { sTravelMgr.GetPartitionsLock(true); }
+        ~ScopedPartitionsLock() { sTravelMgr.GetPartitionsLock(false); }
+        ScopedPartitionsLock(const ScopedPartitionsLock&) = delete;
+        ScopedPartitionsLock& operator=(const ScopedPartitionsLock&) = delete;
+    };
+}
+
 PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, const std::vector<uint32>& distancePartitions, const PlayerTravelInfo& info, uint32 purposeFlag, const std::vector<int32>& entries, bool onlyPossible, float maxDistance) const
 {
-    sTravelMgr.GetPartitionsLock();
+    ScopedPartitionsLock partitionsGuard;
 
     PartitionedTravelList pointMap;
     DestinationList destinations = GetDestinations(info, purposeFlag, entries, onlyPossible, maxDistance);
@@ -2871,8 +2895,6 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
             break;
         }
     }
-
-    sTravelMgr.GetPartitionsLock(false);
 
     return pointMap;
 }

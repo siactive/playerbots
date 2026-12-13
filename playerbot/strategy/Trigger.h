@@ -39,6 +39,10 @@ namespace ai
         // one-shot obligation the bot has to answer, so the engine must not drop it just because its
         // action did not get to run in the tick that delivered it.
         virtual bool IsExternalEvent() const { return false; }
+        // True if Check()/IsActive() is safe to run during parallel read-only bot sense (Stage A).
+        // Override to return false for triggers that perform DB queries, mutate world/global state,
+        // or access non-group bots' contexts.
+        virtual bool IsThreadSafeSense() const { return true; }
         virtual NextAction** getHandlers() { return NULL; }
         void Update() {}  //Nonfunctional see AiObjectContext::Update() to enable.
         virtual void Reset() { triggered = false; }

@@ -5,6 +5,11 @@
 #include "Groups/Group.h"
 #include "strategy/values/MoveStyleValue.h"
 #include "playerbot/ServerFacade.h"
+#ifdef MANGOSBOT_TWO
+#include "Vmap/VMapFactory.h"
+#else
+#include "vmap/VMapFactory.h"
+#endif
 
 using namespace ai;
 
@@ -200,4 +205,187 @@ bool FleeManager::isUseful()
     }
 
     return true;
+}
+
+FleeRequestSnapshot FleeManager::BuildSnapshot(Player* bot, float maxAllowedDistance, bool forceMaxDistance, const WorldPosition& startPosition)
+{
+    FleeRequestSnapshot req;
+    req.startPos = startPosition ? startPosition : WorldPosition(bot);
+    req.mapId = req.startPos.getMapId();
+    req.maxAllowedDistance = maxAllowedDistance;
+    req.followDistance = sPlayerbotAIConfig.followDistance;
+    req.tooCloseDistance = sPlayerbotAIConfig.tooCloseDistance;
+    req.forceMaxDistance = forceMaxDistance;
+
+    if (!bot || !bot->GetPlayerbotAI())
+        return req;
+
+    PlayerbotAI* ai = bot->GetPlayerbotAI();
+    req.botCollisionHeight = bot->GetCollisionHeight();
+    req.checkForEdges = MoveStyleValue::CheckForEdges(ai);
+
+    if (Unit* target = ai->GetUnit(ai->GetAiObjectContext()->GetValue<ObjectGuid>("current target")->Get()))
+    {
+        req.hasTarget = true;
+        req.targetX = target->GetPositionX();
+        req.targetY = target->GetPositionY();
+        req.targetZWithHeight = target->GetPositionZ() + target->GetCollisionHeight();
+    }
+
+    std::list<ObjectGuid> units = *ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los");
+    req.enemies.reserve(units.size());
+    for (ObjectGuid guid : units)
+    {
+        if (Unit* unit = ai->GetUnit(guid))
+        {
+            req.enemies.push_back(FleeEnemySnapshot{
+                unit->GetPositionX(),
+                unit->GetPositionY(),
+                unit->GetPositionZ() + unit->GetCollisionHeight(),
+                bot->GetAngle(unit)
+            });
+        }
+    }
+
+    return req;
+}
+
+std::optional<WorldPosition> FleeManager::CalculateDestinationSnapshot(const FleeRequestSnapshot& req)
+{
+    const TerrainInfo* terrain = sTerrainMgr.LoadTerrain(req.mapId);
+    VMAP::IVMapManager* vmapMgr = VMAP::VMapFactory::createOrGetVMapManager();
+
+    auto isInStaticLOS = [vmapMgr, &req](float x1, float y1, float z1, float x2, float y2, float z2) -> bool
+    {
+        if (!vmapMgr)
+            return true;
+        return vmapMgr->isInLineOfSight(req.mapId, x1, y1, z1, x2, y2, z2, false);
+    };
+
+    auto updateStaticZ = [terrain](float x, float y, float& z)
+    {
+        if (!terrain)
+            return;
+        float groundZ = terrain->GetHeightStatic(x, y, z, true, DEFAULT_HEIGHT_SEARCH);
+        if (groundZ > INVALID_HEIGHT)
+            z = groundZ;
+    };
+
+    auto calcDistStats = [&req, &isInStaticLOS](float px, float py, float pz, float& outMinDist, float& outSumDist)
+    {
+        outMinDist = -1.0f;
+        outSumDist = 0.0f;
+        for (const auto& enemy : req.enemies)
+        {
+            if (!isInStaticLOS(enemy.x, enemy.y, enemy.zWithHeight, px, py, pz + req.botCollisionHeight))
+                continue;
+
+            float dx = enemy.x - px;
+            float dy = enemy.y - py;
+            float d = std::sqrt(dx * dx + dy * dy);
+            outSumDist += d;
+            if (outMinDist < 0.0f || outMinDist > d)
+                outMinDist = d;
+        }
+    };
+
+    const float botPosX = req.startPos.getX();
+    const float botPosY = req.startPos.getY();
+    const float botPosZ = req.startPos.getZ();
+
+    float startMinDist = -1.0f;
+    float startSumDist = 0.0f;
+    calcDistStats(botPosX, botPosY, botPosZ, startMinDist, startSumDist);
+
+    bool hasBest = false;
+    float bestX = 0.0f, bestY = 0.0f, bestZ = 0.0f;
+    float bestSumDist = 0.0f;
+
+    const float distIncrement = std::max(req.followDistance, (req.maxAllowedDistance - req.tooCloseDistance) / 10.0f);
+    for (float dist = req.maxAllowedDistance; dist >= req.tooCloseDistance; dist -= distIncrement)
+    {
+        const float angleIncrement = std::max(float(M_PI / 20.0), float(M_PI / 4.0 / (1.0 + dist - req.tooCloseDistance)));
+        for (float add = 0.0f; add < M_PI / 4.0f + angleIncrement; add += angleIncrement)
+        {
+            for (float angle = add; angle < add + 2.0f * M_PI_F + angleIncrement; angle += M_PI_F / 4.0f)
+            {
+                bool blockedByEnemyOri = false;
+                for (const auto& enemy : req.enemies)
+                {
+                    if (std::abs(angle - enemy.ori) < angleIncrement)
+                    {
+                        blockedByEnemyOri = true;
+                        break;
+                    }
+                }
+                if (blockedByEnemyOri)
+                    continue;
+
+                float x = botPosX + std::cos(angle) * dist;
+                float y = botPosY + std::sin(angle) * dist;
+                float z = botPosZ + CONTACT_DISTANCE;
+
+                if (req.checkForEdges)
+                {
+                    bool edgeBlocked = false;
+                    for (double a = angle; a <= angle + 2.0 * M_PI; a += M_PI / 4.0)
+                    {
+                        float tx = x + float(std::cos(a)) * req.followDistance;
+                        float ty = y + float(std::sin(a)) * req.followDistance;
+                        float tz = z;
+                        updateStaticZ(tx, ty, tz);
+                        if (terrain && terrain->IsInWater(tx, ty, tz))
+                        {
+                            edgeBlocked = true;
+                            break;
+                        }
+                        if (!isInStaticLOS(botPosX, botPosY, botPosZ + req.botCollisionHeight, tx, ty, tz + req.botCollisionHeight))
+                        {
+                            edgeBlocked = true;
+                            break;
+                        }
+                    }
+                    if (edgeBlocked)
+                        continue;
+                }
+
+                if (req.forceMaxDistance)
+                {
+                    float dx = botPosX - x;
+                    float dy = botPosY - y;
+                    if (std::sqrt(dx * dx + dy * dy) < (req.maxAllowedDistance - req.tooCloseDistance))
+                        continue;
+                }
+
+                updateStaticZ(x, y, z);
+
+                if (terrain && terrain->IsInWater(x, y, z))
+                    continue;
+
+                if (req.hasTarget && !isInStaticLOS(req.targetX, req.targetY, req.targetZWithHeight, x, y, z + req.botCollisionHeight))
+                    continue;
+
+                float ptMinDist = -1.0f;
+                float ptSumDist = 0.0f;
+                calcDistStats(x, y, z, ptMinDist, ptSumDist);
+
+                if (ptMinDist - startMinDist >= req.followDistance)
+                {
+                    if (!hasBest || ptSumDist > bestSumDist)
+                    {
+                        hasBest = true;
+                        bestX = x;
+                        bestY = y;
+                        bestZ = z;
+                        bestSumDist = ptSumDist;
+                    }
+                }
+            }
+        }
+    }
+
+    if (!hasBest)
+        return std::nullopt;
+
+    return WorldPosition(req.mapId, bestX, bestY, bestZ);
 }

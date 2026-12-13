@@ -3,6 +3,7 @@
 #include "MovementActions.h"
 #include "MotionGenerators/MotionMaster.h"
 #include "MotionGenerators/MovementGenerator.h"
+#include "playerbot/BotAsyncTaskPool.h"
 #include "playerbot/FleeManager.h"
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -1461,8 +1462,11 @@ bool MovementAction::WaitForTransport()
     return false;
 }
 
-TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, const WorldPosition& endPosition, Unit* mover, LastMovement& lastMove)    
+TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, const WorldPosition& endPosition, Unit* mover, LastMovement& lastMove, bool* outAsyncPending)    
 {
+    if (outAsyncPending)
+        *outAsyncPending = false;
+
     float totalDistance = startPosition.distance(endPosition);
     float maxDistChange = totalDistance * 0.1f;
 
@@ -1487,7 +1491,64 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
 
     if (needsLongPath && sTravelNodeMap.hasNodes() && !bot->InBattleGround())
     {
-        outMovePath = sTravelNodeMap.getFullPath(startPosition, endPosition, bot); //Pathfind using nodes.
+        if (outAsyncPending && sBotAsyncPool.IsRunning() && startPosition.getMapId() == endPosition.getMapId() && !bot->GetTransport())
+        {
+            const float recalcThreshold = std::max(15.0f, maxDistChange);
+            bool gotAsyncResult = false;
+            if (lastMove.pendingPath.active)
+            {
+                if (lastMove.pendingPath.endPos.getMapId() != endPosition.getMapId() ||
+                    lastMove.pendingPath.endPos.distance(endPosition) > recalcThreshold)
+                {
+                    lastMove.pendingPath.clear();
+                }
+                else if (lastMove.pendingPath.future.valid())
+                {
+                    if (lastMove.pendingPath.future.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+                    {
+                        outMovePath = lastMove.pendingPath.future.get();
+                        lastMove.pendingPath.clear();
+                        gotAsyncResult = true;
+                    }
+                    else
+                    {
+                        *outAsyncPending = true;
+                        return outMovePath;
+                    }
+                }
+                else
+                {
+                    lastMove.pendingPath.clear();
+                }
+            }
+
+            if (!gotAsyncResult && !lastMove.pendingPath.active && outMovePath.empty())
+            {
+                if (TravelNodeMap::IsCachedFailure(startPosition, endPosition, bot))
+                {
+                    outMovePath = sTravelNodeMap.getFullPath(startPosition, endPosition, bot);
+                }
+                else
+                {
+                    TravelPathRequest req = TravelPathRequest::FromPlayer(bot, startPosition, endPosition);
+                    auto futOpt = sBotAsyncPool.TrySubmit([req]() { return sTravelNodeMap.getFullPathSnapshot(req); });
+                    if (futOpt.has_value())
+                    {
+                        lastMove.pendingPath.active = true;
+                        lastMove.pendingPath.startPos = startPosition;
+                        lastMove.pendingPath.endPos = endPosition;
+                        lastMove.pendingPath.future = *futOpt;
+                        *outAsyncPending = true;
+                        return outMovePath;
+                    }
+                    outMovePath = sTravelNodeMap.getFullPath(startPosition, endPosition, bot);
+                }
+            }
+        }
+        else
+        {
+            outMovePath = sTravelNodeMap.getFullPath(startPosition, endPosition, bot); //Pathfind using nodes.
+        }
     }
     else
     {
@@ -1947,7 +2008,13 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
     
     bool isWalking = false;
 
-    TravelPath movePath = ResolveMovePath(startPos, endPos, mover, lastMove);
+    bool asyncPending = false;
+    TravelPath movePath = ResolveMovePath(startPos, endPos, mover, lastMove, &asyncPending);
+    if (asyncPending)
+    {
+        ai->SetActionDuration(100);
+        return true;
+    }
 
     SetMovePath(ai, lastMove, movePath, "move_to2");
 
@@ -2258,7 +2325,64 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool idle, 
         {
             if (sTravelNodeMap.hasNodes() && !bot->InBattleGround())
             {
-                movePath = sTravelNodeMap.getFullPath(startPosition, endPosition, bot);
+                if (sBotAsyncPool.IsRunning() && startPosition.getMapId() == endPosition.getMapId() && !bot->GetTransport())
+                {
+                    const float recalcThreshold = std::max(15.0f, maxDistChange);
+                    bool gotAsyncResult = false;
+                    if (lastMove.pendingPath.active)
+                    {
+                        if (lastMove.pendingPath.endPos.getMapId() != endPosition.getMapId() ||
+                            lastMove.pendingPath.endPos.distance(endPosition) > recalcThreshold)
+                        {
+                            lastMove.pendingPath.clear();
+                        }
+                        else if (lastMove.pendingPath.future.valid())
+                        {
+                            if (lastMove.pendingPath.future.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+                            {
+                                movePath = lastMove.pendingPath.future.get();
+                                lastMove.pendingPath.clear();
+                                gotAsyncResult = true;
+                            }
+                            else
+                            {
+                                ai->SetActionDuration(100);
+                                return true;
+                            }
+                        }
+                        else
+                        {
+                            lastMove.pendingPath.clear();
+                        }
+                    }
+
+                    if (!gotAsyncResult && !lastMove.pendingPath.active)
+                    {
+                        if (TravelNodeMap::IsCachedFailure(startPosition, endPosition, bot))
+                        {
+                            movePath = sTravelNodeMap.getFullPath(startPosition, endPosition, bot);
+                        }
+                        else
+                        {
+                            TravelPathRequest req = TravelPathRequest::FromPlayer(bot, startPosition, endPosition);
+                            auto futOpt = sBotAsyncPool.TrySubmit([req]() { return sTravelNodeMap.getFullPathSnapshot(req); });
+                            if (futOpt.has_value())
+                            {
+                                lastMove.pendingPath.active = true;
+                                lastMove.pendingPath.startPos = startPosition;
+                                lastMove.pendingPath.endPos = endPosition;
+                                lastMove.pendingPath.future = *futOpt;
+                                ai->SetActionDuration(100);
+                                return true;
+                            }
+                            movePath = sTravelNodeMap.getFullPath(startPosition, endPosition, bot);
+                        }
+                    }
+                }
+                else
+                {
+                    movePath = sTravelNodeMap.getFullPath(startPosition, endPosition, bot);
+                }
 
                 // DEBUG: Log travel node path result - use TellDebug for debug move
                 if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
@@ -3860,8 +3984,61 @@ bool MovementAction::Flee(Unit *target)
             ai->PlayEmote(sounds[urand(0, sounds.size() - 1)]);
         }
 
-        float rx, ry, rz;
-        if (!manager.CalculateDestination(&rx, &ry, &rz))
+        float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+        bool hasDest = false;
+        if (sBotAsyncPool.IsRunning() && !bot->GetTransport() && bot->GetMap())
+        {
+            LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+            if (lastMove.pendingFlee.active && lastMove.pendingFlee.targetGuid == target->GetObjectGuid())
+            {
+                if (lastMove.pendingFlee.future.valid())
+                {
+                    if (lastMove.pendingFlee.future.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                    {
+                        ai->SetActionDuration(100);
+                        return true;
+                    }
+
+                    std::optional<WorldPosition> dest = lastMove.pendingFlee.future.get();
+                    lastMove.pendingFlee.clear();
+                    if (dest.has_value())
+                    {
+                        rx = dest->getX();
+                        ry = dest->getY();
+                        rz = dest->getZ();
+                        bot->UpdateAllowedPositionZ(rx, ry, rz);
+                        hasDest = target->IsWithinLOS(rx, ry, rz + bot->GetCollisionHeight(), true);
+                    }
+                }
+                else
+                {
+                    lastMove.pendingFlee.clear();
+                    hasDest = manager.CalculateDestination(&rx, &ry, &rz);
+                }
+            }
+            else
+            {
+                lastMove.pendingFlee.clear();
+                const float fleeRange = fullDistance ? (ai->GetRange("flee") * 2) : ai->GetRange("flee");
+                FleeRequestSnapshot req = FleeManager::BuildSnapshot(bot, fleeRange, false, WorldPosition(bot));
+                auto futOpt = sBotAsyncPool.TrySubmit([req]() { return FleeManager::CalculateDestinationSnapshot(req); });
+                if (futOpt.has_value())
+                {
+                    lastMove.pendingFlee.active = true;
+                    lastMove.pendingFlee.targetGuid = target->GetObjectGuid();
+                    lastMove.pendingFlee.future = *futOpt;
+                    ai->SetActionDuration(100);
+                    return true;
+                }
+                hasDest = manager.CalculateDestination(&rx, &ry, &rz);
+            }
+        }
+        else
+        {
+            hasDest = manager.CalculateDestination(&rx, &ry, &rz);
+        }
+
+        if (!hasDest)
         {
             AI_VALUE(LastMovement&, "last movement").lastFlee = time(0);
 

@@ -69,6 +69,9 @@ namespace ai
         virtual bool isPossible() { return true; }
         virtual bool isUseful() { return true; }
         virtual bool isUsefulWhenStunned() { return false; }
+        // True if isUseful()/getPrerequisites()/multipliers are safe to run during parallel
+        // read-only bot sense (Stage A). isPossible() and Execute() always run serially in Stage B.
+        virtual bool IsThreadSafeSense() const { return true; }
         virtual bool IsMovement() { return false; }
         virtual NextAction** getPrerequisites() { return NULL; }
         virtual NextAction** getAlternatives() { return NULL; }

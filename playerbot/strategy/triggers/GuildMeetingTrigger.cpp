@@ -97,7 +97,14 @@ bool GuildMeetingTrigger::ParseMotd(const std::string& motd, std::string& outLoc
         return false;
 
     time_t now = time(nullptr);
-    tm startLocal = *(localtime(&now));
+    tm startLocal{};
+#ifdef _WIN32
+    if (localtime_s(&startLocal, &now) != 0)
+        return false;
+#else
+    if (!localtime_r(&now, &startLocal))
+        return false;
+#endif
     tm endLocal = startLocal;
 
     startLocal.tm_hour = sh;

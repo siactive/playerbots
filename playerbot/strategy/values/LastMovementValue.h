@@ -1,6 +1,8 @@
 #pragma once
 #include "playerbot/strategy/Value.h"
 #include "playerbot/TravelNode.h"
+#include <future>
+#include <optional>
 
 namespace ai
 {
@@ -47,6 +49,36 @@ namespace ai
     class LastMovement
     {
     public:
+        struct PendingAsyncPath
+        {
+            bool active = false;
+            WorldPosition startPos;
+            WorldPosition endPos;
+            std::shared_future<TravelPath> future;
+
+            void clear()
+            {
+                active = false;
+                startPos = WorldPosition();
+                endPos = WorldPosition();
+                future = std::shared_future<TravelPath>();
+            }
+        };
+
+        struct PendingAsyncFlee
+        {
+            bool active = false;
+            ObjectGuid targetGuid;
+            std::shared_future<std::optional<WorldPosition>> future;
+
+            void clear()
+            {
+                active = false;
+                targetGuid.Clear();
+                future = std::shared_future<std::optional<WorldPosition>>();
+            }
+        };
+
         LastMovement()
         {
             clear();
@@ -72,6 +104,8 @@ namespace ai
             lastMoveShort = other.lastMoveShort;
             nextTeleport = other.nextTeleport;
             moveEvent = Event();
+            pendingPath = other.pendingPath;
+            pendingFlee = other.pendingFlee;
         }
 
         void clear()
@@ -94,6 +128,8 @@ namespace ai
             lastFleeTo = WorldPosition();
             nextTeleport = 0;
             moveEvent = Event();
+            pendingPath.clear();
+            pendingFlee.clear();
         }
 
         void Set(Unit* lastFollow)
@@ -124,6 +160,8 @@ namespace ai
         WorldPosition lastMoveShort;
         time_t nextTeleport;
         Event moveEvent;
+        PendingAsyncPath pendingPath;
+        PendingAsyncFlee pendingFlee;
     };
 
     class LastMovementValue : public ManualSetValue<LastMovement&>
