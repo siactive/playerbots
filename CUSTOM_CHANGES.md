@@ -36,8 +36,15 @@ All new `aiplayerbot.conf` settings default to **upstream-compatible behavior** 
 - **Real Potion & Crafting Economy:**
   - `AiPlayerbot.CheatFreePotions = 0` and `AiPlayerbot.CheatFreeCrafting = 0` disable free potions and free crafting/enchanting reagents so bots consume real mats/tools and generate real Auction House demand while keeping QoL cheats for Hunter ammo, food/water, soul shards, and class spell reagents.
   - Respects `AllowTwoSide.Interaction.Auction = 0` to keep bots off Neutral Goblin AHs.
-- **Symmetric World PvP Raids & Town Defense (`AiPlayerbot.WorldPvp.*`):**
-  - Balanced, level-synced town raid rotation across classic contested hubs and a faction town guard/civilian defense response (`WorldPvp.Defense.*`) that excludes neutral/contested towns, capitals, grouped/BG/busy bots, and PvP-prohibited zones.
+- **Symmetric World PvP Town Raids & Guard Defense (`AiPlayerbot.WorldPvp.*` & `WorldPvp.Defense.*`):**
+  - **Rotating Symmetric Town Raids (`AiPlayerbot.WorldPvp.*`):** Replaces upstream's old hard-coded rotation with 5 balanced, faction-mirrored Vanilla contested hubs synced by the higher `area_level` and rotating evenly every 200 minutes by exact `AreaTable` ID:
+    - `22–60`: Southshore ↔ Tarren Mill
+    - `25–29`: Astranaar ↔ Splintertree Post
+    - `30–39`: Refuge Pointe ↔ Hammerfall
+    - `35–39`: Rebel Camp ↔ Grom'gol Base Camp
+    - `40–60`: Darkshire ↔ The Crossroads
+  - Enforces per-bot raid windows (`WindowMinutes`), `MinLevel`, `Chance`, `RollChance`, and `IgnoreQuestObjectives`; grouped (including dungeon/raid) or BG bots never start or keep forced PvP travel.
+  - **Town Guard & Civilian Defense (`AiPlayerbot.WorldPvp.Defense.*`):** When a faction town guard or civilian is attacked or killed by an enemy player, up to `Defense.MaxResponders` closest eligible same-continent bots (within `Defense.MaxDistance` to reach capital flight hubs, within `±Defense.LevelRange` of the attacker, and meeting `area_level`) rally to defend for `Defense.Duration` with per-town `Defense.Cooldown`. Strictly excludes neutral/contested towns, capitals, PvP-prohibited zones, non-explorable subzones, and any grouped, BG, in-combat, sleeping, under-leveled, or on-taxi bots.
 - **Local LLM Personas, Responder Caps & Ambient `/1` General Chat (`AiPlayerbot.LLM*`):**
   - Deterministic per-GUID SplitMix64 personas (`LLMPersonasEnabled`), per-channel/say/party responder caps, staggered 1–4 bot-to-bot reply waves with anti-ping-pong cooldown, realistic typing delays (`LLMTypingMsPerChar`), and zone-ambient `/1` General openers (`LLMAmbientGeneralMinSec`/`MaxSec`) in non-instance zones where a real player is present.
 
@@ -58,8 +65,18 @@ All options below are documented in `playerbot/aiplayerbot.conf.dist.in` with th
 | `AiPlayerbot.TravelPathDiagInterval` | `0` | `60`–`300` | `[TravelPath]` diagnostic log interval (sec) |
 | `AiPlayerbot.CheatFreePotions` | `1` | `0` | Require looted/crafted/bought healing & mana potions |
 | `AiPlayerbot.CheatFreeCrafting` | `1` | `0` | Require & consume real reagents/tools for tradeskills |
-| `AiPlayerbot.WorldPvp.Enabled` | `1` | `1` | Enable World PvP town raids (`MinLevel`/`Chance`/`WindowMinutes`/`RollChance`/`IgnoreQuestObjectives`) |
-| `AiPlayerbot.WorldPvp.Defense.Enabled` | `0` | `1` | Respond to faction town guard/civilian attacks (`MaxResponders`/`LevelRange`/`MaxDistance`/`Cooldown`/`Duration`) |
+| `AiPlayerbot.WorldPvp.Enabled` | `1` | `1` | Enable World PvP town raids |
+| `AiPlayerbot.WorldPvp.MinLevel` | `51` | `20` | Minimum bot level for World PvP raids |
+| `AiPlayerbot.WorldPvp.Chance` | `11` | `30` | Percentage of eligible bots cycling into PvP |
+| `AiPlayerbot.WorldPvp.WindowMinutes` | `16` | `30` | Per-bot raid window duration per hour (min) |
+| `AiPlayerbot.WorldPvp.RollChance` | `20` | `100` | Roll chance (%) when cycling into PvP |
+| `AiPlayerbot.WorldPvp.IgnoreQuestObjectives` | `0` | `1` | Allow active World PvP window to override quest travel |
+| `AiPlayerbot.WorldPvp.Defense.Enabled` | `0` | `1` | Rally nearby eligible bots when town guards/civilians are attacked |
+| `AiPlayerbot.WorldPvp.Defense.MaxResponders` | `10` | `15` | Max bots dispatched per town defense call |
+| `AiPlayerbot.WorldPvp.Defense.LevelRange` | `10` | `10` | Allowed level delta (`±`) relative to attacker |
+| `AiPlayerbot.WorldPvp.Defense.MaxDistance` | `2000` | `5000` | Max same-continent distance (yd) to pull defenders |
+| `AiPlayerbot.WorldPvp.Defense.Cooldown` | `300` | `300` | Per-town defense trigger cooldown (sec) |
+| `AiPlayerbot.WorldPvp.Defense.Duration` | `900` | `900` | Town defense assignment duration (sec) |
 | `AiPlayerbot.LLMPersonasEnabled` | `0` | `1` | Deterministic bot chat personalities & typing styles |
 | `AiPlayerbot.LLMMaxChannelResponders` | `0` | `3` | Max bot replies per channel message (plus `LLMMaxSayResponders`, `LLMMaxPartyResponders`) |
 | `AiPlayerbot.LLMMinBotToBotResponders` / `Max` | `1` / `0` | `1` / `4` | Randomized bot-to-bot reply wave size (`LLMBotToBotCooldownSec`, `LLMTypingMsPerChar`) |
