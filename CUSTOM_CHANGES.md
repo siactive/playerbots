@@ -52,7 +52,19 @@ All new `aiplayerbot.conf` settings default to **upstream-compatible behavior** 
 
 ---
 
-## 4. Quick-Start `aiplayerbot.conf` Options
+## 4. Bug Fixes
+
+| Issue | Commit | Summary |
+|---|---|---|
+| [`#1`](https://github.com/siactive/playerbots/issues/1) | `87c88728` | Re-add `+rpg craft` / `-rpg craft` in `RpgStrategy::OnStrategyAdded` / `OnStrategyRemoved` so autonomous bot crafting and smelting run by default. |
+| [`#2`](https://github.com/siactive/playerbots/issues/2) | `87c88728` | Guard `GatherMining`/`GatherSkinning` travel on tool ownership (`2901`/`7005`) and extend `NeedsProfessionReagentsValue` + `BuyAction` so bots buy missing vendor tools (`2901`, `7005`, `5956`). |
+| [`#3`](https://github.com/siactive/playerbots/issues/3) | `6ca61ac8` | Guard `PlayerbotAI::UpdateAI` `GetMap()` calls with `IsInWorld()` and `!IsBeingTeleported()`. |
+| [`#4`](https://github.com/siactive/playerbots/issues/4) | `c6bed94b` | Synchronize `AhBot` shutdown worker exit and add mutex locking to `PerformanceMonitor`. |
+| [`#5`](https://github.com/siactive/playerbots/issues/5) | `local-custom` | Fix positive-vs-negative GameObject entry comparisons in `GatherTravelDestination::IsActive`, `RpgTravelDestination::IsActive`, and `ChooseTravelTargetAction::setNewTarget` (including safe `std::set::erase` iteration). |
+
+---
+
+## 5. Quick-Start `aiplayerbot.conf` Options
 
 All options below are documented in `playerbot/aiplayerbot.conf.dist.in` with their upstream-compatible defaults.
 

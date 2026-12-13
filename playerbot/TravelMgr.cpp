@@ -491,11 +491,15 @@ bool RpgTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) c
 
     for (auto& i : ignoreList)
     {
-        if (i.GetEntry() == GetEntry())
+        const int32 ignoredEntry = i.IsGameObject() ? -static_cast<int32>(i.GetEntry()) : static_cast<int32>(i.GetEntry());
+        if (ignoredEntry == GetEntry())
         {
             return false;
         }
     }    
+
+    if (GetEntry() <= 0)
+        return true;
 
     return !GuidPosition(HIGHGUID_UNIT, GetEntry()).IsHostileTo(bot);
 }
@@ -818,12 +822,13 @@ bool GatherTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info
                     if (target.GetEntry() == GetEntry() && target.IsCreature() && ai->GetCreature(target) && ai->GetCreature(target)->IsAlive())
                         return true;
             }
-            else
+            else if (this->GetEntry() < 0)
             {
                 std::list<ObjectGuid> targets = AI_VALUE(std::list<ObjectGuid>, "nearest game objects no los");
+                const uint32 goEntry = static_cast<uint32>(-GetEntry());
 
                 for (auto& target : targets)
-                    if (target.GetEntry() == GetEntry())
+                    if (target.IsGameObject() && target.GetEntry() == goEntry)
                         return true;
             }
 

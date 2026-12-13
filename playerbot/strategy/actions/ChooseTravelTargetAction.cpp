@@ -176,12 +176,13 @@ void ChooseTravelTargetAction::setNewTarget(Player* requester, TravelTarget* new
     {
         std::set<ObjectGuid>& ignoreList = context->GetValue<std::set<ObjectGuid>&>("ignore rpg target")->Get();
 
-        for (auto& i : ignoreList)
+        for (auto it = ignoreList.begin(); it != ignoreList.end(); )
         {
-            if (i.GetEntry() == newTarget->GetEntry())
-            {
-                ignoreList.erase(i);
-            }
+            const int32 ignoredEntry = it->IsGameObject() ? -static_cast<int32>(it->GetEntry()) : static_cast<int32>(it->GetEntry());
+            if (ignoredEntry == newTarget->GetEntry())
+                it = ignoreList.erase(it);
+            else
+                ++it;
         }
 
         context->GetValue<std::set<ObjectGuid>&>("ignore rpg target")->Set(ignoreList);
