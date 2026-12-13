@@ -158,7 +158,7 @@ ItemUsage ItemUsageValue::Calculate()
             float stacks = CurrentStacks(ai, proto);
             if (stacks < 1)
                 return ItemUsage::ITEM_USAGE_SKILL; //Buy more.
-            else if (stacks == 1)
+            else if (stacks < 2)
                 return ItemUsage::ITEM_USAGE_KEEP; //Keep in inventory.
         }
     }
@@ -171,7 +171,7 @@ ItemUsage ItemUsageValue::Calculate()
             float stacks = CurrentStacks(ai, proto);
             if (stacks < 1)
                 return ItemUsage::ITEM_USAGE_SKILL; //Buy more.
-            else if (stacks == 1)
+            else if (stacks < 2)
                 return ItemUsage::ITEM_USAGE_KEEP; //Keep in inventory.
         }
         else
@@ -198,7 +198,7 @@ ItemUsage ItemUsageValue::Calculate()
 
             if (stacks < 1)
                 return ItemUsage::ITEM_USAGE_SKILL; //Buy more.
-            else if (stacks == 1)
+            else if (stacks < 2)
                 return ItemUsage::ITEM_USAGE_KEEP; //Do not buy more.
         }
     }
@@ -465,9 +465,10 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
     //VENDOR/AH
     if (proto->SellPrice > 0 || AI_VALUE2_EXISTS(int, "manual int", "expected ah sell price for " + std::to_string(itemId),-1) != 0)
     {
-        ItemUsage sellUsage = ItemUsage::ITEM_USAGE_VENDOR;
+        // Items with SellPrice == 0 cannot be sold to vendors; fall back to NONE instead of VENDOR.
+        ItemUsage sellUsage = proto->SellPrice > 0 ? ItemUsage::ITEM_USAGE_VENDOR : ItemUsage::ITEM_USAGE_NONE;
 
-        if (!ai->HasActivePlayerMaster())
+        if (!ai->HasActivePlayerMaster() && sellUsage == ItemUsage::ITEM_USAGE_VENDOR)
         {
             uint32 maxSellPrice = proto->SellPrice;
 
@@ -1543,6 +1544,9 @@ uint32 ItemUsageValue::GetAHMedianBuyoutPricePerItem(ItemPrototype const* proto)
 
         for (auto& auction : sRandomPlayerbotMgr.GetAhPrices(proto->ItemId))
         {
+            if (!auction.itemCount || !auction.buyout)
+                continue;
+
             prices.push_back((float)auction.buyout / (float)auction.itemCount);
         }
 
@@ -1551,7 +1555,7 @@ uint32 ItemUsageValue::GetAHMedianBuyoutPricePerItem(ItemPrototype const* proto)
 
         size_t n = prices.size() / 2;
         std::nth_element(prices.begin(), prices.begin() + n, prices.end());
-        return prices[n];
+        return static_cast<uint32>(prices[n]);
     }
 
     return 0;
@@ -1561,19 +1565,26 @@ uint32 ItemUsageValue::GetAHListingLowestBuyoutPricePerItem(ItemPrototype const*
 {
     if (sPlayerbotAIConfig.shouldQueryAHListingsOutsideOfAH)
     {
-        float minPrice = 0;
-        uint32 minBuyout = 0;
+        bool hasPrice = false;
+        float minPrice = 0.0f;
 
         for (auto& auction : sRandomPlayerbotMgr.GetAhPrices(proto->ItemId))
-        {            
-            if (!minBuyout || minBuyout > auction.buyout)
+        {
+            if (!auction.itemCount || !auction.buyout)
+                continue;
+
+            float pricePerItem = static_cast<float>(auction.buyout) / static_cast<float>(auction.itemCount);
+            if (!hasPrice || pricePerItem < minPrice)
             {
-                minBuyout = auction.buyout;
-                minPrice = (float)auction.buyout / (float)auction.itemCount;
+                hasPrice = true;
+                minPrice = pricePerItem;
             }
         }
-       
-        return minBuyout;
+
+        if (!hasPrice)
+            return 0;
+
+        return std::max(1u, static_cast<uint32>(minPrice));
         /*
         auto query = CharacterDatabase.PQuery(
             "SELECT buyoutprice / item_count"
@@ -1682,7 +1693,7 @@ bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const*
             //shirts are nice to AH (or other cosmetics something?), also avoid something super cheap like starter boots
             if (proto->SubClass == ItemSubclassArmor::ITEM_SUBCLASS_ARMOR_MISC && GetItemBaseValue(proto) > 10)
             {
-                return true;
+                return !IsItemSoldByAnyVendor(proto);
             }
 
             //white armor is trash
@@ -1709,15 +1720,12 @@ bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const*
                 return false;
             }
 
-            //food & drinks
-            if ((proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD))
-            {
-
-                return !IsItemSoldByAnyVendor(proto);
-            }
+            //food, drinks, potions, bandages, etc.: only AH if not sold unlimited by vendors
+            return !IsItemSoldByAnyVendor(proto);
         }
 
-        return true;
+        // Trade goods, recipes, containers, quivers, misc, etc.: only AH if not sold unlimited by vendors
+        return !IsItemSoldByAnyVendor(proto);
     }
     //UNCOMMON+ are usually all worth at least the "buy from vendor" price
     case ItemQualities::ITEM_QUALITY_UNCOMMON:
@@ -1738,6 +1746,11 @@ bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const*
 bool ItemUsageValue::IsWorthBuyingFromVendorToResellAtAH(ItemPrototype const* proto, bool isLimitedSupply)
 {
     if (proto->Bonding == ItemBondingType::BIND_WHEN_PICKED_UP)
+    {
+        return false;
+    }
+
+    if (!isLimitedSupply)
     {
         return false;
     }
