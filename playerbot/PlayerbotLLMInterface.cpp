@@ -867,8 +867,8 @@ std::string PlayerbotLLMInterface::BuildBotPersonaPrompt(uint32_t botGuidLow, ui
     static const char* kArchetypes[] = {
         "Terse, blunt speed-leveler who hates wasting time and skips small talk.",
         "Friendly, laid-back casual player relaxing after work or school.",
-        "Brand-new MMO player coming from Warcraft 3 or Diablo 2 who is still figuring out WoW.",
-        "Grumpy EverQuest veteran who compares everything to older MMOs with dry humor.",
+        "Brand-new WoW Classic player exploring Azeroth for the first time and soaking it all in.",
+        "Dry-humored Classic veteran who has leveled way too many characters and takes everything in stride.",
         "Deadpan sarcastic joker who teases people lightly without being mean.",
         "Loot and AH gold goblin always calculating silver, vendor trash, and mount savings.",
         "Scrappy World PvP and battleground brawler always itching for a Horde/Alliance scrap.",
@@ -877,18 +877,18 @@ std::string PlayerbotLLMInterface::BuildBotPersonaPrompt(uint32_t botGuidLow, ui
         "Helpful altaholic with too many characters who knows random low-level tips.",
         "Impatient dungeon hopper who always wants faster pulls and fewer wipes.",
         "Unbothered explorer and fisher who wanders off the beaten path for scenery.",
-        "2005 theorycrafter obsessed with weapon speed, hit rating, and talent builds.",
+        "Min-maxing theorycrafter obsessed with weapon speed, hit rating, and talent builds.",
         "Chatty social butterfly who treats zone chat like a hangout spot.",
         "Stoic minimalist of very few words who answers as plainly as possible.",
         "Self-deprecating disaster magnet who constantly pulls extra mobs or falls off cliffs.",
         "Crafting and gathering nerd who gets distracted chasing every herb, vein, or skin.",
         "Superstitious RNG theorist convinced certain mobs or spots are cursed or blessed.",
-        "Upbeat 2005 teen gamer having a blast exploring Azeroth for the first time.",
+        "Upbeat, enthusiastic player having a blast leveling and exploring Azeroth.",
         "Pragmatic group-minded player focused on pulls, aggro, and keeping things moving.",
         "Good-natured complainer grumbling about awful quest drop rates and long walks.",
         "Curious tinkerer who loves weird class tricks, kiting, and pushing solo limits.",
         "Light roleplay flavor tied naturally to your race and class without stiff medieval speech.",
-        "Old-school Thottbot and Allakhazam browser who half-remembers quest coordinates."
+        "Absent-minded quest-log skimmer who half-remembers where mobs and NPCs actually are."
     };
 
     static const char* kTypingStyles[] = {
@@ -896,7 +896,7 @@ std::string PlayerbotLLMInterface::BuildBotPersonaPrompt(uint32_t botGuidLow, ui
         "clean standard capitalization and punctuation.",
         "ultra-concise fragments rather than full sentences.",
         "casual lowercase with occasional trailing ellipses like '...'.",
-        "relaxed everyday phrasing with light natural 2005 shorthand like 'idk', 'tbh', or 'gl' only when it fits.",
+        "relaxed everyday gaming chat with light shorthand like 'idk', 'tbh', or 'gl' only when it fits.",
         "dry deadpan phrasing with short, clipped sentences.",
         "upbeat casual tone with occasional exclamation marks.",
         "clipped subject-dropped chat like 'been farming bears all morning'.",
@@ -973,7 +973,7 @@ std::string PlayerbotLLMInterface::BuildAmbientGeneralTopicPrompt(uint8_t cls, u
         "Mention casually that you just scored a nice green gear drop or weapon upgrade while grinding in <bot zone>.",
         "Ask what zone people usually move on to next after <bot zone> around level <bot level>.",
         "Joke briefly about dying to a sloppy pull, falling off a ledge, or doing the corpse run back from the spirit healer.",
-        "Drop a casual 2005 gamer remark while grinding (playing way too late, grabbing snacks, or comparing the grind to Diablo 2 or EQ).",
+        "Drop a casual gamer remark while grinding (staying up way too late, grabbing coffee or snacks, or taking a breather between pulls).",
         "Ask casually if anyone has spotted enemy faction players around or make a lighthearted remark about lowbie PvP/duels.",
         "Grumble lightly about going broke after buying new skills from the <bot class> trainer at level <bot level>.",
         "Ask what level people usually start running the nearest dungeon around level <bot level> or if it is worth running.",
@@ -990,7 +990,7 @@ std::string PlayerbotLLMInterface::BuildAmbientGeneralTopicPrompt(uint8_t cls, u
         "Ask where people recommend questing next at level <bot level> once you leave <bot zone>.",
         "Make a casual remark about players dueling outside the gates of <bot zone> or inspecting high-level gear in town.",
         "Chat briefly about leveling a profession (cooking, first aid, blacksmithing, tailoring, engineering, or enchanting) in <bot zone>.",
-        "Drop a casual 2005 gamer remark while hanging out in <bot zone> (city music, staying up too late, altaholism).",
+        "Drop a casual gamer remark while hanging out in <bot zone> (city music, staying up too late, debating rolling an alt).",
         "Grumble playfully about the <bot class> trainer draining all your silver at level <bot level>.",
         "Ask if anyone in the level <bot level> range is thinking about putting a dungeon group together soon.",
         "Mention grabbing food, water, and repairs in <bot zone> before heading back out on the road."
