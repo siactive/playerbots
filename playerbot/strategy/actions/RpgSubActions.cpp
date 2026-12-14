@@ -183,8 +183,6 @@ bool RpgTaxiAction::Execute(Event& event)
     }
 
     uint32 path = nodes[urand(0, nodes.size() - 1)];
-    uint32 money = bot->GetMoney();
-    bot->SetMoney(money + 100000);
 
     TaxiPathEntry const* entry = sTaxiPathStore.LookupEntry(path);
     if (!entry)
@@ -199,10 +197,21 @@ bool RpgTaxiAction::Execute(Event& event)
         sLog.outError("Bot %s cannot talk to flightmaster (%zu location available)", bot->GetName(), nodes.size());
         return false;
     }
-#ifdef MANGOSBOT_TWO                
+#ifdef MANGOSBOT_TWO
     bot->OnTaxiFlightEject(true);
 #endif
-    if (!bot->ActivateTaxiPathTo({ entry->from, entry->to }, flightMaster, 0))
+
+    uint32 money = bot->GetMoney();
+    bool freeTaxi = ai->HasCheat(BotCheatMask::gold) || ai->HasCheat(BotCheatMask::taxi);
+    if (freeTaxi)
+        bot->SetMoney(money + 100000);
+
+    bool flew = bot->ActivateTaxiPathTo({ entry->from, entry->to }, flightMaster, 0);
+
+    if (freeTaxi)
+        bot->SetMoney(money);
+
+    if (!flew)
     {
         sLog.outError("Bot %s cannot fly %u (%zu location available)", bot->GetName(), path, nodes.size());
         return false;
@@ -213,7 +222,6 @@ bool RpgTaxiAction::Execute(Event& event)
 #endif
 
     sLog.outDetail("Bot #%d <%s> is flying from %s to %s (%zu location available)", bot->GetGUIDLow(), bot->GetName(), nodeFrom->name[0], nodeTo->name[0], nodes.size());
-    bot->SetMoney(money);
 
     rpg->AfterExecute();
 
