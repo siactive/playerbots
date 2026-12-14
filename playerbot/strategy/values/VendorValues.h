@@ -3,7 +3,11 @@
 #include "playerbot/strategy/Value.h"
 #include "playerbot/strategy/NamedObjectContext.h"
 
+class Player;
 class PlayerbotAI;
+struct CreatureInfo;
+struct VendorItem;
+struct ItemPrototype;
 
 namespace ai
 {      
@@ -52,6 +56,9 @@ namespace ai
     public:
         VendorHasUsefulItemValue(PlayerbotAI* ai) : BoolCalculatedValue(ai, "vendor has useful item",2), Qualified() {}
         virtual bool Calculate() override;
+
+        static bool CanBotBuyVendorItem(Player* bot, CreatureInfo const* cInfo, VendorItem const* vendorItem, ItemPrototype const* proto);
+        static bool HasUsefulEquipUpgrade(PlayerbotAI* ai, uint32 vendorEntry);
 
 #ifdef GenerateBotHelp
         virtual std::string GetHelpName() { return "vendor has useful item"; } //Must equal iternal name

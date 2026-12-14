@@ -320,6 +320,10 @@ void ChooseTravelTargetAction::ReportTravelTarget(Player* bot, Player* requester
             else
                 out << " to roleplay";
         }
+        else if (futureTravelPurpose == "pvp vendor" && destination->GetEntry())
+        {
+            out << " to buy PvP gear from " << ChatHelper::formatWorldEntry(destination->GetEntry());
+        }
         else
         {
             out << " to " << destination->GetTitle();
@@ -1359,6 +1363,23 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                 return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::Vendor, entries, false);
             });
     }
+    else if (travelName == "pvp vendor")
+    {
+        std::vector<int32> pvpVendorEntries = ShouldTravelNamedValue::GetEligiblePvpVendorEntries(ai, false);
+
+        if (pvpVendorEntries.empty())
+        {
+            ai->TellDebug(ai->GetMaster(), "No pvp vendor entries found", "debug travel");
+            RESET_AI_VALUE2(bool, "should travel named", "pvp vendor");
+            SET_AI_VALUE2(bool, "no active travel destinations", travelName, true);
+            return false;
+        }
+
+        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [entries = pvpVendorEntries, partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center]()
+            {
+                return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::Vendor, entries, false);
+            });
+    }
     else
     {
         uint32 useFlags;
@@ -1401,6 +1422,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         travelName == "pvp defense" ? "should travel named::pvp defense" :
         travelName == "guild meeting" ? "should travel named::guild meeting" :
         travelName == "guild order" ? "should travel named::guild order" :
+        travelName == "pvp vendor" ? "should travel named::pvp vendor" :
         event.getSource());
     SET_AI_VALUE2(int, "manual int", "future travel relevance", relevance * 100);
 
@@ -1441,7 +1463,7 @@ bool RequestNamedTravelTargetAction::isUseful()
 	if (!RequestTravelTargetAction::isUseful())
 		return false;
 
-	if (travelName == "pvp" && bot->GetGroup())
+	if ((travelName == "pvp" || travelName == "pvp vendor") && bot->GetGroup())
 		return false;
 
 	bool objectivePending = NeedQuestObjectiveValue::HasIncompleteObjective(ai);
@@ -1484,6 +1506,8 @@ bool RequestNamedTravelTargetAction::isAllowed() const
     else if (name == "guild meeting")
         return true;
     else if (name == "reagent vendor")
+        return true;
+    else if (name == "pvp vendor")
         return true;
     else if (name == "guild order")
         return true;

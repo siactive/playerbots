@@ -4,6 +4,8 @@
 #include "SharedValueContext.h"
 #include "BudgetValues.h"
 #include "GuildValues.h"
+#include "VendorValues.h"
+#include "Chat/Channel.h"
 #include "Guilds/GuildMgr.h"
 #include "playerbot/strategy/actions/ChooseTravelTargetAction.h"
 #include "playerbot/RandomPlayerbotMgr.h"
@@ -330,6 +332,172 @@ bool NeedTravelPurposeValue::Calculate()
     return false;
 }
 
+std::vector<int32> ShouldTravelNamedValue::GetEligiblePvpVendorEntries(PlayerbotAI* ai, bool stopAtFirst)
+{
+    std::vector<int32> result;
+#ifndef MANGOSBOT_ZERO
+    (void)ai;
+    (void)stopAtFirst;
+    return result;
+#else
+    if (!ai)
+        return result;
+
+    Player* bot = ai->GetBot();
+    if (!bot || !bot->IsInWorld())
+        return result;
+
+    // Lowest WSG/Honor gear is lvl 18; never pull grouped or BG bots.
+    if (bot->GetLevel() < 18 || bot->GetGroup() || bot->InBattleGround())
+        return result;
+
+    // Allow overworld continents plus Champions' Hall (449) / Hall of Legends (450)
+    // so an active travel target does not lose its condition after stepping through the barracks portal.
+    WorldPosition botPos(bot);
+    if (!botPos.isOverworld() && botPos.getMapId() != 449 && botPos.getMapId() != 450)
+        return result;
+
+    const Team team = bot->GetTeam();
+    if (team != ALLIANCE && team != HORDE)
+        return result;
+    const bool isAlliance = (team == ALLIANCE);
+
+    // O(1) fast-path exit before touching AI values or scanning vendor item tables:
+    // skip bots with no Rank 1+ highest Honor rank AND Neutral-or-lower standing with all 3 faction BG factions.
+    const uint8 highestRank = bot->GetHonorHighestRankInfo().rank;
+    const uint8 currentVisualRank = bot->GetHonorRankInfo().visualRank;
+
+    const uint32 wsgFaction = isAlliance ? 890u : 889u; // Silverwing Sentinels / Warsong Outriders
+    const uint32 abFaction  = isAlliance ? 509u : 510u; // The League of Arathor / The Defilers
+    const uint32 avFaction  = isAlliance ? 730u : 729u; // Stormpike Guard / Frostwolf Clan
+
+    const bool hasHonorRank = (highestRank >= 5); // Rank 1+ (Private / Scout)
+    const bool hasWsgRep    = (bot->GetReputationRank(wsgFaction) >= REP_FRIENDLY);
+    const bool hasAbRep     = (bot->GetReputationRank(abFaction)  >= REP_FRIENDLY);
+    const bool hasAvRep     = (bot->GetReputationRank(avFaction)  >= REP_FRIENDLY);
+
+    if (!hasHonorRank && !hasWsgRep && !hasAbRep && !hasAvRep)
+        return result;
+
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (!context)
+        return result;
+
+    // Ensure the bot can actually trigger rpg buy on arrival (matches CanBuyMountValue / RpgBuyTrigger).
+    if (!AI_VALUE(bool, "can buy"))
+        return result;
+
+    if (AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::gear) == 0)
+        return result;
+
+    // Build the small fixed list of faction PvP vendors this bot is permitted to visit.
+    // Champions' Hall (449) & Hall of Legends (450) require CURRENT visualRank >= ENTER_HALL_RANK (6).
+    const uint32 level = bot->GetLevel();
+    const bool canEnterHall = (currentVisualRank >= ENTER_HALL_RANK);
+
+    std::vector<int32> candidateVendors;
+    candidateVendors.reserve(7);
+
+    if (isAlliance)
+    {
+        if (hasHonorRank)
+            candidateVendors.push_back(12805); // Officer Areyn (Stormwind, map 0, R1-5)
+
+        if (canEnterHall)
+        {
+            candidateVendors.push_back(12781); // Master Sergeant Biggins (Champions' Hall, map 449, R6/9)
+            if (highestRank >= 11 && level >= 58)
+                candidateVendors.push_back(12777); // Captain Dirgehammer (Champions' Hall, map 449, R7-13 Armor)
+            if (highestRank >= 18 && level >= 60)
+                candidateVendors.push_back(12782); // Captain O'Neal (Champions' Hall, map 449, R14 Weapons)
+        }
+
+        if (hasWsgRep)
+            candidateVendors.push_back(14753); // Illiyana Moonblaze (Ashenvale, map 1, WSG)
+        if (hasAbRep && level >= 28)
+            candidateVendors.push_back(15127); // Samuel Hawke (Arathi Highlands, map 0, AB)
+        if (hasAvRep)
+            candidateVendors.push_back(13217); // Thanthaldis Snowgleam (Alterac Mountains, map 0, AV overworld; never 13216 in BG map 30)
+    }
+    else
+    {
+        if (hasHonorRank)
+            candidateVendors.push_back(12799); // Sergeant Ba'sha (Orgrimmar, map 1, R1-5)
+
+        if (canEnterHall)
+        {
+            candidateVendors.push_back(12793); // Brave Stonehide (Hall of Legends, map 450, R6/9)
+            if (highestRank >= 11 && level >= 58)
+                candidateVendors.push_back(12792); // Lady Palanseer (Hall of Legends, map 450, R7-13 Armor)
+            if (highestRank >= 18 && level >= 60)
+                candidateVendors.push_back(14581); // Sergeant Thunderhorn (Hall of Legends, map 450, R14 Weapons)
+        }
+
+        if (hasWsgRep)
+            candidateVendors.push_back(14754); // Kelm Hargunth (The Barrens, map 1, WSG)
+        if (hasAbRep && level >= 28)
+            candidateVendors.push_back(15126); // Rutherford Twing (Arathi Highlands, map 0, AB)
+        if (hasAvRep)
+            candidateVendors.push_back(13219); // Jekyll Flandring (Alterac Mountains, map 0, AV overworld; never 13218 in BG map 30)
+    }
+
+    if (candidateVendors.empty())
+        return result;
+
+    // Filter out recently RPG-ignored vendors and vendors that are unreachable or above safe area level
+    // BEFORE scanning vendor items, matching sTravelMgr.GetPartitions (10,000 yd cap) to avoid travel thrashing.
+    constexpr float kMaxPvpVendorDist = 10000.0f;
+    std::set<ObjectGuid>& ignoreList = AI_VALUE(std::set<ObjectGuid>&, "ignore rpg target");
+    PlayerTravelInfo travelInfo(bot);
+
+    for (int32 vendorEntry : candidateVendors)
+    {
+        bool ignored = false;
+        for (ObjectGuid const& guid : ignoreList)
+        {
+            if (guid.IsCreature() && static_cast<int32>(guid.GetEntry()) == vendorEntry)
+            {
+                ignored = true;
+                break;
+            }
+        }
+        if (ignored)
+            continue;
+
+        DestinationList dests = sTravelMgr.GetDestinations(travelInfo, (uint32)TravelDestinationPurpose::Vendor, { vendorEntry }, true, kMaxPvpVendorDist);
+        bool reachable = false;
+        for (TravelDestination* dest : dests)
+        {
+            for (WorldPosition* point : dest->GetPoints())
+            {
+                if (!point || !World::IsMapUnlockedByContentPhase(point->getMapId()))
+                    continue;
+                if (!TravelMgr::IsLocationLevelValid(*point, travelInfo))
+                    continue;
+                if (point->distance(botPos) <= kMaxPvpVendorDist)
+                {
+                    reachable = true;
+                    break;
+                }
+            }
+            if (reachable)
+                break;
+        }
+        if (!reachable)
+            continue;
+
+        if (!VendorHasUsefulItemValue::HasUsefulEquipUpgrade(ai, static_cast<uint32>(vendorEntry)))
+            continue;
+
+        result.push_back(vendorEntry);
+        if (stopAtFirst)
+            return result;
+    }
+
+    return result;
+#endif
+}
+
 bool ShouldTravelNamedValue::Calculate()
 {
     std::string name = getQualifier();
@@ -464,6 +632,10 @@ bool ShouldTravelNamedValue::Calculate()
     else if (name == "reagent vendor")
     {
         return AI_VALUE(bool, "needs profession reagents");
+    }
+    else if (name == "pvp vendor")
+    {
+        return !GetEligiblePvpVendorEntries(ai, true).empty();
     }
     else if (name == "mount")
     {

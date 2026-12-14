@@ -28,6 +28,7 @@
 #include "strategy/values/PositionValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/TravelMgr.h"
+#include "Chat/Channel.h"
 #include "Movement/MoveSplineInitArgs.h"
 #include "Maps/InstanceData.h"
 #include "Maps/BotSenseState.h"
@@ -1569,6 +1570,21 @@ bool PlayerbotAI::CanEnterArea(const AreaTrigger* area)
 {
     if (!area || !World::IsMapUnlockedByContentPhase(area->target_mapId))
         return false;
+
+#ifdef MANGOSBOT_ZERO
+    // Champions' Hall (map 449, AT 2532) and Hall of Legends (map 450, AT 2527) require CURRENT visualRank >= ENTER_HALL_RANK (6).
+    // Enforce here so random bots cannot bypass Player::GetAreaTriggerLockStatus's PvP rank gate.
+    if (area->entry == 2532 || area->target_mapId == 449)
+    {
+        if (bot->GetTeam() != ALLIANCE || bot->GetHonorRankInfo().visualRank < ENTER_HALL_RANK)
+            return false;
+    }
+    else if (area->entry == 2527 || area->target_mapId == 450)
+    {
+        if (bot->GetTeam() != HORDE || bot->GetHonorRankInfo().visualRank < ENTER_HALL_RANK)
+            return false;
+    }
+#endif
 
     if (sRandomPlayerbotMgr.IsRandomBot(GetBot()))
     {

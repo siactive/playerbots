@@ -23,6 +23,7 @@
 #include "MotionGenerators/MoveMap.h"
 #include "strategy/values/HazardsValue.h"
 #include "playerbot/RandomPlayerbotMgr.h"
+#include "Chat/Channel.h"
 
 using namespace ai;
 using namespace MaNGOS;
@@ -332,6 +333,12 @@ float TravelNodePath::getCost(Unit* unit, uint32 cGold)
         //Check if we can use this area trigger.
         if (getPathType() == TravelNodePathType::areaTrigger && pathObject)
         {
+#ifdef MANGOSBOT_ZERO
+            if (pathObject == 2532 && (bot->GetTeam() != ALLIANCE || bot->GetHonorRankInfo().visualRank < ENTER_HALL_RANK))
+                return -1;
+            if (pathObject == 2527 && (bot->GetTeam() != HORDE || bot->GetHonorRankInfo().visualRank < ENTER_HALL_RANK))
+                return -1;
+#endif
             uint32 triggerId = getPathObject();
             AreaTriggerEntry const* atEntry = sAreaTriggerStore.LookupEntry(pathObject);
             AreaTrigger const* at = sObjectMgr.GetAreaTrigger(pathObject);
@@ -523,6 +530,12 @@ float TravelNodePath::getCostSnapshot(const TravelPathRequest& req, uint32 cGold
 
         if (pathType == TravelNodePathType::areaTrigger && pathObject)
         {
+#ifdef MANGOSBOT_ZERO
+            if (pathObject == 2532 && req.team != ALLIANCE)
+                return -1;
+            if (pathObject == 2527 && req.team != HORDE)
+                return -1;
+#endif
             AreaTriggerEntry const* atEntry = sAreaTriggerStore.LookupEntry(pathObject);
             AreaTrigger const* at = sObjectMgr.GetAreaTrigger(pathObject);
             if (atEntry && at && atEntry->mapid == req.startPos.getMapId())

@@ -12,6 +12,7 @@
 #include "PlayerbotAI.h"
 #include "BotTests.h"
 #include "Globals/ObjectAccessor.h"
+#include "Chat/Channel.h"
 
 using namespace ai;
 using namespace MaNGOS;
@@ -485,6 +486,13 @@ bool RpgTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) c
 
     if (!IsPossible(info))
         return false;   
+
+#ifdef MANGOSBOT_ZERO
+    // Champions' Hall (449) and Hall of Legends (450) require CURRENT visualRank >= ENTER_HALL_RANK (6).
+    const uint32 closestMap = ClosestMapId(info.GetPosition());
+    if ((closestMap == 449 || closestMap == 450) && bot->GetHonorRankInfo().visualRank < ENTER_HALL_RANK)
+        return false;
+#endif
 
     //Once the target rpged with it is added to the ignore list. We can now move on.
     std::set<ObjectGuid>& ignoreList = AI_VALUE(std::set<ObjectGuid>&,"ignore rpg target");
@@ -1012,6 +1020,18 @@ void TravelTarget::CheckStatus()
         SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
         ai->GetAiObjectContext()->ClearValues("no active travel destinations");
         return;
+    }
+
+    if (GetStatus() != TravelStatus::TRAVEL_STATUS_COOLDOWN && (bot->GetGroup() || bot->InBattleGround()))
+    {
+        for (auto const& cond : travelConditions)
+        {
+            if (cond == "should travel named::pvp vendor")
+            {
+                SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
+                return;
+            }
+        }
     }
 
     if (GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL)
@@ -2823,6 +2843,13 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
 
     if (position.getMapId() == 571 && info.GetLevel() < 68) //Northrend
         return false;
+
+#ifdef MANGOSBOT_ZERO
+    // Champions' Hall (449) and Hall of Legends (450) are safe capital PvP barracks whose AreaTable entries
+    // have no mob-derived area level (-1 / 0); rank and faction access are gated separately.
+    if (position.getMapId() == 449 || position.getMapId() == 450)
+        return true;
+#endif
 
     if (info.GetBoolValue("can fight boss"))
         botLevel += 5;

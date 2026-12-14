@@ -6,6 +6,7 @@
 #include "playerbot/strategy/values/BudgetValues.h"
 #include "playerbot/strategy/values/MountValues.h"
 #include "playerbot/strategy/values/GuildValues.h"
+#include "playerbot/strategy/values/VendorValues.h"
 
 using namespace ai;
 
@@ -44,10 +45,7 @@ bool BuyAction::Execute(Event& event)
             //Bot will buy until no useful items are left.
 
             VendorItemData const* tItems = pCreature->GetVendorItems();
-            VendorItemData const* vItems = {};
-#ifndef MANGOSBOT_ZERO                
-            vItems = pCreature->GetVendorTemplateItems();
-#endif
+            VendorItemData const* vItems = pCreature->GetVendorTemplateItems();
             if (!tItems && !vItems)
                 continue;
             
@@ -66,10 +64,16 @@ bool BuyAction::Execute(Event& event)
 
             std::sort(m_items_sorted.begin(), m_items_sorted.end(), [](VendorItem* i, VendorItem* j) {return sObjectMgr.GetItemPrototype(i->item)->ItemLevel > sObjectMgr.GetItemPrototype(j->item)->ItemLevel; });
 
+            bool boughtFromVendor = false;
+
             for (auto& tItem : m_items_sorted)
             {
                 ItemPrototype const* proto = sObjectMgr.GetItemPrototype(tItem->item);
                 if (!proto)
+                    continue;
+
+                if (!bot->CanSeeVendorItem(pCreature, tItem, proto) ||
+                    !VendorHasUsefulItemValue::CanBotBuyVendorItem(bot, pCreature->GetCreatureInfo(), tItem, proto))
                     continue;
 
                 // reputation discount 
@@ -162,6 +166,7 @@ bool BuyAction::Execute(Event& event)
                         didBuy = BuyItem(requester, vItems, vendorguid, proto, bought, usage);
 
                     result |= didBuy;
+                    boughtFromVendor |= didBuy;
                     if (!didBuy)
                         break;
 
@@ -216,6 +221,7 @@ bool BuyAction::Execute(Event& event)
                             didBuy = BuyItem(requester, vItems, vendorguid, reagentProto, bought, ItemUsage::ITEM_USAGE_SKILL);
 
                         result |= didBuy;
+                        boughtFromVendor |= didBuy;
                         if (!didBuy)
                             break;
 
@@ -227,6 +233,9 @@ bool BuyAction::Execute(Event& event)
 
                 RESET_AI_VALUE(bool, "needs profession reagents");
             }
+
+            if (boughtFromVendor)
+                RESET_AI_VALUE2(bool, "vendor has useful item", pCreature->GetEntry());
         }
         else
         {

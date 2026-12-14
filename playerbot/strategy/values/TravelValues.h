@@ -178,7 +178,19 @@ namespace ai
     public:
         ShouldTravelNamedValue(PlayerbotAI* ai, std::string name = "should travel named", int checkInterval = 5) : BoolCalculatedValue(ai, name, checkInterval), Qualified() {};
 
+        using Qualified::Qualify;
+        virtual void Qualify(const std::string& qualifier) override
+        {
+            Qualified::Qualify(qualifier);
+            if (qualifier == "pvp vendor")
+                checkInterval = 120; // Evaluate at most every 60s across 1,500 bots
+        }
+
         virtual bool Calculate() override;
+
+        // Returns faction PvP vendor entries that are reachable, level-valid, not RPG-ignored,
+        // and currently sell an unlocked, affordable equip upgrade for this bot.
+        static std::vector<int32> GetEligiblePvpVendorEntries(PlayerbotAI* ai, bool stopAtFirst = false);
     };
 
     class InOverworldValue : public BoolCalculatedValue

@@ -1,8 +1,13 @@
 #include "VendorValues.h"
 #include "ItemUsageValue.h"
 #include "BudgetValues.h"
+#include "MountValues.h"
 #include "playerbot/PlayerbotAI.h"
 #include "SharedValueContext.h"
+#include "Globals/Conditions.h"
+#include "Server/DBCStores.h"
+#include "World/World.h"
+#include <cmath>
 
 using namespace ai;
 
@@ -57,33 +62,148 @@ std::list<int32> ItemVendorListValue::Calculate()
     return entries;
 }
 
+bool VendorHasUsefulItemValue::CanBotBuyVendorItem(Player* bot, CreatureInfo const* cInfo, VendorItem const* vendorItem, ItemPrototype const* proto)
+{
+    if (!bot || !proto)
+        return false;
+
+#ifdef MANGOSBOT_ZERO
+    if (!World::IsVendorItemUnlockedByContentPhase(proto))
+        return false;
+#endif
+
+    // Class restriction (skip only for BoP items, matching Player::CanSeeVendorItem)
+    if ((proto->AllowableClass & bot->getClassMask()) == 0 && proto->Bonding == BIND_WHEN_PICKED_UP)
+        return false;
+
+    // Race restriction (always skip, matching Player::CanSeeVendorItem)
+    if ((proto->AllowableRace & bot->getRaceMask()) == 0)
+        return false;
+
+    // Reputation requirement (matching Player::CanSeeVendorItem + Player::BuyItemFromVendor)
+    if (proto->RequiredReputationRank > 0)
+    {
+        uint32 reqFaction = proto->RequiredReputationFaction;
+        if (!reqFaction && cInfo)
+        {
+            if (FactionTemplateEntry const* fte = sFactionTemplateStore.LookupEntry(cInfo->Faction))
+                reqFaction = fte->faction;
+        }
+
+        if (uint32(bot->GetReputationRank(reqFaction)) < proto->RequiredReputationRank)
+            return false;
+    }
+
+#ifdef MANGOSBOT_ZERO
+    // Honor rank + level requirement (matching Player::BuyItemFromVendor)
+    if (proto->RequiredHonorRank &&
+        (bot->GetHonorHighestRankInfo().rank < static_cast<uint8>(proto->RequiredHonorRank) ||
+         bot->GetLevel() < proto->RequiredLevel))
+        return false;
+#endif
+
+    // Unique item cap: skip items the bot already owns at MaxCount (equipped, bags, or bank)
+    if (proto->MaxCount > 0 && bot->HasItemCount(proto->ItemId, proto->MaxCount, true))
+        return false;
+
+    // Vendor condition (e.g. WSG rep 1535-1538, AV rep 3001-3008, quest/event gates)
+    if (vendorItem && vendorItem->conditionId)
+    {
+        if (!bot->IsInWorld())
+            return false;
+
+        if (!sObjectMgr.IsConditionSatisfied(vendorItem->conditionId, bot, bot->GetMap(), nullptr, CONDITION_FROM_VENDOR))
+            return false;
+    }
+
+    return true;
+}
+
+bool VendorHasUsefulItemValue::HasUsefulEquipUpgrade(PlayerbotAI* ai, uint32 vendorEntry)
+{
+    if (!ai || !vendorEntry)
+        return false;
+
+    Player* bot = ai->GetBot();
+    if (!bot || !bot->IsInWorld())
+        return false;
+
+    CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(vendorEntry);
+    if (!cInfo)
+        return false;
+
+    VendorItemData const* directItems = sObjectMgr.GetNpcVendorItemList(vendorEntry);
+    VendorItemData const* templateItems = cInfo->VendorTemplateId ? sObjectMgr.GetNpcVendorTemplateItemList(cInfo->VendorTemplateId) : nullptr;
+    if (!directItems && !templateItems)
+        return false;
+
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (!context)
+        return false;
+
+    uint32 const freeGearMoney = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::gear);
+    FactionTemplateEntry const* vendorFaction = sFactionTemplateStore.LookupEntry(cInfo->Faction);
+    float const priceDiscount = vendorFaction ? bot->GetReputationPriceDiscount(vendorFaction) : 1.0f;
+
+    VendorItemData const* const lists[2] = { directItems, templateItems };
+    for (VendorItemData const* list : lists)
+    {
+        if (!list)
+            continue;
+
+        for (VendorItem const* vendorItem : list->m_items)
+        {
+            if (!vendorItem)
+                continue;
+
+#ifndef MANGOSBOT_ZERO
+            if (vendorItem->ExtendedCost)
+                continue;
+#endif
+
+            ItemPrototype const* proto = sObjectMgr.GetItemPrototype(vendorItem->item);
+            if (!proto)
+                continue;
+
+            // Only equippable items (including ammo/quivers/bags/tabards) or mounts can yield ITEM_USAGE_EQUIP.
+            if (proto->InventoryType == INVTYPE_NON_EQUIP && !MountValue::GetMountSpell(proto->ItemId))
+                continue;
+
+            uint32 const price = static_cast<uint32>(std::floor(proto->BuyPrice * priceDiscount));
+            if (price > freeGearMoney)
+                continue;
+
+            if (!CanBotBuyVendorItem(bot, cInfo, vendorItem, proto))
+                continue;
+
+            // All ITEM_USAGE_EQUIP paths in ItemUsageValue require bot->CanUseItem(proto) == EQUIP_ERR_OK.
+            // Checking here skips over-level / wrong-proficiency items in O(1) without allocating cache entries.
+            if (bot->CanUseItem(proto) != EQUIP_ERR_OK)
+                continue;
+
+            ItemUsage const usage = AI_VALUE2(ItemUsage, "item usage", vendorItem->item);
+            if (usage == ItemUsage::ITEM_USAGE_EQUIP)
+                return true;
+        }
+    }
+
+    return false;
+}
+
 bool VendorHasUsefulItemValue::Calculate()
 {
     uint32 entry = stoi(this->getQualifier());
     CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(entry);
 
-    if (!cInfo)
+    if (!cInfo || !bot || !bot->IsInWorld())
         return false;
 
-    VendorItemList vendorItems;
-    VendorItemData const* vItems = sObjectMgr.GetNpcVendorItemList(entry);
+    VendorItemData const* directItems = sObjectMgr.GetNpcVendorItemList(entry);
+    VendorItemData const* templateItems = cInfo->VendorTemplateId ? sObjectMgr.GetNpcVendorTemplateItemList(cInfo->VendorTemplateId) : nullptr;
+    if (!directItems && !templateItems)
+        return false;
 
-    if (vItems)
-        for (auto vItem : vItems->m_items)
-                vendorItems.push_back(vItem);
-
-    uint32 vendorId = cInfo->VendorTemplateId;
-
-    if (vendorId)
-    {
-        vItems = sObjectMgr.GetNpcVendorTemplateItemList(vendorId);
-
-        if (vItems)
-            for (auto vItem : vItems->m_items)
-                vendorItems.push_back(vItem);
-    }
-
-    std::unordered_map <ItemUsage, uint32> freeMoney;
+    std::unordered_map<ItemUsage, uint32> freeMoney;
 
     freeMoney[ItemUsage::ITEM_USAGE_EQUIP] = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::gear);
     freeMoney[ItemUsage::ITEM_USAGE_USE] = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::consumables);
@@ -91,20 +211,38 @@ bool VendorHasUsefulItemValue::Calculate()
     freeMoney[ItemUsage::ITEM_USAGE_AMMO] = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::ammo);
     freeMoney[ItemUsage::ITEM_USAGE_QUEST] = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::anything);
 
-    for (auto vendorItem : vendorItems)
+    FactionTemplateEntry const* vendorFaction = sFactionTemplateStore.LookupEntry(cInfo->Faction);
+    float const priceDiscount = vendorFaction ? bot->GetReputationPriceDiscount(vendorFaction) : 1.0f;
+
+    VendorItemData const* const lists[2] = { directItems, templateItems };
+    for (VendorItemData const* list : lists)
     {
-        ItemPrototype const* proto = sObjectMgr.GetItemPrototype(vendorItem->item);
-#ifndef MANGOSBOT_ZERO
-        if (vendorItem->ExtendedCost) //Needs to be replaced with check if bot has (free) currency for this item.
+        if (!list)
             continue;
+
+        for (VendorItem const* vendorItem : list->m_items)
+        {
+            if (!vendorItem)
+                continue;
+
+#ifndef MANGOSBOT_ZERO
+            if (vendorItem->ExtendedCost) //Needs to be replaced with check if bot has (free) currency for this item.
+                continue;
 #endif
 
-        ItemUsage usage = AI_VALUE2_LAZY(ItemUsage, "item usage", vendorItem->item);
+            ItemPrototype const* proto = sObjectMgr.GetItemPrototype(vendorItem->item);
+            if (!CanBotBuyVendorItem(bot, cInfo, vendorItem, proto))
+                continue;
 
-        if (freeMoney.find(usage) == freeMoney.end() || proto->BuyPrice > freeMoney[usage])
-            continue;
+            ItemUsage usage = AI_VALUE2_LAZY(ItemUsage, "item usage", vendorItem->item);
 
-        return true;
+            auto moneyIt = freeMoney.find(usage);
+            uint32 const price = static_cast<uint32>(std::floor(proto->BuyPrice * priceDiscount));
+            if (moneyIt == freeMoney.end() || price > moneyIt->second)
+                continue;
+
+            return true;
+        }
     }
 
     return false;
