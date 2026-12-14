@@ -198,8 +198,16 @@ bool BuyAction::Execute(Event& event)
 
                     while (currentCount < maxStack && !(maxStack == 1 && bot->HasItemCount(reagentId, 1)))
                     {
-                        RESET_AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::tradeskill);
-                        uint32 money = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::tradeskill);
+                        uint32 money = 0;
+                        if (NeedsProfessionReagentsValue::IsEssentialProfessionTool(reagentId))
+                        {
+                            money = ai->HasCheat(BotCheatMask::gold) ? 10000000 : bot->GetMoney();
+                        }
+                        else
+                        {
+                            RESET_AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::tradeskill);
+                            money = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::tradeskill);
+                        }
                         if (reagentPrice > money)
                             break;
 

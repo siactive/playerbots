@@ -56,7 +56,21 @@ bool OpenLootAction::Execute(Event& event)
     bool result = DoLoot(lootObject);
     if (result)
     {
-        AI_VALUE(LootObjectStack*, "available loot")->Remove(lootObject.guid);
+        bool keepMultiTapVein = false;
+        if (lootObject.skillId == SKILL_MINING)
+        {
+            GameObject* go = ai->GetGameObject(lootObject.guid);
+            if (go && go->GetGoType() == GAMEOBJECT_TYPE_CHEST &&
+                go->GetGOInfo()->chest.minSuccessOpens > 0 &&
+                sServerFacade.isSpawned(go) &&
+                lootObject.IsLootPossible(bot))
+            {
+                keepMultiTapVein = true;
+            }
+        }
+
+        if (!keepMultiTapVein)
+            AI_VALUE(LootObjectStack*, "available loot")->Remove(lootObject.guid);
         context->GetValue<LootObject>("loot target")->Set(LootObject());
     }
     return result;

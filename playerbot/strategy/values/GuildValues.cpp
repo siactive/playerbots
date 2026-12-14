@@ -1130,6 +1130,20 @@ GuildShareTarget GuildShareTargetValue::Calculate()
     return result;
 }
 
+bool NeedsProfessionReagentsValue::IsEssentialProfessionTool(uint32 itemId)
+{
+    switch (itemId)
+    {
+        case 2901: // Mining Pick
+        case 7005: // Skinning Knife
+        case 5956: // Blacksmith Hammer
+        case 6256: // Fishing Pole
+            return true;
+        default:
+            return false;
+    }
+}
+
 std::vector<uint32> NeedsProfessionReagentsValue::GetMissingProfessionTools(PlayerbotAI* ai)
 {
     std::vector<uint32> missingTools;
@@ -1144,7 +1158,8 @@ std::vector<uint32> NeedsProfessionReagentsValue::GetMissingProfessionTools(Play
     if (!AI_VALUE(bool, "can buy"))
         return missingTools;
 
-    uint32 tradeskillMoney = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::tradeskill);
+    // Essential starter tools (18c-82c) unlock gathering/crafting and must not be starved by free money for::tradeskill == 0 at low levels.
+    uint32 availableMoney = ai->HasCheat(BotCheatMask::gold) ? 10000000 : bot->GetMoney();
 
     struct RequiredTool
     {
@@ -1178,7 +1193,7 @@ std::vector<uint32> NeedsProfessionReagentsValue::GetMissingProfessionTools(Play
         if (GAI_VALUE2(std::list<int32>, "item vendor list", tool.itemId).empty())
             continue;
 
-        if (toolProto->BuyPrice > tradeskillMoney)
+        if (toolProto->BuyPrice > availableMoney)
             continue;
 
         missingTools.push_back(tool.itemId);

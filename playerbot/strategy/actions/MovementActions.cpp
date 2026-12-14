@@ -4295,6 +4295,18 @@ bool MoveToLootAction::Execute(Event& event)
         ai->TellPlayerNoFacing(GetMaster(), out);
     }
 
+    if (loot.skillId == SKILL_MINING || loot.skillId == SKILL_HERBALISM)
+    {
+        bool move = MoveNear(wo, 3.0f);
+        if (!move)
+            move = MoveNear(wo, 4.0f);
+        if (!move)
+            move = MoveTo(WorldPosition(wo));
+        if (move)
+            WaitForReach(bot->GetDistance(wo));
+        return move;
+    }
+
     if (sServerFacade.IsWithinLOSInMap(bot, wo))
     {
         bool move = MoveNear(wo, sPlayerbotAIConfig.contactDistance);

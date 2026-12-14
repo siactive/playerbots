@@ -11,6 +11,7 @@
 #include "Grids/CellImpl.h"
 
 #include "playerbot/strategy/actions/DestroyItemAction.h"
+#include <cmath>
 
 using namespace ai;
 using namespace MaNGOS;
@@ -216,11 +217,17 @@ bool AddGatheringLootAction::AddLoot(Player* requester, ObjectGuid guid)
     if (loot.IsEmpty() || !wo)
         return false;
 
-    if (!sServerFacade.IsWithinLOSInMap(bot, wo))
-        return false;
-
     if (loot.skillId == SKILL_NONE)
         return false;
+
+    if (!sServerFacade.IsWithinLOSInMap(bot, wo))
+    {
+        bool allowCloseMiningNode = loot.skillId == SKILL_MINING &&
+            sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, wo), 15.0f) &&
+            std::fabs(bot->GetPositionZ() - wo->GetPositionZ()) <= 6.0f;
+        if (!allowCloseMiningNode)
+            return false;
+    }
 
     if (!loot.IsLootPossible(bot))
         return false;
@@ -259,11 +266,17 @@ bool AddGatheringLootAction::AddLoot(Player* requester, ObjectGuid guid)
 
     //check hostile units after distance checks, to avoid unnecessary calculations
 
-    float MOB_AGGRO_DISTANCE = 30.0f;
+    float MOB_AGGRO_DISTANCE = 18.0f;
     std::list<Unit*> hostiles = ai->GetAllHostileNPCNonPetUnitsAroundWO(wo, MOB_AGGRO_DISTANCE);
+    std::list<Unit*> blockingHostiles;
     std::list<Unit*> strongHostiles;
     for (auto hostile : hostiles)
     {
+        if (!hostile->IsWithinLOSInMap(wo) ||
+            std::fabs(hostile->GetPositionZ() - wo->GetPositionZ()) > 10.0f)
+            continue;
+
+        blockingHostiles.push_back(hostile);
         if (!(bot->GetLevel() > hostile->GetLevel() + 7))
         {
             strongHostiles.push_back(hostile);
@@ -272,10 +285,10 @@ bool AddGatheringLootAction::AddLoot(Player* requester, ObjectGuid guid)
 
     if (isInGroup && !ai->IsGroupLeader())
     {
-        if (hostiles.size() > 0)
+        if (blockingHostiles.size() > 0)
         {
             std::ostringstream out;
-            out << hostiles.front()->GetName() << " is blocking " << wo->GetName() << ", need to kill it or I will not gather";
+            out << blockingHostiles.front()->GetName() << " is blocking " << wo->GetName() << ", need to kill it or I will not gather";
             ai->TellError(requester, out.str());
             return false;
         }
