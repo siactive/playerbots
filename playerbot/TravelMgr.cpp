@@ -742,6 +742,12 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
     if (!IsPossible(info))
         return false;
 
+    if (TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target"))
+    {
+        if (travelTarget->IsBossOnCooldown(GetEntry()))
+            return false;
+    }
+
     if (!GuidPosition(bot).IsHostileTo(GuidPosition(HIGHGUID_UNIT, GetEntry()), bot->GetInstanceId()))
         return false;
 
@@ -752,6 +758,7 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
         if (!botPos.isOverworld())
         {
             bool sawDead = false;
+            bool sawBlocked = false;
             auto checkTargets = [&](const std::string& valueName) -> int
             {
                 std::list<ObjectGuid> targets = AI_VALUE(std::list<ObjectGuid>, valueName);
@@ -763,7 +770,15 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
                     if (Creature* creature = ai->GetCreature(target))
                     {
                         if (creature->IsAlive())
-                            return 1;
+                        {
+                            bool const isAttackable = !creature->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PLAYER | UNIT_FLAG_SPAWNING | UNIT_FLAG_NOT_ATTACKABLE_1 | UNIT_FLAG_UNTARGETABLE | UNIT_FLAG_UNINTERACTIBLE)
+                                && bot->CanAttack(creature);
+                            if (isAttackable)
+                                return 1;
+
+                            sawBlocked = true;
+                            continue;
+                        }
                         sawDead = true;
                     }
                 }
@@ -772,6 +787,9 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
 
             if (checkTargets("possible targets no los") > 0 || checkTargets("nearest npcs") > 0)
                 return true;
+
+            if (sawBlocked)
+                return false;
 
             checkTargets("nearest corpses");
             if (sawDead)
@@ -1022,6 +1040,26 @@ void TravelTarget::SetTargetOwned(TravelDestination* tDestination1, WorldPositio
     SetStatus(TravelStatus::TRAVEL_STATUS_TRAVEL);
 }
 
+void TravelTarget::SetBossCooldown(int32 entry, uint32 durationSeconds)
+{
+    time_t const now = time(nullptr);
+    for (auto it = bossCooldowns.begin(); it != bossCooldowns.end(); )
+    {
+        if (it->second <= now)
+            it = bossCooldowns.erase(it);
+        else
+            ++it;
+    }
+
+    bossCooldowns[entry] = now + static_cast<time_t>(durationSeconds);
+}
+
+bool TravelTarget::IsBossOnCooldown(int32 entry) const
+{
+    auto const it = bossCooldowns.find(entry);
+    return it != bossCooldowns.end() && it->second > time(nullptr);
+}
+
 void TravelTarget::CopyTarget(TravelTarget* const target) {
     SetTarget(target->tDestination, target->wPosition);
     groupMember = target->groupMember;
@@ -1134,6 +1172,17 @@ void TravelTarget::CheckStatus()
 
     if (statusTime != 0 && GetTimeLeft() <= 0 && !IsForced())
     {
+        if (GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL &&
+            dynamic_cast<BossTravelDestination*>(tDestination) &&
+            bot->GetMap() && bot->GetMap()->IsDungeon())
+        {
+            ai->TellDebug(ai->GetMaster(), "Boss travel target timed out inside instance; cooling down for 10 minutes.", "debug travel");
+            SetBossCooldown(tDestination->GetEntry(), 10 * MINUTE);
+            SetStatus(TravelStatus::TRAVEL_STATUS_COOLDOWN);
+            ai->GetAiObjectContext()->ClearValues("no active travel destinations");
+            return;
+        }
+
         ai->TellDebug(ai->GetMaster(), "Travel target expired because the status time was exceeded.", "debug travel");
         SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
         ai->GetAiObjectContext()->ClearValues("no active travel destinations");

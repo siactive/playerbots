@@ -23,6 +23,7 @@
 #include "GlyphTriggers.h"
 #include "WorldBuffTravelTriggers.h"
 #include "NewPetTrigger.h"
+#include "playerbot/strategy/generic/DungeonStrategy.h"
 
 #ifdef GenerateBotTests
 #include "../tests/TestTriggers.h"
@@ -369,6 +370,7 @@ namespace ai
             creators["raging flames too close"] = [](PlayerbotAI* ai) { return new RagingFlamesTooCloseTrigger(ai); };
 
             creators["specific creature too close"] = [](PlayerbotAI* ai) { return new CloseToSpecificCreaturesTrigger(ai, "specific creature too close", true); };
+            creators["classic dungeon progress"] = [](PlayerbotAI* ai) { return new ClassicDungeonProgressTrigger(ai); };
 
             // Test framework triggers
 #ifdef GenerateBotTests

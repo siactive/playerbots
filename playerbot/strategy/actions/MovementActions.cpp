@@ -1479,15 +1479,25 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
             const std::vector<PathNodePoint>& lastPts = lastMove.lastPath.getPath();
             const uint32 mapId = startPosition.getMapId();
             const bool isInstanceMap = !startPosition.isOverworld();
-            for (size_t i = 1; i < lastPts.size(); ++i)
+            if (lastPts.size() == 2 &&
+                lastPts[0].point.getMapId() == mapId &&
+                lastPts[1].point.getMapId() == mapId &&
+                lastPts[0].point.sqDistance(lastPts[1].point) > 125.0f)
             {
-                if (lastPts[i - 1].point.getMapId() == mapId &&
-                    lastPts[i].point.getMapId() == mapId &&
-                    (isInstanceMap || (lastPts[i - 1].isWalkable() && lastPts[i].isWalkable())) &&
-                    lastPts[i - 1].point.sqDistance(lastPts[i].point) > 125.0f)
+                invalidLastPath = true;
+            }
+            else
+            {
+                for (size_t i = 1; i < lastPts.size(); ++i)
                 {
-                    invalidLastPath = true;
-                    break;
+                    if (lastPts[i - 1].point.getMapId() == mapId &&
+                        lastPts[i].point.getMapId() == mapId &&
+                        (isInstanceMap || (lastPts[i - 1].isWalkable() && lastPts[i].isWalkable())) &&
+                        lastPts[i - 1].point.sqDistance(lastPts[i].point) > 900.0f)
+                    {
+                        invalidLastPath = true;
+                        break;
+                    }
                 }
             }
         }

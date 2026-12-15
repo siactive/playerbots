@@ -1,8 +1,41 @@
 #pragma once
 #include "playerbot/strategy/Strategy.h"
+#include "playerbot/strategy/Trigger.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 
 namespace ai
 {
+    struct ClassicDungeonProgressTarget
+    {
+        GameObject* go = nullptr;
+        Creature* creature = nullptr;
+        uint32 cooldownSeconds = 10;
+
+        bool IsValid() const { return go != nullptr || creature != nullptr; }
+    };
+
+    class ClassicDungeonProgressTrigger : public Trigger
+    {
+    public:
+        ClassicDungeonProgressTrigger(PlayerbotAI* ai) : Trigger(ai, "classic dungeon progress", 1) {}
+
+        bool IsActive() override;
+
+    private:
+        time_t nextIdleScanTime = 0;
+    };
+
+    class ClassicDungeonProgressAction : public MovementAction
+    {
+    public:
+        ClassicDungeonProgressAction(PlayerbotAI* ai) : MovementAction(ai, "classic dungeon progress") {}
+
+        bool isUseful() override;
+        bool Execute(Event& event) override;
+
+        static ClassicDungeonProgressTarget FindProgressTarget(PlayerbotAI* ai);
+    };
+
     class DungeonStrategy : public Strategy
     {
     public:

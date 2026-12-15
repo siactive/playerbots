@@ -63,34 +63,39 @@ bool ai::AttackAnythingAction::isPossible()
 
 bool ai::AttackAnythingAction::Execute(Event& event)
 {
+    Unit* grindTarget = GetTarget();
+    if (grindTarget)
+    {
+        std::string grindName = grindTarget->GetName();
+        if (!grindName.empty())
+        {
+            if (ai->HasStrategy("pull", BotState::BOT_STATE_COMBAT))
+            {
+                if (PullStrategy* strategy = PullStrategy::Get(ai))
+                {
+                    if (strategy->CanDoPullAction(grindTarget) && (bot->getClass() == CLASS_DRUID || bot->getClass() == CLASS_PALADIN || AI_VALUE2(uint32, "item count", "ammo")))
+                    {
+                        sPlayerbotAIConfig.logEvent(ai, "AttackAnythingAction", grindName, std::to_string(grindTarget->GetEntry()));
+                        Event pullEvent("attack anything", grindTarget->GetObjectGuid());
+                        if (ai->DoSpecificAction("pull my target", pullEvent, true))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     bool result = AttackAction::Execute(event);
     if (result)
     {
-        Unit* grindTarget = GetTarget();
         if (grindTarget)
         {
             std::string grindName = grindTarget->GetName();
             if (!grindName.empty())
             {
                 sPlayerbotAIConfig.logEvent(ai, "AttackAnythingAction", grindName, std::to_string(grindTarget->GetEntry()));
-
-                if (ai->HasStrategy("pull", BotState::BOT_STATE_COMBAT))
-                {
-                    if (PullStrategy* strategy = PullStrategy::Get(ai))
-                    {
-                        if (strategy->CanDoPullAction(grindTarget) && (ai->GetBot()->getClass() == CLASS_DRUID || ai->GetBot()->getClass() == CLASS_PALADIN || AI_VALUE2(uint32, "item count", "ammo")))
-                        {
-                            Event pullEvent("attack anything", grindTarget->GetObjectGuid());
-                            bool doAction = ai->DoSpecificAction("pull my target", pullEvent, true);
-
-                            if (doAction)
-                            {
-                                return true;
-                            }
-                        }
-                    }
-                }
-
                 context->GetValue<ObjectGuid>("attack target")->Set(grindTarget->GetObjectGuid());
                 ai->StopMoving();
             }

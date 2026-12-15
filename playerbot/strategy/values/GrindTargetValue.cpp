@@ -72,6 +72,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
     bool travelTargetTraveling = AI_VALUE(bool, "travel target traveling");
     TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
     bool isGrindTravelDest = travelTarget && travelTarget->GetDestination() && typeid(*travelTarget->GetDestination()) == typeid(GrindTravelDestination);
+    const bool inDungeon = bot->GetMap() && bot->GetMap()->IsDungeon();
 
     struct MemberInfo {
         Player* player;
@@ -216,6 +217,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         }
 
         float newdistance = sServerFacade.GetDistance2d(bot, unit);
+        const bool nearbyDungeonTarget = inDungeon && newdistance <= 30.0f && fabs(bot->GetPositionZ() - unit->GetPositionZ()) < 8.0f;
 
         uint32 entry = unit->GetEntry();
         bool needForQuest = false;
@@ -233,7 +235,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
             }
         }
 
-        if (entry && !needForQuest)
+        if (entry && !needForQuest && !nearbyDungeonTarget)
         {
             if (urand(0, 100) < 99 && travelTargetWorking && !isGrindTravelDest)
             {

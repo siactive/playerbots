@@ -1668,7 +1668,7 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets)
             endP = p;
         else if (!p->isWalkable())
             endP = p;
-        else if (p->point.sqDistance(prevP->point) > 125)
+        else if (p->point.sqDistance(prevP->point) > 900.0f)
         {           
             endP = prevP;
         }

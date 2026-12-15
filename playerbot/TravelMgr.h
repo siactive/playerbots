@@ -428,6 +428,9 @@ namespace ai
 		void DecRetry(bool isMove) { if (isMove && moveRetryCount > 0) moveRetryCount--; else if (extendRetryCount > 0) extendRetryCount--; }
 
 		void CopyTarget(TravelTarget* const target);
+
+		void SetBossCooldown(int32 entry, uint32 durationSeconds);
+		bool IsBossOnCooldown(int32 entry) const;
 	private:
 		void SetTargetOwned(TravelDestination* tDestination1, WorldPosition* wPosition1, std::shared_ptr<TemporaryTravelDestination> ownership);
 
@@ -450,6 +453,7 @@ namespace ai
 		std::shared_ptr<TemporaryTravelDestination> ownedDestination; //Shared with every target that copied it.
 		GuidPosition groupMember;
 		uint32 relevance = 0;
+		std::unordered_map<int32, time_t> bossCooldowns;
 	};
 
 	//General container for all travel destinations.

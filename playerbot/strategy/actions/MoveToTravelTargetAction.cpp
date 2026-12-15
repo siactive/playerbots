@@ -28,7 +28,15 @@ bool MoveToTravelTargetAction::Execute(Event& event)
 
     WorldPosition botLocation(bot);
     WorldPosition location = *target->GetPosition();
-    
+
+    if (botLocation.isDungeon() && ai->IsGroupLeader() && !bot->IsInCombat() && !AI_VALUE(bool, "group ready"))
+    {
+        uint32 const pauseMs = 2000;
+        target->SetExpireIn(target->GetTimeLeft() + pauseMs);
+        SetDuration(pauseMs);
+        return true;
+    }
+
     Group* group = bot->GetGroup();
     if (ai->IsGroupLeader() && !urand(0, 1) && !bot->IsInCombat())
     {        

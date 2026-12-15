@@ -58,14 +58,17 @@ bool FollowAction::isUseful()
         }
     }
 
+    bool const inDungeon = bot->GetMap() && bot->GetMap()->IsDungeon();
+    bool use3d = inDungeon;
+#ifndef MANGOSBOT_ZERO
+    use3d = use3d || bot->IsFreeFlying() || bot->IsFlying() || bot->IsSwimming();
+#endif
+
+    float targetZ = bot->GetPositionZ();
     if (followTarget)
     {
-#ifndef MANGOSBOT_ZERO
-        if (bot->IsFreeFlying() || bot->IsFlying() || bot->IsSwimming())
-            distance = sServerFacade.GetDistance(bot, followTarget);
-        else
-#endif
-        distance = sServerFacade.GetDistance2d(bot, followTarget);
+        targetZ = followTarget->GetPositionZ();
+        distance = use3d ? sServerFacade.GetDistance(bot, followTarget) : sServerFacade.GetDistance2d(bot, followTarget);
     }
     else
     {
@@ -74,12 +77,13 @@ bool FollowAction::isUseful()
         {
             return false;
         }
-#ifndef MANGOSBOT_ZERO
-        if (bot->IsFreeFlying() || bot->IsFlying() || bot->IsSwimming())
-            distance = sServerFacade.GetDistance(bot, loc.coord_x, loc.coord_y, loc.coord_z);
-        else
-#endif
-        distance = sServerFacade.GetDistance2d(bot, loc.coord_x, loc.coord_y);
+        targetZ = loc.coord_z;
+        distance = use3d ? sServerFacade.GetDistance(bot, loc.coord_x, loc.coord_y, loc.coord_z) : sServerFacade.GetDistance2d(bot, loc.coord_x, loc.coord_y);
+    }
+
+    if (inDungeon && fabs(bot->GetPositionZ() - targetZ) > 8.0f)
+    {
+        return true;
     }
 
     if (sServerFacade.IsDistanceGreaterThan(distance, sPlayerbotAIConfig.sightDistance))

@@ -50,6 +50,7 @@ namespace ai
         float botCollisionHeight = 0.0f;
         bool forceMaxDistance = false;
         bool checkForEdges = false;
+        bool inInstance = false;
         bool hasTarget = false;
         float targetX = 0.0f;
         float targetY = 0.0f;

@@ -17,6 +17,7 @@ void FleeManager::calculateDistanceToCreatures(FleePoint *point)
 {
     point->minDistance = -1.0f;
     point->sumDistance = 0.0f;
+    const bool inInstance = bot->GetMap() && bot->GetMap()->IsDungeon();
     std::list<ObjectGuid> units = *bot->GetPlayerbotAI()->GetAiObjectContext()->GetValue<std::list<ObjectGuid> >("possible targets no los");
 	for (std::list<ObjectGuid>::iterator i = units.begin(); i != units.end(); ++i)
     {
@@ -24,11 +25,11 @@ void FleeManager::calculateDistanceToCreatures(FleePoint *point)
 		if (!unit)
 		    continue;
 
-        // do not count non-LOS mobs
-        if (!unit->IsWithinLOS(point->x, point->y, point->z + unit->GetCollisionHeight(), true))
+        float d = sServerFacade.GetDistance2d(unit, point->x, point->y);
+        // do not count non-LOS mobs (except nearby enemies in instances)
+        if ((!inInstance || d > 18.0f) && !unit->IsWithinLOS(point->x, point->y, point->z + unit->GetCollisionHeight(), true))
             continue;
 
-		float d = sServerFacade.GetDistance2d(unit, point->x, point->y);
         point->sumDistance += d;
         if (point->minDistance < 0 || point->minDistance > d) point->minDistance = d;
 	}
@@ -69,6 +70,9 @@ void FleeManager::calculatePossibleDestinations(std::list<FleePoint*> &points)
         enemyOri.push_back(ori);
     }
 
+    const bool inInstance = bot->GetMap() && bot->GetMap()->IsDungeon();
+    const bool checkForEdges = MoveStyleValue::CheckForEdges(bot->GetPlayerbotAI()) || inInstance;
+
     float distIncrement = std::max(sPlayerbotAIConfig.followDistance, (maxAllowedDistance - sPlayerbotAIConfig.tooCloseDistance) / 10.0f);
     for (float dist = maxAllowedDistance; dist >= sPlayerbotAIConfig.tooCloseDistance; dist -= distIncrement)
     {
@@ -80,12 +84,14 @@ void FleeManager::calculatePossibleDestinations(std::list<FleePoint*> &points)
                 if (intersectsOri(angle, enemyOri, angleIncrement)) continue;
 
                 float x = botPosX + cos(angle) * dist, y = botPosY + sin(angle) * dist, z = botPosZ + CONTACT_DISTANCE;
-                if (MoveStyleValue::CheckForEdges(bot->GetPlayerbotAI()) && isTooCloseToEdge(x, y, z, angle)) continue;
+                if (checkForEdges && isTooCloseToEdge(x, y, z, angle)) continue;
 
                 if (forceMaxDistance && sServerFacade.IsDistanceLessThan(sServerFacade.GetDistance2d(bot, x, y), maxAllowedDistance - sPlayerbotAIConfig.tooCloseDistance))
                     continue;
 
                 bot->UpdateAllowedPositionZ(x, y, z);
+                if (inInstance && fabs(z - botPosZ) > 3.5f)
+                    continue;
 
                 const TerrainInfo* terrain = startPosition.getTerrain();
                 if (terrain && terrain->IsInWater(x, y, z))
@@ -110,6 +116,7 @@ bool FleeManager::isTooCloseToEdge(float x, float y, float z, float angle)
 {
     Map* map = bot->GetMap();
     const TerrainInfo* terrain = map->GetTerrain();
+    const float startPosZ = startPosition.getZ();
     for (double a = angle; a <= angle + 2*M_PI; a += M_PI / 4)
     {
         float dist = sPlayerbotAIConfig.followDistance;
@@ -117,6 +124,9 @@ bool FleeManager::isTooCloseToEdge(float x, float y, float z, float angle)
         float ty = y + sin(a) * dist;
         float tz = z;
         bot->UpdateAllowedPositionZ(tx, ty, tz);
+
+        if (fabs(tz - startPosZ) > 3.5f)
+            return true;
 
         if (terrain && terrain->IsInWater(tx, ty, tz))
             return true;
@@ -216,13 +226,15 @@ FleeRequestSnapshot FleeManager::BuildSnapshot(Player* bot, float maxAllowedDist
     req.followDistance = sPlayerbotAIConfig.followDistance;
     req.tooCloseDistance = sPlayerbotAIConfig.tooCloseDistance;
     req.forceMaxDistance = forceMaxDistance;
+    req.inInstance = !req.startPos.isOverworld();
+    req.checkForEdges = req.inInstance;
 
     if (!bot || !bot->GetPlayerbotAI())
         return req;
 
     PlayerbotAI* ai = bot->GetPlayerbotAI();
     req.botCollisionHeight = bot->GetCollisionHeight();
-    req.checkForEdges = MoveStyleValue::CheckForEdges(ai);
+    req.checkForEdges = MoveStyleValue::CheckForEdges(ai) || req.inInstance;
 
     if (Unit* target = ai->GetUnit(ai->GetAiObjectContext()->GetValue<ObjectGuid>("current target")->Get()))
     {
@@ -277,12 +289,12 @@ std::optional<WorldPosition> FleeManager::CalculateDestinationSnapshot(const Fle
         outSumDist = 0.0f;
         for (const auto& enemy : req.enemies)
         {
-            if (!isInStaticLOS(enemy.x, enemy.y, enemy.zWithHeight, px, py, pz + req.botCollisionHeight))
-                continue;
-
             float dx = enemy.x - px;
             float dy = enemy.y - py;
             float d = std::sqrt(dx * dx + dy * dy);
+            if ((!req.inInstance || d > 18.0f) && !isInStaticLOS(enemy.x, enemy.y, enemy.zWithHeight, px, py, pz + req.botCollisionHeight))
+                continue;
+
             outSumDist += d;
             if (outMinDist < 0.0f || outMinDist > d)
                 outMinDist = d;
@@ -334,6 +346,11 @@ std::optional<WorldPosition> FleeManager::CalculateDestinationSnapshot(const Fle
                         float ty = y + float(std::sin(a)) * req.followDistance;
                         float tz = z;
                         updateStaticZ(tx, ty, tz);
+                        if (std::fabs(tz - botPosZ) > 3.5f)
+                        {
+                            edgeBlocked = true;
+                            break;
+                        }
                         if (terrain && terrain->IsInWater(tx, ty, tz))
                         {
                             edgeBlocked = true;
@@ -358,6 +375,8 @@ std::optional<WorldPosition> FleeManager::CalculateDestinationSnapshot(const Fle
                 }
 
                 updateStaticZ(x, y, z);
+                if (req.inInstance && std::fabs(z - botPosZ) > 3.5f)
+                    continue;
 
                 if (terrain && terrain->IsInWater(x, y, z))
                     continue;

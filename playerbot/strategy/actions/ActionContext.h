@@ -81,6 +81,7 @@
 #include "KarazhanDungeonActions.h"
 #include "NaxxramasDungeonActions.h"
 #include "MechanarDungeonActions.h"
+#include "playerbot/strategy/generic/DungeonStrategy.h"
 
 #ifdef GenerateBotTests
 #include "../tests/TestAction.h"
@@ -435,6 +436,7 @@ namespace ai
             creators["move away from raging flames"] = [](PlayerbotAI* ai) { return new RagingFlamesMoveAwayAction(ai); };
 
             creators["move away from specific creatures"] = [](PlayerbotAI* ai) { return new MoveAwayFromSpecificCreatures(ai); };
+            creators["classic dungeon progress"] = [](PlayerbotAI* ai) { return new ClassicDungeonProgressAction(ai); };
 
 #ifdef GenerateBotTests
             creators["test"] = [](PlayerbotAI* ai) { return new TestAction(ai); };

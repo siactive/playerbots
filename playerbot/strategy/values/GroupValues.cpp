@@ -151,13 +151,27 @@ bool GroupReadyValue::Calculate()
         if (hasAttackers && member->GetHealthPercent() < sPlayerbotAIConfig.almostFullHealth && !member->IsInCombat())
             return false;
 
-        if (!member->GetPower(POWER_MANA))
+        bool isSitting = member->getStandState() == UNIT_STAND_STATE_SIT;
+        if (inDungeon && member->IsAlive() && !member->IsInCombat())
+        {
+            float hpPct = member->GetHealthPercent();
+            if (hpPct < 75.0f || (isSitting && hpPct < 85.0f))
+                return false;
+        }
+
+        if (member->GetMaxPower(POWER_MANA) == 0)
             continue;
 
-        float mana = (static_cast<float> (member->GetPower(POWER_MANA)) / member->GetMaxPower(POWER_MANA)) * 100;
+        float manaPct = (static_cast<float>(member->GetPower(POWER_MANA)) / member->GetMaxPower(POWER_MANA)) * 100.0f;
 
-        if (mana < sPlayerbotAIConfig.mediumMana && !member->IsInCombat())
-            return false;
+        if (!member->IsInCombat())
+        {
+            if (manaPct < sPlayerbotAIConfig.mediumMana)
+                return false;
+
+            if (inDungeon && member->IsAlive() && (manaPct < 65.0f || (isSitting && manaPct < 85.0f)))
+                return false;
+        }
     }
 
     return true;
