@@ -2567,11 +2567,13 @@ TravelPath TravelNodeMap::getFullPath(WorldPosition startPos, WorldPosition endP
     if (route.isEmpty())
     {
         route.cleanTempNodes();
-        if (directWasRestricted && sameMap && !skippedDirectByDist)
+        const bool isInstanceMap = !startPos.isOverworld();
+        if (directWasRestricted && sameMap && (isInstanceMap || !skippedDirectByDist))
         {
             routeLock.unlock();
             std::vector<WorldPosition> fallbackStart = beginPath.empty() ? std::vector<WorldPosition>{ startPos } : beginPath;
-            const uint8 remainingAttempts = std::min<uint8>(static_cast<uint8>(40 - directAttempts), 5);
+            const uint8 usedDirectAttempts = skippedDirectByDist ? 0 : directAttempts;
+            const uint8 remainingAttempts = isInstanceMap ? static_cast<uint8>(40 - usedDirectAttempts) : std::min<uint8>(static_cast<uint8>(40 - directAttempts), 5);
             std::vector<WorldPosition> fallbackPath = endPos.getPathFromPath(fallbackStart, unit, remainingAttempts);
 
             if (endPos.isPathTo(fallbackPath, sPlayerbotAIConfig.spellDistance))
@@ -3050,11 +3052,13 @@ TravelPath TravelNodeMap::getFullPathSnapshot(const TravelPathRequest& req)
     if (route.isEmpty())
     {
         route.cleanTempNodes();
-        if (directWasRestricted && sameMap && !skippedDirectByDist)
+        const bool isInstanceMap = !startPos.isOverworld();
+        if (directWasRestricted && sameMap && (isInstanceMap || !skippedDirectByDist))
         {
             routeLock.unlock();
             std::vector<WorldPosition> fallbackStart = beginPath.empty() ? std::vector<WorldPosition>{ startPos } : beginPath;
-            const uint8 remainingAttempts = std::min<uint8>(static_cast<uint8>(40 - directAttempts), 5);
+            const uint8 usedDirectAttempts = skippedDirectByDist ? 0 : directAttempts;
+            const uint8 remainingAttempts = isInstanceMap ? static_cast<uint8>(40 - usedDirectAttempts) : std::min<uint8>(static_cast<uint8>(40 - directAttempts), 5);
             std::vector<WorldPosition> fallbackPath = endPos.getPathFromPath(fallbackStart, nullptr, remainingAttempts);
 
             if (endPos.isPathTo(fallbackPath, sPlayerbotAIConfig.spellDistance))

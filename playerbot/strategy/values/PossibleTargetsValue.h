@@ -15,6 +15,8 @@ namespace ai
         std::list<ObjectGuid> Calculate() override;
         static bool IsValid(Unit* target, Player* player, bool ignoreLos = false);
         static bool IsHiddenFrom(Unit* target, Player* player);
+        static void IgnoreTarget(Player* player, ObjectGuid targetGuid, uint32 durationMs = 60000);
+        static bool IsTargetIgnored(Player* player, ObjectGuid targetGuid);
 
     protected:
         virtual void FindUnits(std::list<Unit*> &targets) override;

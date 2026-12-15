@@ -201,6 +201,14 @@ namespace ai
         virtual bool Calculate() override {return WorldPosition(bot).isOverworld();}
     };
 
+    class InDungeonValue : public BoolCalculatedValue
+    {
+    public:
+        InDungeonValue(PlayerbotAI* ai, std::string name = "in dungeon", int checkInterval = 2) : BoolCalculatedValue(ai, name, checkInterval) {};
+
+        virtual bool Calculate() override { return bot->IsInWorld() && bot->GetMap() && bot->GetMap()->IsDungeon(); }
+    };
+
     //Keep using this target
 
     class QuestStageActiveValue : public BoolCalculatedValue, public Qualified

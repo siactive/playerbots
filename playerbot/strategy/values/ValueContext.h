@@ -492,6 +492,7 @@ namespace ai
             creators["need travel purpose"] = [](PlayerbotAI* ai) { return new NeedTravelPurposeValue(ai); };
             creators["should travel named"] = [](PlayerbotAI* ai) { return new ShouldTravelNamedValue(ai); };
             creators["in overworld"] = [](PlayerbotAI* ai) { return new InOverworldValue(ai); };
+            creators["in dungeon"] = [](PlayerbotAI* ai) { return new InDungeonValue(ai); };
             creators["quest stage active"] = [](PlayerbotAI* ai) { return new QuestStageActiveValue(ai); };
 
             creators["can fish"] = [](PlayerbotAI* ai) { return new CanFishValue(ai); };

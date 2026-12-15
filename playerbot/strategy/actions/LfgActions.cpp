@@ -1072,7 +1072,10 @@ bool LfgLeaveAction::Execute(Event& event)
     if (area)
     {
         sLog.outDetail("Bot #%d %s:%d <%s>: leaves LFG queue to %s after %u minutes", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), area->area_name[0], (qInfo.timeInLFG / 60000));
-        sWorld.GetLFGQueue().RemovePlayerFromQueue(bot->GetObjectGuid(), PLAYER_CLIENT_LEAVE);
+        sWorld.GetLFGQueue().GetMessager().AddMessage([guid = bot->GetObjectGuid()](LFGQueue* q)
+        {
+            q->RemovePlayerFromQueue(guid, PLAYER_CLIENT_LEAVE);
+        });
     }
 #endif
 #ifdef MANGOSBOT_ONE
@@ -1219,7 +1222,7 @@ bool LfgJoinAction::isUseful()
     LfgRoles botRoles = sLFGMgr.CalculateTalentRoles(bot);
 
     LfgRolePriority prio = sLFGMgr.GetPriority((Classes)bot->getClass(), (LfgRoles)botRoles);
-    if (prio < LFG_PRIORITY_NORMAL)
+    if (prio == LFG_PRIORITY_NONE)
         return false;
 
     if (bot->GetGroup() && bot->GetGroup()->IsFull())

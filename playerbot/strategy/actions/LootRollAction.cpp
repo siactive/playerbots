@@ -213,7 +213,7 @@ RollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier)
     // special case for bad equip
     if (usage == ItemUsage::ITEM_USAGE_BAD_EQUIP)
     {
-        bool shouldEquipBadItems = sPlayerbotAIConfig.rollBadItemsWithPlayer || !ai->HasRealPlayerMaster();
+        bool shouldEquipBadItems = sPlayerbotAIConfig.rollBadItemsWithPlayer;
         if (shouldEquipBadItems)
             needVote = ROLL_NEED;
         else
@@ -249,6 +249,9 @@ bool RollAction::RollOnItemInSlot(RollVote vote, ObjectGuid lootGuid, uint32 slo
         return false;
 
     LootItem* item = loot->GetLootItemInSlot(slot);
+    if (!item)
+        return false;
+
     ItemPrototype const* proto = sItemStorage.LookupEntry<ItemPrototype>(item->itemId);
     if (!proto)
         return false;
@@ -263,7 +266,7 @@ bool RollAction::RollOnItemInSlot(RollVote vote, ObjectGuid lootGuid, uint32 slo
     {
         LootRollMap lootRolls = AI_VALUE(LootRollMap, "active rolls");
 
-        ActiveRolls::CleanUp(bot, lootRolls, lootGuid, slot);
+        ActiveRolls::CleanUp(bot, lootRolls, lootGuid, static_cast<int32>(slot));
 
         SET_AI_VALUE(LootRollMap, "active rolls", lootRolls);
     }

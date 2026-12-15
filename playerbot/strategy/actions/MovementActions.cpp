@@ -1467,6 +1467,35 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
     if (outAsyncPending)
         *outAsyncPending = false;
 
+    if (!lastMove.lastPath.empty())
+    {
+        bool invalidLastPath =
+            lastMove.lastPath.getFront().getMapId() != startPosition.getMapId() ||
+            lastMove.lastPath.getBack().getMapId() != endPosition.getMapId();
+
+        // Discard 2-point cross-map endPath stubs ({endNode, endPos}) or walkable gaps so in-dungeon navmesh paths rebuild cleanly instead of ClipPath truncating to the entrance.
+        if (!invalidLastPath && startPosition.getMapId() == endPosition.getMapId() && lastMove.lastPath.getPath().size() >= 2)
+        {
+            const std::vector<PathNodePoint>& lastPts = lastMove.lastPath.getPath();
+            const uint32 mapId = startPosition.getMapId();
+            const bool isInstanceMap = !startPosition.isOverworld();
+            for (size_t i = 1; i < lastPts.size(); ++i)
+            {
+                if (lastPts[i - 1].point.getMapId() == mapId &&
+                    lastPts[i].point.getMapId() == mapId &&
+                    (isInstanceMap || (lastPts[i - 1].isWalkable() && lastPts[i].isWalkable())) &&
+                    lastPts[i - 1].point.sqDistance(lastPts[i].point) > 125.0f)
+                {
+                    invalidLastPath = true;
+                    break;
+                }
+            }
+        }
+
+        if (invalidLastPath)
+            lastMove.lastPath.clear();
+    }
+
     float totalDistance = startPosition.distance(endPosition);
     float maxDistChange = totalDistance * 0.1f;
 
@@ -1633,7 +1662,22 @@ bool MovementAction::HandleSpecialMovement(TravelPath& path)
     if (currentPoint.type == PathNodeType::NODE_AREA_TRIGGER)
     {
         if (currentPoint.entry)
+        {
             AI_VALUE(LastMovement&, "last area trigger").lastAreaTrigger = currentPoint.entry;
+            const WorldPosition botPos(bot);
+            if (bot->GetMapId() == currentPoint.point.getMapId() && botPos.distance(currentPoint.point) > 2.0f)
+            {
+                bot->GetMotionMaster()->MovePoint(0, currentPoint.point.getX(), currentPoint.point.getY(), currentPoint.point.getZ());
+                // DeadStrategy shares ACTION_PASSTROUGH relevance with WithinAreaTrigger; trigger directly once within 2D portal range even if Z differs.
+                if (bot->IsDead() && botPos.sqDistance2d(currentPoint.point) <= 4.0f)
+                    ai->DoSpecificAction("area trigger", Event("move action"), true);
+            }
+            else if (bot->IsDead())
+            {
+                ai->DoSpecificAction("area trigger", Event("move action"), true);
+            }
+            return true;
+        }
         else
             return PlayerbotAI::TeleportSafe(bot, nextPoint.point.getMapId(), nextPoint.point.getX(), nextPoint.point.getY(), nextPoint.point.getZ(), nextPoint.point.getO(), 0) ? true : false;
     }

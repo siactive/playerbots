@@ -181,7 +181,7 @@ bool FindCorpseAction::Execute(Event& event)
     //Actual mobing part.
     bool moved = false;
 
-    if (!ai->AllowActivity(DETAILED_MOVE_ACTIVITY) && !ai->HasPlayerNearby(moveToPos))
+    if (corpse->GetMapId() == bot->GetMapId() && !ai->AllowActivity(DETAILED_MOVE_ACTIVITY) && !ai->HasPlayerNearby(moveToPos))
     {
         uint32 delay = sServerFacade.GetDistance2d(bot, corpse) / bot->GetSpeed(MOVE_RUN); //Time a bot would take to travel to it's corpse.
         delay = std::min(delay, uint32(10 * MINUTE)); //Cap time to get to corpse at 10 minutes.
@@ -210,9 +210,83 @@ bool FindCorpseAction::Execute(Event& event)
 
             moved = MoveTo(moveToPos.getMapId(), moveToPos.getX(), moveToPos.getY(), moveToPos.getZ(), false, false);
 
-            if (!moved && !ai->HasActivePlayerMaster()) //We could not move to coprse. Try spirithealer instead.
+            if (!moved)
             {
-                moved = ai->DoSpecificAction("spirit healer", Event(), true);
+                MapEntry const* corpseMapEntry = sMapStore.LookupEntry(corpse->GetMapId());
+                if (corpseMapEntry && corpseMapEntry->IsDungeon() && bot->GetMapId() != corpse->GetMapId())
+                {
+                    bool hasEntrance = false;
+                    uint32 bestTriggerId = 0;
+                    AreaTriggerEntry const* bestAtEntry = nullptr;
+                    WorldPosition bestEntrancePos;
+                    float bestEntranceSqDist = FLT_MAX;
+
+                    std::vector<uint32> entranceTriggers = sObjectMgr.GetMapEntranceTriggers(corpse->GetMapId());
+                    for (uint32 triggerId : entranceTriggers)
+                    {
+                        AreaTriggerEntry const* atEntry = sAreaTriggerStore.LookupEntry(triggerId);
+                        if (!atEntry)
+                            continue;
+
+                        WorldPosition candidatePos(atEntry->mapid, atEntry->x, atEntry->y, atEntry->z);
+                        if (hasEntrance && bestEntrancePos.getMapId() == bot->GetMapId() && candidatePos.getMapId() != bot->GetMapId())
+                            continue;
+
+                        float sqDist = (candidatePos.getMapId() == bot->GetMapId()) ? botPos.sqDistance(candidatePos) : FLT_MAX;
+                        if (!hasEntrance ||
+                            (candidatePos.getMapId() == bot->GetMapId() && bestEntrancePos.getMapId() != bot->GetMapId()) ||
+                            sqDist < bestEntranceSqDist)
+                        {
+                            bestTriggerId = triggerId;
+                            bestAtEntry = atEntry;
+                            bestEntrancePos = candidatePos;
+                            bestEntranceSqDist = sqDist;
+                            hasEntrance = true;
+                        }
+                    }
+
+                    if (!hasEntrance)
+                    {
+                        if (AreaTrigger const* at = sObjectMgr.GetMapEntranceTrigger(corpse->GetMapId()))
+                        {
+                            if (AreaTriggerEntry const* atEntry = sAreaTriggerStore.LookupEntry(at->entry))
+                            {
+                                bestTriggerId = at->entry;
+                                bestAtEntry = atEntry;
+                                bestEntrancePos = WorldPosition(atEntry->mapid, atEntry->x, atEntry->y, atEntry->z);
+                                hasEntrance = true;
+                            }
+                        }
+                    }
+
+                    if (hasEntrance)
+                    {
+                        if (bestAtEntry && IsPointInAreaTriggerZone(bestAtEntry, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), 5.0f))
+                        {
+                            AI_VALUE(LastMovement&, "last area trigger").lastAreaTrigger = bestTriggerId;
+                            moved = ai->DoSpecificAction("area trigger", Event("move action"), true);
+                        }
+                        else
+                        {
+                            {
+                                std::shared_lock<std::shared_timed_mutex> nodeLock(sTravelNodeMap.m_nMapMtx);
+                                if (TravelNode* entranceNode = sTravelNodeMap.getNode(bestEntrancePos, nullptr, 50.0f))
+                                    bestEntrancePos = *entranceNode->getPosition();
+                            }
+
+                            moved = MoveTo(bestEntrancePos.getMapId(), bestEntrancePos.getX(), bestEntrancePos.getY(), bestEntrancePos.getZ(), false, false);
+                        }
+                    }
+
+                    if (!moved && !ai->HasActivePlayerMaster() && (!hasEntrance || deadTime > 5 * MINUTE))
+                    {
+                        moved = ai->DoSpecificAction("spirit healer", Event(), true);
+                    }
+                }
+                else if (!ai->HasActivePlayerMaster()) //We could not move to coprse. Try spirithealer instead.
+                {
+                    moved = ai->DoSpecificAction("spirit healer", Event(), true);
+                }
             }
         }
     }

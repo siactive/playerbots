@@ -8,9 +8,67 @@
 #include "Grids/GridNotifiers.h"
 #include "Grids/GridNotifiersImpl.h"
 #include "Grids/CellImpl.h"
+#include <mutex>
+#include <unordered_map>
 
 using namespace ai;
 using namespace MaNGOS;
+
+namespace
+{
+    struct IgnoredTargetEntry
+    {
+        uint32 startMs;
+        uint32 durationMs;
+    };
+
+    std::mutex s_ignoredTargetsMutex;
+    std::unordered_map<uint32, std::unordered_map<ObjectGuid, IgnoredTargetEntry>> s_ignoredTargets;
+
+    void PruneExpiredIgnoredTargets(std::unordered_map<ObjectGuid, IgnoredTargetEntry>& entries, uint32 nowMs)
+    {
+        for (auto it = entries.begin(); it != entries.end();)
+        {
+            if (WorldTimer::getMSTimeDiff(it->second.startMs, nowMs) >= it->second.durationMs)
+                it = entries.erase(it);
+            else
+                ++it;
+        }
+    }
+}
+
+void PossibleTargetsValue::IgnoreTarget(Player* player, ObjectGuid targetGuid, uint32 durationMs)
+{
+    if (!player || !targetGuid || !durationMs)
+        return;
+
+    const uint32 nowMs = WorldTimer::getMSTime();
+    std::lock_guard<std::mutex> lock(s_ignoredTargetsMutex);
+    auto& entries = s_ignoredTargets[player->GetGUIDLow()];
+    PruneExpiredIgnoredTargets(entries, nowMs);
+    entries[targetGuid] = { nowMs, durationMs };
+}
+
+bool PossibleTargetsValue::IsTargetIgnored(Player* player, ObjectGuid targetGuid)
+{
+    if (!player || !targetGuid)
+        return false;
+
+    const uint32 nowMs = WorldTimer::getMSTime();
+    std::lock_guard<std::mutex> lock(s_ignoredTargetsMutex);
+    auto botIt = s_ignoredTargets.find(player->GetGUIDLow());
+    if (botIt == s_ignoredTargets.end())
+        return false;
+
+    PruneExpiredIgnoredTargets(botIt->second, nowMs);
+    if (botIt->second.empty())
+    {
+        s_ignoredTargets.erase(botIt);
+        return false;
+    }
+
+    return botIt->second.find(targetGuid) != botIt->second.end();
+}
 
 std::list<ObjectGuid> PossibleTargetsValue::Calculate()
 {
@@ -123,6 +181,20 @@ bool PossibleTargetsValue::IsValid(Unit* target, Player* player, bool ignoreLos)
         if (IsHiddenFrom(target, player))
         {
             return false;
+        }
+
+        if (PlayerbotAI* playerAI = player->GetPlayerbotAI())
+        {
+            if (!playerAI->HasActivePlayerMaster() && (!player->GetMap() || !player->GetMap()->IsDungeon()))
+            {
+                if (IsTargetIgnored(player, target->GetObjectGuid()))
+                {
+                    if (!(target->GetVictim() == player && player->GetDistance(target, true, DIST_CALC_COMBAT_REACH) <= ATTACK_DISTANCE))
+                    {
+                        return false;
+                    }
+                }
+            }
         }
 
         bool isInCombatWithTarget = target->GetVictim() == player ||

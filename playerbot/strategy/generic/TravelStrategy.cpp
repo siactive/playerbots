@@ -26,6 +26,27 @@ float TravelActionMultiplier::GetValue(Action* action)
         return 0.0f;
     }
 
+    // While inside a dungeon with boss fighting enabled, try Boss before any overworld errands
+    // until Boss lookup explicitly marks "no active travel destinations" (cleared/unavailable).
+    if (!hasTarget && AI_VALUE(bool, "in dungeon") && AI_VALUE(bool, "can fight boss"))
+    {
+        const std::string bossPurpose = std::to_string((uint32)TravelDestinationPurpose::Boss);
+        if (!AI_VALUE2(bool, "no active travel destinations", bossPurpose))
+        {
+            Qualified* qualified = dynamic_cast<Qualified*>(action);
+            const bool isBossRequest = (name == "request travel target") && qualified && qualified->getQualifier() == bossPurpose;
+            if (name.find("request") == 0 && !isBossRequest)
+                return 0.0f;
+
+            // Avoid spurious 60s NullTravelDestination cooldown when Boss hits its 50% random skip roll.
+            if (name == "reset travel target" &&
+                AI_VALUE(TravelTarget*, "travel target")->GetStatus() != TravelStatus::TRAVEL_STATUS_PREPARE)
+            {
+                return 0.0f;
+            }
+        }
+    }
+
     return 1.0f;
 }
 
@@ -51,7 +72,8 @@ void TravelStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 
     //All the standard choose travel target actions using either a specific val trigger or a generic purpose trigger.
     const std::vector<std::tuple<std::string, TravelDestinationPurpose, float>> PurposeActions =
-    {        
+    {
+        {"val::and::{in dungeon,need travel purpose::" + std::to_string((uint32)TravelDestinationPurpose::Boss) + "}", TravelDestinationPurpose::Boss, 6.96f},
         {"",TravelDestinationPurpose::AH, 6.95f},                                                //See isAllowed  90%
         {"",TravelDestinationPurpose::Vendor, 6.94f},                                                          // 90%
         {"",TravelDestinationPurpose::Repair, 6.93f},                                                          // 90%

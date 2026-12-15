@@ -61,6 +61,10 @@ namespace ai
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
         virtual bool isUsefulWhenStunned() override { return true; }
+
+    protected:
+        void GetGroupRoleState(Group* group, bool& hasTank, bool& hasHealer) const;
+        Player* SelectBestCandidate(std::vector<Player*> const& candidates, Group* group, GrouperType grouperType) const;
     };
 
     //Generic guid member finder

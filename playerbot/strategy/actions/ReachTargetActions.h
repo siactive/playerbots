@@ -9,6 +9,7 @@
 #include "playerbot/strategy/values/MoveStyleValue.h"
 #include "GenericSpellActions.h"
 #include "playerbot/PlayerbotFactory.h"
+#include "playerbot/strategy/values/PossibleTargetsValue.h"
 
 namespace ai
 {
@@ -34,78 +35,76 @@ namespace ai
             }
         }
 
+        virtual void Reset() override
+        {
+            reachFails = 0;
+            ResetReachStall();
+        }
+
         virtual bool Execute(Event& event) override
-		{
+        {
             Unit* target = GetTarget();
-            if (target)
+            if (!target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId() || !ai->IsSafe(target))
             {
-                UpdateMovementState();
-
-                // Ignore movement if too far
-                const float distanceToTarget = bot->GetDistance(target, false, DIST_CALC_COMBAT_REACH);
-                float chaseDist = range;
-                const bool inLos = bot->IsWithinLOSInMap(target, true);
-                const bool isFriend = sServerFacade.IsFriendlyTo(bot, target);
-
-                if (range > 0.0f)
-                {
-                    chaseDist = inLos ? range : (isFriend ? std::min(distanceToTarget * 0.9f, range) : range);
-                    chaseDist = (chaseDist - sPlayerbotAIConfig.contactDistance);
-                }
-
-                if (MoveStyleValue::WaitForEnemy(ai) && !ai->GetUnit(AI_VALUE(ObjectGuid, "rti cc target")) && target->m_movementInfo.HasMovementFlag(movementFlagsMask) &&
-                        sServerFacade.IsInFront(target, bot, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT) &&
-                        sServerFacade.IsDistanceGreaterThan(distanceToTarget, sPlayerbotAIConfig.tooCloseDistance))
-                {
-                    return true;
-                }                 
-
-                if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-                {
-                    std::ostringstream out;
-                    out << "Moving to reach " << ChatHelper::formatWorldobject(target);
-                    ai->TellPlayerNoFacing(GetMaster(), out);
-                }
-                
-                bool moved;
-                if (inLos && isFriend && (range <= ai->GetRange("follow")))
-                {
-                    moved = MoveNear(target, chaseDist);
-                }
-                else
-                {
-                    moved = ChaseTo(target, chaseDist, bot->GetAngle(target));
-                }
-
-                if (!moved)
-                {
-                    if (++reachFails >= 15)
-                    {
-                        reachFails = 0;
-
-                        SET_AI_VALUE(ObjectGuid, "old target", target->GetObjectGuid());
-                        SET_AI_VALUE(ObjectGuid, "current target", ObjectGuid());
-                        if (AI_VALUE(ObjectGuid, "attack target") == target->GetObjectGuid())
-                            SET_AI_VALUE(ObjectGuid, "attack target", ObjectGuid());
-
-                        bot->SetSelectionGuid(ObjectGuid());
-                        bot->AttackStop();
-
-                        if (verbose)
-                        {
-                            std::ostringstream out;
-                            out << "Dropping unreachable target: " << ChatHelper::formatWorldobject(target);
-                            ai->TellPlayerNoFacing(GetMaster(), out);
-                        }
-                    }
-                }
-                else
-                    reachFails = 0;
-
-                return moved;
+                ResetReachStall();
+                return false;
             }
 
-            return false;
+            UpdateMovementState();
+
+            // Ignore movement if too far
+            const float distanceToTarget = bot->GetDistance(target, false, DIST_CALC_COMBAT_REACH);
+            float chaseDist = range;
+            const bool inLos = bot->IsWithinLOSInMap(target, true);
+            const bool isFriend = sServerFacade.IsFriendlyTo(bot, target);
+
+            if (CheckReachStall(target, isFriend))
+            {
+                DropUnreachableTarget(target, isFriend);
+                return false;
+            }
+
+            if (range > 0.0f)
+            {
+                chaseDist = inLos ? range : (isFriend ? std::min(distanceToTarget * 0.9f, range) : range);
+                chaseDist = (chaseDist - sPlayerbotAIConfig.contactDistance);
+            }
+
+            if (MoveStyleValue::WaitForEnemy(ai) && !ai->GetUnit(AI_VALUE(ObjectGuid, "rti cc target")) && target->m_movementInfo.HasMovementFlag(movementFlagsMask) &&
+                    sServerFacade.IsInFront(target, bot, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT) &&
+                    sServerFacade.IsDistanceGreaterThan(distanceToTarget, sPlayerbotAIConfig.tooCloseDistance))
+            {
+                return true;
+            }
+
+            if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
+            {
+                std::ostringstream out;
+                out << "Moving to reach " << ChatHelper::formatWorldobject(target);
+                ai->TellPlayerNoFacing(GetMaster(), out);
+            }
+
+            bool moved;
+            if (inLos && isFriend && (range <= ai->GetRange("follow")))
+            {
+                moved = MoveNear(target, chaseDist);
+            }
+            else
+            {
+                moved = ChaseTo(target, chaseDist, bot->GetAngle(target));
+            }
+
+            if (!moved)
+            {
+                if (++reachFails >= 15)
+                {
+                    DropUnreachableTarget(target, isFriend);
+                }
+            }
+            else
+                reachFails = 0;
+
+            return moved;
         }
 
         uint32 reachFails = 0;
@@ -166,8 +165,132 @@ namespace ai
         }
 
     protected:
+        void ResetReachStall()
+        {
+            reachStallTargetGuid.Clear();
+            reachStallStartMs = 0;
+            lastReachCheckMs = 0;
+            lastReachPos = WorldPosition();
+        }
+
+        bool CheckReachStall(Unit* target, bool isFriend)
+        {
+            if (isFriend || ai->HasActivePlayerMaster() || (bot->GetMap() && bot->GetMap()->IsDungeon()))
+            {
+                ResetReachStall();
+                return false;
+            }
+
+            if (!sServerFacade.IsAlive(target) ||
+                bot->GetDistance(target, true, DIST_CALC_COMBAT_REACH) <= range ||
+                bot->GetHealthPercent() < 99.9f ||
+                target->GetHealthPercent() < 99.9f)
+            {
+                ResetReachStall();
+                return false;
+            }
+
+            const uint32 nowMs = WorldTimer::getMSTime();
+            const WorldPosition currentPos(bot);
+            const ObjectGuid targetGuid = target->GetObjectGuid();
+
+            if (targetGuid != reachStallTargetGuid ||
+                reachStallStartMs == 0 ||
+                lastReachCheckMs == 0 ||
+                WorldTimer::getMSTimeDiff(lastReachCheckMs, nowMs) > 5000 ||
+                lastReachPos.getMapId() != currentPos.getMapId() ||
+                lastReachPos.sqDistance(currentPos) > 4.0f)
+            {
+                reachStallTargetGuid = targetGuid;
+                reachStallStartMs = nowMs;
+                lastReachCheckMs = nowMs;
+                lastReachPos = currentPos;
+                return false;
+            }
+
+            lastReachCheckMs = nowMs;
+            return WorldTimer::getMSTimeDiff(reachStallStartMs, nowMs) >= 15000;
+        }
+
+        void DropUnreachableTarget(Unit* target, bool isFriend)
+        {
+            reachFails = 0;
+            ResetReachStall();
+
+            const ObjectGuid targetGuid = target->GetObjectGuid();
+            SET_AI_VALUE(ObjectGuid, "old target", targetGuid);
+            SET_AI_VALUE(ObjectGuid, "current target", ObjectGuid());
+            if (AI_VALUE(ObjectGuid, "attack target") == targetGuid)
+                SET_AI_VALUE(ObjectGuid, "attack target", ObjectGuid());
+            if (AI_VALUE(ObjectGuid, "pull target") == targetGuid)
+                SET_AI_VALUE(ObjectGuid, "pull target", ObjectGuid());
+
+            bot->SetSelectionGuid(ObjectGuid());
+            bot->AttackStop();
+
+            if (!isFriend && !ai->HasActivePlayerMaster() && (!bot->GetMap() || !bot->GetMap()->IsDungeon()))
+            {
+                bot->GetMotionMaster()->Clear();
+                ai->SetStuckDroppedTarget(targetGuid);
+                PossibleTargetsValue::IgnoreTarget(bot, targetGuid, 60000);
+
+                if (bot->IsInCombat() && bot->GetHealthPercent() >= 99.9f)
+                {
+                    auto isActiveEnemy = [&](Unit* enemy) -> bool
+                    {
+                        if (!enemy || !enemy->IsInWorld() || enemy->GetMapId() != bot->GetMapId() || !sServerFacade.IsAlive(enemy))
+                            return false;
+
+                        const ObjectGuid enemyGuid = enemy->GetObjectGuid();
+                        if (enemyGuid == targetGuid || PossibleTargetsValue::IsTargetIgnored(bot, enemyGuid))
+                            return false;
+
+                        return enemy->GetHealthPercent() < 99.9f ||
+                            bot->GetDistance(enemy, true, DIST_CALC_COMBAT_REACH) <= ATTACK_DISTANCE;
+                    };
+
+                    bool hasActiveEnemy = false;
+                    for (Unit* attacker : bot->getAttackers())
+                    {
+                        if (isActiveEnemy(attacker))
+                        {
+                            hasActiveEnemy = true;
+                            break;
+                        }
+                    }
+
+                    if (!hasActiveEnemy)
+                    {
+                        for (HostileReference* ref = bot->getHostileRefManager().getFirst(); ref != nullptr; ref = ref->next())
+                        {
+                            Unit* hater = ref->getSource() ? ref->getSource()->getOwner() : nullptr;
+                            if (isActiveEnemy(hater))
+                            {
+                                hasActiveEnemy = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!hasActiveEnemy)
+                        bot->CombatStop(true);
+                }
+            }
+
+            if (verbose)
+            {
+                std::ostringstream out;
+                out << "Dropping unreachable target: " << ChatHelper::formatWorldobject(target);
+                ai->TellPlayerNoFacing(GetMaster(), out);
+            }
+        }
+
         float range;
         std::string spellName;
+        ObjectGuid reachStallTargetGuid;
+        uint32 reachStallStartMs = 0;
+        uint32 lastReachCheckMs = 0;
+        WorldPosition lastReachPos;
     };
 
     class CastReachTargetSpellAction : public CastSpellAction

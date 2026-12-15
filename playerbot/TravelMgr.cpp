@@ -715,6 +715,43 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
 
     if (!IsOut(botPos))
     {
+        if (!botPos.isOverworld())
+        {
+            bool sawDead = false;
+            auto checkTargets = [&](const std::string& valueName) -> int
+            {
+                std::list<ObjectGuid> targets = AI_VALUE(std::list<ObjectGuid>, valueName);
+                for (auto& target : targets)
+                {
+                    if (target.GetEntry() != GetEntry() || !target.IsCreature())
+                        continue;
+
+                    if (Creature* creature = ai->GetCreature(target))
+                    {
+                        if (creature->IsAlive())
+                            return 1;
+                        sawDead = true;
+                    }
+                }
+                return 0;
+            };
+
+            if (checkTargets("possible targets no los") > 0 || checkTargets("nearest npcs") > 0)
+                return true;
+
+            checkTargets("nearest corpses");
+            if (sawDead)
+                return false;
+
+            if (WorldPosition* nearestPoint = GetClosestPoint(botPos))
+            {
+                if (nearestPoint->getMapId() == botPos.getMapId() && botPos.distance(*nearestPoint) > 25.0f)
+                    return true;
+            }
+
+            return false;
+        }
+
         std::list<ObjectGuid> targets = AI_VALUE(std::list<ObjectGuid>, "possible targets");
 
         for (auto& target : targets)
@@ -724,10 +761,33 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
         return false;
     }
 
-    if (!AI_VALUE2(bool, "has upgrade",  GetEntry()))
-        return false;
+    if (AI_VALUE2(bool, "has upgrade", GetEntry()))
+        return true;
 
-    return true;
+    if (Group* group = bot->GetGroup())
+    {
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+        {
+            Player* member = ref->getSource();
+            if (!member || member == bot || !ai->IsSafe(member))
+                continue;
+
+            PlayerbotAI* memberAi = member->GetPlayerbotAI();
+            if (!memberAi)
+                continue;
+
+            if (AiObjectContext* memberContext = memberAi->GetAiObjectContext())
+            {
+                if (auto* hasUpgrade = memberContext->GetValue<bool>("has upgrade", GetEntry()))
+                {
+                    if (hasUpgrade->Get())
+                        return true;
+                }
+            }
+        }
+    }
+
+    return false;
 }
 
 std::string BossTravelDestination::GetTitle() const
@@ -929,6 +989,8 @@ void TravelTarget::SetStatus(TravelStatus status) {
         break;
     case TravelStatus::TRAVEL_STATUS_TRAVEL:
         statusTime = GetMaxTravelTime() * 2 + sPlayerbotAIConfig.maxWaitForMove;
+        if (dynamic_cast<BossTravelDestination*>(tDestination) || (wPosition && !wPosition->isOverworld()))
+            statusTime = std::max<uint32>(statusTime, 10 * MINUTE * IN_MILLISECONDS);
         break;
     case TravelStatus::TRAVEL_STATUS_WORK:
         statusTime = tDestination->GetExpireDelay();
@@ -2863,12 +2925,15 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
     if (botLevel < 6)
         botLevel = 6;
 
-    uint32 areaLevel = position.getAreaLevel();
+    int32 areaLevel = position.getAreaLevel();
+
+    if (areaLevel <= 0)
+        return false;
 
     if (!position.isOverworld() && !canFightElite)
         areaLevel += 10;
 
-    if (!areaLevel || botLevel < areaLevel) //Skip points that are in a area that is too high level.
+    if (static_cast<int32>(botLevel) < areaLevel) //Skip points that are in a area that is too high level.
         return false;
 
     return true;

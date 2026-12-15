@@ -7262,13 +7262,19 @@ GrouperType PlayerbotAI::GetGrouperType()
         return GrouperType::SOLO;
     if (grouperNumber < 75)
         return GrouperType::MEMBER;
-    if (grouperNumber < 80 || bot->GetLevel() < 3)
+
+    uint32 const level = bot->GetLevel();
+    uint32 const leader2Limit = (level >= 13) ? 78 : 80;
+    uint32 const leader3Limit = (level >= 13) ? 82 : 85;
+    uint32 const leader4Limit = (level >= 13) ? 87 : 90;
+
+    if (grouperNumber < leader2Limit || level < 3)
         return GrouperType::LEADER_2;
-    if (grouperNumber < 85 || bot->GetLevel() < 5)
+    if (grouperNumber < leader3Limit || level < 5)
         return GrouperType::LEADER_3;
-    if (grouperNumber < 90 || bot->GetLevel() < 7)
+    if (grouperNumber < leader4Limit || level < 7)
         return GrouperType::LEADER_4;
-    if (grouperNumber <= 95 || bot->GetLevel() < 9)
+    if (grouperNumber <= 95 || level < 9 || level < 58)
         return GrouperType::LEADER_5;
 #ifdef MANGOSBOT_ZERO
     if (grouperNumber <= 97)

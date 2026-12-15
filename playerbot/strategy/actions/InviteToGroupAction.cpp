@@ -1,9 +1,12 @@
 
 #include "playerbot/playerbot.h"
 #include "InviteToGroupAction.h"
+#include "playerbot/AiFactory.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/Formations.h"
 #include "Guilds/GuildMgr.h"
+#include <limits>
+#include <unordered_set>
 
 namespace ai
 {
@@ -322,6 +325,87 @@ namespace ai
         });
     }
 
+    void InviteNearbyToGroupAction::GetGroupRoleState(Group* group, bool& hasTank, bool& hasHealer) const
+    {
+        hasTank = false;
+        hasHealer = false;
+
+        if (!group)
+        {
+            hasTank = PlayerbotAI::IsTank(bot, false);
+            hasHealer = PlayerbotAI::IsHeal(bot, false);
+            return;
+        }
+
+        for (GroupReference* gref = group->GetFirstMember(); gref; gref = gref->next())
+        {
+            Player* member = gref->getSource();
+            if (!member || !ai->IsSafe(member))
+                continue;
+
+            if (PlayerbotAI::IsTank(member, false))
+                hasTank = true;
+            if (PlayerbotAI::IsHeal(member, false))
+                hasHealer = true;
+        }
+    }
+
+    Player* InviteNearbyToGroupAction::SelectBestCandidate(std::vector<Player*> const& candidates, Group* group, GrouperType grouperType) const
+    {
+        if (candidates.empty())
+            return nullptr;
+
+        if (grouperType < GrouperType::LEADER_4)
+            return candidates.front();
+
+        bool hasTank = false;
+        bool hasHealer = false;
+        GetGroupRoleState(group, hasTank, hasHealer);
+
+        uint32 maxMembers = uint8(grouperType);
+        if (bot->GetLevel() < 58 && grouperType > GrouperType::LEADER_5)
+            maxMembers = 5;
+
+        uint32 const currentMembers = group ? group->GetMembersCount() : 1;
+        uint32 const slotsRemaining = (maxMembers > currentMembers) ? (maxMembers - currentMembers) : 0;
+
+        Player* bestCandidate = nullptr;
+        int bestScore = -1;
+        float bestDist = std::numeric_limits<float>::max();
+
+        for (Player* candidate : candidates)
+        {
+            bool const safeToInspect = ai->IsSafe(candidate);
+            bool const isTank = safeToInspect && PlayerbotAI::IsTank(candidate, false);
+            bool const isHealer = safeToInspect && PlayerbotAI::IsHeal(candidate, false);
+
+            int score = 0;
+            if (!safeToInspect)
+                score = 40;
+            else if (!hasTank && isTank)
+                score = 100;
+            else if (!hasHealer && isHealer)
+                score = 80;
+            else if (!isTank && !isHealer)
+                score = 60;
+            else
+                score = (slotsRemaining <= 2) ? 10 : 30;
+
+            float const dist = (candidate->GetMapId() == bot->GetMapId())
+                ? sServerFacade.GetDistance2d(bot, candidate)
+                : std::numeric_limits<float>::max();
+
+            if (!bestCandidate || score > bestScore || (score == bestScore && dist < bestDist))
+            {
+                bestCandidate = candidate;
+                bestScore = score;
+                bestDist = dist;
+            }
+        }
+
+        return bestCandidate;
+    }
+
     bool InviteNearbyToGroupAction::Execute(Event& event)
     {
         if (!bot->GetGroup())  //Select a random formation to copy.
@@ -332,15 +416,57 @@ namespace ai
             value->Load(newFormation);
         }
 
-        std::list<ObjectGuid> nearGuids = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid> >("nearest friendly players")->Get();
-        for (auto& i : nearGuids)
-        {
-            Player* player = sObjectMgr.GetPlayer(i);
+        GrouperType const grouperType = ai->GetGrouperType();
+        int32 const maxLevelDiff = (grouperType >= GrouperType::LEADER_4) ? 4 : 3;
+        Group* group = bot->GetGroup();
 
-            if (!player)
+        std::vector<Player*> rawCandidates;
+        std::unordered_set<ObjectGuid> seenGuids;
+
+        std::list<ObjectGuid> nearGuids = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid> >("nearest friendly players")->Get();
+        for (auto& guid : nearGuids)
+        {
+            if (!seenGuids.insert(guid).second)
                 continue;
 
-            if (player == bot)
+            if (Player* player = sObjectMgr.GetPlayer(guid))
+                rawCandidates.push_back(player);
+        }
+
+        if (!bot->InBattleGround() && bot->GetMap() && bot->GetZoneId() != 0)
+        {
+            uint32 const botZoneId = bot->GetZoneId();
+            Team const botTeam = bot->GetTeam();
+            Map::PlayerList const& mapPlayers = bot->GetMap()->GetPlayers();
+            for (auto const& itr : mapPlayers)
+            {
+                Player* player = itr.getSource();
+                if (!player || !player->IsInWorld())
+                    continue;
+
+                if (player == bot)
+                    continue;
+
+                if (player->GetZoneId() != botZoneId)
+                    continue;
+
+                if (player->GetTeam() != botTeam)
+                    continue;
+
+                if (player->isRealPlayer() || player->IsDead())
+                    continue;
+
+                if (!seenGuids.insert(player->GetObjectGuid()).second)
+                    continue;
+
+                rawCandidates.push_back(player);
+            }
+        }
+
+        std::vector<Player*> eligibleCandidates;
+        for (Player* player : rawCandidates)
+        {
+            if (!player || player == bot)
                 continue;
 
             if (player->GetMapId() != bot->GetMapId())
@@ -354,68 +480,78 @@ namespace ai
             if (player->GetGroup())
                 continue;
 
-            if (!sPlayerbotAIConfig.randomBotInvitePlayer && player->isRealPlayer())
-                continue;
+            if (player->isRealPlayer())
+            {
+                if (!sPlayerbotAIConfig.randomBotInvitePlayer)
+                    continue;
 
-            Group* group = bot->GetGroup();
+                if (sServerFacade.GetDistance2d(bot, player) > sPlayerbotAIConfig.sightDistance)
+                    continue;
+            }
 
             if (player->isDND())
                 continue;
 
-            if (player->IsBeingTeleported())
+            if (player->IsBeingTeleported() || player->IsDead())
                 continue;
 
             PlayerbotAI* botAi = player->GetPlayerbotAI();
 
+            if (!botAi && sServerFacade.GetDistance2d(bot, player) > sPlayerbotAIConfig.spellDistance)
+                continue;
+
             if (botAi)
             {
-                if (botAi->GetGrouperType() == GrouperType::SOLO && !botAi->HasRealPlayerMaster()) //Do not invite solo players. 
+                if (botAi->GetGrouperType() == GrouperType::SOLO && !botAi->HasRealPlayerMaster()) //Do not invite solo players.
                     continue;
 
-                if (botAi->HasActivePlayerMaster()) //Do not invite alts of active players. 
+                if (botAi->HasActivePlayerMaster()) //Do not invite alts of active players.
                     continue;
             }
 
-            if (abs(int32(player->GetLevel() - bot->GetLevel())) > 2)
+            if (abs(int32(player->GetLevel()) - int32(bot->GetLevel())) > maxLevelDiff)
                 continue;
 
-            if (sServerFacade.GetDistance2d(bot, player) > sPlayerbotAIConfig.spellDistance)
-                continue;
+            eligibleCandidates.push_back(player);
 
-            //When inviting the 5th member of the group convert to raid for future invites.
-            if (group && ai->GetGrouperType() > GrouperType::LEADER_5 && !group->IsRaidGroup() && bot->GetGroup()->GetMembersCount() > 3)
-                ConvertToRaid();
-
-            Guild* guild = sGuildMgr.GetGuildById(bot->GetGuildId());
-            if (sPlayerbotAIConfig.inviteChat && (sRandomPlayerbotMgr.IsFreeBot(bot) || !ai->HasActivePlayerMaster()))
-            {
-                if (guild && bot->IsInGuild(player))
-                {
-                    BroadcastHelper::BroadcastGuildGroupOrRaidInvite(
-                        ai,
-                        bot,
-                        player,
-                        group,
-                        guild
-                    );
-                }
-                else
-                {
-
-                    std::map<std::string, std::string> placeholders;
-                    placeholders["%player"] = player->GetName();
-
-                    if (group && group->IsRaidGroup())
-                        bot->Say(BOT_TEXT2("join_raid", placeholders), (bot->GetTeam() == ALLIANCE ? LANG_COMMON : LANG_ORCISH));
-                    else
-                        bot->Say(BOT_TEXT2("join_group", placeholders), (bot->GetTeam() == ALLIANCE ? LANG_COMMON : LANG_ORCISH));
-                }
-            }
-
-            return Invite(bot, player);
+            if (grouperType < GrouperType::LEADER_4)
+                break;
         }
 
-        return false;
+        Player* player = SelectBestCandidate(eligibleCandidates, group, grouperType);
+        if (!player)
+            return false;
+
+        //When inviting the 5th member of the group convert to raid for future invites.
+        if (group && bot->GetLevel() >= 58 && grouperType > GrouperType::LEADER_5 && !group->IsRaidGroup() && group->GetMembersCount() > 3)
+            ConvertToRaid();
+
+        Guild* guild = sGuildMgr.GetGuildById(bot->GetGuildId());
+        if (sPlayerbotAIConfig.inviteChat && (sRandomPlayerbotMgr.IsFreeBot(bot) || !ai->HasActivePlayerMaster()))
+        {
+            if (guild && bot->IsInGuild(player))
+            {
+                BroadcastHelper::BroadcastGuildGroupOrRaidInvite(
+                    ai,
+                    bot,
+                    player,
+                    group,
+                    guild
+                );
+            }
+            else
+            {
+                std::map<std::string, std::string> placeholders;
+                placeholders["%player"] = player->GetName();
+
+                if (group && group->IsRaidGroup())
+                    bot->Say(BOT_TEXT2("join_raid", placeholders), (bot->GetTeam() == ALLIANCE ? LANG_COMMON : LANG_ORCISH));
+                else
+                    bot->Say(BOT_TEXT2("join_group", placeholders), (bot->GetTeam() == ALLIANCE ? LANG_COMMON : LANG_ORCISH));
+            }
+        }
+
+        return Invite(bot, player);
     }
 
     bool InviteNearbyToGroupAction::isUseful()
@@ -445,8 +581,11 @@ namespace ai
                 return false;
 
             uint32 memberCount = group->GetMembersCount();
+            uint32 maxMembers = uint8(grouperType);
+            if (bot->GetLevel() < 58 && grouperType > GrouperType::LEADER_5)
+                maxMembers = 5;
 
-            if (memberCount >= uint8(grouperType))
+            if (memberCount >= maxMembers)
                 return false;
         }
 
@@ -469,6 +608,12 @@ namespace ai
     bool InviteGuildToGroupAction::Execute(Event& event)
     {
         Guild* guild = sGuildMgr.GetGuildById(bot->GetGuildId());
+        if (!guild)
+            return false;
+
+        GrouperType const grouperType = ai->GetGrouperType();
+        Group* group = bot->GetGroup();
+        std::vector<Player*> eligibleCandidates;
 
         for (auto& member : getGuildMembers())
         {
@@ -523,30 +668,36 @@ namespace ai
             if (bot->GetLevel() > player->GetLevel() + 5) //Do not invite members that too low level or risk dragging them to deadly places.
                 continue;
 
-            if (!playerAi && sServerFacade.GetDistance2d(bot, player) > sPlayerbotAIConfig.sightDistance)
+            if (!playerAi && (player->GetMapId() != bot->GetMapId() || sServerFacade.GetDistance2d(bot, player) > sPlayerbotAIConfig.sightDistance))
                 continue;
 
-            Group* group = bot->GetGroup();
-            //When inviting the 5th member of the group convert to raid for future invites.
-            if (group && ai->GetGrouperType() > GrouperType::LEADER_5 && !group->IsRaidGroup() && bot->GetGroup()->GetMembersCount() > 3)
-            {
-                ConvertToRaid();
-            }
+            eligibleCandidates.push_back(player);
 
-            if (sPlayerbotAIConfig.inviteChat && (sRandomPlayerbotMgr.IsFreeBot(bot) || !ai->HasActivePlayerMaster()))
-            {
-                BroadcastHelper::BroadcastGuildGroupOrRaidInvite(
-                    ai,
-                    bot,
-                    player,
-                    group,
-                    guild
-                );
-            }
-
-            return Invite(bot, player);
+            if (grouperType < GrouperType::LEADER_4)
+                break;
         }
 
-        return false;
+        Player* player = SelectBestCandidate(eligibleCandidates, group, grouperType);
+        if (!player)
+            return false;
+
+        //When inviting the 5th member of the group convert to raid for future invites.
+        if (group && bot->GetLevel() >= 58 && grouperType > GrouperType::LEADER_5 && !group->IsRaidGroup() && group->GetMembersCount() > 3)
+        {
+            ConvertToRaid();
+        }
+
+        if (sPlayerbotAIConfig.inviteChat && (sRandomPlayerbotMgr.IsFreeBot(bot) || !ai->HasActivePlayerMaster()))
+        {
+            BroadcastHelper::BroadcastGuildGroupOrRaidInvite(
+                ai,
+                bot,
+                player,
+                group,
+                guild
+            );
+        }
+
+        return Invite(bot, player);
     }
 }

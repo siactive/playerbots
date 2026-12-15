@@ -260,6 +260,8 @@ bool NeedTravelPurposeValue::Calculate()
         , {TravelDestinationPurpose::GatherHerbalism, SKILL_HERBALISM}
     };
 
+    const bool inDungeon = bot->IsInWorld() && bot->GetMap() && bot->GetMap()->IsDungeon();
+
     SkillType skill;
 
     switch (purpose)
@@ -283,11 +285,15 @@ bool NeedTravelPurposeValue::Calculate()
             return true;
         break;
     case TravelDestinationPurpose::GatherFishing:
+        if (inDungeon)
+            return false;
         if (!AI_VALUE2(bool, "has strategy", "tfish"))
             return false;
     case TravelDestinationPurpose::GatherSkinning:
     case TravelDestinationPurpose::GatherMining:
     case TravelDestinationPurpose::GatherHerbalism:
+        if (inDungeon)
+            return false;
         if (purpose == TravelDestinationPurpose::GatherFishing && !bot->HasItemCount(6256, 1))
             return false;
         if (purpose == TravelDestinationPurpose::GatherMining && !bot->HasItemCount(2901, 1))
@@ -306,9 +312,13 @@ bool NeedTravelPurposeValue::Calculate()
     case TravelDestinationPurpose::Mail:
         return AI_VALUE(bool, "can get mail") && AI_VALUE(bool, "should get mail");
     case TravelDestinationPurpose::Explore:
-        return ai->HasStrategy("explore", BotState::BOT_STATE_NON_COMBAT);    
+        if (inDungeon)
+            return false;
+        return ai->HasStrategy("explore", BotState::BOT_STATE_NON_COMBAT);
     case TravelDestinationPurpose::GenericRpg:
     {
+        if (inDungeon)
+            return false;
         uint32 rpgPhase = ai->GetFixedBotNumber(BotTypeNumber::RPG_PHASE_NUMBER, 60, 1);
 
         if (rpgPhase < 15) //Only last 45 minutes of the hour allow generic rpg.

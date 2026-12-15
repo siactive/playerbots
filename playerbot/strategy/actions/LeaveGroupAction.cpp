@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "LeaveGroupAction.h"
+#include "playerbot/TravelMgr.h"
 
 namespace ai
 {
@@ -84,10 +85,14 @@ namespace ai
         if (ai->HasRealPlayerMaster() && !sRandomPlayerbotMgr.IsRandomBot(bot))
             return false;
 
+        bool const inDungeon = (bot->GetMap() && bot->GetMap()->IsDungeon()) ||
+            (ai->IsSafe(groupMaster) && groupMaster->GetMap() && groupMaster->GetMap()->IsDungeon());
+
         if (dCount > 9)
             return true;
 
-        if (dCount > 4 && !ai->HasRealPlayerMaster())
+        uint32 const deathLeaveThreshold = inDungeon ? 8 : 4;
+        if (dCount > deathLeaveThreshold && !ai->HasRealPlayerMaster())
             return true;
 
         if (bot->GetGuildId() == groupMaster->GetGuildId())
@@ -99,11 +104,40 @@ namespace ai
             }
         }
 
-        if (abs(int32(groupMaster->GetLevel() - bot->GetLevel())) > 4)
+        if (abs(int32(groupMaster->GetLevel()) - int32(bot->GetLevel())) > 6)
             return true;
 
-        if (MEM_AI_VALUE(uint32, "experience")->LastChangeDelay() > 15 * MINUTE && MEM_AI_VALUE(uint32, "honor")->LastChangeDelay() > 15 * MINUTE)
-            return true;
+        if (!inDungeon && bot->GetLevel() < DEFAULT_MAX_LEVEL &&
+            MEM_AI_VALUE(uint32, "experience")->LastChangeDelay() > 15 * MINUTE &&
+            MEM_AI_VALUE(uint32, "honor")->LastChangeDelay() > 15 * MINUTE)
+        {
+            bool hasDungeonOrBossTravelTarget = false;
+            if (ai->IsSafe(groupMaster))
+            {
+                if (PlayerbotAI* masterAi = groupMaster->GetPlayerbotAI())
+                {
+                    if (AiObjectContext* masterContext = masterAi->GetAiObjectContext())
+                    {
+                        if (TravelTarget* masterTarget = masterContext->GetValue<TravelTarget*>("travel target")->Get())
+                        {
+                            if (masterTarget->IsActive())
+                            {
+                                TravelDestination* dest = masterTarget->GetDestination();
+                                WorldPosition* pos = masterTarget->GetPosition();
+                                if ((dest && (dest->GetPurpose() == TravelDestinationPurpose::Boss || dynamic_cast<BossTravelDestination*>(dest) != nullptr)) ||
+                                    (pos && !pos->isOverworld()))
+                                {
+                                    hasDungeonOrBossTravelTarget = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!hasDungeonOrBossTravelTarget)
+                return true;
+        }
 
         return false;
     }
