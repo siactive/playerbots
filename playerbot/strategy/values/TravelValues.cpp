@@ -105,7 +105,12 @@ EntryTravelPurposeMap EntryTravelPurposeMapValue::Calculate()
         }
 
 
-        if (cInfo->MinLootGold > 0)
+        if (cInfo->MinLootGold > 0 ||
+            (cInfo->MaxLevel >= 50 && cInfo->Rank == CREATURE_ELITE_NORMAL && cInfo->LootId > 0 && cInfo->NpcFlags == 0 &&
+            (cInfo->CreatureType == CREATURE_TYPE_ELEMENTAL ||
+             cInfo->CreatureType == CREATURE_TYPE_DEMON ||
+             cInfo->CreatureType == CREATURE_TYPE_UNDEAD ||
+             cInfo->CreatureType == CREATURE_TYPE_DRAGONKIN)))
         {
             purpose |= (uint32)TravelDestinationPurpose::Grind;
         }
@@ -302,6 +307,11 @@ bool NeedTravelPurposeValue::Calculate()
             return false;
         skill = gatheringSkills.at(purpose);
         if (bot->GetSkillValue(skill) < std::min(bot->GetSkillMax(skill), bot->GetSkillMaxForLevel(bot)))
+        {
+            return true;
+        }
+
+        if (bot->GetSkillValue(skill) >= 300 && !bot->GetGroup() && AI_VALUE(uint8, "bag space") < 80)
         {
             return true;
         }

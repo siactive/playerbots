@@ -50,8 +50,9 @@ namespace ai
 		uint32 GetLevel() const  { return level; }
 		uint16 GetCurrentSkill(SkillType skillType) const  { return currentSkill[skillType]; }
 		uint16 GetSkillMax(SkillType skillType) const { return skillMax[skillType]; }
-		bool IsInRaid() const { return groupSize > 5; }
-		bool IsInGroup() const { return groupSize > 1 && groupSize <= 5; }
+		uint8 GetGroupSize() const { return groupSize; }
+		bool IsInRaid() const { return isRaid || groupSize > 5; }
+		bool IsInGroup() const { return groupSize > 1; }
 		uint32 GetMoney() const { return money; }
 
 		bool HasFocusQuest() const {return !focusList.empty();}
@@ -67,6 +68,7 @@ namespace ai
 		void SetProbeTeam(Team newTeam) { team = newTeam; }
 		void SetProbePosition(const WorldPosition& newPosition) { position = newPosition; }
 		void SetProbeGroupSize(uint8 newSize) { groupSize = newSize; }
+		void SetProbeIsRaid(bool value) { isRaid = value; }
 		void SetProbeMoney(uint32 newMoney) { money = newMoney; }
 		void SetProbeBoolValue(const std::string& valueName, bool value) { if (boolValues.find(valueName) != boolValues.end()) boolValues[valueName] = value; }
 		void SetProbeUint8Value(const std::string& valueName, uint8 value) { if (uint8Values.find(valueName) != uint8Values.end()) uint8Values[valueName] = value; }
@@ -80,6 +82,7 @@ namespace ai
 		uint16 currentSkill[MAX_SKILL_TYPE] = {0};
 		uint16 skillMax[MAX_SKILL_TYPE] = { 0 };
 		uint8 groupSize = 0;
+		bool isRaid = false;
 		uint32 money = 0;
 
 		focusQuestTravelList focusList = {};

@@ -871,12 +871,27 @@ bool RequestTravelTargetAction::isAllowed() const
     case TravelDestinationPurpose::GatherMining:
     case TravelDestinationPurpose::GatherHerbalism:
     case TravelDestinationPurpose::GatherFishing:
+    {
+        SkillType gatherSkill = SKILL_NONE;
+        switch (actionPurpose)
+        {
+        case TravelDestinationPurpose::GatherSkinning:  gatherSkill = SKILL_SKINNING; break;
+        case TravelDestinationPurpose::GatherMining:    gatherSkill = SKILL_MINING; break;
+        case TravelDestinationPurpose::GatherHerbalism: gatherSkill = SKILL_HERBALISM; break;
+        case TravelDestinationPurpose::GatherFishing:   gatherSkill = SKILL_FISHING; break;
+        default: break;
+        }
+
+        if (gatherSkill != SKILL_NONE && bot->GetSkillValue(gatherSkill) >= 300)
+            return urand(1, 100) < 30;
+
         if (bot->GetGroup())
             return urand(1, 100) < 50;
         else
             return urand(1, 100) < 90;
+    }
     case TravelDestinationPurpose::Boss:
-        return urand(1, 100) < 50;
+        return urand(1, 100) < 80;
     case TravelDestinationPurpose::Explore:
         return urand(1, 100) < 10;
     case TravelDestinationPurpose::GenericRpg:

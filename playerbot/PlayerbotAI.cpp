@@ -7260,14 +7260,15 @@ GrouperType PlayerbotAI::GetGrouperType()
 
     if (grouperNumber < 20 && !HasRealPlayerMaster())
         return GrouperType::SOLO;
-    if (grouperNumber < 75)
-        return GrouperType::MEMBER;
 
     uint32 const level = bot->GetLevel();
-    uint32 const leader2Limit = (level >= 13) ? 78 : 80;
-    uint32 const leader3Limit = (level >= 13) ? 82 : 85;
-    uint32 const leader4Limit = (level >= 13) ? 87 : 90;
+    uint32 const memberLimit  = (level >= 13) ? 74 : 75;
+    uint32 const leader2Limit = (level >= 13) ? 76 : 80;
+    uint32 const leader3Limit = (level >= 13) ? 79 : 85;
+    uint32 const leader4Limit = (level >= 13) ? 84 : 90;
 
+    if (grouperNumber < memberLimit)
+        return GrouperType::MEMBER;
     if (grouperNumber < leader2Limit || level < 3)
         return GrouperType::LEADER_2;
     if (grouperNumber < leader3Limit || level < 5)

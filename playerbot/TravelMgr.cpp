@@ -38,8 +38,11 @@ PlayerTravelInfo::PlayerTravelInfo(Player* player)
 
     money = player->GetMoney();
 
-    if (player->GetGroup())
-        groupSize = player->GetGroup()->GetMembersCount();
+    if (Group* grp = player->GetGroup())
+    {
+        groupSize = grp->GetMembersCount();
+        isRaid = grp->IsRaidGroup();
+    }
 
     focusList = AI_VALUE(focusQuestTravelList, "focus travel target");
 
@@ -618,16 +621,31 @@ bool GrindTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     float levelBoost = botPowerLevel / 50.0f; //(0-2.0f)
 
     int32 maxLevel = std::max(botLevel * (0.5f + levelMod), botLevel - 5.0f + levelBoost);
-
-    if ((int32)cInfo->MaxLevel > maxLevel) //@lvl5 max = 3, @lvl60 max = 57
-        return false;
-
     int32 minLevel = std::max(botLevel * (0.4f + levelMod), botLevel - 12.0f + levelBoost);
 
-    if ((int32)cInfo->MaxLevel < minLevel) //@lvl5 min = 3, @lvl60 max = 50
+    if (botLevel >= DEFAULT_MAX_LEVEL)
+    {
+        maxLevel = (botPowerLevel >= 80) ? 59 : 58;
+        minLevel = 52;
+    }
+
+    if ((int32)cInfo->MaxLevel > maxLevel) //@lvl5 max = 3, @lvl60 max = 59
         return false;
 
-    if (cInfo->MinLootGold == 0)
+    if ((int32)cInfo->MaxLevel < minLevel) //@lvl5 min = 3, @lvl60 min = 52
+        return false;
+
+    const bool isEndgameFarmMob = (cInfo->MinLootGold == 0 &&
+        cInfo->MaxLevel >= 50 &&
+        cInfo->Rank == CREATURE_ELITE_NORMAL &&
+        cInfo->LootId > 0 &&
+        cInfo->NpcFlags == 0 &&
+        (cInfo->CreatureType == CREATURE_TYPE_ELEMENTAL ||
+         cInfo->CreatureType == CREATURE_TYPE_DEMON ||
+         cInfo->CreatureType == CREATURE_TYPE_UNDEAD ||
+         cInfo->CreatureType == CREATURE_TYPE_DRAGONKIN));
+
+    if (cInfo->MinLootGold == 0 && !isEndgameFarmMob)
         return false;
 
     if (cInfo->Rank > CREATURE_ELITE_NORMAL && !info.GetBoolValue("can fight elite"))
@@ -670,19 +688,35 @@ bool BossTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     
     const MapEntry* mapEntry = ClosetMapEntry(info.GetPosition());
     
-    if (info.IsInGroup())
+    if (mapEntry)
     {
         if (info.IsInRaid())
         {
-#ifndef MANGOSBOT_TWO
-            if (mapEntry && mapEntry->IsNonRaidDungeon())
-#else
-            if (mapEntry && mapEntry->IsNonRaidDungeon())
-#endif
+            const bool isUbrs10 = (mapEntry->MapID == 229 && info.GetGroupSize() <= 10);
+            if (mapEntry->IsNonRaidDungeon() && !isUbrs10)
                 return false;
+
+            if (mapEntry->IsRaid())
+            {
+                uint32 minRaidSize = 15;
+                if (InstanceTemplate const* instTpl = ObjectMgr::GetInstanceTemplate(mapEntry->MapID))
+                {
+                    if (instTpl->maxPlayers >= 40)
+                        minRaidSize = 25;
+                    else if (instTpl->maxPlayers >= 20)
+                        minRaidSize = 15;
+                    else if (instTpl->maxPlayers > 0)
+                        minRaidSize = std::max<uint32>(5, (instTpl->maxPlayers * 3) / 4);
+                }
+
+                if (info.GetGroupSize() < minRaidSize)
+                    return false;
+            }
         }
-        else if (mapEntry && mapEntry->IsRaid())
+        else if (mapEntry->IsRaid())
+        {
             return false;
+        }
     }
 
     //Ragefire casm
@@ -859,8 +893,30 @@ bool GatherTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     if (reqSkillValue > skillValue)
         return false;
 
-    if (info.GetSkillMax((SkillType)skillId) <= skillValue) //Not able to increase skill.
-        return false;
+    const uint32 skillMax = uint32(info.GetSkillMax((SkillType)skillId));
+    if (skillMax <= skillValue) //At cap: only keep targeting endgame nodes at 300/300.
+    {
+        if (skillValue < 300)
+            return false;
+
+        if (GetPurpose() == TravelDestinationPurpose::GatherFishing)
+        {
+            if (reqSkillValue < 200)
+                return false;
+        }
+        else if (GetPurpose() == TravelDestinationPurpose::GatherSkinning)
+        {
+            if (reqSkillValue < 250)
+                return false;
+        }
+        else
+        {
+            if (reqSkillValue < 230)
+                return false;
+        }
+
+        return true;
+    }
 
     if (GetPurpose() != TravelDestinationPurpose::GatherFishing && reqSkillValue + 100 < skillValue) //Gray level = no skillup
         return false;
