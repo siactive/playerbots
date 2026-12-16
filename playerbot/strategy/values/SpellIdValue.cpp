@@ -1,4 +1,5 @@
 
+#include <algorithm>
 #include "playerbot/playerbot.h"
 #include "SpellIdValue.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -135,6 +136,19 @@ uint32 SpellIdValue::Calculate()
     // Quickest way is instant and not damage or healing
     bool isBuff = false;
 
+    auto parseSpellRank = [](uint32 spellId) -> int
+    {
+        const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+        if (!pSpellInfo)
+            return 0;
+
+        std::string rankStr = pSpellInfo->Rank[0];
+        size_t i = 0;
+        for (; i < rankStr.length(); i++) { if (isdigit(rankStr[i])) break; }
+        rankStr = rankStr.substr(i, rankStr.length() - i);
+        return atoi(rankStr.c_str());
+    };
+
     for (std::set<uint32>::reverse_iterator itr = spellIds.rbegin(); itr != spellIds.rend(); ++itr)
     {
         const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(*itr);
@@ -142,8 +156,16 @@ uint32 SpellIdValue::Calculate()
             continue;
         uint32 castingTime = pSpellInfo->CastingTimeIndex;
         bool damageOrHeal = false;
+        bool resurrect = false;
         for (int32 i = EFFECT_INDEX_0; i <= EFFECT_INDEX_2; i++)
         {
+            if (pSpellInfo->Effect[i] == SPELL_EFFECT_RESURRECT ||
+                pSpellInfo->Effect[i] == SPELL_EFFECT_RESURRECT_NEW ||
+                pSpellInfo->Effect[i] == SPELL_EFFECT_SELF_RESURRECT)
+            {
+                resurrect = true;
+                break;
+            }
             if (pSpellInfo->Effect[i] == SPELL_EFFECT_HEAL || pSpellInfo->Effect[i] == SPELL_EFFECT_SCHOOL_DAMAGE ||
                 pSpellInfo->Effect[i] == SPELL_EFFECT_PERSISTENT_AREA_AURA || 
                (pSpellInfo->Effect[i] == SPELL_EFFECT_APPLY_AURA && (pSpellInfo->EffectApplyAuraName[i] == SPELL_AURA_PERIODIC_DAMAGE ||
@@ -153,32 +175,18 @@ uint32 SpellIdValue::Calculate()
                 break;
             }
         }
-        if (!damageOrHeal && castingTime <= 1)
+        if (resurrect || (!damageOrHeal && castingTime <= 1))
         {
             isBuff = true;
             break;
         }     
     }
 
-    if (saveMana <= 1)
+    if (saveMana <= 1 || isBuff)
     {
         for (std::set<uint32>::reverse_iterator itr = spellIds.rbegin(); itr != spellIds.rend(); ++itr)
         {
-            const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(*itr);
-            if (!pSpellInfo)
-                continue;
-
-            std::string spellName = pSpellInfo->Rank[0];
-
-            // For atoi, the input std::string has to start with a digit, so lets search for the first digit
-            size_t i = 0;
-            for (; i < spellName.length(); i++) { if (isdigit(spellName[i])) break; }
-
-            // remove the first chars, which aren't digits
-            spellName = spellName.substr(i, spellName.length() - i);
-
-            // convert the remaining text to an integer
-            int id = atoi(spellName.c_str());
+            int id = parseSpellRank(*itr);
 
             if (!id)
             {
@@ -201,12 +209,20 @@ uint32 SpellIdValue::Calculate()
     }
     else
     {
-        for (std::set<uint32>::reverse_iterator i = spellIds.rbegin(); i != spellIds.rend(); ++i)
+        std::vector<uint32> rankedSpells(spellIds.begin(), spellIds.end());
+        std::sort(rankedSpells.begin(), rankedSpells.end(), [&](uint32 a, uint32 b) {
+            int ra = parseSpellRank(a);
+            int rb = parseSpellRank(b);
+            if (ra != rb)
+                return ra > rb;
+            return a > b;
+        });
+
+        for (uint32 sid : rankedSpells)
         {
-            if (!highestSpellId) highestSpellId = *i;
-            if (sSpellMgr.IsSpellHigherRankOfSpell(*i, highestSpellId)) highestSpellId = *i;
-            if (saveMana == rank && !isBuff) return *i;
-            lowestSpellId = *i;
+            if (!highestSpellId) highestSpellId = sid;
+            if (saveMana == rank) return sid;
+            lowestSpellId = sid;
             rank++;
         }
     }

@@ -15,6 +15,31 @@ ObjectGuid DpsTargetValue::Calculate()
     ObjectGuid rti = RtiTargetValue::Calculate();
     if (rti) return rti;
 
+    if (Group* group = bot->GetGroup())
+    {
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+        {
+            Player* member = ref->getSource();
+            if (!member || member == bot || !member->IsInWorld() || member->GetMapId() != bot->GetMapId())
+                continue;
+
+            if (!sServerFacade.IsAlive(member) || !member->IsInCombat() || !ai->IsTank(member))
+                continue;
+
+            Unit* tankTarget = member->GetVictim();
+            if (!tankTarget && member->GetPlayerbotAI())
+                tankTarget = member->GetPlayerbotAI()->GetUnit(member->GetPlayerbotAI()->GetAiObjectContext()->GetValue<ObjectGuid>("current target")->Get());
+
+            if (tankTarget && sServerFacade.IsAlive(tankTarget) && tankTarget->IsInCombat() &&
+                !sServerFacade.IsFriendlyTo(tankTarget, bot) &&
+                !tankTarget->HasBreakableByDamageCrowdControlAura() &&
+                bot->IsWithinDistInMap(tankTarget, ai->GetRange("sight")))
+            {
+                return tankTarget->GetObjectGuid();
+            }
+        }
+    }
+
     FindLeastHpTargetStrategy strategy(ai);
     Unit* target = TargetValue::FindTarget(&strategy);
     return target ? target->GetObjectGuid() : ObjectGuid();

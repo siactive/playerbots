@@ -1,6 +1,7 @@
 #pragma once
 
 #include "playerbot/strategy/triggers/GenericTriggers.h"
+#include "PriestActions.h"
 
 namespace ai
 {
@@ -123,5 +124,6 @@ namespace ai
     public:
         FearWardTrigger(PlayerbotAI* ai) : SpellTargetTrigger(ai, "fear ward", "buff targets", true, true) {}
         std::string GetTargetName() override { return "self target"; }
+        Unit* GetTarget() override { return FindDefaultFearWardTarget(ai, bot); }
     };
 }

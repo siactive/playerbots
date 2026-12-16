@@ -8,7 +8,27 @@ namespace ai
     BUFF_PARTY_ACTION(CastPowerWordFortitudeOnPartyAction, "power word: fortitude");
     GREATER_BUFF_PARTY_ACTION(CastPrayerOfFortitudeOnPartyAction, "prayer of fortitude", "power word: fortitude");
     BUFF_ACTION(CastPowerWordShieldAction, "power word: shield");
-    HEAL_PARTY_ACTION(CastPowerWordShieldOnPartyAction, "power word: shield");
+    class CastPowerWordShieldOnPartyAction : public HealPartyMemberAction
+    {
+    public:
+        CastPowerWordShieldOnPartyAction(PlayerbotAI* ai) : HealPartyMemberAction(ai, "power word: shield") {}
+        virtual bool isUseful() override
+        {
+            if (!HealPartyMemberAction::isUseful())
+                return false;
+
+            Unit* target = GetTarget();
+            Player* targetPlayer = (target && target->IsPlayer()) ? (Player*)target : nullptr;
+            if (targetPlayer && PlayerbotAI::IsTank(targetPlayer) && targetPlayer->GetHealthPercent() >= 40.0f)
+            {
+                const uint8 cls = targetPlayer->getClass();
+                if (cls == CLASS_WARRIOR || (cls == CLASS_DRUID && (targetPlayer->HasAura(5487) || targetPlayer->HasAura(9634))))
+                    return false;
+            }
+
+            return true;
+        }
+    };
     BUFF_ACTION(CastInnerFireAction, "inner fire");
     CURE_ACTION(CastDispelMagicAction, "dispel magic");
     CURE_PARTY_ACTION(CastDispelMagicOnPartyAction, "dispel magic", DISPEL_MAGIC);
@@ -43,7 +63,7 @@ namespace ai
     HEAL_PARTY_ACTION(CastPrayerOfMendingAction, "prayer of mending");
     HEAL_PARTY_ACTION(CastBindingHealAction, "binding heal");
     
-    BUFF_ACTION(CastPrayerOfHealingAction, "prayer of healing");
+    AOE_HEAL_ACTION(CastPrayerOfHealingAction, "prayer of healing");
     AOE_HEAL_ACTION(CastLightwellAction, "lightwell");
     AOE_HEAL_ACTION(CastCircleOfHealingAction, "circle of healing");
 
@@ -117,11 +137,38 @@ namespace ai
         std::string GetTargetName() override { return "self target"; }
     };
 
+    inline Unit* FindDefaultFearWardTarget(PlayerbotAI* ai, Player* bot)
+    {
+        if (Group* group = bot->GetGroup())
+        {
+            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+            {
+                Player* member = ref->getSource();
+                if (!member || !member->IsInWorld() || member->GetMapId() != bot->GetMapId() || !sServerFacade.IsAlive(member))
+                    continue;
+
+                if (PlayerbotAI::IsTank(member) && sServerFacade.GetDistance2d(bot, member) < sPlayerbotAIConfig.sightDistance)
+                    return member;
+            }
+        }
+
+        return bot;
+    }
+
     class CastFearWardAction : public CastSpellTargetAction
     {
     public:
         CastFearWardAction(PlayerbotAI* ai) : CastSpellTargetAction(ai, "fear ward", "buff targets", true, true) {}
         std::string GetTargetName() override { return "self target"; }
+        Unit* GetTarget() override
+        {
+            const std::list<ObjectGuid>& possibleTargets = AI_VALUE(std::list<ObjectGuid>, "buff targets");
+            if (!possibleTargets.empty())
+                return CastSpellTargetAction::GetTarget();
+
+            Unit* fallback = FindDefaultFearWardTarget(ai, bot);
+            return IsTargetValid(fallback) ? fallback : nullptr;
+        }
     };
 }
 

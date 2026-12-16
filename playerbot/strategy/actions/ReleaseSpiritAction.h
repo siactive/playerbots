@@ -6,6 +6,7 @@
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "ReviveFromCorpseAction.h"
 #include "playerbot/TravelMgr.h"
+#include "Maps/InstanceData.h"
 
 namespace ai
 {
@@ -94,6 +95,78 @@ namespace ai
             if (bot->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_GHOST))
                 return false;
 
+            if (bot->GetGroup() && bot->GetMap() && (bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid()))
+            {
+                if (ai->HasActivePlayerMaster())
+                {
+                    Player* master = ai->GetGroupMaster();
+                    if (master && (master->GetMapId() != bot->GetMapId() || master->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_GHOST)))
+                        return true;
+                }
+
+                time_t now = time(0);
+                uint32 currentDeathCount = AI_VALUE(uint32, "death count");
+                if (!deadSince || (now - lastCheckTime) > 10 || trackedDeathCount != currentDeathCount)
+                {
+                    deadSince = now;
+                    trackedDeathCount = currentDeathCount;
+                }
+                lastCheckTime = now;
+
+                InstanceData* inst = bot->GetMap()->GetInstanceData();
+                if (inst && inst->IsEncounterInProgress())
+                    return false;
+
+                uint32 aliveInInstance = 0;
+                uint32 aliveInCombat = 0;
+                uint32 aliveRezzer = 0;
+                bool pendingSelfRes = false;
+
+                for (GroupReference* ref = bot->GetGroup()->GetFirstMember(); ref; ref = ref->next())
+                {
+                    Player* member = ref->getSource();
+                    if (!member || !member->IsInWorld() || member->GetMapId() != bot->GetMapId())
+                        continue;
+
+                    if (sServerFacade.IsAlive(member))
+                    {
+                        ++aliveInInstance;
+                        if (member->IsInCombat())
+                            ++aliveInCombat;
+
+                        uint8 cls = member->getClass();
+                        if ((cls == CLASS_PRIEST && member->GetLevel() >= 10) ||
+                            ((cls == CLASS_PALADIN || cls == CLASS_SHAMAN) && member->GetLevel() >= 12))
+                        {
+                            ++aliveRezzer;
+                        }
+                    }
+                    else if (!member->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_GHOST) && member->GetUInt32Value(PLAYER_SELF_RES_SPELL))
+                    {
+                        pendingSelfRes = true;
+                    }
+                }
+
+                if (aliveInInstance > 0)
+                {
+                    if (aliveInCombat > 0)
+                        return false;
+
+                    if (aliveRezzer == 0 && (now - deadSince) >= 20)
+                        return true;
+
+                    if ((now - deadSince) >= 180)
+                        return true;
+
+                    return false;
+                }
+
+                if (pendingSelfRes && (now - deadSince) < 20)
+                    return false;
+
+                return true;
+            }
+
             if (!bot->GetGroup())
                 return true;
 
@@ -106,10 +179,7 @@ namespace ai
             if (!ai->HasActivePlayerMaster())
                 return true;
 
-            if (ai->HasActivePlayerMaster() && ai->GetGroupMaster()->GetMapId() == bot->GetMapId() && (bot->GetMap()->IsRaid() || bot->GetMap()->IsDungeon()))
-                return false;
-
-            if(sServerFacade.UnitIsDead(ai->GetGroupMaster()))
+            if (sServerFacade.UnitIsDead(ai->GetGroupMaster()))
                 return true;
 
             if (sServerFacade.IsDistanceGreaterThan(AI_VALUE2(float, "distance", "master target"), sPlayerbotAIConfig.sightDistance))
@@ -117,6 +187,11 @@ namespace ai
 
             return false;
         }
+
+    private:
+        time_t deadSince = 0;
+        time_t lastCheckTime = 0;
+        uint32 trackedDeathCount = 0;
     };
 
     class RepopAction : public SpiritHealerAction 
@@ -239,6 +314,54 @@ namespace ai
         bool isPossible() override
         {
             return ai->IsStateActive(BotState::BOT_STATE_DEAD) && bot->GetUInt32Value(PLAYER_SELF_RES_SPELL);
+        }
+
+        bool isUseful() override
+        {
+            if (bot->GetGroup() && bot->GetMap() && (bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid()))
+            {
+                bool livingTank = false;
+                bool anyMemberInCombat = false;
+
+                for (GroupReference* ref = bot->GetGroup()->GetFirstMember(); ref; ref = ref->next())
+                {
+                    Player* member = ref->getSource();
+                    if (!member || !member->IsInWorld() || member->GetMapId() != bot->GetMapId() || !sServerFacade.IsAlive(member))
+                        continue;
+
+                    if (PlayerbotAI::IsTank(member))
+                        livingTank = true;
+
+                    if (member->IsInCombat())
+                        anyMemberInCombat = true;
+                }
+
+                // If a tank is still alive in the instance, pop Soulstone/Ankh immediately to recover the pull.
+                if (livingTank)
+                    return true;
+
+                // Tank is dead: wait out the wipe before using Soulstone/Ankh so we don't die instantly on spawn.
+                if (anyMemberInCombat)
+                    return false;
+
+                InstanceData* inst = bot->GetMap()->GetInstanceData();
+                if (inst && inst->IsEncounterInProgress())
+                    return false;
+
+                std::list<ObjectGuid> possibleTargets = AI_VALUE(std::list<ObjectGuid>, "possible attack targets");
+                for (const ObjectGuid& guid : possibleTargets)
+                {
+                    Unit* unit = ai->GetUnit(guid);
+                    if (unit && unit->IsInCombat() && sServerFacade.IsAlive(unit) &&
+                        !sServerFacade.IsFriendlyTo(unit, bot) &&
+                        sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, unit), 35.0f))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
         }
     };
 }

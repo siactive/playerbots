@@ -35,7 +35,13 @@ private:
 
     ACTION_NODE_A(heroic_throw_taunt, "heroic throw", "taunt");
 
-    ACTION_NODE_A(taunt, "taunt", "mocking blow");
+    static ActionNode* taunt(PlayerbotAI* ai)
+    {
+        return new ActionNode("taunt",
+            /*P*/ NextAction::array(0, new NextAction("defensive stance"), NULL),
+            /*A*/ NextAction::array(0, new NextAction("mocking blow"), NULL),
+            /*C*/ NULL);
+    }
 
     ACTION_NODE_A(berserker_rage_fear, "berserker rage", "death wish");
 };
@@ -75,14 +81,6 @@ void ProtectionWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
     //triggers.push_back(new TriggerNode(
         //"enemy out of melee",
         //NextAction::array(0, new NextAction("heroic throw", ACTION_MOVE + 8), new NextAction("charge", ACTION_MOVE + 7), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "intercept and rage",
-        NextAction::array(0, new NextAction("berserker stance", ACTION_MOVE + 6), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "intercept and rage",
-        NextAction::array(0, new NextAction("intercept", ACTION_MOVE + 5), NULL)));
 
     triggers.push_back(new TriggerNode(
         "lose aggro",
@@ -180,6 +178,14 @@ void ProtectionWarriorPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
 {
     ProtectionWarriorStrategy::InitCombatTriggers(triggers);
     WarriorPvpStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "intercept and rage",
+        NextAction::array(0, new NextAction("berserker stance", ACTION_MOVE + 6), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "intercept and rage",
+        NextAction::array(0, new NextAction("intercept", ACTION_MOVE + 5), NULL)));
 }
 
 void ProtectionWarriorPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -477,14 +483,6 @@ void ProtectionWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         //NextAction::array(0, new NextAction("heroic throw", ACTION_MOVE + 8), new NextAction("charge", ACTION_MOVE + 7), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "intercept and rage",
-        NextAction::array(0, new NextAction("berserker stance", ACTION_MOVE + 6), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "intercept and rage",
-        NextAction::array(0, new NextAction("intercept", ACTION_MOVE + 5), NULL)));
-
-    triggers.push_back(new TriggerNode(
         "lose aggro",
         NextAction::array(0, new NextAction("taunt", ACTION_PASSTROUGH), NULL)));
 
@@ -580,6 +578,14 @@ void ProtectionWarriorPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
 {
     ProtectionWarriorStrategy::InitCombatTriggers(triggers);
     WarriorPvpStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "intercept and rage",
+        NextAction::array(0, new NextAction("berserker stance", ACTION_MOVE + 6), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "intercept and rage",
+        NextAction::array(0, new NextAction("intercept", ACTION_MOVE + 5), NULL)));
 }
 
 void ProtectionWarriorPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -974,6 +980,14 @@ void ProtectionWarriorPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
 {
     ProtectionWarriorStrategy::InitCombatTriggers(triggers);
     WarriorPvpStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "intercept and rage",
+        NextAction::array(0, new NextAction("berserker stance", ACTION_MOVE + 6), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "intercept and rage",
+        NextAction::array(0, new NextAction("intercept", ACTION_MOVE + 5), NULL)));
 }
 
 void ProtectionWarriorPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

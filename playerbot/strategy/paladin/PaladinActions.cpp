@@ -314,18 +314,25 @@ std::string CastBlessingOnPartyAction::GetBlessingForTarget(Unit* target)
 
         for (const std::string& blessing : possibleBlessings)
         {
-            // Don't cast greater salvation on possible tank classes
+            // Don't cast greater salvation if the group has a tank of that class
             if (greater && blessing == "blessing of salvation" && target->IsPlayer())
             {
                 const uint8 playerClass = ((Player*)target)->getClass();
-#ifdef MANGOSBOT_TWO
-                if (playerClass == CLASS_PALADIN || playerClass == CLASS_WARRIOR || playerClass == CLASS_DRUID || playerClass == CLASS_DEATH_KNIGHT)
-#else
-                if (playerClass == CLASS_PALADIN || playerClass == CLASS_WARRIOR || playerClass == CLASS_DRUID)
-#endif
+                bool hasTankOfClass = ai->IsTank((Player*)target);
+                if (!hasTankOfClass && bot->GetGroup())
                 {
-                    break;
+                    for (GroupReference* ref = bot->GetGroup()->GetFirstMember(); ref; ref = ref->next())
+                    {
+                        Player* member = ref->getSource();
+                        if (member && member->getClass() == playerClass && ai->IsTank(member))
+                        {
+                            hasTankOfClass = true;
+                            break;
+                        }
+                    }
                 }
+                if (hasTankOfClass)
+                    continue;
             }
 
             const std::string greaterBlessing = "greater " + blessing;

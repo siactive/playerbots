@@ -1,4 +1,5 @@
 
+#include <algorithm>
 #include "playerbot/playerbot.h"
 #include "ThreatValues.h"
 
@@ -152,5 +153,6 @@ uint8 ThreatValue::Calculate(Unit* target)
     if (maxThreat > 0 && fleeing)
         return 0;
 
-    return botThreat * 100 / maxThreat;
+    float pct = (botThreat * 100.0f) / maxThreat;
+    return static_cast<uint8>(std::clamp(pct, 0.0f, 255.0f));
 }

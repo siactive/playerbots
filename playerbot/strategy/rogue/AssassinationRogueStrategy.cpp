@@ -50,11 +50,11 @@ void AssassinationRogueStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
 
     triggers.push_back(new TriggerNode(
         "behind target",
-        NextAction::array(0, new NextAction("mutilate back", ACTION_NORMAL + 1), NULL)));
+        NextAction::array(0, new NextAction("backstab", ACTION_NORMAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "not behind target",
-        NextAction::array(0, new NextAction("mutilate front", ACTION_NORMAL), NULL)));
+        NextAction::array(0, new NextAction("sinister strike", ACTION_NORMAL), NULL)));
 }
 
 void AssassinationRogueStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -445,11 +445,11 @@ void AssassinationRogueStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
 
     triggers.push_back(new TriggerNode(
         "behind target",
-        NextAction::array(0, new NextAction("mutilate back", ACTION_NORMAL + 1), NULL)));
+        NextAction::array(0, new NextAction("backstab", ACTION_NORMAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "not behind target",
-        NextAction::array(0, new NextAction("mutilate front", ACTION_NORMAL), NULL)));
+        NextAction::array(0, new NextAction("sinister strike", ACTION_NORMAL), NULL)));
 }
 
 void AssassinationRogueStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -840,11 +840,11 @@ void AssassinationRogueStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
 
     triggers.push_back(new TriggerNode(
         "behind target",
-        NextAction::array(0, new NextAction("mutilate back", ACTION_NORMAL + 1), NULL)));
+        NextAction::array(0, new NextAction("backstab", ACTION_NORMAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "not behind target",
-        NextAction::array(0, new NextAction("mutilate front", ACTION_NORMAL), NULL)));
+        NextAction::array(0, new NextAction("sinister strike", ACTION_NORMAL), NULL)));
 }
 
 void AssassinationRogueStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

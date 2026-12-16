@@ -32,6 +32,22 @@ bool compareByHealth(const Unit *u1, const Unit *u2)
     return u1->GetHealthPercent() < u2->GetHealthPercent();
 }
 
+bool compareByHealthPct(const Unit* u1, const Unit* u2, bool incomingDamage = false)
+{
+    float max1 = u1->GetMaxHealth() ? float(u1->GetMaxHealth()) : 1.0f;
+    float max2 = u2->GetMaxHealth() ? float(u2->GetMaxHealth()) : 1.0f;
+    float cur1 = float(u1->GetHealth());
+    float cur2 = float(u2->GetHealth());
+    if (incomingDamage)
+    {
+        uint32 inc1 = getIncomingdamage(u1);
+        uint32 inc2 = getIncomingdamage(u2);
+        cur1 = cur1 > inc1 ? (cur1 - inc1) : 0.0f;
+        cur2 = cur2 > inc2 ? (cur2 - inc2) : 0.0f;
+    }
+    return (cur1 / max1) < (cur2 / max2);
+}
+
 bool compareByMissingHealth(const Unit* u1, const Unit* u2, bool incomingDamage = false)
 {
     uint32 hp1 = u1->GetHealth() - (incomingDamage ? getIncomingdamage(u1) : 0);
@@ -140,7 +156,7 @@ ObjectGuid PartyMemberToHeal::Calculate()
     }
 
     bool preHealing = ai->HasStrategy("preheal", BotState::BOT_STATE_COMBAT);
-    sort(needHeals.begin(), needHeals.end(), [preHealing](const Unit* u1, const Unit* u2) { return compareByMissingHealth(u1, u2, preHealing); });
+    sort(needHeals.begin(), needHeals.end(), [preHealing](const Unit* u1, const Unit* u2) { return compareByHealthPct(u1, u2, preHealing); });
 
     int healerIndex = 0;
     if (!partyMembers.empty())

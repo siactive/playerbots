@@ -259,7 +259,10 @@ BotRoles AiFactory::GetPlayerRoles(const Player* player)
         }
 
         case CLASS_DRUID: {
-            if (player->HasAura(5487) || player->HasAura(9634)) // Bear form, Dire bear form
+            PlayerbotAI* botAi = player->GetPlayerbotAI();
+            if (player->HasAura(5487) || player->HasAura(9634) || // Bear form, Dire bear form
+                (tab == 1 && (player->HasSpell(16961) || player->HasSpell(16958))) ||
+                (botAi && botAi->HasStrategy("tank feral", BotState::BOT_STATE_COMBAT)))
             {
                 role = BOT_ROLE_TANK;
             }

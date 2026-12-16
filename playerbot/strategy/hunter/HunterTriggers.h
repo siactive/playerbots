@@ -233,10 +233,10 @@ namespace ai
             Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
             float distance = AI_VALUE2(float, "distance", "current target");
             return target && ai->HasStrategy("close", BotState::BOT_STATE_COMBAT) &&
-                (target->GetVictim() != bot ||
-                target->IsImmobilizedState() ||
-                (target->GetSpeed(MOVE_RUN) <= (bot->GetSpeed(MOVE_RUN) / 2) && !((!bot->GetPet() || bot->GetPet()->IsDead()) && target->IsCreature() && target->GetHealthPercent() < 50.f && target->GetHealth() < bot->GetHealth())) ||
-                distance > 8.0f);
+                ((target->GetVictim() != bot && distance > 8.0f) ||
+                (target->IsImmobilizedState() && distance > 8.0f) ||
+                ((target->GetSpeed(MOVE_RUN) <= (bot->GetSpeed(MOVE_RUN) / 2) && !((!bot->GetPet() || bot->GetPet()->IsDead()) && target->IsCreature() && target->GetHealthPercent() < 50.f && target->GetHealth() < bot->GetHealth())) && distance > 8.0f) ||
+                distance > 8.5f);
         }
     };
 
@@ -256,11 +256,21 @@ namespace ai
                 return true;
 
             Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
-            return target && ((target->GetSpeed(MOVE_RUN) > (bot->GetSpeed(MOVE_RUN) / 2)) || ((!bot->GetPet() || bot->GetPet()->IsDead()) && target->GetHealthPercent() < 50.f && target->IsCreature() && target->GetHealth() < bot->GetHealth())) &&
+            if (!target || !ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT))
+                return false;
+
+            float distance = AI_VALUE2(float, "distance", "current target");
+            if (!sServerFacade.IsDistanceLessOrEqualThan(distance, 8.0f))
+                return false;
+
+            // Break 5-8y deadzone lockouts (tanked/rooted/snared mobs inside min-range) as well as active melee chasing.
+            if (distance > 4.5f || target->GetVictim() != bot)
+                return true;
+
+            return ((target->GetSpeed(MOVE_RUN) > (bot->GetSpeed(MOVE_RUN) / 2)) ||
+                ((!bot->GetPet() || bot->GetPet()->IsDead()) && target->GetHealthPercent() < 50.f && target->IsCreature() && target->GetHealth() < bot->GetHealth())) &&
                 !target->IsImmobilizedState() &&
-                ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT) &&
-                target->GetVictim() == bot &&
-                sServerFacade.IsDistanceLessOrEqualThan(AI_VALUE2(float, "distance", "current target"), 8.0f);
+                target->GetVictim() == bot;
         }
     };
 

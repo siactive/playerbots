@@ -9,13 +9,12 @@ class WarriorStrategyActionNodeFactory : public NamedObjectFactory<ActionNode>
 public:
     WarriorStrategyActionNodeFactory()
     {
-        /*
         // Stance requirements
         // battle only
         creators["charge"] = &charge;
         creators["mocking blow"] = &mocking_blow;
         creators["overpower"] = &overpower;
-        creators["sweeping strikes"] = &sweeping strikes;
+        creators["sweeping strikes"] = &sweeping_strikes;
 
         // berserker only
         creators["whirlwind"] = &whirlwind;
@@ -30,14 +29,12 @@ public:
         creators["shield block"] = &shield_block;
         creators["disarm"] = &disarm;
         creators["shield wall"] = &shield_wall;
+#ifndef MANGOSBOT_ZERO
         creators["intervene"] = &intervene;
-        */
-
-        creators["berserker rage"] = &berserker_rage;
+#endif
     }
 
 private:
-    /*
     // Stance requirements
     ACTION_NODE_P(charge, "charge", "battle stance");
 
@@ -45,7 +42,7 @@ private:
 
     ACTION_NODE_P(overpower, "overpower", "battle stance");
 
-    ACTION_NODE_P(sweeping strikes, "sweeping strikes", "battle stance");
+    ACTION_NODE_P(sweeping_strikes, "sweeping strikes", "battle stance");
 
     ACTION_NODE_P(whirlwind, "whirlwind", "berserker stance");
 
@@ -67,11 +64,9 @@ private:
 
     ACTION_NODE_P(shield_wall, "shield wall", "defensive stance");
 
+#ifndef MANGOSBOT_ZERO
     ACTION_NODE_P(intervene, "intervene", "defensive stance");
-
-    */
-
-    ACTION_NODE_P(berserker_rage, "berserker rage", "berserker stance");
+#endif
 };
 
 WarriorStrategy::WarriorStrategy(PlayerbotAI* ai) : ClassStrategy(ai)

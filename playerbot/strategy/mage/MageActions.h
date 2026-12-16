@@ -179,6 +179,7 @@ namespace ai
 
         bool isPossible() override 
         { 
+            spellId = 0;
             if (!ai->HasCheat(BotCheatMask::item))
             {
                 const uint32 level = bot->GetLevel();
@@ -207,14 +208,14 @@ namespace ai
                     spellId = 42985;
                 }
 
-                return ai->CanCastSpell(spellId, bot, 0);
+                return spellId && ai->CanCastSpell(spellId, bot, 0);
             }
 
             return false;
         }
 
     private:
-        uint32 spellId;
+        uint32 spellId = 0;
     };
 
 	class CastIceBlockAction : public CastBuffSpellAction
@@ -254,6 +255,14 @@ namespace ai
     {
     public:
         CastPolymorphAction(PlayerbotAI* ai) : CastCrowdControlSpellAction(ai, "polymorph") {}
+        virtual bool isUseful() override
+        {
+            if (!CastCrowdControlSpellAction::isUseful())
+                return false;
+
+            Unit* target = GetTarget();
+            return target && !ai->HasAnyAuraOf(target, "polymorph", "polymorph: turtle", "polymorph: pig", NULL);
+        }
         virtual bool Execute(Event& event)
         {
             std::vector<std::string> polySpells;

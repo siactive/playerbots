@@ -59,11 +59,12 @@ bool HunterEquipAmmoAction::Execute(Event& event)
         return false;
 
     const auto ammoItems = ai->InventoryParseItems("ammo", IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
+    FindAmmoVisitor ammoVisitor(bot, ranged->GetProto()->SubClass);
     ItemPrototype const* bestAmmo = nullptr;
     for (Item const* item : ammoItems)
     {
         ItemPrototype const* ammo = item->GetProto();
-        if (ammo->InventoryType == INVTYPE_AMMO && (!bestAmmo || ammo->ItemLevel > bestAmmo->ItemLevel))
+        if (ammo->InventoryType == INVTYPE_AMMO && ammoVisitor.Accept(ammo) && (!bestAmmo || ammo->ItemLevel > bestAmmo->ItemLevel))
             bestAmmo = ammo;
     }
 

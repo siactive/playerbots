@@ -95,16 +95,16 @@ float HealerAutoSaveManaMultiplier::GetValue(Action* action)
             return 0.0f;
         if (health >= sPlayerbotAIConfig.lowHealth &&
             (lossAmount < estAmount || manaEfficiency <= HealingManaEfficiency::LOW))
-            return 0.0f;
+            return 0.5f;
     }
     else
     {
-        if (health >= sPlayerbotAIConfig.mediumHealth &&
+        if (health >= 65 &&
             (lossAmount < estAmount || manaEfficiency <= HealingManaEfficiency::MEDIUM))
             return 0.0f;
-        if (health >= sPlayerbotAIConfig.criticalHealth &&
+        if (health >= sPlayerbotAIConfig.mediumHealth &&
             (lossAmount < estAmount || manaEfficiency <= HealingManaEfficiency::LOW))
-            return 0.0f;
+            return 0.5f;
     }
 
     return 1.0f;

@@ -23,6 +23,7 @@ std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
                 float distanceToPlayer = sServerFacade.GetDistance2d(unit, bot);
                 if (sServerFacade.IsDistanceLessOrEqualThan(distanceToPlayer, range))
                 {
+                    bool hasBreakableCC = false;
                     for (std::list<ObjectGuid>::iterator j = units.begin(); j != units.end(); ++j)
                     {
                         Unit* other = bot->GetPlayerbotAI()->GetUnit(*j);
@@ -31,9 +32,20 @@ std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
                             float d = sServerFacade.GetDistance2d(unit, other);
                             if (sServerFacade.IsDistanceLessOrEqualThan(d, sPlayerbotAIConfig.aoeRadius * 2.0f))
                             {
+                                if (other->HasBreakableByDamageCrowdControlAura())
+                                {
+                                    hasBreakableCC = true;
+                                    break;
+                                }
                                 groups[*i].push_back(*j);
                             }
                         }
+                    }
+
+                    if (hasBreakableCC)
+                    {
+                        groups.erase(*i);
+                        continue;
                     }
 
                     if (maxCount < groups[*i].size())

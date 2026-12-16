@@ -59,7 +59,11 @@ void ProtectionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
 
     triggers.push_back(new TriggerNode(
         "lose aggro",
+#ifdef MANGOSBOT_ZERO
+        NextAction::array(0, new NextAction("hammer of justice", ACTION_PASSTROUGH + 1), new NextAction("judgement", ACTION_PASSTROUGH), NULL)));
+#else
         NextAction::array(0, new NextAction("hand of reckoning", ACTION_PASSTROUGH), NULL)));
+#endif
 
     triggers.push_back(new TriggerNode(
         "protect party member",
@@ -79,7 +83,11 @@ void ProtectionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
 
     triggers.push_back(new TriggerNode(
         "seal",
+#ifdef MANGOSBOT_ZERO
+        NextAction::array(0, new NextAction("seal of righteousness", ACTION_NORMAL + 2), NULL)));
+#else
         NextAction::array(0, new NextAction("seal of vengeance", ACTION_NORMAL + 2), NULL)));
+#endif
 
     triggers.push_back(new TriggerNode(
         "judgement",
@@ -195,10 +203,6 @@ void ProtectionPaladinAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
 
     triggers.push_back(new TriggerNode(
         "melee light aoe",
-        NextAction::array(0, new NextAction("consecration", ACTION_HIGH + 2), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "melee light aoe",
         NextAction::array(0, new NextAction("oil of immolation", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
@@ -250,6 +254,10 @@ void ProtectionPaladinAoeRaidStrategy::InitNonCombatTriggers(std::list<TriggerNo
 void ProtectionPaladinBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     PaladinBuffStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "righteous fury",
+        NextAction::array(0, new NextAction("righteous fury", ACTION_HIGH + 2), NULL)));
 }
 
 void ProtectionPaladinBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -773,6 +781,10 @@ void ProtectionPaladinAoeRaidStrategy::InitNonCombatTriggers(std::list<TriggerNo
 void ProtectionPaladinBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     PaladinBuffStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "righteous fury",
+        NextAction::array(0, new NextAction("righteous fury", ACTION_HIGH + 2), NULL)));
 }
 
 void ProtectionPaladinBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1292,6 +1304,10 @@ void ProtectionPaladinAoeRaidStrategy::InitNonCombatTriggers(std::list<TriggerNo
 void ProtectionPaladinBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     PaladinBuffStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "righteous fury",
+        NextAction::array(0, new NextAction("righteous fury", ACTION_HIGH + 2), NULL)));
 }
 
 void ProtectionPaladinBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

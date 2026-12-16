@@ -18,10 +18,21 @@ namespace
         "Cower", "Prowl", "Spell Lock", "Devour Magic"
     };
 
-    bool IsDisabledAutocastSpell(uint32 spellId)
+    const std::unordered_set<std::string> petTauntSpells =
+    {
+        "Growl", "Torment", "Suffering"
+    };
+
+    bool IsDisabledAutocastSpell(uint32 spellId, bool suppressPetTaunt)
     {
         const SpellEntry* spell = sSpellTemplate.LookupEntry<SpellEntry>(spellId);
-        return spell && spell->SpellName[0] && disabledAutocastSpells.count(spell->SpellName[0]);
+        if (!spell || !spell->SpellName[0])
+            return false;
+
+        if (disabledAutocastSpells.count(spell->SpellName[0]))
+            return true;
+
+        return suppressPetTaunt && petTauntSpells.count(spell->SpellName[0]);
     }
 }
 
@@ -37,6 +48,8 @@ bool PetAutocastAction::Execute(Event& event)
     if (!pet)
         return false;
 
+    const bool suppressPetTaunt = NewPetTrigger::HasOtherTankInGroup(bot);
+
     // ToggleAutocast changes m_autospells, not m_spells, but copy the ids to keep the loop independent of it.
     std::vector<uint32> spellIds;
     for (const auto& itr : pet->m_spells)
@@ -48,9 +61,9 @@ bool PetAutocastAction::Execute(Event& event)
     }
 
     for (const uint32 spellId : spellIds)
-        pet->ToggleAutocast(spellId, !IsDisabledAutocastSpell(spellId));
+        pet->ToggleAutocast(spellId, !IsDisabledAutocastSpell(spellId, suppressPetTaunt));
 
-    // Stops "new pet" until the pet changes again.
-    SET_AI_VALUE2(std::string, "manual string", "pet autocast applied", NewPetTrigger::PetKey(pet));
+    // Stops "new pet" until the pet or group-tank state changes again.
+    SET_AI_VALUE2(std::string, "manual string", "pet autocast applied", NewPetTrigger::PetKey(pet, suppressPetTaunt));
     return !spellIds.empty();
 }

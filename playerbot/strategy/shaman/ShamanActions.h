@@ -311,12 +311,27 @@ namespace ai
         }
     };
 
+    inline bool HasBreakableCCInRange(PlayerbotAI* ai, Player* bot, float range)
+    {
+        std::list<ObjectGuid> targets = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
+        for (const ObjectGuid& guid : targets)
+        {
+            Unit* unit = ai->GetUnit(guid);
+            if (unit && unit->HasBreakableByDamageCrowdControlAura() &&
+                sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, unit), range))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     class CastSearingTotemAction : public CastTotemAction
     {
     public:
         CastSearingTotemAction(PlayerbotAI* ai) : CastTotemAction(ai, "searing totem") {}
         virtual std::string GetTargetName() override { return "self target"; }
-        virtual bool isUseful() override { return CastTotemAction::isUseful() && !AI_VALUE2(bool, "has totem", "flametongue totem"); }
+        virtual bool isUseful() override { return CastTotemAction::isUseful() && !AI_VALUE2(bool, "has totem", "flametongue totem") && !HasBreakableCCInRange(ai, bot, 25.0f); }
     };
 
     class CastMagmaTotemAction : public CastMeleeSpellAction
@@ -324,7 +339,12 @@ namespace ai
     public:
         CastMagmaTotemAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "magma totem") {}
         virtual std::string GetTargetName() override { return "self target"; }
-        virtual bool isUseful() override { return CastMeleeSpellAction::isUseful() && !AI_VALUE2(bool, "has totem", name); }
+        virtual bool isUseful() override
+        {
+            return CastMeleeSpellAction::isUseful() && !AI_VALUE2(bool, "has totem", name) &&
+                AI_VALUE2(float, "distance", "current target") <= 8.0f &&
+                !HasBreakableCCInRange(ai, bot, 12.0f);
+        }
     };
 
     class CastFireNovaAction : public CastSpellAction 

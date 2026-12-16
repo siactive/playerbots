@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/ServerFacade.h"
 #include "Maps/BotSenseState.h"
 #include "ThreatStrategy.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -13,6 +14,35 @@ float ThreatMultiplier::GetValue(Action* action)
         return 1.0f;
 
     if (!AI_VALUE(bool, "group"))
+        return 1.0f;
+
+    // Safe Option B: never throttle tanks, healers, healing spells, open-world groups, or tankless pulls.
+    if (ai->IsTank(bot) || ai->IsHeal(bot) || dynamic_cast<CastHealingSpellAction*>(action))
+        return 1.0f;
+
+    Map* map = bot->GetMap();
+    if (!map || (!map->IsDungeon() && !map->IsRaid()))
+        return 1.0f;
+
+    Group* group = bot->GetGroup();
+    bool hasLivingTankInCombat = false;
+    if (group)
+    {
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+        {
+            Player* member = ref->getSource();
+            if (!member || member == bot || !member->IsInWorld() || member->GetMapId() != bot->GetMapId())
+                continue;
+
+            if (sServerFacade.IsAlive(member) && member->IsInCombat() && ai->IsTank(member))
+            {
+                hasLivingTankInCombat = true;
+                break;
+            }
+        }
+    }
+
+    if (!hasLivingTankInCombat)
         return 1.0f;
 
     if (action->getThreatType() == ActionThreatType::ACTION_THREAT_AOE)

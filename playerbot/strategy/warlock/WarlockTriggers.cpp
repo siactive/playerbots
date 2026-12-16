@@ -20,6 +20,9 @@ bool SpellstoneTrigger::IsActive()
 
 bool InfernoTrigger::IsActive()
 {
+    if (bot->GetMap() && (bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid()))
+        return false;
+
 	return AI_VALUE(uint8, "possible attack targets count") > 1 && bot->HasSpell(1122) && bot->HasItemCount(5565, 1) && !urand(0, 2);
 }
 
@@ -35,7 +38,7 @@ bool LifeTapTrigger::IsActive()
 	if (mana <= sPlayerbotAIConfig.lowMana)
 	{
 		const uint32 health = AI_VALUE2(uint8, "health", "self target");
-		if (health >= sPlayerbotAIConfig.lowHealth)
+		if (health >= sPlayerbotAIConfig.mediumHealth)
 		{
 			return true;
 		}

@@ -14,6 +14,8 @@ public:
         creators["tranquility"] = &tranquility;
         creators["swiftmend"] = &swiftmend;
         creators["swiftmend on party"] = &swiftmend_on_party;
+        creators["regrowth"] = &regrowth;
+        creators["regrowth on party"] = &regrowth_on_party;
     }
 
 private:
@@ -40,6 +42,22 @@ private:
             /*A*/ NextAction::array(0, new NextAction("healing touch on party"), NULL),
             /*C*/ NULL);
     }
+    static ActionNode* regrowth(PlayerbotAI* ai)
+    {
+        return new ActionNode("regrowth",
+            /*P*/ NextAction::array(0, new NextAction("restoration caster form"), NULL),
+            /*A*/ NextAction::array(0, new NextAction("healing touch"), NULL),
+            /*C*/ NULL);
+    }
+
+    static ActionNode* regrowth_on_party(PlayerbotAI* ai)
+    {
+        return new ActionNode("regrowth on party",
+            /*P*/ NextAction::array(0, new NextAction("restoration caster form"), NULL),
+            /*A*/ NextAction::array(0, new NextAction("healing touch on party"), NULL),
+            /*C*/ NULL);
+    }
+
 #ifdef MANGOSBOT_TWO
     ACTION_NODE_P(tranquility, "tranquility", "restoration caster form");
 #else
@@ -65,20 +83,24 @@ void RestorationDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigg
     triggers.push_back(new TriggerNode(
         "critical health",
         NextAction::array(0, new NextAction("regrowth", ACTION_CRITICAL_HEAL + 1),
-                             new NextAction("swiftmend", ACTION_CRITICAL_HEAL), NULL)));
+                             new NextAction("healing touch", ACTION_CRITICAL_HEAL),
+                             new NextAction("swiftmend", ACTION_CRITICAL_HEAL - 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member critical health",
         NextAction::array(0, new NextAction("regrowth on party", ACTION_CRITICAL_HEAL + 1),
-                             new NextAction("swiftmend on party", ACTION_CRITICAL_HEAL), NULL)));
+                             new NextAction("healing touch on party", ACTION_CRITICAL_HEAL),
+                             new NextAction("swiftmend on party", ACTION_CRITICAL_HEAL - 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "low health",
-        NextAction::array(0, new NextAction("regrowth", ACTION_MEDIUM_HEAL), NULL)));
+        NextAction::array(0, new NextAction("regrowth", ACTION_MEDIUM_HEAL),
+                             new NextAction("healing touch", ACTION_MEDIUM_HEAL - 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member low health",
-        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL), NULL)));
+        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL),
+                             new NextAction("healing touch on party", ACTION_MEDIUM_HEAL - 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "medium aoe heal",
@@ -106,22 +128,30 @@ void RestorationDruidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& tr
     DruidStrategy::InitNonCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
+        "rebirth",
+        NextAction::array(0, new NextAction("rebirth", ACTION_EMERGENCY), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "critical health",
         NextAction::array(0, new NextAction("regrowth", ACTION_CRITICAL_HEAL + 1),
-                             new NextAction("swiftmend", ACTION_CRITICAL_HEAL), NULL)));
+                             new NextAction("healing touch", ACTION_CRITICAL_HEAL),
+                             new NextAction("swiftmend", ACTION_CRITICAL_HEAL - 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member critical health",
         NextAction::array(0, new NextAction("regrowth on party", ACTION_CRITICAL_HEAL + 1),
-                             new NextAction("swiftmend on party", ACTION_CRITICAL_HEAL), NULL)));
+                             new NextAction("healing touch on party", ACTION_CRITICAL_HEAL),
+                             new NextAction("swiftmend on party", ACTION_CRITICAL_HEAL - 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "low health",
-        NextAction::array(0, new NextAction("regrowth", ACTION_MEDIUM_HEAL), NULL)));
+        NextAction::array(0, new NextAction("regrowth", ACTION_MEDIUM_HEAL),
+                             new NextAction("healing touch", ACTION_MEDIUM_HEAL - 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member low health",
-        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL), NULL)));
+        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL),
+                             new NextAction("healing touch on party", ACTION_MEDIUM_HEAL - 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "medium aoe heal",
@@ -536,6 +566,10 @@ void RestorationDruidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& tr
     DruidStrategy::InitNonCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
+        "rebirth",
+        NextAction::array(0, new NextAction("rebirth", ACTION_EMERGENCY), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "critical health",
         NextAction::array(0, new NextAction("regrowth", ACTION_CRITICAL_HEAL + 1),
                              new NextAction("swiftmend", ACTION_CRITICAL_HEAL), NULL)));
@@ -916,6 +950,22 @@ void RestorationDruidCureRaidStrategy::InitNonCombatTriggers(std::list<TriggerNo
 
 #endif
 
+    static ActionNode* regrowth(PlayerbotAI* ai)
+    {
+        return new ActionNode("regrowth",
+            /*P*/ NextAction::array(0, new NextAction("restoration caster form"), NULL),
+            /*A*/ NextAction::array(0, new NextAction("healing touch"), NULL),
+            /*C*/ NULL);
+    }
+
+    static ActionNode* regrowth_on_party(PlayerbotAI* ai)
+    {
+        return new ActionNode("regrowth on party",
+            /*P*/ NextAction::array(0, new NextAction("restoration caster form"), NULL),
+            /*A*/ NextAction::array(0, new NextAction("healing touch on party"), NULL),
+            /*C*/ NULL);
+    }
+
 #ifdef MANGOSBOT_TWO // WOTLK
 
 void RestorationDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -972,6 +1022,10 @@ void RestorationDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigg
 void RestorationDruidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     DruidStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "rebirth",
+        NextAction::array(0, new NextAction("rebirth", ACTION_EMERGENCY), NULL)));
 
     triggers.push_back(new TriggerNode(
         "critical health",

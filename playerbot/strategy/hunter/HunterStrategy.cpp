@@ -155,10 +155,9 @@ void HunterPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     ClassPveStrategy::InitCombatTriggers(triggers);
 
-    // Traps must be on ACTION_INTERRUPT or higher due to its movements and chained actions
     triggers.push_back(new TriggerNode(
-        "often",
-        NextAction::array(0, new NextAction("immolation trap on target", ACTION_INTERRUPT), NULL)));
+        "high threat",
+        NextAction::array(0, new NextAction("feign death threat", ACTION_EMERGENCY), NULL)));
 }
 
 void HunterPveStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -632,10 +631,9 @@ void HunterPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     ClassPveStrategy::InitCombatTriggers(triggers);
 
-    // Traps must be on ACTION_INTERRUPT or higher due to its movements and chained actions
     triggers.push_back(new TriggerNode(
-        "often",
-        NextAction::array(0, new NextAction("immolation trap on target", ACTION_INTERRUPT), NULL)));
+        "high threat",
+        NextAction::array(0, new NextAction("feign death threat", ACTION_EMERGENCY), NULL)));
 }
 
 void HunterPveStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1102,10 +1100,9 @@ void HunterPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     ClassPveStrategy::InitCombatTriggers(triggers);
 
-    // Traps must be on ACTION_INTERRUPT or higher due to its movements and chained actions
     triggers.push_back(new TriggerNode(
-        "often",
-        NextAction::array(0, new NextAction("immolation trap on target", ACTION_INTERRUPT), NULL)));
+        "high threat",
+        NextAction::array(0, new NextAction("feign death threat", ACTION_EMERGENCY), NULL)));
 }
 
 void HunterPveStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

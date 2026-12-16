@@ -17,8 +17,27 @@ namespace ai
     public:
         NewPetTrigger(PlayerbotAI* ai) : Trigger(ai, "new pet", 2) {}
 
-        // What "pet autocast" records once it has set up a pet: the pet guid and its spell count.
-        static std::string PetKey(const Pet* pet)
+        static bool HasOtherTankInGroup(Player* bot)
+        {
+            Group* group = bot ? bot->GetGroup() : nullptr;
+            if (!group)
+                return false;
+
+            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+            {
+                Player* member = ref->getSource();
+                if (!member || member == bot || !member->IsInWorld())
+                    continue;
+
+                if (PlayerbotAI::IsTank(member))
+                    return true;
+            }
+
+            return false;
+        }
+
+        // What "pet autocast" records once it has set up a pet: pet guid, spell count, and group-tank state.
+        static std::string PetKey(const Pet* pet, bool suppressPetTaunt)
         {
             uint32 spellCount = 0;
             for (const auto& itr : pet->m_spells)
@@ -27,7 +46,8 @@ namespace ai
                     ++spellCount;
             }
 
-            return std::to_string(pet->GetObjectGuid().GetCounter()) + ":" + std::to_string(spellCount);
+            return std::to_string(pet->GetObjectGuid().GetCounter()) + ":" + std::to_string(spellCount) +
+                ":tank=" + (suppressPetTaunt ? "1" : "0");
         }
 
         virtual bool IsActive() override
@@ -39,7 +59,7 @@ namespace ai
                 return false;
             }
 
-            return PetKey(pet) != AI_VALUE2(std::string, "manual string", "pet autocast applied");
+            return PetKey(pet, HasOtherTankInGroup(bot)) != AI_VALUE2(std::string, "manual string", "pet autocast applied");
         }
     };
 }

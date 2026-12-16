@@ -42,10 +42,6 @@ void FuryWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     WarriorStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "critical health",
-        NextAction::array(0, new NextAction("intimidating shout", ACTION_EMERGENCY), NULL)));
-
-    triggers.push_back(new TriggerNode(
         "enemy out of melee",
         NextAction::array(0, new NextAction("charge", ACTION_MOVE + 1), NULL)));
 
@@ -113,6 +109,10 @@ void FuryWarriorPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigger
 {
     FuryWarriorStrategy::InitCombatTriggers(triggers);
     WarriorPvpStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "critical health",
+        NextAction::array(0, new NextAction("intimidating shout", ACTION_EMERGENCY), NULL)));
 }
 
 void FuryWarriorPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -398,10 +398,6 @@ void FuryWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     WarriorStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "critical health",
-        NextAction::array(0, new NextAction("intimidating shout", ACTION_EMERGENCY), NULL)));
-
-    triggers.push_back(new TriggerNode(
         "enemy out of melee",
         NextAction::array(0, new NextAction("charge", ACTION_MOVE), NULL)));
 
@@ -469,6 +465,10 @@ void FuryWarriorPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigger
 {
     FuryWarriorStrategy::InitCombatTriggers(triggers);
     WarriorPvpStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "critical health",
+        NextAction::array(0, new NextAction("intimidating shout", ACTION_EMERGENCY), NULL)));
 }
 
 void FuryWarriorPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -754,10 +754,6 @@ void FuryWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     WarriorStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "critical health",
-        NextAction::array(0, new NextAction("intimidating shout", ACTION_EMERGENCY), NULL)));
-
-    triggers.push_back(new TriggerNode(
         "enemy out of melee",
         NextAction::array(0, new NextAction("charge", ACTION_MOVE), NULL)));
 
@@ -829,6 +825,10 @@ void FuryWarriorPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigger
 {
     FuryWarriorStrategy::InitCombatTriggers(triggers);
     WarriorPvpStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "critical health",
+        NextAction::array(0, new NextAction("intimidating shout", ACTION_EMERGENCY), NULL)));
 }
 
 void FuryWarriorPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

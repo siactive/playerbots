@@ -135,7 +135,7 @@ void ArcaneMageAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
     MageAoeStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "enemy too close for spell",
+        "melee light aoe",
         NextAction::array(0, new NextAction("arcane explosion", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
@@ -489,7 +489,7 @@ void ArcaneMageAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
     MageAoeStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "enemy too close for spell",
+        "melee light aoe",
         NextAction::array(0, new NextAction("arcane explosion", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
