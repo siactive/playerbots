@@ -34,3 +34,8 @@ Value<ObjectGuid>* LifebloomTankTrigger::GetTargetValue()
 {
     return context->GetValue<ObjectGuid>("party tank without lifebloom", "lifebloom");
 }
+
+bool InnervateTrigger::IsActive()
+{
+    return CastInnervateAction::FindInnervateTarget(ai) != nullptr;
+}

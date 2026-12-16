@@ -197,6 +197,7 @@ namespace ai
                 creators["no food"] = [](PlayerbotAI* ai) { return new NoFoodTrigger(ai); };
                 creators["no drink"] = [](PlayerbotAI* ai) { return new NoDrinkTrigger(ai); };
                 creators["no mana gem"] = [](PlayerbotAI* ai) { return new NoManaGemTrigger(ai); };
+                creators["evocation"] = [](PlayerbotAI* ai) { return new EvocationTrigger(ai); };
             }
         };
 

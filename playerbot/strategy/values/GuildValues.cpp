@@ -748,6 +748,12 @@ GuildOrder GuildShareFarmOrderValue::Calculate()
     std::unordered_map<uint32, uint32> deficits = CountGuildFinishedItemDeficits(bot, finishedItemIds, shareList);
     std::unordered_map<uint32, uint32> itemRemaining = ComputeRemainingNeeds(ai, finishedItemIds, deficits);
 
+#ifdef MANGOSBOT_ZERO
+    // In Classic (MANGOSBOT_ZERO), Guild Banks do not exist and GuildShareItemAction only shares finished
+    // share-list items (never raw reagents). Only farm reagents for share items this bot can actually craft.
+    std::unordered_map<uint32, uint32> craftSpells = BuildCraftSpellMap(bot, finishedItemIds);
+#endif
+
     std::map<uint32, uint32> reagentNeeds;
 
     for (const auto& [itemId, remaining] : itemRemaining)
@@ -763,6 +769,11 @@ GuildOrder GuildShareFarmOrderValue::Calculate()
             reagentNeeds[itemId] += remaining;
             continue;
         }
+
+#ifdef MANGOSBOT_ZERO
+        if (craftSpells.find(itemId) == craftSpells.end())
+            continue;
+#endif
 
         for (const auto& [reagentId, reagentCount] : reagents)
         {

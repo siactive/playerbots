@@ -12,6 +12,8 @@ namespace ai
       ImbueWithStoneAction(PlayerbotAI* ai) : UseAction(ai, "apply stone") {}
       bool Execute(Event& event) override;
       bool isUseful() override;
+   protected:
+      bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreePotions; }
    };
 
    class ImbueWithOilAction : public UseAction
@@ -20,6 +22,8 @@ namespace ai
       ImbueWithOilAction(PlayerbotAI* ai) : UseAction(ai, "apply oil") {}
       bool Execute(Event& event) override;
       bool isUseful() override;
+   protected:
+      bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreePotions; }
    };
 
    class TryEmergencyAction : public Action

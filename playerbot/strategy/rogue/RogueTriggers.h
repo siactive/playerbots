@@ -34,6 +34,22 @@ namespace ai
     {
     public:
         EviscerateTrigger(PlayerbotAI* ai, uint8 comboPoints = 4) : ComboPointsAvailableTrigger(ai, comboPoints) {}
+
+        bool IsActive() override
+        {
+            if (ComboPointsAvailableTrigger::IsActive())
+                return true;
+
+            // Spend 2-3 combo points on dying targets instead of letting them vanish when the mob dies
+            Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
+            if (target && target->IsAlive() && AI_VALUE2(uint8, "combo", "current target") >= 2)
+            {
+                const uint8 targetHealth = AI_VALUE2(uint8, "health", "current target");
+                return targetHealth > 0 && targetHealth <= 25;
+            }
+
+            return false;
+        }
     };
 
     class CloakOfShadowsTrigger : public NeedCureTrigger
@@ -251,14 +267,39 @@ namespace ai
 
         bool IsActive() override
         {
+            if (bot->IsInCombat() || bot->IsMounted() || ai->HasAura("stealth", bot) || sServerFacade.isMoving(bot))
+                return false;
+
+#ifndef MANGOSBOT_TWO
+            // Leave main hand open for Shaman Windfury Totem when grouped with a Shaman > 32 in same subgroup
+            if (mainHand && bot->GetGroup())
+            {
+                Group* group = bot->GetGroup();
+                for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                {
+                    Player* member = ref->getSource();
+                    if (!member || member == bot || !member->IsInWorld() || !group->SameSubGroup(bot, member))
+                        continue;
+
+                    if (member->getClass() == CLASS_SHAMAN && member->GetLevel() > 32)
+                        return false;
+                }
+            }
+#endif
+
             Item* weapon = mainHand ? bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND) : bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
-            if (weapon)
+            if (weapon && weapon->GetProto() && weapon->GetProto()->Class == ITEM_CLASS_WEAPON)
             {
                 const uint32 currentEnchantId = weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT);
-                if(currentEnchantId != 0)
+                if (currentEnchantId != 0)
                 {
-                    // Check if the current poison is the poison we need
-                    return std::find(poisonEnchantIds.begin(), poisonEnchantIds.end(), currentEnchantId) == poisonEnchantIds.end();
+                    // Already has the desired poison
+                    if (std::find(poisonEnchantIds.begin(), poisonEnchantIds.end(), currentEnchantId) != poisonEnchantIds.end())
+                        return false;
+
+                    // Do not wastefully overwrite another healthy temp weapon enchant (> 2 min remaining) on PvE/PvP/Raid switch
+                    if (weapon->GetEnchantmentDuration(TEMP_ENCHANTMENT_SLOT) > 120000)
+                        return false;
                 }
 
                 return true;
@@ -275,36 +316,36 @@ namespace ai
     class ApplyDeadlyPoisonTrigger : public ApplyPoisonTrigger
     {
     public:
-        ApplyDeadlyPoisonTrigger(PlayerbotAI* ai, bool inMainHand) : ApplyPoisonTrigger(ai, inMainHand, { 7, 8, 626, 627, 2630, 2642, 2643, 3770, 3771 }, "apply deadly poison main hand") {}
+        ApplyDeadlyPoisonTrigger(PlayerbotAI* ai, bool inMainHand) : ApplyPoisonTrigger(ai, inMainHand, { 7, 8, 626, 627, 2630, 2642, 2643, 3770, 3771 }, inMainHand ? "apply deadly poison main hand" : "apply deadly poison off hand") {}
     };
 
     class ApplyCripplingPoisonTrigger : public ApplyPoisonTrigger
     {
     public:
-        ApplyCripplingPoisonTrigger(PlayerbotAI* ai, bool inMainHand) : ApplyPoisonTrigger(ai, inMainHand, { 22, 603 }, "apply crippling poison main hand") {}
+        ApplyCripplingPoisonTrigger(PlayerbotAI* ai, bool inMainHand) : ApplyPoisonTrigger(ai, inMainHand, { 22, 603 }, inMainHand ? "apply crippling poison main hand" : "apply crippling poison off hand") {}
     };
 
     class ApplyMindPoisonTrigger : public ApplyPoisonTrigger
     {
     public:
-        ApplyMindPoisonTrigger(PlayerbotAI* ai, bool inMainHand) : ApplyPoisonTrigger(ai, inMainHand, { 35, 23, 643 }, "apply mind poison main hand") {}
+        ApplyMindPoisonTrigger(PlayerbotAI* ai, bool inMainHand) : ApplyPoisonTrigger(ai, inMainHand, { 35, 23, 643 }, inMainHand ? "apply mind poison main hand" : "apply mind poison off hand") {}
     };
 
     class ApplyInstantPoisonTrigger : public ApplyPoisonTrigger
     {
     public:
-        ApplyInstantPoisonTrigger(PlayerbotAI* ai, bool inMainHand) : ApplyPoisonTrigger(ai, inMainHand, { 323, 324, 325, 623, 624, 625, 2641, 3768, 3769 }, "apply instant poison main hand") {}
+        ApplyInstantPoisonTrigger(PlayerbotAI* ai, bool inMainHand) : ApplyPoisonTrigger(ai, inMainHand, { 323, 324, 325, 623, 624, 625, 2641, 3768, 3769 }, inMainHand ? "apply instant poison main hand" : "apply instant poison off hand") {}
     };
 
     class ApplyWoundPoisonTrigger : public ApplyPoisonTrigger
     {
     public:
-        ApplyWoundPoisonTrigger(PlayerbotAI* ai, bool inMainHand) : ApplyPoisonTrigger(ai, inMainHand, { 703, 704, 705, 706, 2644, 3772, 3773 }, "apply wound poison main hand") {}
+        ApplyWoundPoisonTrigger(PlayerbotAI* ai, bool inMainHand) : ApplyPoisonTrigger(ai, inMainHand, { 703, 704, 705, 706, 2644, 3772, 3773 }, inMainHand ? "apply wound poison main hand" : "apply wound poison off hand") {}
     };
 
     class ApplyAnestheticPoisonTrigger : public ApplyPoisonTrigger
     {
     public:
-        ApplyAnestheticPoisonTrigger(PlayerbotAI* ai, bool inMainHand) : ApplyPoisonTrigger(ai, inMainHand, { 2640, 3774 }, "apply anesthetic poison main hand") {}
+        ApplyAnestheticPoisonTrigger(PlayerbotAI* ai, bool inMainHand) : ApplyPoisonTrigger(ai, inMainHand, { 2640, 3774 }, inMainHand ? "apply anesthetic poison main hand" : "apply anesthetic poison off hand") {}
     };
 }

@@ -337,6 +337,13 @@ bool PlayerLoginInfo::LogoutBot()
         return false;
     }
 
+    // Do not yank an active bot out of an ongoing BG/queue during login churn
+    if (!World::IsStopped() && (player->InBattleGround() || player->InBattleGroundQueue()))
+    {
+        loginState = LoginState::BOT_ONLINE;
+        return false;
+    }
+
     Update(player);
 
     sRandomPlayerbotMgr.SetValue(guid, "add", 0, "", 0);

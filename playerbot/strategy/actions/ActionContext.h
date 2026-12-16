@@ -437,6 +437,7 @@ namespace ai
 
             creators["move away from specific creatures"] = [](PlayerbotAI* ai) { return new MoveAwayFromSpecificCreatures(ai); };
             creators["classic dungeon progress"] = [](PlayerbotAI* ai) { return new ClassicDungeonProgressAction(ai); };
+            creators["classic dungeon combat"] = [](PlayerbotAI* ai) { return new ClassicDungeonCombatAction(ai); };
 
 #ifdef GenerateBotTests
             creators["test"] = [](PlayerbotAI* ai) { return new TestAction(ai); };

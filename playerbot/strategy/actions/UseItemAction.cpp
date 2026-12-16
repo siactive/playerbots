@@ -407,9 +407,9 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
         }
     }
 
-    // If bot has no item cheat (or other conditions) it needs to own the item to cast
+    // If bot has no item cheat (or action/item requires real consumption) it needs to own the item to cast
     Item* itemUsed = nullptr;
-    if (RequiresItemToUse(proto, ai, bot))
+    if (RequireOwnedItem() || RequiresItemToUse(proto, ai, bot))
     {
         std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", ChatHelper::formatQItem(itemId));
         if (!items.empty())
@@ -1253,7 +1253,7 @@ bool UseItemIdAction::isPossible()
     if (HasItemCooldown(itemId))
         return false;
 
-    if (RequiresItemToUse(proto, ai, bot) && !bot->HasItemCount(itemId, 1))
+    if ((RequireOwnedItem() || RequiresItemToUse(proto, ai, bot)) && !bot->HasItemCount(itemId, 1))
         return false;
 
 

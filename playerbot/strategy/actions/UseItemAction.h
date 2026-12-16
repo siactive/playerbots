@@ -48,6 +48,8 @@ namespace ai
         //void TellConsumableUse(Player* requester, Item* item, std::string action, float percent);
 
         bool HasItemCooldown(uint32 itemId) const;
+        // Override to always require and consume an owned item from bags even when BotCheatMask::item is enabled.
+        virtual bool RequireOwnedItem() const { return false; }
 
     private:
         bool UseItemInternal(Player* requester, uint32 itemId, Unit* target, GameObject* gameObjectTarget, Item* itemTarget);

@@ -371,6 +371,7 @@ namespace ai
 
             creators["specific creature too close"] = [](PlayerbotAI* ai) { return new CloseToSpecificCreaturesTrigger(ai, "specific creature too close", true); };
             creators["classic dungeon progress"] = [](PlayerbotAI* ai) { return new ClassicDungeonProgressTrigger(ai); };
+            creators["classic dungeon combat"] = [](PlayerbotAI* ai) { return new ClassicDungeonCombatTrigger(ai); };
 
             // Test framework triggers
 #ifdef GenerateBotTests

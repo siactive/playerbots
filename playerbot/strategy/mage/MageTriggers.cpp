@@ -82,3 +82,15 @@ bool ArcaneBlastFullTrigger::IsActive()
     Unit* target = GetTarget();
 	return target && (ai->HasAura(spell, target, true, checkIsOwner) && AI_VALUE2(uint8, "mana", "self target") <= sPlayerbotAIConfig.mediumMana) && target->IsAlive();
 }
+
+bool EvocationTrigger::IsActive()
+{
+    const uint32 maxMana = bot->GetMaxPower(POWER_MANA);
+    if (maxMana == 0)
+        return false;
+
+    // Check mana ratio directly rather than "has mana" so 0-mana OOM mages still trigger Evocation
+    const uint32 manaPct = static_cast<uint32>((static_cast<float>(bot->GetPower(POWER_MANA)) / maxMana) * 100.0f);
+    const uint32 threshold = std::max<uint32>(sPlayerbotAIConfig.lowMana, 20);
+    return manaPct <= threshold;
+}

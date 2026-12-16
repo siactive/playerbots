@@ -317,6 +317,12 @@ bool BGJoinAction::gatherArenaTeam(ArenaType type)
 bool BGJoinAction::canJoinBg(Player* player, BattleGroundQueueTypeId queueTypeId, BattleGroundBracketId bracketId)
 {
     // check if bot can join this bg/bracket
+    if (!player || !player->IsInWorld())
+        return false;
+
+    // check Deserter debuff (prevents group-queue loops when a party member has Deserter)
+    if (!player->CanJoinToBattleground())
+        return false;
 
     BattleGroundTypeId bgTypeId = sServerFacade.BgTemplateId(queueTypeId);
 
@@ -330,7 +336,7 @@ bool BGJoinAction::canJoinBg(Player* player, BattleGroundQueueTypeId queueTypeId
 
     // check bracket
 #ifndef MANGOSBOT_TWO
-    if (sBattleGroundMgr.GetBattleGroundBracketIdFromLevel(bgTypeId, bot->GetLevel()) != bracketId)
+    if (sBattleGroundMgr.GetBattleGroundBracketIdFromLevel(bgTypeId, player->GetLevel()) != bracketId)
         return false;
 #endif
 #ifdef MANGOSBOT_TWO
@@ -576,10 +582,6 @@ bool BGJoinAction::isUseful()
 
     // check if has free queue slots
     if (!bot->HasFreeBattleGroundQueueId())
-        return false;
-
-    // reduce amount of healers in BG
-    if ((ai->IsTank(bot, false) || ai->IsHeal(bot, false)) && urand(0, 100) > 20)
         return false;
 
     // do not try if in dungeon
@@ -998,7 +1000,13 @@ bool BGLeaveAction::Execute(Event& event)
     if (!(bot->InBattleGroundQueue() || bot->InBattleGround()))
         return false;
 
-    BattleGroundQueueTypeId queueTypeId = bot->GetBattleGroundQueueTypeId(0);
+    BattleGroundQueueTypeId queueTypeId = BATTLEGROUND_QUEUE_NONE;
+    for (uint32 i = 0; i < PLAYER_MAX_BATTLEGROUND_QUEUES; ++i)
+    {
+        queueTypeId = bot->GetBattleGroundQueueTypeId(i);
+        if (queueTypeId != BATTLEGROUND_QUEUE_NONE)
+            break;
+    }
     BattleGroundTypeId _bgTypeId = sServerFacade.BgTemplateId(queueTypeId);
     uint8 type = false;
     uint16 unk = 0x1F90;
@@ -1056,12 +1064,7 @@ bool BGLeaveAction::Execute(Event& event)
     packet << type << unk2 << (uint32)_bgTypeId << unk << uint8(0);
 #endif
 
-    if (!event.getSource().empty())
-    {
-        bot->GetSession()->HandleLeaveBattlefieldOpcode(packet);
-    }
-    else
-        bot->GetSession()->HandleBattlefieldPortOpcode(packet);
+    bot->GetSession()->HandleBattlefieldPortOpcode(packet);
 
     if (sRandomPlayerbotMgr.IsFreeBot(bot))
         ai->SetMaster(NULL);
@@ -1312,11 +1315,11 @@ bool BGStatusAction::Execute(Event& event)
         sLog.outDetail("Bot #%d %s:%d <%s> leaves %s - %s", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), isArena ? "Arena" : "BG", _bgType.c_str());
 
         WorldPacket packet(CMSG_LEAVE_BATTLEFIELD);
+#ifdef MANGOSBOT_ZERO
+        packet << uint32(bot->GetMapId());
+#else
         packet << uint8(0);
         packet << uint8(0);                           // BattleGroundTypeId-1 ?
-#ifdef MANGOSBOT_ZERO
-        packet << uint16(0);
-#else
         packet << uint32(0);
         packet << uint16(0);
 #endif
@@ -1386,6 +1389,20 @@ bool BGStatusAction::Execute(Event& event)
 
         if (bot->InBattleGround() && bot->GetBattleGroundTypeId() != _bgTypeId)
         {
+#ifdef MANGOSBOT_ZERO
+            // Only leave explicitly if the current BG has already ended; otherwise
+            // HandleBattlefieldPortOpcode removes the player from the old BG cleanly without Deserter.
+            if (BattleGround* currentBg = bot->GetBattleGround())
+            {
+                if (currentBg->GetStatus() == STATUS_WAIT_LEAVE)
+                {
+                    WorldPacket leave(CMSG_LEAVE_BATTLEFIELD);
+                    leave << uint32(bot->GetMapId());
+                    bot->GetSession()->HandleLeaveBattlefieldOpcode(leave);
+                    return true;
+                }
+            }
+#else
             //We are already in a BG. Joining a new one directly causes a crash when SetBattleGroundId is reset during leave right before teleporting in the new one.
             //Here we leave the current BG proper so we can join the next fresh.
             WorldPacket leave(CMSG_LEAVE_BATTLEFIELD);
@@ -1394,6 +1411,7 @@ bool BGStatusAction::Execute(Event& event)
             //Queue the event again to try to join next tick.
             //ai->HandleBotOutgoingPacket(event.getPacket());
             return true;
+#endif
         }
 
 #ifdef MANGOSBOT_ZERO

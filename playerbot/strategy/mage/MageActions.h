@@ -299,6 +299,41 @@ namespace ai
 	public:
 	    CastEvocationAction(PlayerbotAI* ai) : CastSpellAction(ai, "evocation") {}
 	    virtual std::string GetTargetName() override { return "self target"; }
+
+	    bool isUseful() override
+	    {
+	        if (!CastSpellAction::isUseful())
+	            return false;
+
+	        // Don't stand still channeling Evocation at critical/low health
+	        if (bot->GetHealthPercent() < sPlayerbotAIConfig.lowHealth)
+	            return false;
+
+	        // Avoid channeling Evocation while a mob is directly melee-pummeling or closing in unrooted on the mage
+	        const std::list<ObjectGuid>& attackers = AI_VALUE(std::list<ObjectGuid>, "attackers");
+	        for (const ObjectGuid& guid : attackers)
+	        {
+	            Unit* attacker = ai->GetUnit(guid);
+	            if (!attacker || !attacker->IsAlive())
+	                continue;
+
+	            if (attacker->GetVictim() != bot)
+	                continue;
+
+	            if (attacker->hasUnitState(UNIT_STAT_STUNNED | UNIT_STAT_CONFUSED | UNIT_STAT_FLEEING) ||
+	                attacker->HasAuraType(SPELL_AURA_MOD_PACIFY))
+	                continue;
+
+	            const bool isRooted = attacker->hasUnitState(UNIT_STAT_ROOT | UNIT_STAT_AI_ROOT) || attacker->IsRooted();
+	            if (attacker->CanReachWithMeleeAttack(bot) ||
+	                (!isRooted && sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, attacker), 10.0f)))
+	            {
+	                return false;
+	            }
+	        }
+
+	        return true;
+	    }
 	};
 
     class CastCounterspellOnEnemyHealerAction : public CastSpellOnEnemyHealerAction

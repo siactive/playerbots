@@ -8,6 +8,7 @@ namespace ai
     {
         Flask = 0,
         Elixir,
+        WeaponEnhancement,
         FoodBuff,
         Alcohol,
         Scroll,
@@ -26,6 +27,7 @@ namespace ai
     struct ConsumableCandidate
     {
         Item* item = nullptr;
+        Item* targetWeapon = nullptr;
         uint32 spellId = 0;
         ConsumableType type = ConsumableType::Count;
         float score = 0.0f;
@@ -42,10 +44,16 @@ namespace ai
 
     protected:
         uint32 GetItemId() override { return selectedItemId; }
+        Unit* GetTarget() override { return bot; }
+        bool RequireOwnedItem() const override { return true; }
 
     private:
 
-        std::vector<ConsumableCandidate> CollectCandidates();
+        std::vector<ConsumableCandidate> CollectCandidates() const;
+
+        bool FindWeaponEnhancementCandidate(ConsumableCandidate& outCandidate) const;
+
+        bool SelectBestCandidate(ConsumableCandidate& outCandidate) const;
 
         bool ClassifyConsumable(const ItemPrototype* proto, ConsumableType& outType, uint32& outSpellId) const;
 
@@ -55,11 +63,13 @@ namespace ai
 
         bool IsFoodOrDrink(const ItemPrototype* proto) const;
 
+        bool IsDirectStatBuffSpell(const SpellEntry* spellInfo) const;
+
         bool IsStatBuffSpell(uint32 spellId) const;
 
-        uint32 ResolveBuffAuraSpellId(uint32 spellId) const;
+        uint32 ResolveBuffAuraSpellId(uint32 spellId, uint8 depth = 0) const;
 
-        void CollectPossibleAuraIds(uint32 spellId, std::vector<uint32>& outIds) const;
+        void CollectPossibleAuraIds(uint32 spellId, std::vector<uint32>& outIds, uint8 depth = 0) const;
 
         bool HasActiveFlask() const;
 

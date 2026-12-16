@@ -15,16 +15,26 @@ const std::vector<uint32> UseConsumableAction::knownFlaskAuras = {
     17624,  // Flask of Petrification
 };
 
-// Food buffs vanilla
+// Food buffs vanilla (actual triggered buff aura IDs, not eating channel spell IDs)
 const std::vector<uint32> UseConsumableAction::knownFoodBuffAuras = {
-    18230,  // Grilled Squid
-    25660,  // Dirge's Kickin' Chimaerok Chops
-    24800,  // Smoked Desert Dumplings
-    18233,  // Nightfin Soup
-    22731,  // Runn Tum Tuber Surprise
-    18140,  // Blessed Sunfruit Juice
-    18124,  // Blessed Sunfruit
-    18191,  // Increased Stamina
+    18191,  // Increased Stamina (Cooked Glossy Mightfish)
+    18192,  // Increased Agility (Grilled Squid)
+    18193,  // Increased Spirit (Hot Smoked Bass)
+    18194,  // Mana Regeneration (Nightfin Soup)
+    18125,  // Blessed Sunfruit
+    18141,  // Blessed Sunfruit Juice
+    18222,  // Health Regeneration (Poached Sunscale Salmon)
+    19705,  // Well Fed (+2 Sta/Spi)
+    19706,  // Well Fed (+4 Sta/Spi)
+    19708,  // Well Fed (+6 Sta/Spi)
+    19709,  // Well Fed (+8 Sta/Spi)
+    19710,  // Well Fed (+12 Sta/Spi)
+    19711,  // Well Fed (+14 Sta/Spi)
+    22730,  // Increased Intellect (Runn Tum Tuber Surprise)
+    24799,  // Well Fed (+20 Str, Smoked Desert Dumplings)
+    25661,  // Increased Stamina (+25 Sta, Dirge's Kickin' Chimaerok Chops)
+    25694,  // Well Fed (+3 MP5, Smoked Sagefish)
+    25941,  // Well Fed (+6 MP5, Sagefish Delight)
 };
 
 const std::vector<uint32> UseConsumableAction::alcoholItemIds = {
@@ -62,23 +72,33 @@ bool UseConsumableAction::IsProtectionConsumable(const ItemPrototype* proto) con
                 return true;
         }
 
-        bool hasResistance = false;
+        bool hasMagicResistance = false;
         bool hasOtherBuff = false;
         for (int j = 0; j < 3; ++j)
         {
             if (spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_RESISTANCE)
-                hasResistance = true;
+            {
+                // Physical armor elixirs (SPELL_SCHOOL_MASK_NORMAL only) are stat buffs, not magic protection potions.
+                if (spellInfo->EffectMiscValue[j] & ~SPELL_SCHOOL_MASK_NORMAL)
+                    hasMagicResistance = true;
+                else if (spellInfo->EffectMiscValue[j] & SPELL_SCHOOL_MASK_NORMAL)
+                    hasOtherBuff = true;
+            }
             else if (spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_STAT ||
                 spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_ATTACK_POWER ||
+                spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_RANGED_ATTACK_POWER ||
                 spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_DAMAGE_DONE ||
                 spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HIT_CHANCE ||
                 spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_CRIT_PERCENT ||
                 spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_POWER_REGEN ||
-                spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HEALING_DONE)
+                spellInfo->EffectApplyAuraName[j] == SPELL_AURA_PERIODIC_ENERGIZE ||
+                spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HEALING_DONE ||
+                spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_INCREASE_HEALTH ||
+                spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_INCREASE_ENERGY)
                 hasOtherBuff = true;
         }
 
-        if (hasResistance && !hasOtherBuff)
+        if (hasMagicResistance && !hasOtherBuff)
             return true;
     }
     return false;
@@ -95,9 +115,14 @@ bool UseConsumableAction::IsPotionLike(const ItemPrototype* proto) const
         if (proto->Spells[i].SpellCategory == 4)
             return true;
 
-        const SpellEntry* spellInfo = sServerFacade.LookupSpellInfo(spellId);
-        if (spellInfo && spellInfo->Category == 4)
-            return true;
+        // Classic elixirs such as Mageblood Potion and Troll's Blood Potion carry item SpellCategory 79
+        // (1-hour elixir buff) even though their underlying spell_template Category is 4.
+        if (proto->Spells[i].SpellCategory != 79)
+        {
+            const SpellEntry* spellInfo = sServerFacade.LookupSpellInfo(spellId);
+            if (spellInfo && spellInfo->Category == 4)
+                return true;
+        }
     }
     return false;
 }
@@ -116,114 +141,92 @@ bool UseConsumableAction::IsFoodOrDrink(const ItemPrototype* proto) const
     return false;
 }
 
-bool UseConsumableAction::IsStatBuffSpell(uint32 spellId) const
+bool UseConsumableAction::IsDirectStatBuffSpell(const SpellEntry* spellInfo) const
 {
-    const SpellEntry* spellInfo = sServerFacade.LookupSpellInfo(spellId);
     if (!spellInfo)
+        return false;
+
+    if (spellInfo->SpellName[0])
+    {
+        std::string name = spellInfo->SpellName[0];
+        if (name == "Food" || name == "Drink" || name == "Brain Food")
+            return false;
+    }
+
+    // Require genuine buff duration (>= 5 minutes) to exclude short tactical/combat potions, mana gems, tea, etc.
+    if (GetSpellDuration(spellInfo) < 5 * MINUTE * IN_MILLISECONDS)
         return false;
 
     for (int j = 0; j < 3; ++j)
     {
-        if (spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_STAT ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_ATTACK_POWER ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_DAMAGE_DONE ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HIT_CHANCE ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_CRIT_PERCENT ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_POWER_REGEN ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HEALING_DONE ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_RESISTANCE)
+        if (spellInfo->EffectBasePoints[j] < 0)
+            continue;
+
+        switch (spellInfo->EffectApplyAuraName[j])
         {
-            if (spellInfo->SpellName[0])
-            {
-                std::string name = spellInfo->SpellName[0];
-                if (name == "Food" || name == "Drink")
-                    continue;
-            }
+        case SPELL_AURA_MOD_STAT:
+        case SPELL_AURA_MOD_ATTACK_POWER:
+        case SPELL_AURA_MOD_RANGED_ATTACK_POWER:
+        case SPELL_AURA_MOD_DAMAGE_DONE:
+        case SPELL_AURA_MOD_HIT_CHANCE:
+        case SPELL_AURA_MOD_CRIT_PERCENT:
+        case SPELL_AURA_MOD_POWER_REGEN:
+        case SPELL_AURA_PERIODIC_ENERGIZE:
+        case SPELL_AURA_MOD_HEALING_DONE:
+        case SPELL_AURA_MOD_INCREASE_HEALTH:
+        case SPELL_AURA_MOD_INCREASE_ENERGY:
+        case SPELL_AURA_MOD_HEALTH_REGEN_IN_COMBAT:
+        case SPELL_AURA_PERIODIC_HEAL:
             return true;
-        }
-
-        if (spellInfo->EffectTriggerSpell[j])
-        {
-            const SpellEntry* triggered = sServerFacade.LookupSpellInfo(spellInfo->EffectTriggerSpell[j]);
-            if (triggered)
-            {
-                if (triggered->SpellName[0])
-                {
-                    std::string tname = triggered->SpellName[0];
-                    if (tname == "Food" || tname == "Drink")
-                        continue;
-                }
-
-                for (int k = 0; k < 3; ++k)
-                {
-                    if (triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_STAT ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_ATTACK_POWER ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_DAMAGE_DONE ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_HIT_CHANCE ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_CRIT_PERCENT ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_POWER_REGEN ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_HEALING_DONE ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_RESISTANCE)
-                    {
-                        return true;
-                    }
-                }
-            }
+        case SPELL_AURA_MOD_RESISTANCE:
+            if ((spellInfo->EffectMiscValue[j] & SPELL_SCHOOL_MASK_NORMAL) != 0 &&
+                (spellInfo->EffectMiscValue[j] & ~SPELL_SCHOOL_MASK_NORMAL) == 0)
+                return true;
+            break;
+        default:
+            break;
         }
     }
 
     return false;
 }
 
-uint32 UseConsumableAction::ResolveBuffAuraSpellId(uint32 spellId) const
+bool UseConsumableAction::IsStatBuffSpell(uint32 spellId) const
+{
+    return ResolveBuffAuraSpellId(spellId) != 0;
+}
+
+uint32 UseConsumableAction::ResolveBuffAuraSpellId(uint32 spellId, uint8 depth) const
 {
     const SpellEntry* spellInfo = sServerFacade.LookupSpellInfo(spellId);
     if (!spellInfo)
+        return 0;
+
+    if (IsDirectStatBuffSpell(spellInfo))
         return spellId;
 
-    for (int j = 0; j < 3; ++j)
+    if (depth < 2)
     {
-        if (spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_STAT ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_ATTACK_POWER ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_DAMAGE_DONE ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HIT_CHANCE ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_CRIT_PERCENT ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_POWER_REGEN ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HEALING_DONE ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_RESISTANCE)
+        for (int j = 0; j < 3; ++j)
         {
-            return spellId;
-        }
-
-        if (spellInfo->EffectTriggerSpell[j])
-        {
-            const SpellEntry* triggered = sServerFacade.LookupSpellInfo(spellInfo->EffectTriggerSpell[j]);
-            if (triggered)
+            uint32 trigId = spellInfo->EffectTriggerSpell[j];
+            if (trigId && trigId != spellId)
             {
-                for (int k = 0; k < 3; ++k)
-                {
-                    if (triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_STAT ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_ATTACK_POWER ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_DAMAGE_DONE ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_HIT_CHANCE ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_CRIT_PERCENT ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_POWER_REGEN ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_HEALING_DONE ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_RESISTANCE)
-                    {
-                        return spellInfo->EffectTriggerSpell[j];
-                    }
-                }
+                if (uint32 resolved = ResolveBuffAuraSpellId(trigId, depth + 1))
+                    return resolved;
             }
         }
     }
 
-    return spellId;
+    return 0;
 }
 
-void UseConsumableAction::CollectPossibleAuraIds(uint32 spellId, std::vector<uint32>& outIds) const
+void UseConsumableAction::CollectPossibleAuraIds(uint32 spellId, std::vector<uint32>& outIds, uint8 depth) const
 {
     outIds.push_back(spellId);
+
+    if (depth >= 2)
+        return;
 
     const SpellEntry* spellInfo = sServerFacade.LookupSpellInfo(spellId);
     if (!spellInfo)
@@ -231,8 +234,9 @@ void UseConsumableAction::CollectPossibleAuraIds(uint32 spellId, std::vector<uin
 
     for (int j = 0; j < 3; ++j)
     {
-        if (spellInfo->EffectTriggerSpell[j] && spellInfo->EffectTriggerSpell[j] != spellId)
-            outIds.push_back(spellInfo->EffectTriggerSpell[j]);
+        uint32 trigId = spellInfo->EffectTriggerSpell[j];
+        if (trigId && trigId != spellId)
+            CollectPossibleAuraIds(trigId, outIds, depth + 1);
     }
 }
 
@@ -250,13 +254,21 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
             return false;
     }
 
+    auto isOnUseTrigger = [](uint32 trigger) -> bool {
+#ifdef MANGOSBOT_ZERO
+        return trigger == ITEM_SPELLTRIGGER_ON_USE || trigger == ITEM_SPELLTRIGGER_ON_NO_DELAY_USE;
+#else
+        return trigger == ITEM_SPELLTRIGGER_ON_USE;
+#endif
+    };
+
     for (uint32 id : alcoholItemIds)
     {
         if (proto->ItemId == id)
         {
             for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
             {
-                if (proto->Spells[i].SpellId)
+                if (proto->Spells[i].SpellId && isOnUseTrigger(proto->Spells[i].SpellTrigger))
                 {
                     outSpellId = proto->Spells[i].SpellId;
                     outType = ConsumableType::Alcohol;
@@ -270,15 +282,12 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
     if (proto->SubClass == ITEM_SUBCLASS_FLASK)
     {
         bool isRealFlask = false;
-        uint32 firstSpellId = 0;
+        uint32 flaskSpellId = 0;
         for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
         {
             uint32 spellId = proto->Spells[i].SpellId;
-            if (!spellId)
+            if (!spellId || !isOnUseTrigger(proto->Spells[i].SpellTrigger))
                 continue;
-
-            if (!firstSpellId)
-                firstSpellId = spellId;
 
             std::vector<uint32> possibleAuras;
             CollectPossibleAuraIds(spellId, possibleAuras);
@@ -289,6 +298,7 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
                     if (auraId == flaskAura)
                     {
                         isRealFlask = true;
+                        flaskSpellId = auraId;
                         break;
                     }
                 }
@@ -299,41 +309,49 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
                 break;
         }
 
-        if (!firstSpellId)
-            return false;
-
-        if (isRealFlask)
+        if (isRealFlask && flaskSpellId)
         {
-            outSpellId = firstSpellId;
+            outSpellId = flaskSpellId;
             outType = ConsumableType::Flask;
             return true;
         }
 
-        if (IsPotionLike(proto))
-            return false;
-
-        if (IsProtectionConsumable(proto))
-            return false;
-
-        outSpellId = firstSpellId;
-        outType = ConsumableType::Elixir;
-        return true;
-    }
-
-    if (proto->SubClass == ITEM_SUBCLASS_ELIXIR)
-    {
-        if (IsProtectionConsumable(proto))
+        if (IsPotionLike(proto) || IsProtectionConsumable(proto) || IsFoodOrDrink(proto))
             return false;
 
         for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
         {
             uint32 spellId = proto->Spells[i].SpellId;
-            if (!spellId)
+            if (!spellId || !isOnUseTrigger(proto->Spells[i].SpellTrigger))
                 continue;
 
-            outSpellId = spellId;
-            outType = ConsumableType::Elixir;
-            return true;
+            if (uint32 resolved = ResolveBuffAuraSpellId(spellId))
+            {
+                outSpellId = resolved;
+                outType = ConsumableType::Elixir;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    if (proto->SubClass == ITEM_SUBCLASS_ELIXIR)
+    {
+        if (IsPotionLike(proto) || IsProtectionConsumable(proto) || IsFoodOrDrink(proto))
+            return false;
+
+        for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        {
+            uint32 spellId = proto->Spells[i].SpellId;
+            if (!spellId || !isOnUseTrigger(proto->Spells[i].SpellTrigger))
+                continue;
+
+            if (uint32 resolved = ResolveBuffAuraSpellId(spellId))
+            {
+                outSpellId = resolved;
+                outType = ConsumableType::Elixir;
+                return true;
+            }
         }
         return false;
     }
@@ -342,39 +360,25 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
         proto->SubClass == ITEM_SUBCLASS_CONSUMABLE ||
         proto->SubClass == ITEM_SUBCLASS_CONSUMABLE_OTHER)
     {
-        if (IsProtectionConsumable(proto))
-            return false;
-
-        if (IsPotionLike(proto))
+        if (IsProtectionConsumable(proto) || IsPotionLike(proto))
             return false;
 
         for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
         {
             uint32 spellId = proto->Spells[i].SpellId;
-            if (!spellId)
+            if (!spellId || !isOnUseTrigger(proto->Spells[i].SpellTrigger))
                 continue;
 
-            const SpellEntry* spellInfo = sServerFacade.LookupSpellInfo(spellId);
-            if (!spellInfo)
+            uint32 resolved = ResolveBuffAuraSpellId(spellId);
+            if (!resolved)
                 continue;
 
+            outSpellId = resolved;
             if (proto->Spells[i].SpellCategory == 11 || proto->Spells[i].SpellCategory == 59)
-            {
-                if (IsStatBuffSpell(spellId))
-                {
-                    outSpellId = ResolveBuffAuraSpellId(spellId);
-                    outType = ConsumableType::FoodBuff;
-                    return true;
-                }
-                continue;
-            }
-
-            if (IsStatBuffSpell(spellId))
-            {
-                outSpellId = ResolveBuffAuraSpellId(spellId);
                 outType = ConsumableType::FoodBuff;
-                return true;
-            }
+            else
+                outType = ConsumableType::Elixir;
+            return true;
         }
         return false;
     }
@@ -383,9 +387,13 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
     {
         for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
         {
-            if (proto->Spells[i].SpellId)
+            uint32 spellId = proto->Spells[i].SpellId;
+            if (!spellId || !isOnUseTrigger(proto->Spells[i].SpellTrigger))
+                continue;
+
+            if (uint32 resolved = ResolveBuffAuraSpellId(spellId))
             {
-                outSpellId = proto->Spells[i].SpellId;
+                outSpellId = resolved;
                 outType = ConsumableType::Scroll;
                 return true;
             }
@@ -410,11 +418,10 @@ bool UseConsumableAction::HasActiveFoodBuff() const
         if (ai->HasAura(id, bot))
             return true;
 
-    // Well-fed
-    if (ai->HasAura(19705, bot))
+    if (ai->HasAura("well fed", bot))
         return true;
 
-    if (ai->HasAura("well fed", bot))
+    if (ai->HasAura("food", bot) || ai->HasAura("drink", bot))
         return true;
 
     if (bot->IsNonMeleeSpellCasted(false, false, true))
@@ -428,7 +435,7 @@ bool UseConsumableAction::HasAnyCandidateAura(const ConsumableCandidate& candida
     std::vector<uint32> auraIds;
     CollectPossibleAuraIds(candidate.spellId, auraIds);
 
-    const ItemPrototype* proto = candidate.item->GetProto();
+    const ItemPrototype* proto = candidate.item ? candidate.item->GetProto() : nullptr;
     if (proto)
     {
         for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
@@ -446,6 +453,26 @@ bool UseConsumableAction::HasAnyCandidateAura(const ConsumableCandidate& candida
         if (ai->HasAura(id, bot))
             return true;
     }
+
+    // Prevent bouncing lower-rank scrolls/elixirs against an already-active same-named buff
+    // (e.g. Scroll of Strength I when Scroll of Strength II is already active).
+    const SpellEntry* candSpell = sServerFacade.LookupSpellInfo(candidate.spellId);
+    if (candSpell && candSpell->SpellName[0] && candSpell->SpellName[0][0] != '\0')
+    {
+        const char* candName = candSpell->SpellName[0];
+        if (strcmp(candName, "Food") != 0 && strcmp(candName, "Drink") != 0 &&
+            strcmp(candName, "Brain Food") != 0 && strcmp(candName, "Well Fed") != 0)
+        {
+            Unit::SpellAuraHolderMap const& auras = bot->GetSpellAuraHolderMap();
+            for (auto const& pair : auras)
+            {
+                SpellEntry const* activeProto = pair.second ? pair.second->GetSpellProto() : nullptr;
+                if (activeProto && activeProto->SpellName[0] && strcmp(activeProto->SpellName[0], candName) == 0)
+                    return true;
+            }
+        }
+    }
+
     return false;
 }
 
@@ -522,22 +549,16 @@ float UseConsumableAction::GetStatWeight(uint32 statType) const
 {
     const BotConsumableRole role = GetBotRole();
 
-    //                              STR   AGI   STA   INT   SPI
-    // MeleeDps  — wants str/agi  1.0   1.0   0.3   0.1   0.05
-    // RangedPhysDps — agi focus  0.1   1.0   0.3   0.3   0.05
-    // CasterDps — int/sp         0.05  0.05  0.3   1.0   0.4
-    // Healer    — int/spi/+heal  0.05  0.05  0.3   1.0   0.6
-    // Tank      — sta/str/agi    0.6   0.8   1.0   0.1   0.05
-
+    // Irrelevant stats return 0.0f so bots do not waste off-role scrolls/elixirs/food buffs.
     switch (statType)
     {
     case 0: // Strength
         switch (role)
         {
         case BotConsumableRole::MeleeDps:       return 1.0f;
-        case BotConsumableRole::RangedPhysDps:  return 0.1f;
-        case BotConsumableRole::CasterDps:      return 0.05f;
-        case BotConsumableRole::Healer:         return 0.05f;
+        case BotConsumableRole::RangedPhysDps:  return 0.0f;
+        case BotConsumableRole::CasterDps:      return 0.0f;
+        case BotConsumableRole::Healer:         return 0.0f;
         case BotConsumableRole::Tank:           return 0.6f;
         }
         break;
@@ -547,8 +568,8 @@ float UseConsumableAction::GetStatWeight(uint32 statType) const
         {
         case BotConsumableRole::MeleeDps:       return 1.0f;
         case BotConsumableRole::RangedPhysDps:  return 1.0f;
-        case BotConsumableRole::CasterDps:      return 0.05f;
-        case BotConsumableRole::Healer:         return 0.05f;
+        case BotConsumableRole::CasterDps:      return 0.0f;
+        case BotConsumableRole::Healer:         return 0.0f;
         case BotConsumableRole::Tank:           return 0.8f;
         }
         break;
@@ -567,27 +588,27 @@ float UseConsumableAction::GetStatWeight(uint32 statType) const
     case 3: // Intellect
         switch (role)
         {
-        case BotConsumableRole::MeleeDps:       return 0.1f;
+        case BotConsumableRole::MeleeDps:       return bot->HasMana() ? 0.15f : 0.0f;
         case BotConsumableRole::RangedPhysDps:  return 0.3f;
         case BotConsumableRole::CasterDps:      return 1.0f;
         case BotConsumableRole::Healer:         return 1.0f;
-        case BotConsumableRole::Tank:           return 0.1f;
+        case BotConsumableRole::Tank:           return bot->HasMana() ? 0.15f : 0.0f;
         }
         break;
 
     case 4: // Spirit
         switch (role)
         {
-        case BotConsumableRole::MeleeDps:       return 0.05f;
-        case BotConsumableRole::RangedPhysDps:  return 0.05f;
+        case BotConsumableRole::MeleeDps:       return 0.0f;
+        case BotConsumableRole::RangedPhysDps:  return 0.0f;
         case BotConsumableRole::CasterDps:      return 0.4f;
         case BotConsumableRole::Healer:         return 0.6f;
-        case BotConsumableRole::Tank:           return 0.05f;
+        case BotConsumableRole::Tank:           return 0.0f;
         }
         break;
     }
 
-    return 0.1f;
+    return 0.0f;
 }
 
 float UseConsumableAction::ScoreSpellStats(uint32 spellId) const
@@ -597,13 +618,16 @@ float UseConsumableAction::ScoreSpellStats(uint32 spellId) const
         return 0.0f;
 
     const BotConsumableRole role = GetBotRole();
+    const uint8 cls = bot->getClass();
+    const int tab = AiFactory::GetPlayerSpecTab(bot);
     float score = 0.0f;
 
     for (int i = 0; i < 3; ++i)
     {
-        float amount = (float)spellInfo->EffectBasePoints[i];
-        if (amount <= 0)
+        if (spellInfo->EffectBasePoints[i] < 0)
             continue;
+
+        float amount = float(spellInfo->EffectBasePoints[i] + 1);
 
         switch (spellInfo->EffectApplyAuraName[i])
         {
@@ -623,60 +647,115 @@ float UseConsumableAction::ScoreSpellStats(uint32 spellId) const
         }
         case SPELL_AURA_MOD_ATTACK_POWER:
         {
-            float w;
+            float w = 0.0f;
             switch (role)
             {
-            case BotConsumableRole::MeleeDps:       w = 1.0f;  break;
-            case BotConsumableRole::RangedPhysDps:  w = 0.8f;  break;
-            case BotConsumableRole::Tank:           w = 0.5f;  break;
-            default:                                w = 0.05f; break;
+            case BotConsumableRole::MeleeDps:       w = 1.0f; break;
+            case BotConsumableRole::Tank:           w = 0.5f; break;
+            default:                                w = 0.0f; break;
             }
             score += amount * w;
             break;
         }
+        case SPELL_AURA_MOD_RANGED_ATTACK_POWER:
+        {
+            if (role == BotConsumableRole::RangedPhysDps)
+                score += amount;
+            break;
+        }
         case SPELL_AURA_MOD_DAMAGE_DONE:
         {
-            float w;
-            switch (role)
+            if (role != BotConsumableRole::CasterDps)
+                break;
+
+            uint32 schoolMask = uint32(spellInfo->EffectMiscValue[i]);
+            uint32 magicBits = schoolMask & (SPELL_SCHOOL_MASK_ARCANE | SPELL_SCHOOL_MASK_FIRE | SPELL_SCHOOL_MASK_FROST | SPELL_SCHOOL_MASK_SHADOW | SPELL_SCHOOL_MASK_NATURE | SPELL_SCHOOL_MASK_HOLY);
+            // Count set school bits; multi-school (e.g. Arcane Elixir / Supreme Power) fits all caster DPS.
+            uint32 schoolCount = 0;
+            for (uint32 m = magicBits; m; m &= (m - 1))
+                ++schoolCount;
+
+            bool matchesCaster = (schoolMask == 0 || schoolCount >= 2);
+            if (!matchesCaster)
             {
-            case BotConsumableRole::CasterDps:      w = 1.0f;  break;
-            case BotConsumableRole::Healer:         w = 0.3f;  break;
-            default:                                w = 0.1f;  break;
+                if ((magicBits & SPELL_SCHOOL_MASK_FIRE) && ((cls == CLASS_MAGE && tab == 1) || cls == CLASS_WARLOCK))
+                    matchesCaster = true;
+                else if ((magicBits & SPELL_SCHOOL_MASK_FROST) && (cls == CLASS_MAGE && tab == 2))
+                    matchesCaster = true;
+                else if ((magicBits & SPELL_SCHOOL_MASK_SHADOW) && (cls == CLASS_WARLOCK || (cls == CLASS_PRIEST && tab == 2)))
+                    matchesCaster = true;
+                else if ((magicBits & SPELL_SCHOOL_MASK_NATURE) && ((cls == CLASS_DRUID && tab == 0) || (cls == CLASS_SHAMAN && tab == 0)))
+                    matchesCaster = true;
+                else if ((magicBits & SPELL_SCHOOL_MASK_ARCANE) && ((cls == CLASS_MAGE && tab == 0) || (cls == CLASS_DRUID && tab == 0)))
+                    matchesCaster = true;
             }
-            score += amount * w;
+
+            if (matchesCaster)
+                score += amount;
             break;
         }
         case SPELL_AURA_MOD_HIT_CHANCE:
         case SPELL_AURA_MOD_CRIT_PERCENT:
         {
-            score += amount * 10.0f;
+            if (role == BotConsumableRole::MeleeDps || role == BotConsumableRole::RangedPhysDps || role == BotConsumableRole::Tank)
+                score += amount * 10.0f;
             break;
         }
         case SPELL_AURA_MOD_HEALING_DONE:
         {
-            float w = (role == BotConsumableRole::Healer) ? 1.0f : 0.05f;
-            score += amount * w;
+            if (role == BotConsumableRole::Healer)
+                score += amount;
             break;
         }
         case SPELL_AURA_MOD_POWER_REGEN:
+        case SPELL_AURA_PERIODIC_ENERGIZE:
         {
-            float w;
+            float w = 0.0f;
             switch (role)
             {
             case BotConsumableRole::Healer:         w = 3.0f; break;
             case BotConsumableRole::CasterDps:      w = 2.0f; break;
-            default:                                w = 0.5f; break;
+            case BotConsumableRole::RangedPhysDps:  w = 1.0f; break;
+            default:                                w = bot->HasMana() ? 0.5f : 0.0f; break;
             }
+            score += amount * w;
+            break;
+        }
+        case SPELL_AURA_MOD_INCREASE_HEALTH:
+        {
+            float w = (role == BotConsumableRole::Tank) ? 0.15f : 0.05f;
+            score += amount * w;
+            break;
+        }
+        case SPELL_AURA_MOD_INCREASE_ENERGY:
+        {
+            if (role == BotConsumableRole::Healer || role == BotConsumableRole::CasterDps)
+                score += amount * 0.05f;
+            break;
+        }
+        case SPELL_AURA_MOD_HEALTH_REGEN_IN_COMBAT:
+        case SPELL_AURA_PERIODIC_HEAL:
+        {
+            float w = (role == BotConsumableRole::Tank) ? 1.5f : ((role == BotConsumableRole::MeleeDps) ? 0.8f : 0.4f);
             score += amount * w;
             break;
         }
         case SPELL_AURA_MOD_RESISTANCE:
         {
-            score += amount * 0.2f;
+            if ((spellInfo->EffectMiscValue[i] & SPELL_SCHOOL_MASK_NORMAL) != 0 &&
+                (spellInfo->EffectMiscValue[i] & ~SPELL_SCHOOL_MASK_NORMAL) == 0)
+            {
+                float w = (role == BotConsumableRole::Tank) ? 0.08f : ((role == BotConsumableRole::MeleeDps) ? 0.02f : 0.01f);
+                score += amount * w;
+            }
+            else
+            {
+                float w = (role == BotConsumableRole::Tank) ? 0.5f : 0.2f;
+                score += amount * w;
+            }
             break;
         }
         default:
-            score += amount * 0.1f;
             break;
         }
     }
@@ -686,9 +765,14 @@ float UseConsumableAction::ScoreSpellStats(uint32 spellId) const
 
 float UseConsumableAction::ScoreCandidate(const ConsumableCandidate& candidate) const
 {
-    float base = ScoreSpellStats(candidate.spellId);
+    if (candidate.type == ConsumableType::WeaponEnhancement)
+        return 400.0f + float(candidate.item ? candidate.item->GetProto()->ItemLevel : 0);
 
-    // Priority: Flask -> Elixir -> Scroll -> Food -> Alcohol
+    float base = ScoreSpellStats(candidate.spellId);
+    if (base <= 0.0f)
+        return 0.0f;
+
+    // Priority: Flask -> Elixir -> WeaponEnhancement -> Scroll -> Food -> Alcohol
     switch (candidate.type)
     {
     case ConsumableType::Flask:    base += 1000.0f; break;
@@ -702,9 +786,117 @@ float UseConsumableAction::ScoreCandidate(const ConsumableCandidate& candidate) 
     return base;
 }
 
-std::vector<ConsumableCandidate> UseConsumableAction::CollectCandidates()
+bool UseConsumableAction::FindWeaponEnhancementCandidate(ConsumableCandidate& outCandidate) const
+{
+    if (bot->GetLevel() > 70)
+        return false;
+
+    const BotConsumableRole role = GetBotRole();
+    const uint8 cls = bot->getClass();
+
+    if (role == BotConsumableRole::MeleeDps || role == BotConsumableRole::Tank)
+    {
+        // Shamans use class weapon imbues, Rogues use poisons, Feral Druids do not gain stone damage in forms.
+        if (cls == CLASS_SHAMAN || cls == CLASS_ROGUE || cls == CLASS_DRUID)
+            return false;
+
+        bool allowMainhand = true;
+#ifndef MANGOSBOT_TWO
+        if (Group* group = bot->GetGroup())
+        {
+            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+            {
+                Player* member = ref->getSource();
+                if (!member || member == bot || !member->IsInWorld() || !group->SameSubGroup(bot, member))
+                    continue;
+
+                if (member->getClass() == CLASS_SHAMAN && member->GetLevel() > 32)
+                {
+                    allowMainhand = false;
+                    break;
+                }
+            }
+        }
+#endif
+
+        auto trySlot = [&](uint8 slot) -> bool {
+            Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+            if (!weapon || weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) != 0)
+                return false;
+
+            Item* stone = ai->FindStoneFor(weapon);
+            if (!stone || !stone->GetProto())
+                return false;
+
+            if (stone->GetProto()->DisplayInfoID == ELEMENTAL_SHARPENING_DISPLAYID && bot->GetInstanceId() == 0)
+                return false;
+
+            if (HasItemCooldown(stone->GetEntry()))
+                return false;
+
+            outCandidate.item = stone;
+            outCandidate.targetWeapon = weapon;
+            outCandidate.spellId = stone->GetProto()->Spells[0].SpellId;
+            outCandidate.type = ConsumableType::WeaponEnhancement;
+            return true;
+        };
+
+        if (allowMainhand && trySlot(EQUIPMENT_SLOT_MAINHAND))
+            return true;
+
+        if (trySlot(EQUIPMENT_SLOT_OFFHAND))
+            return true;
+    }
+    else if (role == BotConsumableRole::CasterDps || role == BotConsumableRole::Healer)
+    {
+        Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+        if (weapon && weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) == 0)
+        {
+            Item* oil = ai->FindOilFor(weapon);
+            if (oil && oil->GetProto() && !HasItemCooldown(oil->GetEntry()))
+            {
+                outCandidate.item = oil;
+                outCandidate.targetWeapon = weapon;
+                outCandidate.spellId = oil->GetProto()->Spells[0].SpellId;
+                outCandidate.type = ConsumableType::WeaponEnhancement;
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+std::vector<ConsumableCandidate> UseConsumableAction::CollectCandidates() const
 {
     std::vector<ConsumableCandidate> results;
+
+    auto inspectItem = [&](Item* item) {
+        if (!item)
+            return;
+
+        const ItemPrototype* proto = item->GetProto();
+        if (!proto || proto->Class != ITEM_CLASS_CONSUMABLE)
+            return;
+
+        if (bot->CanUseItem(proto) != EQUIP_ERR_OK)
+            return;
+
+        if (HasItemCooldown(proto->ItemId))
+            return;
+
+        ConsumableType type;
+        uint32 spellId;
+        if (!ClassifyConsumable(proto, type, spellId))
+            return;
+
+        ConsumableCandidate c;
+        c.item = item;
+        c.spellId = spellId;
+        c.type = type;
+        c.score = 0.0f;
+        results.push_back(c);
+    };
 
     for (int bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
     {
@@ -713,90 +905,21 @@ std::vector<ConsumableCandidate> UseConsumableAction::CollectCandidates()
             continue;
 
         for (uint32 slot = 0; slot < pBag->GetBagSize(); ++slot)
-        {
-            Item* item = bot->GetItemByPos(bag, slot);
-            if (!item)
-                continue;
-
-            const ItemPrototype* proto = item->GetProto();
-            if (!proto || proto->Class != ITEM_CLASS_CONSUMABLE)
-                continue;
-
-            if (bot->CanUseItem(proto) != EQUIP_ERR_OK)
-                continue;
-
-            ConsumableType type;
-            uint32 spellId;
-            if (!ClassifyConsumable(proto, type, spellId))
-                continue;
-
-            ConsumableCandidate c;
-            c.item = item;
-            c.spellId = spellId;
-            c.type = type;
-            c.score = 0.0f;
-            results.push_back(c);
-        }
+            inspectItem(bot->GetItemByPos(bag, slot));
     }
 
     for (uint32 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
-    {
-        Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-        if (!item)
-            continue;
+        inspectItem(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
 
-        const ItemPrototype* proto = item->GetProto();
-        if (!proto || proto->Class != ITEM_CLASS_CONSUMABLE)
-            continue;
-
-        if (bot->CanUseItem(proto) != EQUIP_ERR_OK)
-            continue;
-
-        ConsumableType type;
-        uint32 spellId;
-        if (!ClassifyConsumable(proto, type, spellId))
-            continue;
-
-        ConsumableCandidate c;
-        c.item = item;
-        c.spellId = spellId;
-        c.type = type;
-        c.score = 0.0f;
-        results.push_back(c);
-    }
+    ConsumableCandidate weaponEnhancement;
+    if (FindWeaponEnhancementCandidate(weaponEnhancement))
+        results.push_back(weaponEnhancement);
 
     return results;
 }
 
-bool UseConsumableAction::isPossible()
+bool UseConsumableAction::SelectBestCandidate(ConsumableCandidate& outCandidate) const
 {
-    return !bot->InBattleGround() && !bot->IsTaxiFlying();
-}
-
-bool UseConsumableAction::isUseful()
-{
-    if (bot->IsInCombat())
-        return false;
-
-    if (ai->HasCheat(BotCheatMask::item))
-        return false;
-
-    if (bot->IsTaxiFlying() || bot->InBattleGround())
-        return false;
-
-    if (bot->GetLevel() < 5)
-        return false;
-
-    return true;
-}
-
-bool UseConsumableAction::Execute(Event& event)
-{
-    selectedItemId = 0;
-
-    if (bot->IsNonMeleeSpellCasted(false, false, true))
-        return false;
-
     std::vector<ConsumableCandidate> candidates = CollectCandidates();
     if (candidates.empty())
         return false;
@@ -809,60 +932,110 @@ bool UseConsumableAction::Execute(Event& event)
             return a.score > b.score;
         });
 
-    bool hasFlask = HasActiveFlask();
-    bool hasFoodBuff = HasActiveFoodBuff();
+    const bool hasFlask = HasActiveFlask();
+    const bool hasFoodBuff = HasActiveFoodBuff();
+    const bool inInstance = bot->IsInWorld() && bot->GetMap() && (bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid());
 
     for (const auto& c : candidates)
     {
+        if (c.score <= 0.0f)
+            continue;
+
+        if (c.type == ConsumableType::WeaponEnhancement)
+        {
+            if (bot->IsMoving())
+                continue;
+
+            outCandidate = c;
+            return true;
+        }
+
         if (HasAnyCandidateAura(c))
             continue;
 
         switch (c.type)
         {
         case ConsumableType::Flask:
-        {
-            if (hasFlask)
+            if (hasFlask || !inInstance)
                 continue;
+            outCandidate = c;
+            return true;
 
-            selectedItemId = c.item->GetProto()->ItemId;
-            break;
-        }
         case ConsumableType::Elixir:
-        {
-            selectedItemId = c.item->GetProto()->ItemId;
-            break;
-        }
         case ConsumableType::Alcohol:
-        {
-            selectedItemId = c.item->GetProto()->ItemId;
-            break;
-        }
-        case ConsumableType::FoodBuff:
-        {
-            if (hasFoodBuff)
-                continue;
-
-            if (IsFoodOrDrink(c.item->GetProto()))
-                ai->StopMoving();
-
-            selectedItemId = c.item->GetProto()->ItemId;
-            break;
-        }
         case ConsumableType::Scroll:
-        {
-            selectedItemId = c.item->GetProto()->ItemId;
-            break;
-        }
+            outCandidate = c;
+            return true;
+
+        case ConsumableType::FoodBuff:
+            if (hasFoodBuff || bot->IsMoving())
+                continue;
+            outCandidate = c;
+            return true;
+
         default:
             continue;
         }
-
-        if (selectedItemId)
-            break;
     }
 
-    if (!selectedItemId)
+    return false;
+}
+
+bool UseConsumableAction::isPossible()
+{
+    return !bot->InBattleGround() && !bot->IsTaxiFlying();
+}
+
+bool UseConsumableAction::isUseful()
+{
+    if (bot->IsInCombat() || !bot->IsAlive())
         return false;
 
+    if (ai->HasCheat(BotCheatMask::item) && sPlayerbotAIConfig.cheatFreePotions)
+        return false;
+
+    if (bot->IsTaxiFlying() || bot->InBattleGround() || bot->IsMounted())
+        return false;
+
+    if (bot->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_RESTING))
+        return false;
+
+    if (bot->GetLevel() < 5)
+        return false;
+
+    if (bot->IsNonMeleeSpellCasted(false, false, true) || ai->HasAura("food", bot) || ai->HasAura("drink", bot))
+        return false;
+
+    ConsumableCandidate ready;
+    return SelectBestCandidate(ready);
+}
+
+bool UseConsumableAction::Execute(Event& event)
+{
+    selectedItemId = 0;
+
+    if (bot->IsInCombat() || !bot->IsAlive() || bot->IsMounted() || bot->IsNonMeleeSpellCasted(false, false, true) ||
+        ai->HasAura("food", bot) || ai->HasAura("drink", bot))
+        return false;
+
+    ConsumableCandidate chosen;
+    if (!SelectBestCandidate(chosen) || !chosen.item)
+        return false;
+
+    if (chosen.type == ConsumableType::WeaponEnhancement && chosen.targetWeapon)
+    {
+        if (bot->HasAuraType(SPELL_AURA_MOD_STEALTH))
+            bot->RemoveSpellsCausingAura(SPELL_AURA_MOD_STEALTH);
+
+        if (bot->getStandState() != UNIT_STAND_STATE_STAND)
+            bot->SetStandState(UNIT_STAND_STATE_STAND);
+
+        return UseItem(event.getOwner(), chosen.item->GetEntry(), chosen.targetWeapon);
+    }
+
+    if (chosen.type == ConsumableType::FoodBuff && IsFoodOrDrink(chosen.item->GetProto()))
+        ai->StopMoving();
+
+    selectedItemId = chosen.item->GetProto()->ItemId;
     return UseItemIdAction::Execute(event);
 }

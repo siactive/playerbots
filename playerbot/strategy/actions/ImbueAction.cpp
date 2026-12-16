@@ -13,7 +13,7 @@ bool ImbueWithStoneAction::Execute(Event& event)
         return false;
 
     // remove stealth
-    if (bot->HasAura(SPELL_AURA_MOD_STEALTH))
+    if (bot->HasAuraType(SPELL_AURA_MOD_STEALTH))
         bot->RemoveSpellsCausingAura(SPELL_AURA_MOD_STEALTH);
 
     // hp check
@@ -88,7 +88,8 @@ bool ImbueWithStoneAction::isUseful()
 {
     bool allowMainhand = true;
 
-    if (bot->GetLevel() > 70)
+    if (bot->IsInCombat() || !bot->IsAlive() || bot->IsMounted() || bot->IsTaxiFlying() || bot->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_RESTING) ||
+        ai->HasAura("food", bot) || ai->HasAura("drink", bot) || bot->GetLevel() > 70)
         return false;
 
 #ifndef MANGOSBOT_TWO
@@ -157,7 +158,7 @@ bool ImbueWithOilAction::Execute(Event& event)
         return false;
 
     // remove stealth
-    if (bot->HasAura(SPELL_AURA_MOD_STEALTH))
+    if (bot->HasAuraType(SPELL_AURA_MOD_STEALTH))
         bot->RemoveSpellsCausingAura(SPELL_AURA_MOD_STEALTH);
 
     // hp check
@@ -180,7 +181,8 @@ bool ImbueWithOilAction::Execute(Event& event)
 
 bool ImbueWithOilAction::isUseful()
 {
-    if (bot->GetLevel() > 70)
+    if (bot->IsInCombat() || !bot->IsAlive() || bot->IsMounted() || bot->IsTaxiFlying() || bot->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_RESTING) ||
+        ai->HasAura("food", bot) || ai->HasAura("drink", bot) || bot->GetLevel() > 70)
         return false;
     
     Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);

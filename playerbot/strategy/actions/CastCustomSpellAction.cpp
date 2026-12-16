@@ -744,11 +744,13 @@ bool DisenchantRandomItemAction::Execute(Event& event)
             continue;
 #endif
 
-        // don't touch rare+ items if with real player/guild
-        if ((ai->HasRealPlayerMaster() || ai->IsInRealGuild()) && proto->Quality > ITEM_QUALITY_UNCOMMON)
-        {
+        // Defense-in-depth cap matching ItemUsageValue:
+        // Never auto-disenchant Poor/Normal, Epic+, Rare BoE (belongs on AH), or Rare+ under a real player master.
+        if (proto->Quality < ITEM_QUALITY_UNCOMMON || proto->Quality >= ITEM_QUALITY_EPIC)
             continue;
-        }
+
+        if (proto->Quality == ITEM_QUALITY_RARE && (proto->Bonding != BIND_WHEN_PICKED_UP || ai->HasRealPlayerMaster()))
+            continue;
 
         ItemQualifier itemQualifier(item);
 

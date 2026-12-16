@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "DestroyItemAction.h"
 #include "playerbot/strategy/values/ItemCountValue.h"
+#include "playerbot/strategy/values/ItemUsageValue.h"
 
 using namespace ai;
 
@@ -49,11 +50,14 @@ bool SmartDestroyItemAction::Execute(Event& event)
     if(sPlayerbotAIConfig.IsFreeAltBot(bot) && !ai->HasActivePlayerMaster())
         onlyDestroyGray = false;
 
-    // only destroy grey items if with real player/guild
+    // When with a real player or in a real player's guild, destroy gray junk first, then clear
+    // useless non-quest ITEM_USAGE_NONE items (< Uncommon) if bags remain >= 90% full so guilded
+    // bots do not permanently bloat/deadlock with unsellable white trash.
     if (onlyDestroyGray)
     {
+        bool destroyedAny = false;
         std::set<Item*> items;
-        FindItemsToTradeByQualityVisitor visitor(ITEM_QUALITY_POOR, 5);
+        FindItemsToTradeByQualityVisitor visitor(ITEM_QUALITY_POOR, 20);
         ai->InventoryIterateItems(&visitor, IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
         items.insert(visitor.GetResult().begin(), visitor.GetResult().end());
 
@@ -62,16 +66,47 @@ bool SmartDestroyItemAction::Execute(Event& event)
             if (HAS_AI_VALUE2("force item usage", item->GetProto()->ItemId))
                 continue;
 
-            FindItemByIdVisitor visitor(item->GetProto()->ItemId);
-            DestroyItem(&visitor, requester);
+            FindItemByIdVisitor idVisitor(item->GetProto()->ItemId);
+            DestroyItem(&idVisitor, requester);
+            destroyedAny = true;
 
+            RESET_AI_VALUE(uint8, "bag space");
             bagSpace = AI_VALUE(uint8, "bag space");
 
             if (bagSpace < 90)
                 return true;
         }
 
-        return true;
+        std::list<uint32> noneItems = AI_VALUE2(std::list<uint32>, "inventory item ids", "usage " + std::to_string((uint8)ItemUsage::ITEM_USAGE_NONE));
+        noneItems.reverse();
+
+        for (auto& itemId : noneItems)
+        {
+            if (HAS_AI_VALUE2("force item usage", itemId))
+                continue;
+
+            ItemPrototype const* proto = sObjectMgr.GetItemPrototype(itemId);
+            if (!proto)
+                continue;
+
+            if (proto->Quality >= ITEM_QUALITY_UNCOMMON || proto->Class == ITEM_CLASS_QUEST || proto->StartQuest > 0)
+                continue;
+
+            if (ItemUsageValue::IsNeededForQuest(bot, itemId, true))
+                continue;
+
+            FindItemByIdVisitor idVisitor(itemId);
+            DestroyItem(&idVisitor, requester);
+            destroyedAny = true;
+
+            RESET_AI_VALUE(uint8, "bag space");
+            bagSpace = AI_VALUE(uint8, "bag space");
+
+            if (bagSpace < 90)
+                return true;
+        }
+
+        return destroyedAny;
     }
 
     std::vector<ItemUsage> bestToDestroy = { ItemUsage::ITEM_USAGE_NONE }; //First destroy anything useless.
@@ -105,6 +140,7 @@ bool SmartDestroyItemAction::Execute(Event& event)
             FindItemByIdVisitor visitor(item);
             DestroyItem(&visitor, requester);
 
+            RESET_AI_VALUE(uint8, "bag space");
             bagSpace = AI_VALUE(uint8, "bag space");
 
             if(bagSpace < 90)

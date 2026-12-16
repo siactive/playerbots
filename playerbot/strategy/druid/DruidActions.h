@@ -225,22 +225,11 @@ namespace ai
     public:
         CastInnervateAction(PlayerbotAI* ai) : CastSpellTargetAction(ai, "innervate", "boost targets", true, true) {}
         std::string GetTargetName() override { return "self target"; }
+        std::string GetReachActionName() override { return ""; }
 
-        bool IsTargetValid(Unit* target) override
-        {
-            if (CastSpellTargetAction::IsTargetValid(target))
-            {
-                const uint32 currentMana = target->GetPower(POWER_MANA);
-                if (currentMana > 0)
-                {
-                    const uint32 maxMana = target->GetMaxPower(POWER_MANA);
-                    const uint32 currentManaPct = (uint32)((float)currentMana / maxMana * 100);
-                    return currentManaPct < sPlayerbotAIConfig.lowMana;
-                }
-            }
+        static Unit* FindInnervateTarget(PlayerbotAI* ai, uint32 spellId = 0);
 
-            return false;
-        }
+        Unit* GetTarget() override { return FindInnervateTarget(ai, GetSpellID()); }
     };
 
     class CastTranquilityAction : public CastAoeHealSpellAction

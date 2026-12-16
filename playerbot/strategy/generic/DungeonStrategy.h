@@ -9,9 +9,22 @@ namespace ai
     {
         GameObject* go = nullptr;
         Creature* creature = nullptr;
+        uint32 areaTriggerId = 0;
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
         uint32 cooldownSeconds = 10;
 
-        bool IsValid() const { return go != nullptr || creature != nullptr; }
+        bool IsValid() const { return go != nullptr || creature != nullptr || areaTriggerId != 0; }
+    };
+
+    struct ClassicDungeonCombatTarget
+    {
+        GameObject* go = nullptr;
+        Creature* attackTarget = nullptr;
+        uint32 cooldownSeconds = 6;
+
+        bool IsValid() const { return go != nullptr || attackTarget != nullptr; }
     };
 
     class ClassicDungeonProgressTrigger : public Trigger
@@ -34,6 +47,25 @@ namespace ai
         bool Execute(Event& event) override;
 
         static ClassicDungeonProgressTarget FindProgressTarget(PlayerbotAI* ai);
+    };
+
+    class ClassicDungeonCombatTrigger : public Trigger
+    {
+    public:
+        ClassicDungeonCombatTrigger(PlayerbotAI* ai) : Trigger(ai, "classic dungeon combat", 1) {}
+
+        bool IsActive() override;
+    };
+
+    class ClassicDungeonCombatAction : public MovementAction
+    {
+    public:
+        ClassicDungeonCombatAction(PlayerbotAI* ai) : MovementAction(ai, "classic dungeon combat") {}
+
+        bool isUseful() override;
+        bool Execute(Event& event) override;
+
+        static ClassicDungeonCombatTarget FindCombatTarget(PlayerbotAI* ai);
     };
 
     class DungeonStrategy : public Strategy

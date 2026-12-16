@@ -272,6 +272,29 @@ namespace ai
     {
     public:
         CastRuptureAction(PlayerbotAI* ai) : CastMeleeDebuffSpellAction(ai, "rupture") {}
+
+        bool isUseful() override
+        {
+            if (!CastMeleeDebuffSpellAction::isUseful())
+                return false;
+
+            Unit* target = GetTarget();
+            if (!target || !target->IsAlive())
+                return false;
+
+            // Avoid wasting 4-5 combo points on Rupture against bleed-immune or dying/low-HP trash mobs
+            const uint32 creatureType = target->GetCreatureType();
+            if (creatureType == CREATURE_TYPE_MECHANICAL || creatureType == CREATURE_TYPE_ELEMENTAL)
+                return false;
+
+            if (AI_VALUE2(uint8, "health", "current target") < 30)
+                return false;
+
+            if (!target->IsPlayer() && target->GetMaxHealth() <= bot->GetMaxHealth() * 2)
+                return false;
+
+            return true;
+        }
     };
 
     class CastKidneyShotAction : public CastMeleeSpellAction
@@ -351,6 +374,9 @@ namespace ai
 
         bool isUseful() override
         {
+            if (bot->IsInCombat() || bot->IsMounted() || ai->HasAura("stealth", bot))
+                return false;
+
             // Always allow poison on offhand
             if (!mainHand)
                 return true;
@@ -456,6 +482,10 @@ namespace ai
 
         bool isPossible() override
         {
+            Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, mainHand ? EQUIPMENT_SLOT_MAINHAND : EQUIPMENT_SLOT_OFFHAND);
+            if (!weapon || !weapon->GetProto() || weapon->GetProto()->Class != ITEM_CLASS_WEAPON)
+                return false;
+
             // Check if poison item is in bag
             for (const uint32 itemId : poisonItemIds)
             {

@@ -20,8 +20,12 @@ private:
     static ActionNode* innervate(PlayerbotAI* ai)
     {
         return new ActionNode("innervate",
+#ifdef MANGOSBOT_ZERO
+            /*P*/ NextAction::array(0, new NextAction("caster form"), NULL),
+#else
             /*P*/ NextAction::array(0, new NextAction("balance caster form"), NULL),
-            /*A*/ NextAction::array(0, new NextAction("mana potion"), NULL),
+#endif
+            /*A*/ NULL,
             /*C*/ NULL);
     }
 
@@ -49,6 +53,10 @@ void BalanceDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "rebirth",
         NextAction::array(0, new NextAction("rebirth", ACTION_EMERGENCY), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "innervate",
+        NextAction::array(0, new NextAction("innervate", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "critical health",
@@ -241,10 +249,6 @@ void BalanceDruidBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigg
     triggers.push_back(new TriggerNode(
         "moonkin form",
         NextAction::array(0, new NextAction("moonkin form", ACTION_HIGH), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "innervate",
-        NextAction::array(0, new NextAction("innervate", ACTION_HIGH + 1), NULL)));
 }
 
 void BalanceDruidBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -460,6 +464,10 @@ void BalanceDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("rebirth", ACTION_EMERGENCY), NULL)));
 
     triggers.push_back(new TriggerNode(
+        "innervate",
+        NextAction::array(0, new NextAction("innervate", ACTION_HIGH + 1), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "critical health",
         NextAction::array(0, new NextAction("regrowth", ACTION_CRITICAL_HEAL + 1),
                              new NextAction("healing touch", ACTION_CRITICAL_HEAL), NULL)));
@@ -638,10 +646,6 @@ void BalanceDruidBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigg
     triggers.push_back(new TriggerNode(
         "moonkin form",
         NextAction::array(0, new NextAction("moonkin form", ACTION_HIGH), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "innervate",
-        NextAction::array(0, new NextAction("innervate", ACTION_HIGH + 1), NULL)));
 }
 
 void BalanceDruidBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -857,6 +861,10 @@ void BalanceDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("rebirth", ACTION_EMERGENCY), NULL)));
 
     triggers.push_back(new TriggerNode(
+        "innervate",
+        NextAction::array(0, new NextAction("innervate", ACTION_HIGH + 1), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "critical health",
         NextAction::array(0, new NextAction("regrowth", ACTION_CRITICAL_HEAL + 1),
                              new NextAction("healing touch", ACTION_CRITICAL_HEAL), NULL)));
@@ -1043,10 +1051,6 @@ void BalanceDruidBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigg
     triggers.push_back(new TriggerNode(
         "moonkin form",
         NextAction::array(0, new NextAction("moonkin form", ACTION_HIGH), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "innervate",
-        NextAction::array(0, new NextAction("innervate", ACTION_HIGH + 1), NULL)));
 }
 
 void BalanceDruidBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

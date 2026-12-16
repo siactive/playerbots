@@ -22,8 +22,12 @@ private:
     static ActionNode* innervate(PlayerbotAI* ai)
     {
         return new ActionNode("innervate",
+#ifdef MANGOSBOT_ZERO
+            /*P*/ NextAction::array(0, new NextAction("caster form"), NULL),
+#else
             /*P*/ NextAction::array(0, new NextAction("restoration caster form"), NULL),
-            /*A*/ NextAction::array(0, new NextAction("mana potion"), NULL),
+#endif
+            /*A*/ NULL,
             /*C*/ NULL);
     }
 
@@ -79,6 +83,10 @@ void RestorationDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigg
     triggers.push_back(new TriggerNode(
         "rebirth",
         NextAction::array(0, new NextAction("rebirth", ACTION_EMERGENCY), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "innervate",
+        NextAction::array(0, new NextAction("innervate", ACTION_MEDIUM_HEAL + 5), NULL)));
 
     triggers.push_back(new TriggerNode(
         "critical health",
@@ -305,10 +313,6 @@ void RestorationDruidAoeRaidStrategy::InitNonCombatTriggers(std::list<TriggerNod
 void RestorationDruidBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     DruidBuffStrategy::InitCombatTriggers(triggers);
-
-    triggers.push_back(new TriggerNode(
-        "innervate",
-        NextAction::array(0, new NextAction("innervate", ACTION_HIGH), NULL)));
 }
 
 void RestorationDruidBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -517,6 +521,10 @@ void RestorationDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigg
     triggers.push_back(new TriggerNode(
         "rebirth",
         NextAction::array(0, new NextAction("rebirth", ACTION_EMERGENCY), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "innervate",
+        NextAction::array(0, new NextAction("innervate", ACTION_MEDIUM_HEAL + 5), NULL)));
 
     triggers.push_back(new TriggerNode(
         "critical health",
@@ -747,10 +755,6 @@ void RestorationDruidBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
     triggers.push_back(new TriggerNode(
         "tree form",
         NextAction::array(0, new NextAction("tree form", ACTION_MOVE), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "innervate",
-        NextAction::array(0, new NextAction("innervate", ACTION_HIGH), NULL)));
 }
 
 void RestorationDruidBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -977,6 +981,10 @@ void RestorationDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigg
         NextAction::array(0, new NextAction("rebirth", ACTION_EMERGENCY), NULL)));
 
     triggers.push_back(new TriggerNode(
+        "innervate",
+        NextAction::array(0, new NextAction("innervate", ACTION_MEDIUM_HEAL + 5), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "critical health",
         NextAction::array(0, new NextAction("regrowth", ACTION_CRITICAL_HEAL + 1),
                              new NextAction("swiftmend", ACTION_CRITICAL_HEAL), NULL)));
@@ -1205,10 +1213,6 @@ void RestorationDruidBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
     triggers.push_back(new TriggerNode(
         "tree form",
         NextAction::array(0, new NextAction("tree form", ACTION_MOVE), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "innervate",
-        NextAction::array(0, new NextAction("innervate", ACTION_HIGH), NULL)));
 }
 
 void RestorationDruidBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

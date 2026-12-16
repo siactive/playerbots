@@ -382,22 +382,7 @@ namespace ai
     public:
         InnervateTrigger(PlayerbotAI* ai) : SpellTargetTrigger(ai, "innervate", "boost targets", true, true) {}
         std::string GetTargetName() override { return "self target"; }
-
-        bool IsTargetValid(Unit* target) override
-        {
-            if (SpellTargetTrigger::IsTargetValid(target))
-            {
-                const uint32 currentMana = target->GetPower(POWER_MANA);
-                if (currentMana > 0)
-                {
-                    const uint32 maxMana = target->GetMaxPower(POWER_MANA);
-                    const uint32 currentManaPct = (uint32)((float)currentMana / maxMana * 100);
-                    return currentManaPct < sPlayerbotAIConfig.lowMana;
-                }
-            }
-
-            return false;
-        }
+        bool IsActive() override;
     };
 
     class LifebloomTankTrigger : public Trigger

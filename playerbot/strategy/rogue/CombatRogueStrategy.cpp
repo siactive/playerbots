@@ -19,12 +19,12 @@ void CombatRogueStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("slice and dice", ACTION_HIGH + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "eviscerate",
-        NextAction::array(0, new NextAction("eviscerate", ACTION_HIGH + 1), NULL)));
+        "rupture",
+        NextAction::array(0, new NextAction("rupture", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "rupture",
-        NextAction::array(0, new NextAction("rupture", ACTION_HIGH), NULL)));
+        "eviscerate",
+        NextAction::array(0, new NextAction("eviscerate", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
         "sinister strike",
@@ -426,12 +426,12 @@ void CombatRogueStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("slice and dice", ACTION_HIGH + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "eviscerate",
-        NextAction::array(0, new NextAction("eviscerate", ACTION_HIGH + 1), NULL)));
+        "rupture",
+        NextAction::array(0, new NextAction("rupture", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "rupture",
-        NextAction::array(0, new NextAction("rupture", ACTION_HIGH), NULL)));
+        "eviscerate",
+        NextAction::array(0, new NextAction("eviscerate", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
         "sinister strike",
@@ -833,12 +833,12 @@ void CombatRogueStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("slice and dice", ACTION_HIGH + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "eviscerate",
-        NextAction::array(0, new NextAction("eviscerate", ACTION_HIGH + 1), NULL)));
+        "rupture",
+        NextAction::array(0, new NextAction("rupture", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "rupture",
-        NextAction::array(0, new NextAction("rupture", ACTION_HIGH), NULL)));
+        "eviscerate",
+        NextAction::array(0, new NextAction("eviscerate", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
         "sinister strike",

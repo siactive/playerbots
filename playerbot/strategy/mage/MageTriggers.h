@@ -319,4 +319,11 @@ namespace ai
             return false;
         }
     };
+
+    class EvocationTrigger : public Trigger
+    {
+    public:
+        EvocationTrigger(PlayerbotAI* ai) : Trigger(ai, "evocation") {}
+        bool IsActive() override;
+    };
 }

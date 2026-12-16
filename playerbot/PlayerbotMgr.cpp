@@ -14,6 +14,7 @@
 #include "strategy/actions/InviteToGroupAction.h"
 #include "AiFactory.h"
 #include "Guilds/GuildMgr.h"
+#include "BattleGround/BattleGround.h"
 
 #ifdef GenerateBotTests
 #include "strategy/tests/TestAction.h"
@@ -280,6 +281,15 @@ void PlayerbotHolder::LogoutPlayerBot(uint32 guid, bool allowInstant, bool forDe
         // if instant logout possible, do it
         else if (bot && (logout || !botWorldSessionPtr->isLogingOut()))
         {
+            // Cleanly remove bot from any active BG before LogoutPlayer() so BattleGround::Update()
+            // does not put it in m_offlineQueue and stamp AT_LOGIN_ADD_BG_DESERTER (26013) onto the
+            // offline character, and so the BG team slot reopens immediately.
+            if (bot->InBattleGround())
+            {
+                if (BattleGround* bg = bot->GetBattleGround())
+                    bg->RemovePlayerAtLeave(bot->GetObjectGuid(), bot->IsInWorld() && !World::IsStopped(), false);
+            }
+
             ai->TellPlayer(ai->GetMaster(), BOT_TEXT("goodbye"));
             sRandomPlayerbotMgr.UpdateBotMasterIndex(guid, master ? master->GetGUIDLow() : 0, 0);
             playerBots[guid] = nullptr;    // deletes bot player ptr inside this WorldSession PlayerBotMap

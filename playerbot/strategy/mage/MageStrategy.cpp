@@ -86,7 +86,7 @@ void MageStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("mana gem", ACTION_HIGH + 4), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "low mana",
+        "evocation",
         NextAction::array(0, new NextAction("evocation", ACTION_HIGH + 3), NULL)));
 
     triggers.push_back(new TriggerNode(
@@ -525,7 +525,7 @@ void MageStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("mana gem", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "low mana",
+        "evocation",
         NextAction::array(0, new NextAction("evocation", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
@@ -940,7 +940,7 @@ void MageStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("mana gem", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "low mana",
+        "evocation",
         NextAction::array(0, new NextAction("evocation", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(

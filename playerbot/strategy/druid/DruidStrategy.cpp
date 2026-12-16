@@ -16,6 +16,7 @@ public:
         creators["rejuvenation"] = &rejuvenation;
         creators["rejuvenation on party"] = &rejuvenation_on_party;
         creators["rebirth"] = &rebirth;
+        creators["innervate"] = &innervate;
         creators["abolish poison"] = &abolish_poison;
         creators["abolish poison on party"] = &abolish_poison_on_party;
         creators["remove curse"] = &remove_curse;
@@ -78,6 +79,12 @@ private:
     ACTION_NODE_P(hibernate_on_cc, "hibernate on cc", "balance caster form");
 
     ACTION_NODE_P(rebirth, "rebirth", "restoration caster form");
+
+#ifdef MANGOSBOT_ZERO
+    ACTION_NODE_P(innervate, "innervate", "caster form");
+#else
+    ACTION_NODE_P(innervate, "innervate", "balance or restoration caster form");
+#endif
 
     ACTION_NODE_P(regrowth, "regrowth", "restoration caster form");
 

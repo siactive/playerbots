@@ -52,21 +52,31 @@ bool DrainSoulTrigger::IsActive()
 	// If no item cheats enabled
     if (!ai->HasCheat(BotCheatMask::item))
     {
-		// Check if it has less than 5 soul shards
-        if (!bot->HasItemCount(6265, 5))
+        if (!AI_VALUE2(uint32, "spell id", "drain soul"))
+            return false;
+
+        // Check if it has less than 5 soul shards
+        if (bot->HasItemCount(6265, 5))
+            return false;
+
+        // Verify actual bag / soul bag space for a Soul Shard
+        // (BagSpaceValue returns percent full, so the old "bag space > 0" check was inverted)
+        ItemPosCountVec dest;
+        if (bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, 6265, 1) != EQUIP_ERR_OK)
+            return false;
+
+        Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
+        if (!target || !target->IsAlive() || !bot->isHonorOrXPTarget(target))
+            return false;
+
+        // Only channel Drain Soul when target is actually near death (avoid channeling at 15% on high-HP bosses)
+        const uint32 targetHealth = AI_VALUE2(uint8, "health", "current target");
+        if (targetHealth > 0 && targetHealth <= 15 &&
+            (targetHealth <= 5 || target->GetHealth() <= bot->GetMaxHealth() * 2))
         {
-			// Check if it has enough bag space
-			if (AI_VALUE(uint8, "bag space") > 0)
-			{
-                // Check if target health is less than 15%
-                const uint32 targetHealth = AI_VALUE2(uint8, "health", "current target");
-                if (targetHealth <= 15)
-                {
-                    return true;
-                }
-			}
+            return true;
         }
-	}
+    }
 
 	return false;
 }

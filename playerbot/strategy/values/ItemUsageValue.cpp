@@ -123,7 +123,13 @@ ItemUsage ItemUsageValue::Calculate()
             for (const auto& entry : shareList)
             {
                 if (entry.itemId == itemId)
-                    return ItemUsage::ITEM_USAGE_KEEP;
+                {
+                    // Cap finished guild-share items so guilded bots do not hoard unbounded stacks.
+                    uint32 const keepCap = std::max<uint32>(entry.amount, proto->GetMaxStackSize());
+                    if (ai->GetInventoryItemsCountWithId(itemId) <= keepCap || CurrentStacks(ai, proto) < 2.0f)
+                        return ItemUsage::ITEM_USAGE_KEEP;
+                    continue;
+                }
 
                 ItemPrototype const* craftProto = sObjectMgr.GetItemPrototype(entry.itemId);
                 if (craftProto)
@@ -132,7 +138,18 @@ ItemUsage ItemUsageValue::Calculate()
                     for (const auto& [reagentId, reagentCount] : reagents)
                     {
                         if (reagentId == itemId)
-                            return ItemUsage::ITEM_USAGE_KEEP;
+                        {
+                            // In Classic (MANGOSBOT_ZERO) Guild Banks do not exist and GuildShareItemAction only shares
+                            // finished share-list items, not raw reagents. Only keep reagents on bots whose professions
+                            // can actually use them, and cap at 2 stacks to prevent bag bloat.
+#ifdef MANGOSBOT_ZERO
+                            if (IsItemUsefulForSkill(proto) && CurrentStacks(ai, proto) < 2.0f)
+                                return ItemUsage::ITEM_USAGE_KEEP;
+#else
+                            if (CurrentStacks(ai, proto) < 2.0f)
+                                return ItemUsage::ITEM_USAGE_KEEP;
+#endif
+                        }
                     }
                 }
             }
@@ -317,28 +334,39 @@ ItemUsage ItemUsageValue::Calculate()
         return ItemUsage::ITEM_USAGE_KEEP;
 
     //DISENCHANT
-    if ((proto->Class == ITEM_CLASS_ARMOR || proto->Class == ITEM_CLASS_WEAPON) && proto->Bonding != BIND_WHEN_PICKED_UP &&
-        ai->HasSkill(SKILL_ENCHANTING) && proto->Quality >= ITEM_QUALITY_UNCOMMON)
+    // Cap auto-disenchant for an organic Classic economy:
+    // - Never auto-disenchant Epic+ items at all (neither BoE nor BoP).
+    // - Never auto-disenchant BoE items of quality >= ITEM_QUALITY_RARE (let them go to AH/equip instead).
+    // - Allow Uncommon BoE/BoP non-upgrades and Rare BoP non-upgrades (unless under a real player master)
+    //   so Enchanters can still obtain dusts, essences, and Large Radiant/Brilliant Shards organically.
+    bool const allowAutoDisenchant =
+        (proto->Quality == ITEM_QUALITY_UNCOMMON && proto->Bonding != BIND_QUEST_ITEM) ||
+        (proto->Quality == ITEM_QUALITY_RARE && proto->Bonding == BIND_WHEN_PICKED_UP && !ai->HasRealPlayerMaster());
+    if ((proto->Class == ITEM_CLASS_ARMOR || proto->Class == ITEM_CLASS_WEAPON) &&
+        ai->HasSkill(SKILL_ENCHANTING) && allowAutoDisenchant && proto->DisenchantID &&
+        !IsNeededForQuest(bot, itemId, true))
     {
-        if (proto->DisenchantID)
+#ifndef MANGOSBOT_ZERO
+        // 2.0.x addon: Check player enchanting level against the item disenchanting requirements
+        int32 item_disenchantskilllevel = proto->RequiredDisenchantSkill;
+        if (item_disenchantskilllevel <= int32(bot->GetSkillValue(SKILL_ENCHANTING)))
         {
+#endif
+            Item* item = CurrentItem(proto, bot);
 
-#ifndef MANGOSBOT_ZERO
-            // 2.0.x addon: Check player enchanting level against the item disenchanting requirements
-            int32 item_disenchantskilllevel = proto->RequiredDisenchantSkill;
-            if (item_disenchantskilllevel <= int32(bot->GetSkillValue(SKILL_ENCHANTING)))
+            // Never treat unseen vendor-sold BoP gear as a disenchant purchase target.
+            if (!(proto->Bonding == BIND_WHEN_PICKED_UP && !item && IsItemSoldByAnyVendor(proto)))
             {
-#endif
-                Item* item = CurrentItem(proto, bot);
-
-                //Bot has budget to replace the item it wants to disenchant.
-                if (!item || !sRandomPlayerbotMgr.IsRandomBot(bot) || AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::tradeskill) > proto->BuyPrice)
+                // BoP non-upgrades cannot be posted on AH, so always let Enchanters disenchant them for shards/mats;
+                // BoE Uncommon items check tradeskill surplus budget so gold-starved bots still sell them on AH.
+                if (proto->Bonding == BIND_WHEN_PICKED_UP || !item || !sRandomPlayerbotMgr.IsRandomBot(bot) ||
+                    AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::tradeskill) > proto->BuyPrice)
                     return ItemUsage::ITEM_USAGE_DISENCHANT;
+            }
 
 #ifndef MANGOSBOT_ZERO
-            }
-#endif
         }
+#endif
     }
 
     //QUEST
@@ -469,8 +497,11 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
     {
         // Items with SellPrice == 0 cannot be sold to vendors; fall back to NONE instead of VENDOR.
         ItemUsage sellUsage = proto->SellPrice > 0 ? ItemUsage::ITEM_USAGE_VENDOR : ItemUsage::ITEM_USAGE_NONE;
+        Item* item = CurrentItem(proto, bot);
 
-        if (!ai->HasActivePlayerMaster() && sellUsage == ItemUsage::ITEM_USAGE_VENDOR)
+        // Only skip looting items worth less than 0.1% of bot's gold per stack when not already in bags;
+        // sellable items already in bags keep ITEM_USAGE_VENDOR so CanSellValue / RpgSellAction clear them.
+        if (!ai->HasActivePlayerMaster() && sellUsage == ItemUsage::ITEM_USAGE_VENDOR && !item)
         {
             uint32 maxSellPrice = proto->SellPrice;
 
@@ -497,7 +528,6 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
         if (!IsMoreProfitableToSellToAHThanToVendor(proto, bot))
             return sellUsage;
 
-        Item* item = CurrentItem(proto, bot);
         uint32 count = item ? item->GetCount() : 1;
 
         uint32 sellPrice = proto->SellPrice * count;

@@ -2978,9 +2978,9 @@ bool RandomPlayerbotMgr::ProcessBot(uint32 bot)
     //Log out bot
     if (!isValid)
     {
-        if (botsAllowedInWorld && player && player->GetGroup())
+        if (botsAllowedInWorld && player && (player->GetGroup() || player->InBattleGround() || player->InBattleGroundQueue()))
         {
-            SetEventValue(bot, "add", 1, 120);                                 // Delay logout for 2 minutes while in group.
+            SetEventValue(bot, "add", 1, 120);                                 // Delay logout for 2 minutes while in group or BG.
             return false;
         }
 

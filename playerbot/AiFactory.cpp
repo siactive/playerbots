@@ -925,17 +925,17 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         {
             const char* wanderFollow = sPlayerbotAIConfig.useWanderAsDefaultFollowStrategy ? "wander" : "follow";
             if (sPlayerbotAIConfig.IsPartyBotOnly() && facade->HasRealPlayerMaster())
-                nonCombatEngine->addStrategies("racials", "nc", "food", wanderFollow, "default", "quest", "loot", "collision", "buff", "mount", NULL);
+                nonCombatEngine->addStrategies("racials", "nc", "food", "consumables", wanderFollow, "default", "quest", "loot", "collision", "buff", "mount", NULL);
             else
-                nonCombatEngine->addStrategies("racials", "nc", "food", wanderFollow, "default", "quest", "loot", "gather", "duel", "emote", "buff", "mount", NULL);
+                nonCombatEngine->addStrategies("racials", "nc", "food", "consumables", wanderFollow, "default", "quest", "loot", "gather", "duel", "emote", "buff", "mount", NULL);
         }
         else
         {
             const char* wanderFollow = sPlayerbotAIConfig.useWanderAsDefaultFollowStrategy ? "wander" : "follow";
             if (sPlayerbotAIConfig.IsPartyBotOnly() && facade->HasRealPlayerMaster())
-                nonCombatEngine->addStrategies("racials", "nc", "food", wanderFollow, "default", "quest", "loot", "collision", "buff", "mount", NULL);
+                nonCombatEngine->addStrategies("racials", "nc", "food", "consumables", wanderFollow, "default", "quest", "loot", "collision", "buff", "mount", NULL);
             else
-                nonCombatEngine->addStrategies("racials", "nc", "food", wanderFollow, "default", "quest", "loot", "gather", "duel", "emote", "buff", "mount", NULL);
+                nonCombatEngine->addStrategies("racials", "nc", "food", "consumables", wanderFollow, "default", "quest", "loot", "gather", "duel", "emote", "buff", "mount", NULL);
         }
     }
 
