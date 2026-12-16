@@ -643,6 +643,8 @@ bool CraftRandomItemAction::Execute(Event& event)
     if (!wot)
         wot = bot;
 
+    WorldObject* const focusTarget = wot;
+
     for (uint32 spellId : spellIds)
     {
         if (!AI_VALUE2(bool, "can craft spell", spellId))
@@ -652,21 +654,29 @@ bool CraftRandomItemAction::Execute(Event& event)
             continue;
 
         const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+        if (!pSpellInfo)
+            continue;
 
+        WorldObject* castTarget = focusTarget;
         if (pSpellInfo->RequiresSpellFocus)
         {
-            if (!GuidPosition(wot).IsGameObject())
+            if (!castTarget)
                 continue;
 
-            if (GuidPosition(wot).GetGameObjectInfo()->type != GAMEOBJECT_TYPE_SPELL_FOCUS)
+            GuidPosition focusPos(castTarget);
+            if (!focusPos.IsGameObject())
                 continue;
 
-            if (GuidPosition(wot).GetGameObjectInfo()->spellFocus.focusId != pSpellInfo->RequiresSpellFocus)
+            GameObjectInfo const* goInfo = focusPos.GetGameObjectInfo();
+            if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_SPELL_FOCUS)
+                continue;
+
+            if (goInfo->spellFocus.focusId != pSpellInfo->RequiresSpellFocus)
                 continue;
         }
-        else if(wot != bot)
+        else if (castTarget != bot)
         {
-            wot = nullptr;
+            castTarget = nullptr;
         }
 
         uint32 castCount = AI_VALUE2(uint32, "has reagents for", spellId);
@@ -694,9 +704,9 @@ bool CraftRandomItemAction::Execute(Event& event)
         std::ostringstream cmd;
         cmd << "castnc ";
 
-        if (((wot && sServerFacade.IsInFront(bot, wot, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT))))
+        if (castTarget && sServerFacade.IsInFront(bot, castTarget, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT))
         {
-            cmd << chat->formatWorldobject(wot) << " ";
+            cmd << chat->formatWorldobject(castTarget) << " ";
         }
 
         cmd << spellId << " " << castCount;
