@@ -48,11 +48,20 @@ All new `aiplayerbot.conf` settings default to **upstream-compatible behavior** 
   - Enforces per-bot raid windows (`WindowMinutes`), `MinLevel`, `Chance`, `RollChance`, and `IgnoreQuestObjectives`; grouped (including dungeon/raid) or BG bots never start or keep forced PvP travel.
   - **Town Guard & Civilian Defense (`AiPlayerbot.WorldPvp.Defense.*`):** When a faction town guard or civilian is attacked or killed by an enemy player, up to `Defense.MaxResponders` closest eligible same-continent bots (within `Defense.MaxDistance` to reach capital flight hubs, within `±Defense.LevelRange` of the attacker, and meeting `area_level`) rally to defend for `Defense.Duration` with per-town `Defense.Cooldown`. Strictly excludes neutral/contested towns, capitals, PvP-prohibited zones, non-explorable subzones, and any grouped, BG, in-combat, sleeping, under-leveled, or on-taxi bots.
 - **Local LLM Personas, Responder Caps & Ambient `/1` General Chat (`AiPlayerbot.LLM*`):**
-  - Deterministic per-GUID SplitMix64 personas (`LLMPersonasEnabled`), per-channel/say/party responder caps, staggered 1–4 bot-to-bot reply waves with anti-ping-pong cooldown, realistic typing delays (`LLMTypingMsPerChar`), and zone-ambient `/1` General openers (`LLMAmbientGeneralMinSec`/`MaxSec`) in non-instance zones where a real player is present.
+  - Deterministic per-GUID SplitMix64 personas (`LLMPersonasEnabled`), per-channel/say/party responder caps, staggered 1–4 bot-to-bot reply waves with anti-ping-pong cooldown, realistic typing delays (`LLMTypingMsPerChar`), and zone-ambient `/1` General openers (`LLMAmbientGeneralMinSec`/`MaxSec`) in non-instance zones where a real player is present (without retro/nostalgia framing).
 
 ---
 
-## 4. Bug Fixes
+## 4. Classic Dungeon Readiness, Progression & Endgame Ecology
+
+- **Zone-Wide Grouping, LFG & Raid Headcounts:** Role-aware `InviteNearby`/`InviteGuild`, pre-58 5-player raid caps, LFG priority/World-thread leave fixes, level 60 endgame `300/300` gathering (`>= 230` Mining/Herbalism, `>= 250` Skinning, `>= 200` Fishing), `52–59` farming targets, UBRS 10-man / 20-man / 40-man raid headcounts, and adjusted `LEADER_4/5` weighting when `RandomBotRaidNearby = 0`.
+- **Dungeon Navigation, Corpse Runs & Progression Scripts (`ClassicDungeonProgress`):** 40-step instance travel fallback, `Boss` priority (`6.96f`), instance entrance corpse-run & `spirit healer` fallback, `ActiveRolls::CleanUp`, 15s unreachable-target stall guard, 3D/Z follow, immune-boss 10m cooldowns, cliff/adjacent-room safe `FleeManager`, and scripted progression for Deadmines Cannon, SFK Courtyard, WC Disciple, BFD Shrines/Fathom Stone, BRD Doom'rel/Lyceum, and key/lockpick `GO_FLAG_LOCKED` doors.
+- **Combat & Class Hardening (Batch A):** `AutoReleaseSpiritAction` corpse-wait in dungeons/raids + smart `SelfResurrectAction` Soulstone/Ankh wipe guard, group-tank pet taunt suppression (`Growl`/`Torment`/`Suffering`), Druid Bear / Prot Warrior / Prot Paladin fixes, Safe Option B dungeon/raid DPS `+threat` gating with `[0, 255]` clamp & tank-target focus, Resto Druid `Healing Touch` fallbacks, HP% heal sorting, rez-exempt downranking, Paladin/Priest Classic buff/PW:S/PoH/FearWard fixes, and Rogue/Mage/Shaman/Hunter/DPS Warrior/Warlock fixes.
+- **Consumables, Gear, Mounts, Economy, Unstuck, BGs & Progression (Batches B & C):** ClassicDB bandage/endgame potion fixes, Hunter first Quiver & safe bag swaps, Classic recipe scans & class/trinket/Plate/Shield bitmasks, `NeedMoneyFor::mount` (`80g` Classic) + vendor mount routing, recipient-scored `TARGET_FLAG_TRADE_ITEM` enchanting, Spell Focus (`Anvil`/`Forge`/`Cooking Fire`) discovery & Basic Campfire (`818`) + tools, full-bag gold mail payout & single-item `CanAHSell`, 24-slot bank capacity, closest graveyard/homebind `RepopAction` unstuck recovery, `MANGOSBOT_ZERO` BG invite/leave + AV/WSG fixes, quest log/repeatable loop fixes, trainer/talent preservation, and transport disembark fixes.
+
+---
+
+## 5. Bug Fixes & Changelog Commits
 
 | Issue | Commit | Summary |
 |---|---|---|
@@ -60,7 +69,19 @@ All new `aiplayerbot.conf` settings default to **upstream-compatible behavior** 
 | [`#2`](https://github.com/siactive/playerbots/issues/2) | `87c88728` | Guard `GatherMining`/`GatherSkinning` travel on tool ownership (`2901`/`7005`) and extend `NeedsProfessionReagentsValue` + `BuyAction` so bots buy missing vendor tools (`2901`, `7005`, `5956`). |
 | [`#3`](https://github.com/siactive/playerbots/issues/3) | `6ca61ac8` | Guard `PlayerbotAI::UpdateAI` `GetMap()` calls with `IsInWorld()` and `!IsBeingTeleported()`. |
 | [`#4`](https://github.com/siactive/playerbots/issues/4) | `c6bed94b` | Synchronize `AhBot` shutdown worker exit and add mutex locking to `PerformanceMonitor`. |
-| [`#5`](https://github.com/siactive/playerbots/issues/5) | `local-custom` | Fix positive-vs-negative GameObject entry comparisons in `GatherTravelDestination::IsActive`, `RpgTravelDestination::IsActive`, and `ChooseTravelTargetAction::setNewTarget` (including safe `std::set::erase` iteration). |
+| [`#5`](https://github.com/siactive/playerbots/issues/5) | `6cecb0de` | Fix positive-vs-negative GameObject entry comparisons in `GatherTravelDestination::IsActive`, `RpgTravelDestination::IsActive`, and `ChooseTravelTargetAction::setNewTarget` (including safe `std::set::erase` iteration). |
+| — | `d5973375` | Remove retro 2005 and EverQuest nostalgia framing from LLM personas and system prompts. |
+| — | `5a9be667` | Block unlimited vendor item AH flipping/listing while keeping limited vendor items/recipes eligible. |
+| — | `fcba2a5a` | Fix fishing skill filtering, Fishing Pole (`6256`) buying/travel guards, bobber checks, and stuck exemptions. |
+| — | `65a97e04` | Shrink gathering hostile radius (`30 -> 18` yd LoS), add Mining close-range fallback, retain multi-tap veins, and gate starter tool buying on raw gold. |
+| — | `38e874d4` | Enable Classic `npc_vendor_template` PvP buying, Honor/Reputation/`ContentPhase` gating, and proactive PvP vendor travel. |
+| — | `b179e560` | Fix `RpgTaxiAction` `+10g` gold leak by validating flightmaster first and restoring pre-flight money unconditionally. |
+| — | `fc510d60` | Improve zone-wide role-aware grouping, LFG queue handling, dungeon travel/corpse runs, loot rolls, and unreachable melee-target stuck guards. |
+| — | `3f6f54a8` | Add level 60 `300/300` gathering, `52–59` grinding, UBRS/raid headcount gates, and adjusted `LEADER_4/5` weighting. |
+| — | `c9af4bbf` | Fix dungeon path clipping (`900.0f`), 3D/Z follow, immune-boss cooldown, `ClassicDungeonProgress` events, `GroupReadyValue` recovery, pull-first order, and instance `FleeManager` cliff/adjacent-room safety. |
+| — | `5bc8d4b9` | **Batch A:** Dungeon corpse-wait release, smart Soulstone/Ankh wipe guard, group-tank pet taunt suppression, Bear/ProtWar/ProtPal tank fixes, `[0, 255]` threat clamp, tank-target DPS focus, Safe Option B `+threat`, Resto/dispel/downrank fixes, Paladin/Priest buffs, and Classic class combat fixes. |
+| — | `7df45e6a` | **Batch B:** ClassicDB bandages, endgame potion ilvl, first Quiver & safe bag swaps, recipe scan & `UseAction` `find()`, class/trinket/Plate/Shield bitmasks, `80g` Classic mount budget/routing, recipient enchanting (`TARGET_FLAG_TRADE_ITEM`), Spell Foci/Basic Campfire (`818`)/tools, full-bag gold mail payout, single-item AH listing, 24-slot bank, and key-locked `GO_FLAG_LOCKED` doors/keys. |
+| — | `85884dab` | **Batch C:** Graveyard/homebind `RepopAction` unstuck recovery, Classic `MANGOSBOT_ZERO` BG invite/leave, `AlteracStrategy` triggers + destroyed-tower boss gating + unloaded-grid fallbacks, WSG tunnel & Alliance jump fixes, `CleanQuestLogAction::HasProgress` & repeatable quest loop fix, `TrainerValues` & Talent spec preservation, boat/zeppelin disembark & wait budget, and `FocusTravelTargetAction` fix. |
 
 ---
 
