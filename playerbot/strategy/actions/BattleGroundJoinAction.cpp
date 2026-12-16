@@ -1013,13 +1013,18 @@ bool BGLeaveAction::Execute(Event& event)
         isArena = true;
         type = arenaType;
     }
+#endif
 
     if (bot->InBattleGround())
     {
         sLog.outDetail("Bot #%d %s:%d <%s> leaves %s", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), isArena ? "Arena" : "BG");
 
         WorldPacket leave(CMSG_LEAVE_BATTLEFIELD);
+#ifdef MANGOSBOT_ZERO
+        leave << uint32(bot->GetMapId());
+#else
         leave << uint8(0) << uint8(0) << uint32(0) << uint16(0);
+#endif
         bot->GetSession()->HandleLeaveBattlefieldOpcode(leave);
 
         if (sRandomPlayerbotMgr.IsFreeBot(bot))
@@ -1036,7 +1041,6 @@ bool BGLeaveAction::Execute(Event& event)
 
         return true;
     }
-#endif
 
     uint32 queueType = AI_VALUE(uint32, "bg type");
     if (!queueType && event.getSource().empty())

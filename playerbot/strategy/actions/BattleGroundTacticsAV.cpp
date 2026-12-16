@@ -171,22 +171,27 @@ bool BGTactics::SelectAvObjectiveAlliance(WorldLocation& objectiveLocation)
 
     // End boss
 #ifndef MANGOSBOT_TWO  
-    if (!bg->IsActiveEvent(BG_AV_NODES_ICEBLOOD_TOWER, BG_AV_NODE_STATUS_HORDE_OCCUPIED) &&
-        !bg->IsActiveEvent(BG_AV_NODES_TOWER_POINT, BG_AV_NODE_STATUS_HORDE_OCCUPIED) &&
-        !bg->IsActiveEvent(BG_AV_NODES_FROSTWOLF_ETOWER, BG_AV_NODE_STATUS_HORDE_OCCUPIED) &&
-        !bg->IsActiveEvent(BG_AV_NODES_FROSTWOLF_WTOWER, BG_AV_NODE_STATUS_HORDE_OCCUPIED) &&
+    if (bg->IsActiveEvent(BG_AV_NODES_ICEBLOOD_TOWER, BG_AV_NODE_STATUS_ALLY_OCCUPIED) &&
+        bg->IsActiveEvent(BG_AV_NODES_TOWER_POINT, BG_AV_NODE_STATUS_ALLY_OCCUPIED) &&
+        bg->IsActiveEvent(BG_AV_NODES_FROSTWOLF_ETOWER, BG_AV_NODE_STATUS_ALLY_OCCUPIED) &&
+        bg->IsActiveEvent(BG_AV_NODES_FROSTWOLF_WTOWER, BG_AV_NODE_STATUS_ALLY_OCCUPIED) &&
         !bg->IsActiveEvent(BG_AV_NODES_FROSTWOLF_HUT, BG_AV_NODE_STATUS_HORDE_OCCUPIED))
 #else
-    if (!bg->IsActiveEvent(BG_AV_NODE_ICEBLOOD_TOWER, BG_AV_NODE_STATUS_HORDE_OCCUPIED) &&
-        !bg->IsActiveEvent(BG_AV_NODE_TOWER_POINT, BG_AV_NODE_STATUS_HORDE_OCCUPIED) &&
-        !bg->IsActiveEvent(BG_AV_NODE_FROSTWOLF_EAST, BG_AV_NODE_STATUS_HORDE_OCCUPIED) &&
-        !bg->IsActiveEvent(BG_AV_NODE_FROSTWOLF_WEST, BG_AV_NODE_STATUS_HORDE_OCCUPIED) &&
+    if (bg->IsActiveEvent(BG_AV_NODE_ICEBLOOD_TOWER, BG_AV_NODE_STATUS_ALLY_OCCUPIED) &&
+        bg->IsActiveEvent(BG_AV_NODE_TOWER_POINT, BG_AV_NODE_STATUS_ALLY_OCCUPIED) &&
+        bg->IsActiveEvent(BG_AV_NODE_FROSTWOLF_EAST, BG_AV_NODE_STATUS_ALLY_OCCUPIED) &&
+        bg->IsActiveEvent(BG_AV_NODE_FROSTWOLF_WEST, BG_AV_NODE_STATUS_ALLY_OCCUPIED) &&
         !bg->IsActiveEvent(BG_AV_NODE_GY_FROSTWOLF_KEEP, BG_AV_NODE_STATUS_HORDE_OCCUPIED))
 #endif
     {
         if (Creature* pDrek = bot->GetMap()->GetCreature(bg->GetSingleCreatureGuid(BG_AV_BOSS_H, 0)))
         {
             objectiveLocation = WorldLocation(pDrek->GetMapId(), pDrek->GetPosition());
+            return true;
+        }
+        if (WorldLocation drekFallback; sRandomPlayerbotMgr.GetNamedLocation("AV_FROSTWOLF_RELIEF_HUT", drekFallback))
+        {
+            objectiveLocation = drekFallback;
             return true;
         }
     }
@@ -216,26 +221,30 @@ bool BGTactics::SelectAvObjectiveAlliance(WorldLocation& objectiveLocation)
     // Galv
     if (!supporter && !bg->IsActiveEvent(BG_AV_NODE_CAPTAIN_DEAD_H, 0))
     {
-        if (Creature* pGalvangar = bot->GetMap()->GetCreature(bg->GetSingleCreatureGuid(BG_AV_CAPTAIN_H, 0)))
+        WorldLocation icebloodGarrison;
+        if (sRandomPlayerbotMgr.GetNamedLocation("AV_ICEBLOOD_GARRISON_WAITING_ALLIANCE", icebloodGarrison))
         {
+            Creature* pGalvangar = bot->GetMap()->GetCreature(bg->GetSingleCreatureGuid(BG_AV_CAPTAIN_H, 0));
+            if (!pGalvangar)
+            {
+                objectiveLocation = icebloodGarrison;
+                return true;
+            }
             if (pGalvangar->GetHealth() > 0)
             {
-                if (WorldLocation icebloodGarrison; sRandomPlayerbotMgr.GetNamedLocation("AV_ICEBLOOD_GARRISON_WAITING_ALLIANCE", icebloodGarrison))
+                uint32 attackCount = getDefendersCount(Position(icebloodGarrison.coord_x, icebloodGarrison.coord_y, icebloodGarrison.coord_z, icebloodGarrison.orientation), 10.0f, false);
+
+                // Prepare to attack Captain
+                if (attackCount < 5 && !sServerFacade.IsInCombat(pGalvangar))
                 {
-                    uint32 attackCount = getDefendersCount(Position(icebloodGarrison.coord_x, icebloodGarrison.coord_y, icebloodGarrison.coord_z, icebloodGarrison.orientation), 10.0f, false);
-
-                    // Prepare to attack Captain
-                    if (attackCount < 5 && !sServerFacade.IsInCombat(pGalvangar))
-                    {
-                        objectiveLocation = icebloodGarrison;
-                    }
-                    else
-                    {
-                        objectiveLocation = WorldLocation(pGalvangar->GetMapId(), pGalvangar->GetPosition());
-                    }
-
-                    return true;
+                    objectiveLocation = icebloodGarrison;
                 }
+                else
+                {
+                    objectiveLocation = WorldLocation(pGalvangar->GetMapId(), pGalvangar->GetPosition());
+                }
+
+                return true;
             }
         }
     }
@@ -332,22 +341,27 @@ bool BGTactics::SelectAvObjectiveHorde(WorldLocation& objectiveLocation)
 
     // End Boss
 #ifndef MANGOSBOT_TWO  
-    if (!bg->IsActiveEvent(BG_AV_NODES_DUNBALDAR_SOUTH, BG_AV_NODE_STATUS_ALLY_OCCUPIED) &&
-        !bg->IsActiveEvent(BG_AV_NODES_DUNBALDAR_NORTH, BG_AV_NODE_STATUS_ALLY_OCCUPIED) &&
-        !bg->IsActiveEvent(BG_AV_NODES_ICEWING_BUNKER, BG_AV_NODE_STATUS_ALLY_OCCUPIED) &&
-        !bg->IsActiveEvent(BG_AV_NODES_STONEHEART_BUNKER, BG_AV_NODE_STATUS_ALLY_OCCUPIED) &&
+    if (bg->IsActiveEvent(BG_AV_NODES_DUNBALDAR_SOUTH, BG_AV_NODE_STATUS_HORDE_OCCUPIED) &&
+        bg->IsActiveEvent(BG_AV_NODES_DUNBALDAR_NORTH, BG_AV_NODE_STATUS_HORDE_OCCUPIED) &&
+        bg->IsActiveEvent(BG_AV_NODES_ICEWING_BUNKER, BG_AV_NODE_STATUS_HORDE_OCCUPIED) &&
+        bg->IsActiveEvent(BG_AV_NODES_STONEHEART_BUNKER, BG_AV_NODE_STATUS_HORDE_OCCUPIED) &&
         !bg->IsActiveEvent(BG_AV_NODES_FIRSTAID_STATION, BG_AV_NODE_STATUS_ALLY_OCCUPIED))
 #else
-    if (!bg->IsActiveEvent(BG_AV_NODE_DUNBALDAR_SOUTH, BG_AV_NODE_STATUS_ALLY_OCCUPIED) &&
-        !bg->IsActiveEvent(BG_AV_NODE_DUNBALDAR_NORTH, BG_AV_NODE_STATUS_ALLY_OCCUPIED) &&
-        !bg->IsActiveEvent(BG_AV_NODE_ICEWING_BUNKER, BG_AV_NODE_STATUS_ALLY_OCCUPIED) &&
-        !bg->IsActiveEvent(BG_AV_NODE_STONEHEART_BUNKER, BG_AV_NODE_STATUS_ALLY_OCCUPIED) &&
+    if (bg->IsActiveEvent(BG_AV_NODE_DUNBALDAR_SOUTH, BG_AV_NODE_STATUS_HORDE_OCCUPIED) &&
+        bg->IsActiveEvent(BG_AV_NODE_DUNBALDAR_NORTH, BG_AV_NODE_STATUS_HORDE_OCCUPIED) &&
+        bg->IsActiveEvent(BG_AV_NODE_ICEWING_BUNKER, BG_AV_NODE_STATUS_HORDE_OCCUPIED) &&
+        bg->IsActiveEvent(BG_AV_NODE_STONEHEART_BUNKER, BG_AV_NODE_STATUS_HORDE_OCCUPIED) &&
         !bg->IsActiveEvent(BG_AV_NODE_GY_DUN_BALDAR, BG_AV_NODE_STATUS_ALLY_OCCUPIED))
 #endif
     {
         if (Creature* pVanndar = bot->GetMap()->GetCreature(bg->GetSingleCreatureGuid(BG_AV_BOSS_A, 0)))
         {
             objectiveLocation = WorldLocation(pVanndar->GetMapId(), pVanndar->GetPosition());
+            return true;
+        }
+        if (WorldLocation vanndarFallback; sRandomPlayerbotMgr.GetNamedLocation("AV_STORMPIKE_AID_STATION", vanndarFallback))
+        {
+            objectiveLocation = vanndarFallback;
             return true;
         }
     }
@@ -377,26 +391,30 @@ bool BGTactics::SelectAvObjectiveHorde(WorldLocation& objectiveLocation)
     // Balinda
     if (!supporter && !bg->IsActiveEvent(BG_AV_NODE_CAPTAIN_DEAD_A, 0))
     {
-        if (Creature* pBalinda = bot->GetMap()->GetCreature(bg->GetSingleCreatureGuid(BG_AV_CAPTAIN_A, 0)))
+        WorldLocation stoneheartOutpost;
+        if (sRandomPlayerbotMgr.GetNamedLocation("AV_STONEHEART_OUTPOST_WAITING_HORDE", stoneheartOutpost))
         {
+            Creature* pBalinda = bot->GetMap()->GetCreature(bg->GetSingleCreatureGuid(BG_AV_CAPTAIN_A, 0));
+            if (!pBalinda)
+            {
+                objectiveLocation = stoneheartOutpost;
+                return true;
+            }
             if (pBalinda->GetHealth() > 0)
             {
-                if (WorldLocation stoneheartOutpost; sRandomPlayerbotMgr.GetNamedLocation("AV_STONEHEART_OUTPOST_WAITING_HORDE", stoneheartOutpost))
+                uint32 attackCount = getDefendersCount(Position(stoneheartOutpost.coord_x, stoneheartOutpost.coord_y, stoneheartOutpost.coord_z, stoneheartOutpost.orientation), 10.0f, false);
+
+                // Prepare to attack Captain
+                if (attackCount < 5 && !sServerFacade.IsInCombat(pBalinda))
                 {
-                    uint32 attackCount = getDefendersCount(Position(stoneheartOutpost.coord_x, stoneheartOutpost.coord_y, stoneheartOutpost.coord_z, stoneheartOutpost.orientation), 10.0f, false);
-
-                    // Prepare to attack Captain
-                    if (attackCount < 5 && !sServerFacade.IsInCombat(pBalinda))
-                    {
-                        objectiveLocation = stoneheartOutpost;
-                    }
-                    else
-                    {
-                        objectiveLocation = WorldLocation(pBalinda->GetMapId(), pBalinda->GetPosition());
-                    }
-
-                    return true;
+                    objectiveLocation = stoneheartOutpost;
                 }
+                else
+                {
+                    objectiveLocation = WorldLocation(pBalinda->GetMapId(), pBalinda->GetPosition());
+                }
+
+                return true;
             }
         }
     }

@@ -103,10 +103,8 @@ bool BgInviteActiveTrigger::IsActive()
             }
         }
 #endif
-#ifndef MANGOSBOT_ZERO
         if (bot->IsInvitedForBattleGroundQueueType(queueTypeId))
             return true;
-#endif
     }
     return false;
 }

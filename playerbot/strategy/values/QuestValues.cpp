@@ -945,7 +945,7 @@ uint32 DialogStatusValue::getDialogStatus(Player* bot, int32 questgiver, uint32 
 		QuestStatus status = bot->GetQuestStatus(itr->second);
 
 		if ((status == QUEST_STATUS_COMPLETE && !bot->GetQuestRewardStatus(itr->second)) ||
-			(pQuest->IsAutoComplete() && bot->CanTakeQuest(pQuest, false)))
+			(pQuest->IsAutoComplete() && bot->CanTakeQuest(pQuest, false) && (!pQuest->IsRepeatable() || bot->CanCompleteRepeatableQuest(pQuest))))
 		{
 			if (pQuest->IsAutoComplete() && pQuest->IsRepeatable())
 			{
@@ -991,7 +991,8 @@ uint32 DialogStatusValue::getDialogStatus(Player* bot, int32 questgiver, uint32 
 				if (bot->SatisfyQuestLevel(pQuest, false))
 				{
 					int32 lowLevelDiff = sWorld.getConfig(CONFIG_INT32_QUEST_LOW_LEVEL_HIDE_DIFF);
-					if (pQuest->IsAutoComplete() || (pQuest->IsRepeatable() && bot->getQuestStatusMap()[itr->second].m_rewarded))
+					if ((pQuest->IsAutoComplete() && (!pQuest->IsRepeatable() || bot->CanCompleteRepeatableQuest(pQuest))) ||
+						(pQuest->IsRepeatable() && bot->getQuestStatusMap()[itr->second].m_rewarded && bot->CanCompleteRepeatableQuest(pQuest)))
 					{
 						dialogStatusNew = DIALOG_STATUS_REWARD_REP;
 					}

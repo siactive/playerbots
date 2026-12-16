@@ -293,7 +293,7 @@ bool ChangeTalentsAction::AutoSelectTalents(Player* bot, std::ostringstream* out
     }
 
     //Spec was not found or not sufficient
-    if (bot->CalculateTalentsPoints() > 0 || (!specNo && specLink.empty()))
+    if (bot->GetFreeTalentPoints() > 0 || (!specNo && specLink.empty()))
     {
         TalentSpec oldSpec(bot);
         int currentTree = oldSpec.highestTree();
@@ -304,7 +304,7 @@ bool ChangeTalentsAction::AutoSelectTalents(Player* bot, std::ostringstream* out
 
         if (paths.size() == 0) //No spec like the old one found. Pick any.
         {
-            if (bot->CalculateTalentsPoints() > 0)
+            if (bot->GetFreeTalentPoints() > 0)
                 *out << "No specs like the current spec found.";
 
             paths = getPremadePaths(bot->getClass(), "", role);

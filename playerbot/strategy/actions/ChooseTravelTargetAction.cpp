@@ -1699,7 +1699,7 @@ bool FocusTravelTargetAction::Execute(Event& event)
 
             for (auto& qualifier : qualifiers)
                 if (Qualified::isValidNumberString(qualifier))
-                    questIds.insert(stoi(text));
+                    questIds.insert(stoi(qualifier));
         }
     }
 

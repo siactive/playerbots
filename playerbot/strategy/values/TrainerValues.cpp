@@ -43,7 +43,7 @@ trainableSpellMap* TrainableSpellMapValue::Calculate()
 
         TrainerType trainerType = (TrainerType)firstTrainer->TrainerType;
 
-        uint32 spellRequirement;
+        uint32 spellRequirement = 0;
         if (trainerType == TRAINER_TYPE_CLASS || trainerType == TRAINER_TYPE_PETS)
             spellRequirement = firstTrainer->TrainerClass;
         else if (trainerType == TRAINER_TYPE_MOUNTS)
@@ -51,8 +51,41 @@ trainableSpellMap* TrainableSpellMapValue::Calculate()
 
         for (auto& [id, trainerSpell] : trainer_spells->spellList)
         {
+            uint32 reqValue = spellRequirement;
+            if (trainerType == TRAINER_TYPE_TRADESKILLS)
+            {
+                if (trainerSpell.reqSkill)
+                    reqValue = trainerSpell.reqSkill;
+                else
+                {
+#ifdef MANGOSBOT_ZERO
+                    uint32 targetSpellId = trainerSpell.learnedSpell;
+#else
+                    uint32 targetSpellId = trainerSpell.learnedSpell[0];
+#endif
+                    SpellEntry const* spell = targetSpellId ? sSpellTemplate.LookupEntry<SpellEntry>(targetSpellId) : nullptr;
+                    if (!spell)
+                    {
+                        if (SpellEntry const* castSpell = sSpellTemplate.LookupEntry<SpellEntry>(trainerSpell.spell))
+                        {
+                            for (int32 eff = EFFECT_INDEX_0; eff <= EFFECT_INDEX_2; ++eff)
+                            {
+                                if (castSpell->Effect[eff] == SPELL_EFFECT_LEARN_SPELL && castSpell->EffectTriggerSpell[eff])
+                                {
+                                    spell = sSpellTemplate.LookupEntry<SpellEntry>(castSpell->EffectTriggerSpell[eff]);
+                                    if (spell)
+                                        break;
+                                }
+                            }
+                        }
+                    }
+
+                    reqValue = spell ? spell->EffectMiscValue[1] : 0;
+                }
+            }
+
             const TrainerSpell* sameTrainerSpell = &trainerSpell;
-            for (auto& [otherTrainerSpell, trainers] : (*spellMap)[trainerType][spellRequirement])
+            for (auto& [otherTrainerSpell, trainers] : (*spellMap)[trainerType][reqValue])
             {
                 if (otherTrainerSpell->spell != trainerSpell.spell)
                     continue;
@@ -83,25 +116,8 @@ trainableSpellMap* TrainableSpellMapValue::Calculate()
                 break;
             }
 
-            if (trainerType == TRAINER_TYPE_TRADESKILLS)
-            {
-                if (trainerSpell.reqSkill)
-                    spellRequirement = trainerSpell.reqSkill;
-                else
-                {
-                    // exist, already checked at loading
-#ifdef MANGOSBOT_ZERO
-                    SpellEntry const* spell = sSpellTemplate.LookupEntry<SpellEntry>(trainerSpell.learnedSpell);
-#else
-                    SpellEntry const* spell = sSpellTemplate.LookupEntry<SpellEntry>(trainerSpell.learnedSpell[0]);
-#endif
-
-                    spellRequirement = spell->EffectMiscValue[1];
-                }
-            }
-
             for (auto& trainer : trainers)
-                (*spellMap)[trainerType][spellRequirement][sameTrainerSpell].push_back(trainer->Entry);
+                (*spellMap)[trainerType][reqValue][sameTrainerSpell].push_back(trainer->Entry);
         }
     }
 
@@ -139,10 +155,25 @@ std::vector<TrainerSpell const*> TrainableSpellsValue::Calculate()
 
                 //Skip initial profession training.
 #ifdef MANGOSBOT_ZERO
-                if (bot->GetLevel() < 10 && sSpellMgr.IsProfessionSpell(trainerSpell->learnedSpell) && sSpellMgr.GetSpellRank(trainerSpell->learnedSpell) == 1)
+                uint32 learnedSpellId = trainerSpell->learnedSpell;
 #else
-                if (bot->GetLevel() < 10 && sSpellMgr.IsProfessionSpell(trainerSpell->learnedSpell[0]) && sSpellMgr.GetSpellRank(trainerSpell->learnedSpell[0]) == 1)
+                uint32 learnedSpellId = trainerSpell->learnedSpell[0];
 #endif
+                if (!learnedSpellId)
+                {
+                    if (SpellEntry const* castSpell = sSpellTemplate.LookupEntry<SpellEntry>(trainerSpell->spell))
+                    {
+                        for (int32 eff = EFFECT_INDEX_0; eff <= EFFECT_INDEX_2; ++eff)
+                        {
+                            if (castSpell->Effect[eff] == SPELL_EFFECT_LEARN_SPELL && castSpell->EffectTriggerSpell[eff])
+                            {
+                                learnedSpellId = castSpell->EffectTriggerSpell[eff];
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (bot->GetLevel() < 10 && learnedSpellId && sSpellMgr.IsProfessionSpell(learnedSpellId) && sSpellMgr.GetSpellRank(learnedSpellId) == 1)
                     continue;
 
                 trainableSpells.push_back(trainerSpell);

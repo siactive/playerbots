@@ -237,8 +237,35 @@ namespace ai
             uint32 mapId = 0;
             float x = 0.0f, y = 0.0f, z = 0.0f, o = 0.0f;
             bool heartBeat = true;
-            PlayerInfo const* defaultPlayerInfo = sObjectMgr.GetPlayerInfo(bot->getRace(), bot->getClass());
-            if (defaultPlayerInfo)
+
+            float homeX = 0.0f, homeY = 0.0f, homeZ = 0.0f;
+            uint32 homeMap = 0;
+            bot->GetHomebindLocation(homeX, homeY, homeZ, homeMap);
+
+            WorldSafeLocsEntry const* closestGrave = (!sPlayerbotAIConfig.enableRandomTeleports && bot->GetLevel() >= 10 && bot->GetMap() && !bot->GetMap()->Instanceable())
+                ? bot->GetMap()->GetGraveyardManager().GetClosestGraveYard(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId(), bot->GetTeam())
+                : nullptr;
+
+            if (closestGrave)
+            {
+                sLog.outDetail("Repop: Teleporting bot #%d %s:%d <%s> to closest graveyard", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName());
+                mapId = closestGrave->map_id;
+                x = closestGrave->x;
+                y = closestGrave->y;
+                z = closestGrave->z;
+                o = bot->GetOrientation();
+                heartBeat = bot->isRealPlayer();
+            }
+            else if (!sPlayerbotAIConfig.enableRandomTeleports && bot->GetLevel() >= 10 && sMapStore.LookupEntry(homeMap) && (homeX != 0.0f || homeY != 0.0f))
+            {
+                sLog.outDetail("Repop: Teleporting bot #%d %s:%d <%s> to homebind", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName());
+                mapId = homeMap;
+                x = homeX;
+                y = homeY;
+                z = homeZ;
+                o = bot->GetOrientation();
+            }
+            else if (PlayerInfo const* defaultPlayerInfo = sObjectMgr.GetPlayerInfo(bot->getRace(), bot->getClass()))
             {
                 sLog.outDetail("Repop: Teleporting bot #%d %s:%d <%s> to spawn", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName());
                 //teleport bot to spawn
@@ -253,7 +280,10 @@ namespace ai
             {
                 sLog.outDetail("Repop: Teleporting bot #%d %s:%d <%s> to homebind", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName());
                 //teleport bot to homebind
-                bot->GetHomebindLocation(x, y, z, mapId);
+                mapId = homeMap;
+                x = homeX;
+                y = homeY;
+                z = homeZ;
                 o = bot->GetOrientation();
             }
 

@@ -1039,7 +1039,11 @@ bool MovementAction::UseTransport(PlayerbotAI* ai, uint32 entry, WorldPosition d
         if (transportName.empty())
             transportName = data->name;
 
-        if (dockPosition.mapid == bot->GetMapId() && dockDistanceSq(transport) < INTERACTION_DISTANCE * INTERACTION_DISTANCE)
+        const bool readyToDisembark = IsElevator(transport)
+            ? (dockDistanceSq(transport) < INTERACTION_DISTANCE * INTERACTION_DISTANCE)
+            : (dockDistanceSq(transport) < 15.0f * 15.0f || TransportDockedAt(transport, dockPosition));
+
+        if (dockPosition.mapid == bot->GetMapId() && readyToDisembark)
         {
             MoveOffTransport(ai, exitPosition, doTeleport, dockPosition);
             ai->TellDebug(ai->GetMaster(), "Leaving transport " + transportName, "debug move");
@@ -1122,7 +1126,7 @@ bool MovementAction::UseTransport(PlayerbotAI* ai, uint32 entry, WorldPosition d
             transportName = data->name;
     }
 
-    uint32 waitBudgetMs = 120000;
+    uint32 waitBudgetMs = transport ? 120000 : 240000;
 
     if (Transport* scheduled = dynamic_cast<Transport*>(transport))
         if (uint32 period = scheduled->GetPeriod())

@@ -384,14 +384,16 @@ void TalentSpec::CropTalents(Player* bot)
 
     SortTalents(talents, SORT_BY_POINTS_TREE);
 
-    int points = 0;
+    int keptPoints = 0;
 
     for (auto& entry : talents)
     {
-        if (points + entry.rank > (int)bot->CalculateTalentsPoints())
-            entry.rank = std::max(0, (int)(bot->CalculateTalentsPoints() - points));
-        points += entry.rank;
+        if (keptPoints + entry.rank > (int)bot->CalculateTalentsPoints())
+            entry.rank = std::max(0, (int)(bot->CalculateTalentsPoints() - keptPoints));
+        keptPoints += entry.rank;
     }
+
+    this->points = keptPoints;
 
     SortTalents(talents, SORT_BY_DEFAULT);
 }

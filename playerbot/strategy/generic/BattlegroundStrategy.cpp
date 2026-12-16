@@ -99,10 +99,33 @@ void WarsongStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
 void AlteracStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
 {
+    triggers.push_back(new TriggerNode(
+        "bg active",
+        NextAction::array(0, new NextAction("bg check flag", 70.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "often",
+        NextAction::array(0, new NextAction("bg use buff", 30.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "low health",
+        NextAction::array(0, new NextAction("bg use buff", 30.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "low mana",
+        NextAction::array(0, new NextAction("bg use buff", 30.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "very often",
+        NextAction::array(0, new NextAction("bg banner", ACTION_NORMAL), NULL)));
 }
 
 void AlteracStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
+    triggers.push_back(new TriggerNode(
+        "bg active",
+        NextAction::array(0, new NextAction("bg check flag", 70.0f), NULL)));
+
     triggers.push_back(new TriggerNode(
         "very often",
         NextAction::array(0, new NextAction("bg banner", ACTION_NORMAL), NULL)));

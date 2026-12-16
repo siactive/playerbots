@@ -175,14 +175,13 @@ bool CleanQuestLogAction::HasProgress(Player* bot, Quest const* quest)
         return true;
 
     QuestStatusData questStatus = bot->getQuestStatusMap()[questId];
+    bool hasNumericObjective = false;
 
     for (int i = 0; i < QUEST_OBJECTIVES_COUNT; i++)
     {
-        if (!quest->ObjectiveText[i].empty())
-            return true;
-
         if (quest->ReqItemId[i])
         {
+            hasNumericObjective = true;
             int required = quest->ReqItemCount[i];
             int available = questStatus.m_itemcount[i];
             if (available > 0 && required > 0)
@@ -191,6 +190,7 @@ bool CleanQuestLogAction::HasProgress(Player* bot, Quest const* quest)
 
         if (quest->ReqCreatureOrGOId[i])
         {
+            hasNumericObjective = true;
             int required = quest->ReqCreatureOrGOCount[i];
             int available = questStatus.m_creatureOrGOcount[i];
 
@@ -198,6 +198,9 @@ bool CleanQuestLogAction::HasProgress(Player* bot, Quest const* quest)
                 return true;
         }
     }
+
+    if (!hasNumericObjective && questStatus.m_explored)
+        return true;
 
     return false;
 }
