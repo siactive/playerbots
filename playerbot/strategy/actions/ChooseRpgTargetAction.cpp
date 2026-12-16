@@ -541,8 +541,45 @@ bool ChooseRpgTargetAction::isUseful()
     if (AI_VALUE(bool, "travel target traveling"))
         return false;
 
-    if (AI_VALUE(std::list<ObjectGuid>, "possible rpg targets").empty())
-        return false;
+    if (AI_VALUE(std::list<ObjectGuid>, "possible rpg targets").empty() &&
+        AI_VALUE(std::list<ObjectGuid>, "nearest friendly players").empty())
+    {
+        TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
+        const int32 travelEntry = travelTarget ? travelTarget->GetEntry() : 0;
+        const std::list<ObjectGuid> possibleObjects = bot->GetMap()->IsDungeon()
+            ? AI_VALUE(std::list<ObjectGuid>, "nearest game objects")
+            : AI_VALUE(std::list<ObjectGuid>, "nearest game objects no los");
+
+        bool hasRpgObject = false;
+        for (ObjectGuid const& guid : possibleObjects)
+        {
+            GameObject* go = ai->GetGameObject(guid);
+            if (!go || !sServerFacade.isSpawned(go) || go->IsInUse() || go->GetGoState() != GO_STATE_READY)
+                continue;
+
+            if (travelEntry < 0 && static_cast<int32>(go->GetEntry()) == -travelEntry)
+            {
+                hasRpgObject = true;
+                break;
+            }
+
+            GameObjectInfo const* goInfo = go->GetGOInfo();
+            if (!goInfo)
+                continue;
+
+            if (goInfo->type == GAMEOBJECT_TYPE_MAILBOX ||
+                goInfo->type == GAMEOBJECT_TYPE_QUESTGIVER ||
+                goInfo->type == GAMEOBJECT_TYPE_GOOBER ||
+                (goInfo->type == GAMEOBJECT_TYPE_SPELL_FOCUS && !goInfo->spellFocus.serverOnly))
+            {
+                hasRpgObject = true;
+                break;
+            }
+        }
+
+        if (!hasRpgObject)
+            return false;
+    }
 
     //Not stay, not guard, not combat, not trading and group ready.
     if (!AI_VALUE(bool, "can move around"))

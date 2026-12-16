@@ -192,14 +192,18 @@ void EquipAction::EquipItem(Player* requester, FindItemVisitor* visitor)
 //Return the bag slot with smallest bag
 uint8 EquipAction::GetSmallestBagSlot(Player* bot)
 {
-    int8 curBag = 0;
+    uint8 curBag = 0;
     uint32 curSlots = 0;
     for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
     {
         const Bag* const pBag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag);
         if (pBag)
         {
-            if (curBag > 0 && curSlots < pBag->GetBagSize())
+            const ItemPrototype* proto = pBag->GetProto();
+            if (!proto || proto->Class != ITEM_CLASS_CONTAINER || proto->SubClass != ITEM_SUBCLASS_CONTAINER)
+                continue;
+
+            if (curBag > 0 && curSlots <= pBag->GetBagSize())
             {
                 continue;
             }
@@ -292,21 +296,122 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
         bool equipedBag = false;
         if (item->GetProto()->Class == ITEM_CLASS_CONTAINER || item->GetProto()->Class == ITEM_CLASS_QUIVER)
         {
-            Bag* pBag = (Bag*)&item;
-            uint8 newBagSlot = GetSmallestBagSlot(bot);
+            uint8 newBagSlot = 0;
+            if (item->GetProto()->Class == ITEM_CLASS_QUIVER)
+            {
+                std::vector<Bag*> equippedQuivers = ai->GetEquippedQuivers();
+                if (!equippedQuivers.empty())
+                    newBagSlot = equippedQuivers.front()->GetSlot();
+                else
+                    newBagSlot = GetSmallestBagSlot(bot);
+            }
+            else
+            {
+                newBagSlot = GetSmallestBagSlot(bot);
+            }
+
             if (newBagSlot > 0)
             {
-                uint16 src = ((bagIndex << 8) | slot);
+                Bag* oldBag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, newBagSlot);
 
-                if (newBagSlot == item->GetBagSlot()) //The new bag is in the slots of the old bag. Move it to the pack first.
+                // If the new bag sits inside the bag slot we are about to replace, move it out first.
+                if (item->GetBagSlot() == newBagSlot)
                 {
-                    uint16 dst = ((INVENTORY_SLOT_BAG_0 << 8) | INVENTORY_SLOT_ITEM_START);
-                    bot->SwapItem(src, dst);
-                    src = dst;
+                    bool movedOut = false;
+                    for (uint8 invSlot = INVENTORY_SLOT_ITEM_START; invSlot < INVENTORY_SLOT_ITEM_END; ++invSlot)
+                    {
+                        if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, invSlot))
+                        {
+                            bot->SwapItem(item->GetPos(), ((INVENTORY_SLOT_BAG_0 << 8) | invSlot));
+                            movedOut = (item->GetBagSlot() != newBagSlot);
+                            break;
+                        }
+                    }
+
+                    if (!movedOut)
+                    {
+                        for (uint8 otherBag = INVENTORY_SLOT_BAG_START; otherBag < INVENTORY_SLOT_BAG_END; ++otherBag)
+                        {
+                            if (otherBag == newBagSlot)
+                                continue;
+
+                            Bag* pOtherBag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, otherBag);
+                            if (!pOtherBag || pOtherBag->GetProto()->Class != ITEM_CLASS_CONTAINER || pOtherBag->GetProto()->SubClass != ITEM_SUBCLASS_CONTAINER)
+                                continue;
+
+                            for (uint8 s = 0; s < pOtherBag->GetBagSize(); ++s)
+                            {
+                                if (!pOtherBag->GetItemByPos(s))
+                                {
+                                    bot->SwapItem(item->GetPos(), ((otherBag << 8) | s));
+                                    movedOut = (item->GetBagSlot() != newBagSlot);
+                                    break;
+                                }
+                            }
+                            if (movedOut)
+                                break;
+                        }
+                    }
+
+                    if (!movedOut && oldBag &&
+                        item->GetProto()->Class == ITEM_CLASS_CONTAINER && item->GetProto()->SubClass == ITEM_SUBCLASS_CONTAINER &&
+                        oldBag->GetProto()->Class == ITEM_CLASS_CONTAINER && oldBag->GetProto()->SubClass == ITEM_SUBCLASS_CONTAINER &&
+                        oldBag->GetBagSize() <= item->GetProto()->ContainerSlots)
+                    {
+                        uint16 fallbackDst = ((INVENTORY_SLOT_BAG_0 << 8) | INVENTORY_SLOT_ITEM_START);
+                        bot->SwapItem(item->GetPos(), fallbackDst);
+                    }
                 }
 
-                uint16 dst = ((INVENTORY_SLOT_BAG_0 << 8) | newBagSlot);
-                bot->SwapItem(src, dst);
+                // Evacuate items from oldBag before swapping if the new bag cannot directly absorb its contents.
+                if (oldBag && !oldBag->IsEmpty() &&
+                    (item->GetProto()->Class != oldBag->GetProto()->Class ||
+                     item->GetProto()->SubClass != oldBag->GetProto()->SubClass ||
+                     oldBag->GetBagSize() > item->GetProto()->ContainerSlots))
+                {
+                    auto tryMoveBagItem = [&](uint8 targetBag, uint8 srcSlot, Item* bagItem) -> bool {
+                        ItemPosCountVec destVec;
+                        uint8 dummyBagSlot = 0;
+                        if (bot->CanStoreItem(targetBag, NULL_SLOT, destVec, bagItem, dummyBagSlot, false) != EQUIP_ERR_OK)
+                            return false;
+                        bot->RemoveItem(newBagSlot, srcSlot, true);
+                        bot->StoreItem(destVec, bagItem, true);
+                        return true;
+                    };
+
+                    for (uint8 s = 0; s < oldBag->GetBagSize(); ++s)
+                    {
+                        Item* bagItem = oldBag->GetItemByPos(s);
+                        if (!bagItem)
+                            continue;
+
+                        bool stored = tryMoveBagItem(INVENTORY_SLOT_BAG_0, s, bagItem);
+                        if (!stored)
+                        {
+                            for (uint8 otherBag = INVENTORY_SLOT_BAG_START; otherBag < INVENTORY_SLOT_BAG_END; ++otherBag)
+                            {
+                                if (otherBag == newBagSlot || !bot->GetItemByPos(INVENTORY_SLOT_BAG_0, otherBag))
+                                    continue;
+
+                                if (tryMoveBagItem(otherBag, s, bagItem))
+                                {
+                                    stored = true;
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (!stored)
+                            break;
+                    }
+                }
+
+                if (item->GetBagSlot() != newBagSlot)
+                {
+                    uint16 src = item->GetPos();
+                    uint16 dst = ((INVENTORY_SLOT_BAG_0 << 8) | newBagSlot);
+                    bot->SwapItem(src, dst);
+                }
                 equipedBag = true;
             }
         }
@@ -402,7 +507,8 @@ bool EquipUpgradesAction::Execute(Event& event)
             const ItemPrototype* itemProto = itemQualifier.GetProto();
             if (itemProto && (itemProto->Class == ItemClass::ITEM_CLASS_WEAPON || 
                               itemProto->Class == ItemClass::ITEM_CLASS_ARMOR ||
-                              itemProto->Class == ItemClass::ITEM_CLASS_CONTAINER))
+                              itemProto->Class == ItemClass::ITEM_CLASS_CONTAINER ||
+                              itemProto->Class == ItemClass::ITEM_CLASS_QUIVER))
             {
                 valid = true;
             }

@@ -100,6 +100,7 @@ std::list<Item*> ItemsUsefulToEnchantValue::Calculate()
         throw ai::SenseDeferredException{};
 
     std::vector<uint32> enchantSpells = AI_VALUE(std::vector<uint32>, "enchant spells");
+    uint32 targetSpecId = sRandomItemMgr.GetPlayerSpecId(player);
 
     for (auto& spellId : enchantSpells)
     {
@@ -121,15 +122,14 @@ std::list<Item*> ItemsUsefulToEnchantValue::Calculate()
         if (PHAS_AI_VALUE2("force item usage", item->GetProto()->ItemId))
             continue;
 
-        // Only trade equipped items
-        if (!item->IsEquipped())
+        // Only enchant equipped soulbound items (TradeAction uses TRADE_SLOT_NONTRADED only when !CanBeTraded())
+        if (!item->IsEquipped() || item->CanBeTraded())
             continue;
 
         TradeData* trade = bot->GetTradeData();
 
         if (trade)
         {
-
             if (trade->HasItem(item->GetObjectGuid())) //This specific item isn't being traded.
                 continue;
 
@@ -137,15 +137,18 @@ std::list<Item*> ItemsUsefulToEnchantValue::Calculate()
                 continue;
         }
 
+        if (std::find(enchantItems.begin(), enchantItems.end(), item) != enchantItems.end())
+            continue;
+
         uint32 enchant_id = pSpellInfo->EffectMiscValue[0];
 
-        uint32 currentEnchnatWeight = 0;
+        uint32 currentEnchantWeight = 0;
         if (item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT))
-            currentEnchnatWeight = sRandomItemMgr.CalculateEnchantWeight(bot->getClass(), sRandomItemMgr.GetPlayerSpecId(bot), item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT));
+            currentEnchantWeight = sRandomItemMgr.CalculateEnchantWeight(player->getClass(), targetSpecId, item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT));
 
-        uint32 newEnchantWeight = sRandomItemMgr.CalculateEnchantWeight(bot->getClass(), sRandomItemMgr.GetPlayerSpecId(bot), enchant_id);
+        uint32 newEnchantWeight = sRandomItemMgr.CalculateEnchantWeight(player->getClass(), targetSpecId, enchant_id);
 
-        if (!item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT) || currentEnchnatWeight >= newEnchantWeight)
+        if (currentEnchantWeight >= newEnchantWeight)
             continue;
 
         enchantItems.push_back(item);

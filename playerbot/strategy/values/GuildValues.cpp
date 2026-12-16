@@ -1134,10 +1134,18 @@ bool NeedsProfessionReagentsValue::IsEssentialProfessionTool(uint32 itemId)
 {
     switch (itemId)
     {
-        case 2901: // Mining Pick
-        case 7005: // Skinning Knife
-        case 5956: // Blacksmith Hammer
-        case 6256: // Fishing Pole
+        case 2901:  // Mining Pick
+        case 7005:  // Skinning Knife
+        case 5956:  // Blacksmith Hammer
+        case 6256:  // Fishing Pole
+        case 6219:  // Arclight Spanner
+        case 6218:  // Runed Copper Rod
+        case 6339:  // Runed Silver Rod
+        case 11130: // Runed Golden Rod
+        case 11145: // Runed Truesilver Rod
+        case 16207: // Runed Arcanite Rod
+        case 4470:  // Simple Wood
+        case 4471:  // Flint and Tinder
             return true;
         default:
             return false;
@@ -1166,19 +1174,29 @@ std::vector<uint32> NeedsProfessionReagentsValue::GetMissingProfessionTools(Play
         uint32 itemId;
         SkillType primarySkill;
         SkillType secondarySkill;
+        uint32 minSkillValue;
     };
 
     static const RequiredTool requiredTools[] =
     {
-        { 2901, SKILL_MINING, SKILL_NONE },
-        { 7005, SKILL_SKINNING, SKILL_NONE },
-        { 5956, SKILL_BLACKSMITHING, SKILL_ENGINEERING },
-        { 6256, SKILL_FISHING, SKILL_NONE },
+        { 2901,  SKILL_MINING,        SKILL_NONE,        0   }, // Mining Pick
+        { 7005,  SKILL_SKINNING,      SKILL_NONE,        0   }, // Skinning Knife
+        { 5956,  SKILL_BLACKSMITHING, SKILL_ENGINEERING, 0   }, // Blacksmith Hammer
+        { 6256,  SKILL_FISHING,       SKILL_NONE,        0   }, // Fishing Pole
+        { 6219,  SKILL_ENGINEERING,   SKILL_NONE,        50  }, // Arclight Spanner
+        { 6218,  SKILL_ENCHANTING,    SKILL_NONE,        1   }, // Runed Copper Rod
+        { 6339,  SKILL_ENCHANTING,    SKILL_NONE,        100 }, // Runed Silver Rod
+        { 11130, SKILL_ENCHANTING,    SKILL_NONE,        150 }, // Runed Golden Rod
+        { 11145, SKILL_ENCHANTING,    SKILL_NONE,        200 }, // Runed Truesilver Rod
+        { 16207, SKILL_ENCHANTING,    SKILL_NONE,        290 }, // Runed Arcanite Rod
+        { 4470,  SKILL_COOKING,       SKILL_NONE,        1   }, // Simple Wood (Basic Campfire)
+        { 4471,  SKILL_COOKING,       SKILL_NONE,        1   }, // Flint and Tinder (Basic Campfire)
     };
 
     for (const auto& tool : requiredTools)
     {
-        bool needsTool = ai->HasSkill(tool.primarySkill) || (tool.secondarySkill != SKILL_NONE && ai->HasSkill(tool.secondarySkill));
+        bool needsTool = (ai->HasSkill(tool.primarySkill) && bot->GetSkillValue(tool.primarySkill) >= tool.minSkillValue)
+            || (tool.secondarySkill != SKILL_NONE && ai->HasSkill(tool.secondarySkill) && bot->GetSkillValue(tool.secondarySkill) >= tool.minSkillValue);
         if (!needsTool)
             continue;
 

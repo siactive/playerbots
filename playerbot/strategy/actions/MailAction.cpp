@@ -77,19 +77,16 @@ public:
         copper = 0;
         items.clear();
         queuedItems = 0;
+        reportedBagFull = false;
         return true;
     }
 
     bool Process(Player* requester, int index, Mail* mail, PlayerbotAI* ai, Event& event) override
     {
         Player* bot = ai->GetBot();
-        if (!CheckBagSpace(bot))
-        {
-            ai->TellError(requester, "Not enough bag space");
-            return false;
-        }
-
         ObjectGuid mailbox = FindMailbox(ai);
+        bool deleteMail = false;
+
         if (mail->money)
         {
             std::ostringstream out;
@@ -107,52 +104,98 @@ public:
             packet << mailbox;
             packet << mail->messageID;
             ai->QueuePacket(packet);
-            RemoveMail(bot, mail->messageID, mailbox);
+
+            if (!mail->has_items)
+                deleteMail = true;
         }
-        else if (mail->has_items)
+
+        if (mail->has_items)
         {
             std::list<uint32> guids;
+            bool canTakeAllItems = true;
+
             for (MailItemInfoVec::iterator i = mail->items.begin(); i != mail->items.end(); ++i)
             {
                 ItemPrototype const* proto = sObjectMgr.GetItemPrototype(i->item_template);
-                if (proto)
-                    guids.push_back(i->item_guid);
-            }
-
-            for (std::list<uint32>::iterator i = guids.begin(); i != guids.end(); ++i)
-            {
-                WorldPacket packet(CMSG_MAIL_TAKE_ITEM);
-                packet << mailbox;
-                packet << mail->messageID;
-#ifndef MANGOSBOT_ZERO
-                packet << *i;
-#endif
-                Item* item = bot->GetMItem(*i);
-
-                if (item)
+                if (!proto)
                 {
-                    if (event.getSource() == "rpg action")
-                    {
-                        items.push_back(ChatHelper::formatItem(item, item->GetCount()));
-                    }
-                    else
-                    {
-                        std::ostringstream out;
-                        out << mail->subject << ", " << ChatHelper::formatItem(item) << "|cff00ff00 processed";
-                        ai->TellPlayer(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
-                    }
+                    canTakeAllItems = false;
+                    continue;
                 }
 
-                ai->QueuePacket(packet);
-                ++queuedItems;
+                Item* item = bot->GetMItem(i->item_guid);
+                if (!item)
+                {
+                    canTakeAllItems = false;
+                    continue;
+                }
+
+                if (proto->MaxCount > 0 && bot->HasItemCount(proto->ItemId, proto->MaxCount, true))
+                {
+                    canTakeAllItems = false;
+                    continue;
+                }
+
+                guids.push_back(i->item_guid);
             }
 
-            RemoveMail(bot, mail->messageID, mailbox);
+            if (mail->COD > 0 && bot->GetMoney() < mail->COD)
+                canTakeAllItems = false;
+
+            if (canTakeAllItems && !guids.empty())
+            {
+                if (!CheckBagSpace(bot, guids.size()))
+                {
+                    if (!reportedBagFull)
+                    {
+                        ai->TellError(requester, "Not enough bag space");
+                        reportedBagFull = true;
+                    }
+                    canTakeAllItems = false;
+                }
+            }
+
+            if (canTakeAllItems && !guids.empty())
+            {
+                for (std::list<uint32>::iterator i = guids.begin(); i != guids.end(); ++i)
+                {
+                    WorldPacket packet(CMSG_MAIL_TAKE_ITEM);
+                    packet << mailbox;
+                    packet << mail->messageID;
+#ifndef MANGOSBOT_ZERO
+                    packet << *i;
+#endif
+                    Item* item = bot->GetMItem(*i);
+
+                    if (item)
+                    {
+                        if (event.getSource() == "rpg action")
+                        {
+                            items.push_back(ChatHelper::formatItem(item, item->GetCount()));
+                        }
+                        else
+                        {
+                            std::ostringstream out;
+                            out << mail->subject << ", " << ChatHelper::formatItem(item) << "|cff00ff00 processed";
+                            ai->TellPlayer(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+                        }
+                    }
+
+                    ai->QueuePacket(packet);
+                    ++queuedItems;
+                }
+
+                deleteMail = true;
+            }
         }
-        else if (mail->sender < 10 && !ai->HasActivePlayerMaster()) //Remove empty mails from auctionhouse.
+        else if (!mail->money && mail->sender < 10 && !ai->HasActivePlayerMaster()) //Remove empty mails from auctionhouse.
         {
-            RemoveMail(bot, mail->messageID, mailbox);
+            deleteMail = true;
         }
+
+        if (deleteMail)
+            RemoveMail(bot, mail->messageID, mailbox);
+
         return true;
     }
 
@@ -188,15 +231,15 @@ public:
 
 private:
     // The items reach the bags when the world thread handles the queued packets
-    bool CheckBagSpace(Player* bot)
+    bool CheckBagSpace(Player* bot, uint32 neededSlots = 1)
     {
-        uint32 totalused = 0, total = 16;
+        uint32 totalused = 0;
         for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; slot++)
         {
             if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
                 totalused++;
         }
-        uint32 totalfree = 16 - totalused;
+        uint32 totalfree = (INVENTORY_SLOT_ITEM_END - INVENTORY_SLOT_ITEM_START) - totalused;
         for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
         {
             if (const Bag* const pBag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag))
@@ -208,12 +251,13 @@ private:
 
         }
 
-        return totalfree >= queuedItems + 2;
+        return totalfree >= queuedItems + neededSlots;
     }
 
 private:
     uint32 copper = 0;
     uint32 queuedItems = 0;
+    bool reportedBagFull = false;
     std::vector<std::string> items;
 };
 

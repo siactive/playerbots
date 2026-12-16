@@ -339,6 +339,7 @@ namespace ai
         RpgCraftAction(PlayerbotAI* ai, std::string name = "rpg craft") : RpgSubAction(ai, name) {}
 
         virtual std::string GetRpgActionName() const override { return rpg->guidP().IsGameObject() ? "crafting an item at" : "crafting an item near"; };
+        virtual bool Execute(Event& event) override;
     private:
         virtual std::string ActionName() override { return "craft random item"; }
         virtual Event ActionEvent(Event event) override { return Event("rpg action", chat->formatWorldobject(rpg->guidP().GetWorldObject(bot->GetInstanceId()))); }

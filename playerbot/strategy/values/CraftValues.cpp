@@ -30,6 +30,12 @@ std::vector<uint32> CraftSpellsValue::Calculate()
         }
 #endif
 
+        if (spellId == 818 && pSpellInfo->Effect[0] == SPELL_EFFECT_TRANS_DOOR) // Basic Campfire
+        {
+            spellIds.push_back(spellId);
+            continue;
+        }
+
         if (pSpellInfo->Effect[0] != SPELL_EFFECT_CREATE_ITEM)
             continue;      
 
@@ -76,7 +82,7 @@ uint32 HasReagentsForValue::Calculate()
 {
     uint32 spellId = stoi(getQualifier());
 
-    if (ai->HasCheat(BotCheatMask::item) && (sPlayerbotAIConfig.cheatFreeCrafting || !PlayerbotAI::IsTradeCraftSpell(spellId)))
+    if (ai->HasCheat(BotCheatMask::item) && (sPlayerbotAIConfig.cheatFreeCrafting || (!PlayerbotAI::IsTradeCraftSpell(spellId) && spellId != 818)))
         return true;
 
     const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
@@ -117,12 +123,57 @@ bool CanCraftSpellValue::Calculate()
     if (AI_VALUE2(uint32, "has reagents for", spellId) == 0)
         return false;
 
+    if (!ai->HasFreeCraftingCheat())
+    {
+        for (uint8 i = 0; i < MAX_SPELL_TOTEMS; i++)
+        {
+            if (pSpellInfo->Totem[i] && !bot->HasItemCount(pSpellInfo->Totem[i], 1))
+                return false;
+        }
+    }
+
     return true;
 }
 
 bool ShouldCraftSpellValue::Calculate()
 {
     uint32 spellId = stoi(getQualifier());
+
+    if (spellId == 818) // Basic Campfire
+    {
+        if (!bot->IsSpellReady(818))
+            return false;
+
+        for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "nearest game objects no los"))
+        {
+            GameObject* go = ai->GetGameObject(guid);
+            if (!go || !sServerFacade.isSpawned(go))
+                continue;
+
+            GameObjectInfo const* goInfo = go->GetGOInfo();
+            if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_SPELL_FOCUS || goInfo->spellFocus.focusId != 4)
+                continue;
+
+            const float focusDist = std::max<float>(10.0f, static_cast<float>(goInfo->spellFocus.dist));
+            if (go->IsWithinDistInMap(bot, focusDist))
+                return false;
+        }
+
+        for (uint32 otherSpellId : AI_VALUE(std::vector<uint32>, "craft spells"))
+        {
+            if (otherSpellId == 818)
+                continue;
+
+            const SpellEntry* otherInfo = sServerFacade.LookupSpellInfo(otherSpellId);
+            if (!otherInfo || otherInfo->RequiresSpellFocus != 4)
+                continue;
+
+            if (AI_VALUE2(bool, "can craft spell", otherSpellId) && AI_VALUE2(bool, "should craft spell", otherSpellId))
+                return true;
+        }
+
+        return false;
+    }
 
     if (SpellGivesSkillUp(spellId, bot))
         return true;

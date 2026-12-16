@@ -359,7 +359,7 @@ bool CanTrainMountValue::Calculate()
     if (bot->GetSkill(AI_VALUE(uint32, "mount skilltype"), true, true) >= bot->GetSkill(AI_VALUE(uint32, "mount skilltype"), true, true, true))
         return false;
 
-    if (AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::mount) < AI_VALUE2(uint32, "total money needed for", (uint32)NeedMoneyFor::mount))
+    if (!AI_VALUE2(bool, "has all money for", (uint32)NeedMoneyFor::mount))
         return false;
 
     return true;
@@ -382,10 +382,13 @@ bool CanBuyMountValue::Calculate()
     if (!AI_VALUE(bool, "can buy"))
         return false;
 
+    if (AI_VALUE2(uint32, "train cost", TRAINER_TYPE_MOUNTS) > 0)
+        return false;
+
     if (AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount) == 0)
         return false;
 
-    if (AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::mount) < AI_VALUE2(uint32, "total money needed for", (uint32)NeedMoneyFor::mount))
+    if (!AI_VALUE2(bool, "has all money for", (uint32)NeedMoneyFor::mount))
         return false;
 
     return true;

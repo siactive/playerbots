@@ -13,6 +13,7 @@
 #include "playerbot/TravelMgr.h"
 #include "SayAction.h"
 #include "playerbot/PlayerbotLLMInterface.h"
+#include "playerbot/RandomItemMgr.h"
 #include "BankAction.h"
 #include "GuildBankAction.h"
 
@@ -727,6 +728,81 @@ void RpgAIChatAction::ManualChat(GuidPosition target, const std::string& line)
     SET_GAI_VALUE2(std::string, "global string", "llmcontext manual" + std::to_string(target.GetCounter()), llmContext);
 }
 
+bool RpgCraftAction::Execute(Event& event)
+{
+    rpg->BeforeExecute();
+
+    constexpr uint32 COOKING_FIRE_FOCUS_ID = 4; // SpellFocusObject.dbc: 4 = Cooking Fire
+    constexpr uint32 BASIC_CAMPFIRE_SPELL_ID = 818;
+
+    GuidPosition targetGuidP = rpg->guidP();
+    uint32 targetFocusId = 0;
+    if (targetGuidP.IsGameObject())
+    {
+        if (GameObjectInfo const* goInfo = targetGuidP.GetGameObjectInfo())
+        {
+            if (goInfo->type == GAMEOBJECT_TYPE_SPELL_FOCUS)
+                targetFocusId = goInfo->spellFocus.focusId;
+        }
+    }
+
+    bool needsCookingFire = false;
+    bool matchesTargetFocus = false;
+    for (uint32 spellId : AI_VALUE(std::vector<uint32>, "craft spells"))
+    {
+        const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+        if (!pSpellInfo || !pSpellInfo->RequiresSpellFocus)
+            continue;
+
+        if (!AI_VALUE2(bool, "can craft spell", spellId) || !AI_VALUE2(bool, "should craft spell", spellId))
+            continue;
+
+        if (targetFocusId && pSpellInfo->RequiresSpellFocus == targetFocusId)
+            matchesTargetFocus = true;
+
+        if (pSpellInfo->RequiresSpellFocus == COOKING_FIRE_FOCUS_ID)
+            needsCookingFire = true;
+    }
+
+    GameObject* cookingFire = nullptr;
+    if (needsCookingFire && bot->IsInWorld() && bot->GetMap())
+    {
+        MaNGOS::GameObjectFocusCheck goCheck(bot, COOKING_FIRE_FOCUS_ID);
+        MaNGOS::GameObjectSearcher<MaNGOS::GameObjectFocusCheck> searcher(cookingFire, goCheck);
+        Cell::VisitGridObjects(bot, searcher, bot->GetMap()->GetVisibilityDistance());
+
+        if (!cookingFire && ai->HasSpell(BASIC_CAMPFIRE_SPELL_ID) &&
+            (ai->HasCheat(BotCheatMask::item) || AI_VALUE2(uint32, "has reagents for", BASIC_CAMPFIRE_SPELL_ID) > 0))
+        {
+            if (bot->IsMoving())
+                ai->StopMoving();
+
+            if (!bot->IsStandState())
+                bot->SetStandState(UNIT_STAND_STATE_STAND);
+
+            if (ai->CanCastSpell(BASIC_CAMPFIRE_SPELL_ID, bot, 0))
+            {
+                uint32 duration = sPlayerbotAIConfig.globalCoolDown;
+                if (ai->CastSpell(BASIC_CAMPFIRE_SPELL_ID, bot, nullptr, false, &duration))
+                {
+                    SetDuration(duration);
+                    rpg->AfterExecute(true, true, "rpg craft");
+                    return true;
+                }
+            }
+        }
+    }
+
+    Event craftEvent = (!matchesTargetFocus && cookingFire)
+        ? Event("rpg action", chat->formatWorldobject(cookingFire))
+        : ActionEvent(event);
+
+    bool doAction = ai->DoSpecificAction(ActionName(), craftEvent, true);
+    rpg->AfterExecute(doAction, true);
+    DoDelay();
+    return doAction;
+}
+
 bool RpgTradeUsefulAction::IsTradingItem(uint32 entry)
 {
     TradeData* trade = bot->GetTradeData();
@@ -831,19 +907,58 @@ bool RpgEnchantAction::Execute(Event& event)
         return false;
 
     std::vector<uint32> enchantSpells = AI_VALUE(std::vector<uint32>, "enchant spells");
-
-    //Needs more logic to pick best enchant to apply instead of a random one that's bette than current.
     std::shuffle(enchantSpells.begin(), enchantSpells.end(), *GetRandomGenerator());
 
+    uint32 targetSpecId = sRandomItemMgr.GetPlayerSpecId(player);
+    Item* currentTradeItem = player->GetTradeData() ? player->GetTradeData()->GetItem(TRADE_SLOT_NONTRADED) : nullptr;
+
+    struct EnchantCandidate
+    {
+        uint32 spellId;
+        const SpellEntry* spellInfo;
+        Item* item;
+        uint32 gain;
+        bool alreadyInTrade;
+    };
+
+    std::vector<EnchantCandidate> candidates;
     for (auto& spellId : enchantSpells)
     {
+        const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+        if (!pSpellInfo)
+            continue;
+
         if (!AI_VALUE2(uint32, "has reagents for", spellId))
             continue;
 
         Item* item = PAI_VALUE2(Item*, "item for spell", spellId);
-
-        if (std::find(items.begin(), items.end(), item) == items.end())
+        if (!item || std::find(items.begin(), items.end(), item) == items.end())
             continue;
+
+        uint32 enchant_id = pSpellInfo->EffectMiscValue[0];
+        uint32 currentEnchantWeight = 0;
+        if (item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT))
+            currentEnchantWeight = sRandomItemMgr.CalculateEnchantWeight(player->getClass(), targetSpecId, item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT));
+
+        uint32 newEnchantWeight = sRandomItemMgr.CalculateEnchantWeight(player->getClass(), targetSpecId, enchant_id);
+        if (currentEnchantWeight >= newEnchantWeight)
+            continue;
+
+        candidates.push_back({ spellId, pSpellInfo, item, newEnchantWeight - currentEnchantWeight, item == currentTradeItem });
+    }
+
+    std::stable_sort(candidates.begin(), candidates.end(), [](const EnchantCandidate& a, const EnchantCandidate& b)
+    {
+        if (a.alreadyInTrade != b.alreadyInTrade)
+            return a.alreadyInTrade > b.alreadyInTrade;
+        return a.gain > b.gain;
+    });
+
+    for (const auto& candidate : candidates)
+    {
+        uint32 spellId = candidate.spellId;
+        const SpellEntry* pSpellInfo = candidate.spellInfo;
+        Item* item = candidate.item;
 
         std::ostringstream param;
 
@@ -863,40 +978,49 @@ bool RpgEnchantAction::Execute(Event& event)
 
         if (!player->GetTradeData() || !player->GetTradeData()->HasItem(item->GetObjectGuid()))
         {
-            ai->TellDebug(ai->GetMaster(), "starting trade", "debug rpg");
-            player->GetPlayerbotAI()->DoSpecificAction("trade", Event("rpg action", param.str().c_str()), true);
+            if (player->GetPlayerbotAI())
+            {
+                ai->TellDebug(ai->GetMaster(), "starting trade", "debug rpg");
+                player->GetPlayerbotAI()->DoSpecificAction("trade", Event("rpg action", param.str().c_str()), true);
+            }
         }
 
-        bool isTrading = bot->GetTradeData();
+        bool isTrading = bot->GetTradeData() != nullptr;
 
         if (isTrading)
         {
-            if (player->GetTradeData()->HasItem(item->GetObjectGuid())) //Did we manage to add the item to the trade?
+            if (player->GetTradeData() && player->GetTradeData()->GetItem(TRADE_SLOT_NONTRADED) == item) //Did we manage to add the item to the trade?
             {
-                uint32 duration;
-                Unit* target = nullptr;
+                if (bot->IsMoving())
+                    ai->StopMoving();
 
                 ai->TellDebug(ai->GetMaster(), "set enchant spell", "debug rpg");
-                bool didCast = ai->CastSpell(spellId, target, item, true, &duration);
+                Spell* spell = new Spell(bot, pSpellInfo, false);
+                SpellCastTargets targets;
+                targets.setTradeItemTarget(bot);
 
-                if (didCast)
+                SpellCastResult result = spell->SpellStart(&targets);
+                bool didCast = (result == SPELL_CAST_OK || (result == SPELL_FAILED_DONT_REPORT && (targets.m_targetMask & TARGET_FLAG_TRADE_ITEM)))
+                    && bot->GetTradeData() && bot->GetTradeData()->GetSpell() == spellId;
+
+                if (!didCast)
+                    continue;
+
+                ai->TellDebug(ai->GetMaster(), "accept trade", "debug rpg");
+                if (bot->GetGroup() && bot->GetGroup()->IsMember(guidP))
+                    ai->TellPlayerNoFacing(GetMaster(), "Let me enchant this " + chat->formatItem(item) + " with " + chat->formatSpell(spellId) + " for you " + player->GetName() + ".", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+                else
+                    bot->Say("Let me enchant this " + chat->formatItem(item) + " with " + chat->formatSpell(spellId) + " for you " + player->GetName() + ".", (bot->GetTeam() == ALLIANCE ? LANG_COMMON : LANG_ORCISH));
+
+                if (bot->GetTradeData() && bot->GetTradeData()->GetTraderData())
                 {
-                    ai->TellDebug(ai->GetMaster(), "accept trade", "debug rpg");
-                    if (bot->GetGroup() && bot->GetGroup()->IsMember(guidP))
-                        ai->TellPlayerNoFacing(GetMaster(), "Let me enchant this " + chat->formatItem(item) + " with " + chat->formatSpell(spellId) + " for you " + player->GetName() + ".", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
-                    else
-                        bot->Say("Let me enchant this " + chat->formatItem(item) + " with " + chat->formatSpell(spellId) + " for you " + player->GetName() + ".", (bot->GetTeam() == ALLIANCE ? LANG_COMMON : LANG_ORCISH));
-
-                    if (bot->GetTradeData())
-                    {
-                        WorldPacket p(CMSG_ACCEPT_TRADE, 4);
-                        p << uint32(bot->GetTradeData()->GetTraderData()->GetServerStateIndex()); // the version of the trader's offer the bot accepts
-                        bot->GetSession()->HandleAcceptTradeOpcode(p);
-                    }
+                    WorldPacket p(CMSG_ACCEPT_TRADE, 4);
+                    p << uint32(bot->GetTradeData()->GetTraderData()->GetServerStateIndex()); // the version of the trader's offer the bot accepts
+                    bot->GetSession()->HandleAcceptTradeOpcode(p);
                 }
             }
 
-            ai->SetActionDuration(sPlayerbotAIConfig.rpgDelay);            
+            ai->SetActionDuration(sPlayerbotAIConfig.rpgDelay);
         }
 
         rpg->AfterExecute(isTrading, true, isTrading ? "rpg enchant" : "rpg");

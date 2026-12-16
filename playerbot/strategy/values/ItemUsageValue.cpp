@@ -235,9 +235,9 @@ ItemUsage ItemUsageValue::Calculate()
 
         bool botHasHealingSpells = bot->getClass() == CLASS_PALADIN || bot->getClass() == CLASS_PRIEST || bot->getClass() == CLASS_DRUID || bot->getClass() == CLASS_SHAMAN;
 
-        //itemlevel 1 consumables are mostly level-independent
+        //itemlevel 1 consumables are mostly level-independent; allow small ilvl gap for top-tier Classic potions/food
         bool isAppropriateConsumableLevel = proto->RequiredLevel <= bot->GetLevel()
-            && (proto->ItemLevel == 1 || proto->ItemLevel >= bot->GetLevel());
+            && (proto->ItemLevel == 1 || proto->ItemLevel + 8 >= bot->GetLevel());
 
         bool isAppropriateConsumable = isAppropriateConsumableLevel
             && (IsHpFoodOrDrink(proto) || IsHealingPotion(proto) || (IsBandage(proto) && !botHasHealingSpells) || (bot->HasMana() && (IsManaFoodOrDrink(proto) || IsManaPotion(proto))));
@@ -446,16 +446,18 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
 #endif
 
         //keep relevant class consumables (e.g. rogue poisons)
-        if (proto->AllowableClass == bot->getClass() && proto->RequiredLevel + 6 >= bot->GetLevel())
+        if ((proto->AllowableClass & CLASSMASK_ALL_PLAYABLE) != CLASSMASK_ALL_PLAYABLE &&
+            (proto->AllowableClass & bot->getClassMask()) &&
+            bot->CanUseItem(proto) == EQUIP_ERR_OK)
         {
-            if (bot->GetLevel() == maxExpansionCharacterLevel && proto->RequiredLevel + 6 >= bot->GetLevel())
+            uint32 levelWindow = (bot->GetLevel() == maxExpansionCharacterLevel) ? 10 : 6;
+            if (proto->RequiredLevel + levelWindow >= bot->GetLevel())
             {
-                return ItemUsage::ITEM_USAGE_USE;
-            }
-
-            if (bot->GetLevel() == maxExpansionCharacterLevel && proto->RequiredLevel + 10 >= bot->GetLevel())
-            {
-                return ItemUsage::ITEM_USAGE_USE;
+                float stacks = CurrentStacks(ai, proto);
+                if (stacks < 1)
+                    return ItemUsage::ITEM_USAGE_USE;
+                else if (stacks < 2)
+                    return ItemUsage::ITEM_USAGE_KEEP;
             }
         }
     }
@@ -555,17 +557,26 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     if (itemProto->InventoryType == INVTYPE_NON_EQUIP)
         return ItemUsage::ITEM_USAGE_NONE;
 
+    uint8 targetEquipSlot = NULL_SLOT;
+    std::vector<Bag*> equippedQuivers;
+    if (itemProto->Class == ITEM_CLASS_QUIVER)
+    {
+        equippedQuivers = bot->GetPlayerbotAI()->GetEquippedQuivers();
+        if (!equippedQuivers.empty())
+            targetEquipSlot = equippedQuivers.front()->GetSlot();
+    }
+
     uint16 dest;
 
     std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", chat->formatItem(itemQualifier));
     InventoryResult result;
     if (!items.empty())
     {
-        result = bot->CanEquipItem(NULL_SLOT, dest, items.front(), true, false);
+        result = bot->CanEquipItem(targetEquipSlot, dest, items.front(), true, false);
     }
     else
     {
-        result = RandomPlayerbotMgr::CanEquipUnseenItem(bot, NULL_SLOT, dest, itemProto->ItemId);
+        result = RandomPlayerbotMgr::CanEquipUnseenItem(bot, targetEquipSlot, dest, itemProto->ItemId);
     }
 
     if (result != EQUIP_ERR_OK)
@@ -601,7 +612,8 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
             if (!isCorrectQuiverTypeForCurrentWeapon)
                 return ItemUsage::ITEM_USAGE_NONE;
 
-            std::vector<Bag*> equippedQuivers = bot->GetPlayerbotAI()->GetEquippedQuivers();
+            if (equippedQuivers.empty())
+                return ItemUsage::ITEM_USAGE_EQUIP;
 
             for (auto quiver : equippedQuivers)
             {
@@ -637,13 +649,43 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
 
     uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot);
 
+    auto isAllowedForSpec = [&](ItemPrototype const* proto) -> bool {
+        if (proto->Class == ITEM_CLASS_WEAPON)
+            return sRandomItemMgr.ShouldEquipWeaponForSpec(bot->getClass(), specId, proto);
+
+        if (proto->Class == ITEM_CLASS_ARMOR)
+        {
+            if (proto->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD ||
+                (proto->SubClass == ITEM_SUBCLASS_ARMOR_MISC && proto->InventoryType == INVTYPE_HOLDABLE))
+                return sRandomItemMgr.ShouldEquipWeaponForSpec(bot->getClass(), specId, proto);
+
+            switch (proto->InventoryType)
+            {
+                case INVTYPE_HEAD:
+                case INVTYPE_SHOULDERS:
+                case INVTYPE_CHEST:
+                case INVTYPE_ROBE:
+                case INVTYPE_WAIST:
+                case INVTYPE_LEGS:
+                case INVTYPE_FEET:
+                case INVTYPE_WRISTS:
+                case INVTYPE_HANDS:
+                case INVTYPE_RELIC:
+                    return sRandomItemMgr.ShouldEquipArmorForSpec(bot->getClass(), specId, proto);
+                default:
+                    return true;
+            }
+        }
+
+        return true;
+    };
+
     uint32 statWeight = sRandomItemMgr.ItemStatWeight(bot, itemQualifier);
     if (statWeight)
         shouldEquip = true;
 
-    if (itemProto->Class == ITEM_CLASS_WEAPON && !sRandomItemMgr.ShouldEquipWeaponForSpec(bot->getClass(), specId, itemProto))
-        shouldEquip = false;
-    if (itemProto->Class == ITEM_CLASS_ARMOR && !sRandomItemMgr.ShouldEquipArmorForSpec(bot->getClass(), specId, itemProto))
+    bool newAllowedForSpec = isAllowedForSpec(itemProto);
+    if (!newAllowedForSpec)
         shouldEquip = false;
 
     Item* oldItem = bot->GetItemByPos(dest);
@@ -651,8 +693,7 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
 
     ai->TellDebug(ai->GetMaster(), "Checking equip: " + chat->formatItem(itemProto) + " to " + chat->formatSlot(slot) + " vs " + (oldItem ? chat->formatItem(oldItem->GetProto()) : "empty"), "debug equip");
 
-    if (itemProto->Class == ITEM_CLASS_WEAPON &&
-        !sRandomItemMgr.ShouldEquipWeaponForSpec(bot->getClass(), specId, itemProto))
+    if (itemProto->Class == ITEM_CLASS_WEAPON && !newAllowedForSpec)
     {
         if (oldItem)
             return ItemUsage::ITEM_USAGE_NONE;
@@ -700,9 +741,19 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     }
 
     uint32 oldStatWeight = sRandomItemMgr.ItemStatWeight(bot, oldItem);
-    if (statWeight && oldStatWeight)
+    bool oldAllowedForSpec = isAllowedForSpec(oldItemProto);
+
+    if (!newAllowedForSpec)
+    {
+        shouldEquip = false;
+    }
+    else if (statWeight && oldStatWeight)
     {
         shouldEquip = statWeight >= oldStatWeight;
+    }
+    else if (statWeight && !oldStatWeight)
+    {
+        shouldEquip = true;
     }
     else
     {
@@ -712,7 +763,7 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     if (AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", itemProto->ItemId, ForceItemUsage::FORCE_USAGE_NONE) == ForceItemUsage::FORCE_USAGE_EQUIP) //New item is forced. Always equip it.
         return ItemUsage::ITEM_USAGE_EQUIP;
 
-    bool existingShouldEquip = true;
+    bool existingShouldEquip = oldAllowedForSpec;
     if (oldItemProto->Class == ITEM_CLASS_WEAPON && !oldStatWeight)
         existingShouldEquip = false;
     if (oldItemProto->Class == ITEM_CLASS_ARMOR && !oldStatWeight)
@@ -727,6 +778,28 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     else if (statWeight == oldStatWeight && itemProto->Quality == oldItemProto->Quality && itemProto->ItemLevel > oldItemProto->ItemLevel)
         isBetter = true;
 
+    // Allow lvl 40+ Plate wearers (Warrior, Prot/Ret Paladin) to upgrade non-Plate armor into Plate.
+    bool isPlateWearer = bot->GetLevel() >= 40 &&
+        (bot->getClass() == CLASS_WARRIOR ||
+         (bot->getClass() == CLASS_PALADIN && sRandomItemMgr.GetPlayerSpecName(bot) != "holy"));
+    if (isPlateWearer && newAllowedForSpec &&
+        itemProto->Class == ITEM_CLASS_ARMOR && itemProto->SubClass == ITEM_SUBCLASS_ARMOR_PLATE &&
+        oldItemProto->Class == ITEM_CLASS_ARMOR && oldItemProto->SubClass < ITEM_SUBCLASS_ARMOR_PLATE &&
+        (statWeight > 0 || (oldStatWeight == 0 && itemProto->ItemLevel >= oldItemProto->ItemLevel)))
+    {
+        shouldEquip = true;
+        isBetter = true;
+    }
+
+    // Allow shield-using specs to replace a non-shield offhand weapon with a shield.
+    if (itemProto->Class == ITEM_CLASS_ARMOR && itemProto->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD &&
+        newAllowedForSpec && oldItemProto->Class == ITEM_CLASS_WEAPON)
+    {
+        shouldEquip = true;
+        isBetter = true;
+        existingShouldEquip = false;
+    }
+
     Item* item = CurrentItem(itemProto, bot);
     bool itemIsBroken = item && item->GetUInt32Value(ITEM_FIELD_DURABILITY) == 0 && item->GetUInt32Value(ITEM_FIELD_MAXDURABILITY) > 0;
     bool oldItemIsBroken = oldItem->GetUInt32Value(ITEM_FIELD_DURABILITY) == 0 && oldItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY) > 0;
@@ -735,7 +808,7 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         switch (itemProto->Class)
         {
         case ITEM_CLASS_ARMOR:
-            if (oldItemProto->SubClass <= itemProto->SubClass) {
+            if (oldItemProto->Class != ITEM_CLASS_ARMOR || oldItemProto->SubClass <= itemProto->SubClass || itemProto->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD) {
                 if (itemIsBroken && !oldItemIsBroken)
                     return ItemUsage::ITEM_USAGE_BROKEN_EQUIP;
                 else
@@ -765,14 +838,18 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
 //Return smaltest bag size equipped
 uint32 ItemUsageValue::GetSmallestBagSize(Player* bot)
 {
-    int8 curSlot = 0;
+    uint8 curSlot = 0;
     uint32 curSlots = 0;
     for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
     {
         const Bag* const pBag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag);
         if (pBag)
         {
-            if (curSlot > 0 && curSlots < pBag->GetBagSize())
+            const ItemPrototype* proto = pBag->GetProto();
+            if (!proto || proto->Class != ITEM_CLASS_CONTAINER || proto->SubClass != ITEM_SUBCLASS_CONTAINER)
+                continue;
+
+            if (curSlot > 0 && curSlots <= pBag->GetBagSize())
                 continue;
 
             curSlot = pBag->GetSlot();
@@ -782,7 +859,7 @@ uint32 ItemUsageValue::GetSmallestBagSize(Player* bot)
             return 0;
     }
 
-    return curSlots;
+    return curSlot > 0 ? curSlots : UINT32_MAX;
 }
 
 std::string ItemUsageValue::ReasonForNeed(ItemUsage usage, ItemQualifier qualifier, uint32 count, Player* bot)
@@ -1302,13 +1379,15 @@ bool ItemUsageValue::IsManaPotion(ItemPrototype const* proto)
 
 bool ItemUsageValue::IsBandage(ItemPrototype const* proto)
 {
-    if (proto->Class == ItemClass::ITEM_CLASS_CONSUMABLE
-        && proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_BANDAGE)
-    {
-        return true;
-    }
+    if (proto->Class != ItemClass::ITEM_CLASS_CONSUMABLE)
+        return false;
 
-    return false;
+#ifdef MANGOSBOT_ZERO
+    return proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_BANDAGE ||
+        (proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD && proto->Spells[0].SpellCategory == 150);
+#else
+    return proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_BANDAGE;
+#endif
 }
 
 bool ItemUsageValue::IsAntiVenom(ItemPrototype const* proto)
@@ -1342,16 +1421,16 @@ uint32 ItemUsageValue::GetRecipeSpell(ItemPrototype const* proto)
     if (proto->Spells[2].SpellId)
         return proto->Spells[2].SpellId;
 
-    for (uint8 i = 0; i < 4; i++)
+    for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; i++)
     {
         if (proto->Spells[i].SpellId)
         {
             const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(proto->Spells[i].SpellId);
 
             if (!pSpellInfo)
-                return 0;
+                continue;
 
-            for (int j = 0; j < 3; ++j)
+            for (int j = 0; j < MAX_EFFECT_INDEX; ++j)
             {
                 if (pSpellInfo->Effect[j] == SPELL_EFFECT_LEARN_SPELL)
                 {

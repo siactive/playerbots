@@ -185,16 +185,21 @@ EntryTravelPurposeMap EntryTravelPurposeMapValue::Calculate()
             for (auto& [questId, questFlag] : relationMap.at(goEntry))
                 purpose |= questFlag;
 
-        std::vector<GameobjectTypes> allowedGoTypes;
-
-        allowedGoTypes.push_back(GAMEOBJECT_TYPE_MAILBOX);
-
-        for (auto type : allowedGoTypes)
+        if (gInfo->type == GAMEOBJECT_TYPE_MAILBOX)
         {
-            if (gInfo->type == type)
+            purpose |= (uint32)TravelDestinationPurpose::Mail;
+        }
+        else if (gInfo->type == GAMEOBJECT_TYPE_SPELL_FOCUS && !gInfo->spellFocus.serverOnly)
+        {
+            switch (gInfo->spellFocus.focusId)
             {
-                purpose |= (uint32)TravelDestinationPurpose::Mail;
-                break;
+                case 1: // Anvil
+                case 3: // Forge
+                case 4: // Cooking Fire
+                    purpose |= (uint32)TravelDestinationPurpose::GenericRpg;
+                    break;
+                default:
+                    break;
             }
         }
 

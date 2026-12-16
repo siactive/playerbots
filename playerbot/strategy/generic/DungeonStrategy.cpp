@@ -44,6 +44,161 @@ namespace
         }
     }
 
+    Item* FindInventoryItemByEntry(Player* bot, uint32 entry)
+    {
+        if (!bot || !entry)
+            return nullptr;
+
+        if (Item* item = bot->GetItemByEntry(entry))
+            return item;
+
+        for (int slot = KEYRING_SLOT_START; slot < KEYRING_SLOT_END; ++slot)
+        {
+            if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            {
+                if (item->GetEntry() == entry)
+                    return item;
+            }
+        }
+
+        return nullptr;
+    }
+
+    bool HasOpenLockItemSpell(Player const* bot, Item const* item)
+    {
+        if (!bot || !item)
+            return false;
+
+        ItemPrototype const* proto = item->GetProto();
+        if (!proto)
+            return false;
+
+        for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        {
+            _Spell const& spellData = proto->Spells[i];
+            if (!spellData.SpellId)
+                continue;
+
+            if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE &&
+                spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
+                continue;
+
+            SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(spellData.SpellId);
+            if (!spellInfo || !bot->IsSpellReady(spellInfo->Id))
+                continue;
+
+            for (uint8 effIdx = 0; effIdx < MAX_EFFECT_INDEX; ++effIdx)
+            {
+                if (spellInfo->Effect[effIdx] == SPELL_EFFECT_OPEN_LOCK
+#ifndef MANGOSBOT_TWO
+                    || spellInfo->Effect[effIdx] == SPELL_EFFECT_OPEN_LOCK_ITEM
+#endif
+                    )
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    bool HasRequiredSpellTotems(Player const* bot, SpellEntry const* spellInfo)
+    {
+        if (!bot || !spellInfo)
+            return false;
+
+        PlayerbotAI* ai = bot->GetPlayerbotAI();
+        if (ai && ai->HasCheat(BotCheatMask::item) &&
+            (sPlayerbotAIConfig.cheatFreeCrafting || !PlayerbotAI::IsTradeCraftSpell(spellInfo->Id)))
+            return true;
+
+        for (uint32 totem : spellInfo->Totem)
+        {
+            if (totem && !bot->HasItemCount(totem, 1))
+                return false;
+        }
+
+        return true;
+    }
+
+    Item* FindKeyItemForLock(Player* bot, GameObject* go)
+    {
+        if (!bot || !go)
+            return nullptr;
+
+        uint32 const lockId = go->GetGOInfo()->GetLockId();
+        if (!lockId)
+            return nullptr;
+
+        LockEntry const* lock = sLockStore.LookupEntry(lockId);
+        if (!lock)
+            return nullptr;
+
+        for (uint8 i = 0; i < MAX_LOCK_CASE; ++i)
+        {
+            if (lock->Type[i] != LOCK_KEY_ITEM || !lock->Index[i])
+                continue;
+
+            if (Item* keyItem = FindInventoryItemByEntry(bot, lock->Index[i]))
+            {
+                if (HasOpenLockItemSpell(bot, keyItem))
+                    return keyItem;
+            }
+        }
+
+        return nullptr;
+    }
+
+    SpellEntry const* FindSkillSpellForLock(Player const* bot, GameObject* go)
+    {
+        if (!bot || !go)
+            return nullptr;
+
+        if (SpellEntry const* lockSpell = go->GetSpellForLock(bot))
+        {
+            if (bot->IsSpellReady(lockSpell->Id) && HasRequiredSpellTotems(bot, lockSpell))
+                return lockSpell;
+        }
+
+        uint32 const lockId = go->GetGOInfo()->GetLockId();
+        if (!lockId)
+            return nullptr;
+
+        LockEntry const* lock = sLockStore.LookupEntry(lockId);
+        if (!lock)
+            return nullptr;
+
+        // GameObject::GetSpellForLock stops at the first non-LOCK_KEY_SKILL entry (such as LOCK_KEY_ITEM),
+        // so scan all lock cases here to allow skill-based lockpicking on key-or-pick doors.
+        for (uint8 i = 0; i < MAX_LOCK_CASE; ++i)
+        {
+            if (lock->Type[i] != LOCK_KEY_SKILL)
+                continue;
+
+            uint32 const minRequiredSkill = lock->Skill[i] ? lock->Skill[i] : go->GetLevel() * 5;
+            for (auto const& playerSpell : bot->GetSpellMap())
+            {
+                if (playerSpell.second.state == PLAYERSPELL_REMOVED || playerSpell.second.disabled)
+                    continue;
+
+                SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(playerSpell.first);
+                if (!spellInfo || !bot->IsSpellReady(spellInfo->Id) || !HasRequiredSpellTotems(bot, spellInfo))
+                    continue;
+
+                for (uint32 effIdx = 0; effIdx < MAX_EFFECT_INDEX; ++effIdx)
+                {
+                    if (spellInfo->Effect[effIdx] == SPELL_EFFECT_OPEN_LOCK &&
+                        static_cast<uint32>(spellInfo->EffectMiscValue[effIdx]) == lock->Index[i] &&
+                        bot->CalculateSpellEffectValue(nullptr, spellInfo, SpellEffectIndex(effIdx), nullptr) >= static_cast<int32>(minRequiredSkill))
+                    {
+                        return spellInfo;
+                    }
+                }
+            }
+        }
+
+        return nullptr;
+    }
+
     bool IsUsableProgressGameObject(Player* bot, GameObject* go)
     {
         if (!go || !sServerFacade.isSpawned(go))
@@ -52,8 +207,19 @@ namespace
         if (go->GetGoState() != GO_STATE_READY)
             return false;
 
-        if (go->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NO_INTERACT | GO_FLAG_LOCKED))
+        if (go->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NO_INTERACT))
             return false;
+
+        if (go->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_LOCKED))
+        {
+            if (!go->GetGOInfo()->IsUsableInCombat() && bot->IsInCombat())
+                return false;
+
+            if (go->GetGOInfo()->CannotBeUsedUnderImmunity() && bot->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE))
+                return false;
+
+            return FindKeyItemForLock(bot, go) != nullptr || FindSkillSpellForLock(bot, go) != nullptr;
+        }
 
         return go->CanUseNow(bot);
     }
@@ -357,7 +523,13 @@ bool ClassicDungeonProgressAction::Execute(Event& event)
         if (bot->IsMoving())
             bot->StopMoving();
 
-        if (SpellEntry const* lockSpell = go->GetSpellForLock(bot))
+        if (Item* keyItem = FindKeyItemForLock(bot, go))
+        {
+            sServerFacade.SetFacingTo(bot, go);
+            ai->ImbueItem(keyItem, TARGET_FLAG_GAMEOBJECT, go->GetObjectGuid());
+            SetDuration(sPlayerbotAIConfig.globalCoolDown);
+        }
+        else if (SpellEntry const* lockSpell = FindSkillSpellForLock(bot, go))
         {
             uint32 spellDuration = sPlayerbotAIConfig.globalCoolDown;
             if (!ai->CastSpell(lockSpell->Id, go, nullptr, true, &spellDuration))
@@ -366,6 +538,11 @@ bool ClassicDungeonProgressAction::Execute(Event& event)
                 return false;
             }
             SetDuration(spellDuration);
+        }
+        else if (go->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_LOCKED))
+        {
+            SET_AI_VALUE2(time_t, "manual time", "classic dungeon progress", time(nullptr) + 10);
+            return false;
         }
         else
         {

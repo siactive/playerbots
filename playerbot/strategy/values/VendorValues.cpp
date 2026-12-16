@@ -142,6 +142,7 @@ bool VendorHasUsefulItemValue::HasUsefulEquipUpgrade(PlayerbotAI* ai, uint32 ven
         return false;
 
     uint32 const freeGearMoney = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::gear);
+    uint32 const freeMountMoney = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::mount);
     FactionTemplateEntry const* vendorFaction = sFactionTemplateStore.LookupEntry(cInfo->Faction);
     float const priceDiscount = vendorFaction ? bot->GetReputationPriceDiscount(vendorFaction) : 1.0f;
 
@@ -165,12 +166,14 @@ bool VendorHasUsefulItemValue::HasUsefulEquipUpgrade(PlayerbotAI* ai, uint32 ven
             if (!proto)
                 continue;
 
+            bool const isMount = MountValue::GetMountSpell(proto->ItemId) != 0;
             // Only equippable items (including ammo/quivers/bags/tabards) or mounts can yield ITEM_USAGE_EQUIP.
-            if (proto->InventoryType == INVTYPE_NON_EQUIP && !MountValue::GetMountSpell(proto->ItemId))
+            if (proto->InventoryType == INVTYPE_NON_EQUIP && !isMount)
                 continue;
 
             uint32 const price = static_cast<uint32>(std::floor(proto->BuyPrice * priceDiscount));
-            if (price > freeGearMoney)
+            uint32 const budgetMoney = isMount ? freeMountMoney : freeGearMoney;
+            if (price > budgetMoney)
                 continue;
 
             if (!CanBotBuyVendorItem(bot, cInfo, vendorItem, proto))
@@ -210,6 +213,7 @@ bool VendorHasUsefulItemValue::Calculate()
     freeMoney[ItemUsage::ITEM_USAGE_SKILL] = freeMoney[ItemUsage::ITEM_USAGE_DISENCHANT] = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::tradeskill);
     freeMoney[ItemUsage::ITEM_USAGE_AMMO] = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::ammo);
     freeMoney[ItemUsage::ITEM_USAGE_QUEST] = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::anything);
+    uint32 const freeMountMoney = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::mount);
 
     FactionTemplateEntry const* vendorFaction = sFactionTemplateStore.LookupEntry(cInfo->Faction);
     float const priceDiscount = vendorFaction ? bot->GetReputationPriceDiscount(vendorFaction) : 1.0f;
@@ -238,7 +242,10 @@ bool VendorHasUsefulItemValue::Calculate()
 
             auto moneyIt = freeMoney.find(usage);
             uint32 const price = static_cast<uint32>(std::floor(proto->BuyPrice * priceDiscount));
-            if (moneyIt == freeMoney.end() || price > moneyIt->second)
+            uint32 const budgetMoney = (usage == ItemUsage::ITEM_USAGE_EQUIP && MountValue::GetMountSpell(proto->ItemId) != 0)
+                ? freeMountMoney
+                : (moneyIt != freeMoney.end() ? moneyIt->second : 0);
+            if (moneyIt == freeMoney.end() || price > budgetMoney)
                 continue;
 
             return true;

@@ -1469,7 +1469,10 @@ void RandomItemMgr::BuildItemInfoCache()
                 if (cacheInfo->slot == EQUIPMENT_SLOT_TRINKET1 ||
                     cacheInfo->slot == EQUIPMENT_SLOT_TRINKET2)
                 {
-                    if (statW == 0 && proto->AllowableClass == uint32(clazz) && proto->Spells[0].SpellId)
+                    if (statW == 0 &&
+                        (proto->AllowableClass & CLASSMASK_ALL_PLAYABLE) != CLASSMASK_ALL_PLAYABLE &&
+                        (proto->AllowableClass & (1 << (clazz - 1))) != 0 &&
+                        proto->Spells[0].SpellId)
                     {
                         statW = (uint32)(proto->Quality + proto->ItemLevel);
                     }

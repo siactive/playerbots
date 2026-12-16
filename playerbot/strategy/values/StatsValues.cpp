@@ -180,7 +180,7 @@ uint8 BagSpaceValue::Calculate()
 
 uint8 BankSpaceValue::Calculate()
 {
-    uint32 totalused = 0, total = 16;
+    uint32 totalused = 0, total = BANK_SLOT_ITEM_END - BANK_SLOT_ITEM_START;
     for (uint8 slot = BANK_SLOT_ITEM_START; slot < BANK_SLOT_ITEM_END; slot++)
     {
         if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))

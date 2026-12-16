@@ -104,7 +104,7 @@ bool BuyAction::Execute(Event& event)
                     bool usageAllowed = true;
                     switch (usage)
                     {
-                        case ItemUsage::ITEM_USAGE_EQUIP: moneyKey = (uint32)NeedMoneyFor::gear; break;
+                        case ItemUsage::ITEM_USAGE_EQUIP: moneyKey = MountValue::GetMountSpell(proto->ItemId) ? (uint32)NeedMoneyFor::mount : (uint32)NeedMoneyFor::gear; break;
                         case ItemUsage::ITEM_USAGE_USE: moneyKey = (uint32)NeedMoneyFor::consumables; break;
                         case ItemUsage::ITEM_USAGE_SKILL: moneyKey = (uint32)NeedMoneyFor::tradeskill; break;
                         case ItemUsage::ITEM_USAGE_AMMO: moneyKey = (uint32)NeedMoneyFor::ammo; break;

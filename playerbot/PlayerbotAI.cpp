@@ -9536,6 +9536,19 @@ Item* PlayerbotAI::FindConsumable(uint32 displayId) const
 
 Item* PlayerbotAI::FindBandage() const
 {
+   auto isBandage = [](const ItemPrototype* pItemProto) -> bool {
+      if (pItemProto->Class != ITEM_CLASS_CONSUMABLE)
+         return false;
+#ifdef MANGOSBOT_ZERO
+      // ClassicDB stores bandages with SubClass == ITEM_SUBCLASS_FOOD (5) and SpellCategory == 150 (First Aid),
+      // while Hyjal Nectar also uses SubClass == 5 (SpellCategory == 59); accept ITEM_SUBCLASS_BANDAGE (7) too.
+      return pItemProto->SubClass == ITEM_SUBCLASS_BANDAGE ||
+         (pItemProto->SubClass == ITEM_SUBCLASS_FOOD && pItemProto->Spells[0].SpellCategory == 150);
+#else
+      return pItemProto->SubClass == ITEM_SUBCLASS_BANDAGE;
+#endif
+   };
+
    // list out items in main backpack
    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; slot++)
    {
@@ -9546,11 +9559,8 @@ Item* PlayerbotAI::FindBandage() const
 
          if (!pItemProto || bot->CanUseItem(pItemProto) != EQUIP_ERR_OK)
             continue;
-#ifdef MANGOSBOT_ZERO
-         if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == ITEM_SUBCLASS_FOOD)
-#else
-         if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == ITEM_SUBCLASS_BANDAGE)
-#endif
+
+         if (isBandage(pItemProto))
             return pItem;
       }
    }
@@ -9569,11 +9579,7 @@ Item* PlayerbotAI::FindBandage() const
                if (!pItemProto || bot->CanUseItem(pItemProto) != EQUIP_ERR_OK)
                   continue;
 
-#ifdef MANGOSBOT_ZERO
-               if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == ITEM_SUBCLASS_FOOD)
-#else
-               if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == ITEM_SUBCLASS_BANDAGE)
-#endif
+               if (isBandage(pItemProto))
                   return pItem;
             }
          }
