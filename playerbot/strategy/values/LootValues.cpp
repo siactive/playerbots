@@ -440,7 +440,7 @@ bool ShouldLootObject::Calculate()
 
 		ItemQualifier ltemQualifier(lItem);
 
-		if (lootAccess->m_lootType != LOOT_SKINNING && !StoreLootAction::IsLootAllowed(ltemQualifier, ai))
+		if (lootAccess->m_lootType != LOOT_SKINNING && lootAccess->m_lootType != LOOT_INSIGNIA && !StoreLootAction::IsLootAllowed(ltemQualifier, ai))
 			continue;
 
 		return true;

@@ -223,6 +223,9 @@ float EnemyPlayerValue::GetMaxAttackDistance(Player* bot)
 #endif
         if (bgType == BATTLEGROUND_AV)
         {
+            if (sPlayerbotAIConfig.avPvpRangeNoDecay || sPlayerbotAIConfig.avEpicTactics)
+                return 40.0f;
+
             bool strifeTime = bg->GetStartTime() < (uint32)(20 * MINUTE * IN_MILLISECONDS);
             return strifeTime ? 40.0f : 10.0f;
         }

@@ -185,6 +185,10 @@ namespace ai
             creators["bg active"] = [](PlayerbotAI* ai) { return new BgActiveTrigger(ai); };
             creators["bg ended"] = [](PlayerbotAI* ai) { return new BgEndedTrigger(ai); };
             creators["bg invite active"] = [](PlayerbotAI* ai) { return new BgInviteActiveTrigger(ai); };
+            creators["av loot insignia"] = [](PlayerbotAI* ai) { return new AvLootInsigniaTrigger(ai); };
+            creators["av loot mine"] = [](PlayerbotAI* ai) { return new AvLootMineCrateTrigger(ai); };
+            creators["av turnin"] = [](PlayerbotAI* ai) { return new AvTurnInTrigger(ai); };
+            creators["av recall trinket"] = [](PlayerbotAI* ai) { return new AvRecallTrinketTrigger(ai); };
             creators["player has no flag"] = [](PlayerbotAI* ai) { return new PlayerHasNoFlag(ai); };
             creators["player has flag"] = [](PlayerbotAI* ai) { return new PlayerHasFlag(ai); };
             creators["team has flag"] = [](PlayerbotAI* ai) { return new TeamHasFlag(ai); };

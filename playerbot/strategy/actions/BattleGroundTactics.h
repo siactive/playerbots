@@ -101,3 +101,34 @@ public:
 private:
     bool moveToCenter(BattleGround *bg);
 };
+
+namespace ai
+{
+    class AvLootInsigniaAction : public MovementAction
+    {
+    public:
+        AvLootInsigniaAction(PlayerbotAI* ai) : MovementAction(ai, "av loot insignia") {}
+        virtual bool Execute(Event& event) override;
+    };
+
+    class AvLootMineCrateAction : public MovementAction
+    {
+    public:
+        AvLootMineCrateAction(PlayerbotAI* ai) : MovementAction(ai, "av loot mine") {}
+        virtual bool Execute(Event& event) override;
+    };
+
+    class AvTurnInAction : public MovementAction
+    {
+    public:
+        AvTurnInAction(PlayerbotAI* ai) : MovementAction(ai, "av turnin") {}
+        virtual bool Execute(Event& event) override;
+    };
+
+    class AvRecallTrinketAction : public Action
+    {
+    public:
+        AvRecallTrinketAction(PlayerbotAI* ai) : Action(ai, "av recall trinket") {}
+        virtual bool Execute(Event& event) override;
+    };
+}

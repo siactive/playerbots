@@ -1304,6 +1304,8 @@ bool BGStatusAction::Execute(Event& event)
         ai->ChangeStrategy("-warsong", BotState::BOT_STATE_NON_COMBAT);
         ai->ChangeStrategy("-arathi", BotState::BOT_STATE_COMBAT);
         ai->ChangeStrategy("-arathi", BotState::BOT_STATE_NON_COMBAT);
+        ai->ChangeStrategy("-alterac", BotState::BOT_STATE_COMBAT);
+        ai->ChangeStrategy("-alterac", BotState::BOT_STATE_NON_COMBAT);
         ai->ChangeStrategy("-eye", BotState::BOT_STATE_COMBAT);
         ai->ChangeStrategy("-eye", BotState::BOT_STATE_NON_COMBAT);
         ai->ChangeStrategy("-isle", BotState::BOT_STATE_COMBAT);

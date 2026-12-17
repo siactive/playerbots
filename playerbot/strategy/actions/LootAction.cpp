@@ -468,7 +468,7 @@ bool StoreLootAction::Execute(Event& event)
             )
 			continue;
 
-        if (loot->GetLootType() != LOOT_SKINNING && !IsLootAllowed(itemQualifier, ai))
+        if (loot->GetLootType() != LOOT_SKINNING && loot->GetLootType() != LOOT_INSIGNIA && !IsLootAllowed(itemQualifier, ai))
             continue;
 
         if (AI_VALUE2(uint32, "stack space for item", itemid) < itemcount)
@@ -538,6 +538,9 @@ bool StoreLootAction::IsLootAllowed(ItemQualifier& itemQualifier, PlayerbotAI *a
     ItemPrototype const* proto = sObjectMgr.GetItemPrototype(itemQualifier.GetId());
     if (!proto)
         return false;
+
+    if (ai->GetBot()->InBattleGround() && ItemUsageValue::IsAvWarChestItem(itemQualifier.GetId()))
+        return true;
 
     std::set<uint32>& lootItems = AI_VALUE(std::set<uint32>&, "always loot list");
     if (lootItems.find(itemQualifier.GetId()) != lootItems.end())

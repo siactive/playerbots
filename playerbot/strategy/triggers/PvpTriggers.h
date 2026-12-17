@@ -146,4 +146,40 @@ namespace ai
     public:
         virtual bool IsActive() override;
     };
+
+    class AvLootInsigniaTrigger : public Trigger
+    {
+    public:
+        AvLootInsigniaTrigger(PlayerbotAI* ai) : Trigger(ai, "av loot insignia", 1) {}
+
+    public:
+        virtual bool IsActive() override;
+    };
+
+    class AvLootMineCrateTrigger : public Trigger
+    {
+    public:
+        AvLootMineCrateTrigger(PlayerbotAI* ai) : Trigger(ai, "av loot mine", 1) {}
+
+    public:
+        virtual bool IsActive() override;
+    };
+
+    class AvTurnInTrigger : public Trigger
+    {
+    public:
+        AvTurnInTrigger(PlayerbotAI* ai) : Trigger(ai, "av turnin", 2) {}
+
+    public:
+        virtual bool IsActive() override;
+    };
+
+    class AvRecallTrinketTrigger : public Trigger
+    {
+    public:
+        AvRecallTrinketTrigger(PlayerbotAI* ai) : Trigger(ai, "av recall trinket", 3) {}
+
+    public:
+        virtual bool IsActive() override;
+    };
 }

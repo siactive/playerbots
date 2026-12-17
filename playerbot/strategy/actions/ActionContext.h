@@ -269,6 +269,10 @@ namespace ai
             creators["bg use buff"] = [](PlayerbotAI* ai) { return new BGTactics(ai, "use buff"); };
             creators["attack enemy flag carrier"] = [](PlayerbotAI* ai) { return new AttackEnemyFlagCarrierAction(ai); };
             creators["bg check flag"] = [](PlayerbotAI* ai) { return new BGTactics(ai, "check flag"); };
+            creators["av loot insignia"] = [](PlayerbotAI* ai) { return new AvLootInsigniaAction(ai); };
+            creators["av loot mine"] = [](PlayerbotAI* ai) { return new AvLootMineCrateAction(ai); };
+            creators["av turnin"] = [](PlayerbotAI* ai) { return new AvTurnInAction(ai); };
+            creators["av recall trinket"] = [](PlayerbotAI* ai) { return new AvRecallTrinketAction(ai); };
 
             // lightwell
             creators["use lightwell"] = [](PlayerbotAI* ai) { return new UseLightwellAction(ai); };

@@ -66,6 +66,9 @@ bool SmartDestroyItemAction::Execute(Event& event)
             if (HAS_AI_VALUE2("force item usage", item->GetProto()->ItemId))
                 continue;
 
+            if (bot->InBattleGround() && (ItemUsageValue::IsAvWarChestItem(item->GetProto()->ItemId) || ItemUsageValue::IsAvRecallTrinket(item->GetProto()->ItemId)))
+                continue;
+
             FindItemByIdVisitor idVisitor(item->GetProto()->ItemId);
             DestroyItem(&idVisitor, requester);
             destroyedAny = true;
@@ -83,6 +86,9 @@ bool SmartDestroyItemAction::Execute(Event& event)
         for (auto& itemId : noneItems)
         {
             if (HAS_AI_VALUE2("force item usage", itemId))
+                continue;
+
+            if (bot->InBattleGround() && (ItemUsageValue::IsAvWarChestItem(itemId) || ItemUsageValue::IsAvRecallTrinket(itemId)))
                 continue;
 
             ItemPrototype const* proto = sObjectMgr.GetItemPrototype(itemId);
@@ -135,6 +141,9 @@ bool SmartDestroyItemAction::Execute(Event& event)
         for (auto& item : items)
         {
             if (HAS_AI_VALUE2("force item usage", item))
+                continue;
+
+            if (bot->InBattleGround() && (ItemUsageValue::IsAvWarChestItem(item) || ItemUsageValue::IsAvRecallTrinket(item)))
                 continue;
 
             FindItemByIdVisitor visitor(item);

@@ -1,13 +1,26 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/strategy/values/PositionValue.h"
+#include "playerbot/strategy/values/ItemUsageValue.h"
+#include "playerbot/strategy/triggers/PvpTriggers.h"
+#include "playerbot/ServerFacade.h"
 #include "BattleGround/BattleGround.h"
 #include "BattleGround/BattleGroundAV.h"
 #include "BattleGroundTactics.h"
+#include "Entities/Corpse.h"
+#include "Entities/Item.h"
+#include "Grids/CellImpl.h"
+#include "Grids/GridNotifiers.h"
+#include "Grids/GridNotifiersImpl.h"
+#include "Spells/Spell.h"
+
+#include <algorithm>
+#include <unordered_map>
+#include <vector>
 
 static std::tuple<uint32, uint32, std::string> AV_HordeAttackObjectives[] =
 {
     // Attack
-#ifndef MANGOSBOT_TWO  
+#ifndef MANGOSBOT_TWO
     { BG_AV_NODES_STONEHEART_BUNKER, BG_AV_NODE_STATUS_ALLY_OCCUPIED, "AV_STONEHEART_BUNKER"},
     { BG_AV_NODES_STONEHEART_GRAVE, BG_AV_NODE_STATUS_ALLY_CONTESTED, "AV_STONEHEART_GRAVEYARD" },
     { BG_AV_NODES_STONEHEART_GRAVE, BG_AV_NODE_STATUS_ALLY_OCCUPIED, "AV_STONEHEART_GRAVEYARD" },
@@ -34,20 +47,28 @@ static std::tuple<uint32, uint32, std::string> AV_HordeAttackObjectives[] =
 
 static std::tuple<uint32, uint32, std::string> AV_HordeDefendObjectives[] =
 {
-    // Defend
+    // Defend (ordered from home base outward)
 #ifndef MANGOSBOT_TWO
-    { BG_AV_NODES_FROSTWOLF_GRAVE, BG_AV_NODE_STATUS_ALLY_CONTESTED, "AV_FROSTWOLF_GRAVEYARD" },
-    { BG_AV_NODES_FROSTWOLF_GRAVE, BG_AV_NODE_STATUS_ALLY_OCCUPIED, "AV_FROSTWOLF_GRAVEYARD" },
+    { BG_AV_NODES_FROSTWOLF_HUT, BG_AV_NODE_STATUS_ALLY_CONTESTED, "AV_FROSTWOLF_RELIEF_HUT" },
+    { BG_AV_NODES_FROSTWOLF_HUT, BG_AV_NODE_STATUS_ALLY_OCCUPIED, "AV_FROSTWOLF_RELIEF_HUT" },
     { BG_AV_NODES_FROSTWOLF_ETOWER, BG_AV_NODE_STATUS_ALLY_CONTESTED, "AV_EAST_FROSTWOLF_TOWER" },
     { BG_AV_NODES_FROSTWOLF_WTOWER, BG_AV_NODE_STATUS_ALLY_CONTESTED, "AV_WEST_FROSTWOLF_TOWER" },
+    { BG_AV_NODES_FROSTWOLF_GRAVE, BG_AV_NODE_STATUS_ALLY_CONTESTED, "AV_FROSTWOLF_GRAVEYARD" },
+    { BG_AV_NODES_FROSTWOLF_GRAVE, BG_AV_NODE_STATUS_ALLY_OCCUPIED, "AV_FROSTWOLF_GRAVEYARD" },
     { BG_AV_NODES_TOWER_POINT, BG_AV_NODE_STATUS_ALLY_CONTESTED, "AV_TOWERPOINT" },
+    { BG_AV_NODES_ICEBLOOD_GRAVE, BG_AV_NODE_STATUS_ALLY_CONTESTED, "AV_ICEBLOOD_GRAVEYARD" },
+    { BG_AV_NODES_ICEBLOOD_GRAVE, BG_AV_NODE_STATUS_ALLY_OCCUPIED, "AV_ICEBLOOD_GRAVEYARD" },
     { BG_AV_NODES_ICEBLOOD_TOWER, BG_AV_NODE_STATUS_ALLY_CONTESTED, "AV_ICEBLOOD_TOWER" },
 #else
-    { BG_AV_NODE_GY_FROSTWOLF, BG_AV_NODE_STATUS_ALLY_CONTESTED, "AV_FROSTWOLF_GRAVEYARD" },
-    { BG_AV_NODE_GY_FROSTWOLF, BG_AV_NODE_STATUS_ALLY_OCCUPIED, "AV_FROSTWOLF_GRAVEYARD" },
+    { BG_AV_NODE_GY_FROSTWOLF_KEEP, BG_AV_NODE_STATUS_ALLY_CONTESTED, "AV_FROSTWOLF_RELIEF_HUT" },
+    { BG_AV_NODE_GY_FROSTWOLF_KEEP, BG_AV_NODE_STATUS_ALLY_OCCUPIED, "AV_FROSTWOLF_RELIEF_HUT" },
     { BG_AV_NODE_FROSTWOLF_EAST, BG_AV_NODE_STATUS_ALLY_CONTESTED, "AV_EAST_FROSTWOLF_TOWER" },
     { BG_AV_NODE_FROSTWOLF_WEST, BG_AV_NODE_STATUS_ALLY_CONTESTED, "AV_WEST_FROSTWOLF_TOWER" },
+    { BG_AV_NODE_GY_FROSTWOLF, BG_AV_NODE_STATUS_ALLY_CONTESTED, "AV_FROSTWOLF_GRAVEYARD" },
+    { BG_AV_NODE_GY_FROSTWOLF, BG_AV_NODE_STATUS_ALLY_OCCUPIED, "AV_FROSTWOLF_GRAVEYARD" },
     { BG_AV_NODE_TOWER_POINT, BG_AV_NODE_STATUS_ALLY_CONTESTED, "AV_TOWERPOINT" },
+    { BG_AV_NODE_GY_ICEBLOOD, BG_AV_NODE_STATUS_ALLY_CONTESTED, "AV_ICEBLOOD_GRAVEYARD" },
+    { BG_AV_NODE_GY_ICEBLOOD, BG_AV_NODE_STATUS_ALLY_OCCUPIED, "AV_ICEBLOOD_GRAVEYARD" },
     { BG_AV_NODE_ICEBLOOD_TOWER, BG_AV_NODE_STATUS_ALLY_CONTESTED, "AV_ICEBLOOD_TOWER" },
 #endif
 };
@@ -55,7 +76,7 @@ static std::tuple<uint32, uint32, std::string> AV_HordeDefendObjectives[] =
 static std::tuple<uint32, uint32, std::string> AV_AllianceAttackObjectives[] =
 {
     // Attack
-#ifndef MANGOSBOT_TWO  
+#ifndef MANGOSBOT_TWO
     { BG_AV_NODES_ICEBLOOD_TOWER, BG_AV_NODE_STATUS_HORDE_OCCUPIED, "AV_ICEBLOOD_TOWER" },
     { BG_AV_NODES_ICEBLOOD_GRAVE, BG_AV_NODE_STATUS_HORDE_CONTESTED, "AV_ICEBLOOD_GRAVEYARD" },
     { BG_AV_NODES_ICEBLOOD_GRAVE, BG_AV_NODE_STATUS_HORDE_OCCUPIED, "AV_ICEBLOOD_GRAVEYARD" },
@@ -82,27 +103,830 @@ static std::tuple<uint32, uint32, std::string> AV_AllianceAttackObjectives[] =
 
 static std::tuple<uint32, uint32, std::string> AV_AllianceDefendObjectives[] =
 {
-    // Defend
+    // Defend (ordered from home base outward)
 #ifndef MANGOSBOT_TWO
-    { BG_AV_NODES_STORMPIKE_GRAVE, BG_AV_NODE_STATUS_HORDE_CONTESTED, "AV_STORMPIKE_GRAVEYARD" },
-    { BG_AV_NODES_STORMPIKE_GRAVE, BG_AV_NODE_STATUS_HORDE_OCCUPIED, "AV_STORMPIKE_GRAVEYARD" },
+    { BG_AV_NODES_FIRSTAID_STATION, BG_AV_NODE_STATUS_HORDE_CONTESTED, "AV_STORMPIKE_AID_STATION" },
+    { BG_AV_NODES_FIRSTAID_STATION, BG_AV_NODE_STATUS_HORDE_OCCUPIED, "AV_STORMPIKE_AID_STATION" },
     { BG_AV_NODES_DUNBALDAR_SOUTH, BG_AV_NODE_STATUS_HORDE_CONTESTED, "AV_DUNBALDAR_SOUTH" },
     { BG_AV_NODES_DUNBALDAR_NORTH, BG_AV_NODE_STATUS_HORDE_CONTESTED, "AV_DUNBALDAR_NORTH" },
+    { BG_AV_NODES_STORMPIKE_GRAVE, BG_AV_NODE_STATUS_HORDE_CONTESTED, "AV_STORMPIKE_GRAVEYARD" },
+    { BG_AV_NODES_STORMPIKE_GRAVE, BG_AV_NODE_STATUS_HORDE_OCCUPIED, "AV_STORMPIKE_GRAVEYARD" },
     { BG_AV_NODES_ICEWING_BUNKER, BG_AV_NODE_STATUS_HORDE_CONTESTED, "AV_ICEWING_BUNKER" },
+    { BG_AV_NODES_STONEHEART_GRAVE, BG_AV_NODE_STATUS_HORDE_CONTESTED, "AV_STONEHEART_GRAVEYARD" },
+    { BG_AV_NODES_STONEHEART_GRAVE, BG_AV_NODE_STATUS_HORDE_OCCUPIED, "AV_STONEHEART_GRAVEYARD" },
     { BG_AV_NODES_STONEHEART_BUNKER, BG_AV_NODE_STATUS_HORDE_CONTESTED, "AV_STONEHEART_BUNKER" },
 #else
-    { BG_AV_NODE_GY_STORMPIKE, BG_AV_NODE_STATUS_HORDE_CONTESTED, "AV_STORMPIKE_GRAVEYARD" },
-    { BG_AV_NODE_GY_STORMPIKE, BG_AV_NODE_STATUS_HORDE_OCCUPIED, "AV_STORMPIKE_GRAVEYARD" },
+    { BG_AV_NODE_GY_DUN_BALDAR, BG_AV_NODE_STATUS_HORDE_CONTESTED, "AV_STORMPIKE_AID_STATION" },
+    { BG_AV_NODE_GY_DUN_BALDAR, BG_AV_NODE_STATUS_HORDE_OCCUPIED, "AV_STORMPIKE_AID_STATION" },
     { BG_AV_NODE_DUNBALDAR_SOUTH, BG_AV_NODE_STATUS_HORDE_CONTESTED, "AV_DUNBALDAR_SOUTH" },
     { BG_AV_NODE_DUNBALDAR_NORTH, BG_AV_NODE_STATUS_HORDE_CONTESTED, "AV_DUNBALDAR_NORTH" },
+    { BG_AV_NODE_GY_STORMPIKE, BG_AV_NODE_STATUS_HORDE_CONTESTED, "AV_STORMPIKE_GRAVEYARD" },
+    { BG_AV_NODE_GY_STORMPIKE, BG_AV_NODE_STATUS_HORDE_OCCUPIED, "AV_STORMPIKE_GRAVEYARD" },
     { BG_AV_NODE_ICEWING_BUNKER, BG_AV_NODE_STATUS_HORDE_CONTESTED, "AV_ICEWING_BUNKER" },
+    { BG_AV_NODE_GY_STONEHEARTH, BG_AV_NODE_STATUS_HORDE_CONTESTED, "AV_STONEHEART_GRAVEYARD" },
+    { BG_AV_NODE_GY_STONEHEARTH, BG_AV_NODE_STATUS_HORDE_OCCUPIED, "AV_STONEHEART_GRAVEYARD" },
     { BG_AV_NODE_STONEHEART_BUNKER, BG_AV_NODE_STATUS_HORDE_CONTESTED, "AV_STONEHEART_BUNKER" },
 #endif
 };
 
 static float const AV_NEARBY_DEFEND_DISTANCE = 150.0f;
+static float const AV_BASE_EMERGENCY_DEFEND_DISTANCE = 350.0f;
+static float const AV_FORWARD_DEFEND_DISTANCE = 175.0f;
 static float const AV_DEFEND_BANNER_RANGE = 20.0f;
 static uint32 const AV_MAX_RESPONDING_DEFENDERS = 3;
+
+namespace
+{
+    constexpr uint32 AV_SPELL_REMOVE_INSIGNIA = 22027;
+
+    // AV war-chest items
+    constexpr uint32 AV_ITEM_ARMOR_SCRAPS       = 17422;
+    constexpr uint32 AV_ITEM_STORM_CRYSTAL      = 17423;
+    constexpr uint32 AV_ITEM_STORMPIKE_BLOOD    = 17306;
+    constexpr uint32 AV_ITEM_FLESH_SOLDIER      = 17326;
+    constexpr uint32 AV_ITEM_FLESH_LIEUTENANT   = 17327;
+    constexpr uint32 AV_ITEM_FLESH_COMMANDER    = 17328;
+    constexpr uint32 AV_ITEM_MEDAL_SOLDIER      = 17502;
+    constexpr uint32 AV_ITEM_MEDAL_LIEUTENANT   = 17503;
+    constexpr uint32 AV_ITEM_MEDAL_COMMANDER    = 17504;
+    constexpr uint32 AV_ITEM_IRONDEEP_SUPPLIES  = 17522;
+    constexpr uint32 AV_ITEM_COLDTOOTH_SUPPLIES = 17542;
+    constexpr uint32 AV_ITEM_RAM_HIDE           = 17642;
+    constexpr uint32 AV_ITEM_FROSTWOLF_HIDE     = 17643;
+
+    // AV turn-in NPC entries
+    constexpr uint32 AV_NPC_MURGOT_DEEPFORGE    = 13257;
+    constexpr uint32 AV_NPC_SMITH_REGZAR        = 13176;
+    constexpr uint32 AV_NPC_RENFERAL            = 13442;
+    constexpr uint32 AV_NPC_THURLOGA            = 13236;
+    constexpr uint32 AV_NPC_STORMPIKE_QM        = 12096;
+    constexpr uint32 AV_NPC_FROSTWOLF_QM        = 12097;
+    constexpr uint32 AV_NPC_RAM_COMMANDER       = 13577;
+    constexpr uint32 AV_NPC_WOLF_COMMANDER      = 13441;
+    constexpr uint32 AV_NPC_WC_SLIDORE          = 13438;
+    constexpr uint32 AV_NPC_WC_VIPORE           = 13439;
+    constexpr uint32 AV_NPC_WC_ICHMAN           = 13437;
+    constexpr uint32 AV_NPC_WC_GUSE             = 13179;
+    constexpr uint32 AV_NPC_WC_JEZTOR           = 13180;
+    constexpr uint32 AV_NPC_WC_MULVERICK        = 13181;
+
+    // Verified ClassicDB base anchors & turn-in NPC coordinates (Map 30)
+    Position const AV_BASE_ANCHOR_ALLIANCE  = { 647.6f, -61.2f, 41.7f, 0.0f };
+    Position const AV_BASE_ANCHOR_HORDE     = { -1251.5f, -316.3f, 62.7f, 0.0f };
+
+    Position const AV_POS_MURGOT            = { 647.6f, -61.2f, 41.7f, 0.0f };
+    Position const AV_POS_REGZAR            = { -1251.5f, -316.3f, 62.7f, 0.0f };
+    Position const AV_POS_RENFERAL          = { 729.2f, -78.8f, 51.6f, 0.0f };
+    Position const AV_POS_THURLOGA          = { -1319.6f, -342.7f, 60.3f, 0.0f };
+    Position const AV_POS_STORMPIKE_QM      = { 587.6f, -46.0f, 37.5f, 0.0f };
+    Position const AV_POS_FROSTWOLF_QM      = { -1293.8f, -194.4f, 72.4f, 0.0f };
+    Position const AV_POS_RAM_COMMANDER     = { 600.0f, -2.9f, 42.1f, 0.0f };
+    Position const AV_POS_WOLF_COMMANDER    = { -1248.8f, -636.0f, 52.6f, 0.0f };
+
+    // Verified interior mine patrol waypoints (from vPath_AV_*_Mine_Entrance_to_*_Mine_Boss)
+    Position const AV_IRONDEEP_PATROL_WPS[4] =
+    {
+        { 789.429f, -308.122f, 54.883f, 0.0f },
+        { 831.603f, -351.672f, 47.041f, 0.0f },
+        { 842.166f, -413.971f, 47.832f, 0.0f },
+        { 870.832f, -436.016f, 51.130f, 0.0f }
+    };
+
+    Position const AV_COLDTOOTH_PATROL_WPS[4] =
+    {
+        { -948.614f, -182.609f, 65.192f, 0.0f },
+        { -899.206f, -154.360f, 61.618f, 0.0f },
+        { -871.995f, -131.877f, 62.660f, 0.0f },
+        { -853.671f, -91.427f, 68.569f, 0.0f }
+    };
+
+    constexpr float AV_INSIGNIA_SCAN_RANGE      = 18.0f;
+    constexpr float AV_MINE_CRATE_SCAN_RANGE    = 35.0f;
+    constexpr float AV_TURNIN_BASE_RADIUS       = 260.0f;
+    constexpr float AV_RECALL_MIN_BASE_DIST     = 250.0f;
+    constexpr uint32 AV_RECALL_MAX_SIMULTANEOUS = 8;
+    constexpr time_t AV_INSIGNIA_COOLDOWN_SEC   = 3;
+    constexpr time_t AV_INSIGNIA_IGNORE_SEC     = 30;
+    constexpr time_t AV_TURNIN_COOLDOWN_SEC     = 5;
+    constexpr time_t AV_TURNIN_RETRY_FAIL_SEC   = 15;
+    constexpr time_t AV_MINE_LOOT_COOLDOWN_SEC  = 3;
+    constexpr time_t AV_RECALL_COOLDOWN_SEC     = 20;
+
+    BattleGroundAV const* GetActiveAvBgConst(Player const* bot)
+    {
+        if (!bot || !bot->InBattleGround())
+            return nullptr;
+
+        BattleGround* bg = bot->GetBattleGround();
+        if (!bg || bg->GetStatus() != STATUS_IN_PROGRESS)
+            return nullptr;
+
+        BattleGroundTypeId bgType = bg->GetTypeId();
+#ifdef MANGOSBOT_TWO
+        if (bgType == BATTLEGROUND_RB)
+            bgType = bg->GetTypeId(true);
+#endif
+        if (bgType != BATTLEGROUND_AV)
+            return nullptr;
+
+        return static_cast<BattleGroundAV const*>(bg);
+    }
+
+    bool IsAvBaseNode(uint32 nodeId)
+    {
+#ifndef MANGOSBOT_TWO
+        return nodeId == BG_AV_NODES_FIRSTAID_STATION ||
+               nodeId == BG_AV_NODES_DUNBALDAR_SOUTH ||
+               nodeId == BG_AV_NODES_DUNBALDAR_NORTH ||
+               nodeId == BG_AV_NODES_FROSTWOLF_HUT ||
+               nodeId == BG_AV_NODES_FROSTWOLF_ETOWER ||
+               nodeId == BG_AV_NODES_FROSTWOLF_WTOWER;
+#else
+        return nodeId == BG_AV_NODE_GY_DUN_BALDAR ||
+               nodeId == BG_AV_NODE_DUNBALDAR_SOUTH ||
+               nodeId == BG_AV_NODE_DUNBALDAR_NORTH ||
+               nodeId == BG_AV_NODE_GY_FROSTWOLF_KEEP ||
+               nodeId == BG_AV_NODE_FROSTWOLF_EAST ||
+               nodeId == BG_AV_NODE_FROSTWOLF_WEST;
+#endif
+    }
+
+    bool IsAvSnowfallNode(uint32 nodeId)
+    {
+#ifndef MANGOSBOT_TWO
+        return nodeId == BG_AV_NODES_SNOWFALL_GRAVE;
+#else
+        return nodeId == BG_AV_NODE_GY_SNOWFALL;
+#endif
+    }
+
+    uint32 GetAvMaxDefendersForNode(uint32 nodeId)
+    {
+        if (IsAvBaseNode(nodeId))
+            return 6;
+        if (IsAvSnowfallNode(nodeId))
+            return 3;
+        return 4;
+    }
+
+    float GetAvDefendRadiusForNode(uint32 nodeId)
+    {
+        if (IsAvBaseNode(nodeId))
+            return AV_BASE_EMERGENCY_DEFEND_DISTANCE;
+        if (IsAvSnowfallNode(nodeId))
+            return AV_NEARBY_DEFEND_DISTANCE;
+        return AV_FORWARD_DEFEND_DISTANCE;
+    }
+
+    uint8 GetAvDefendUrgencyForNode(uint32 nodeId)
+    {
+        if (IsAvBaseNode(nodeId))
+            return 0;
+        if (IsAvSnowfallNode(nodeId))
+            return 2;
+        return 1;
+    }
+
+    // Read-only count of alive friendly players within range of a 2D point (SenseThreads-safe)
+    uint32 CountFriendlyPlayersNear(BattleGround const* bg, Team team, float x, float y, float range, bool includeInCombat = true)
+    {
+        if (!bg || !bg->GetBgMap())
+            return 0;
+
+        uint32 count = 0;
+        for (auto const& ref : bg->GetBgMap()->GetPlayers())
+        {
+            Player const* plr = ref.getSource();
+            if (!plr || !plr->IsInWorld() || !sServerFacade.IsAlive(const_cast<Player*>(plr)))
+                continue;
+
+            if (plr->GetTeam() != team)
+                continue;
+
+            if (!includeInCombat && sServerFacade.IsInCombat(const_cast<Player*>(plr)))
+                continue;
+
+            if (sServerFacade.GetDistance2d(const_cast<Player*>(plr), x, y) < range)
+                ++count;
+        }
+        return count;
+    }
+
+    // Read-only check if bot is actively defending a contested friendly node right nearby (100% const, SenseThreads-safe)
+    bool IsBotNearContestedFriendlyNode(Player* bot, BattleGroundAV const* avBg, float radius)
+    {
+        if (!bot || !avBg)
+            return false;
+
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+        PvpTeamIndex const enemyTeamIdx = (bot->GetTeam() == ALLIANCE) ? TEAM_INDEX_HORDE : TEAM_INDEX_ALLIANCE;
+        auto const& table = (bot->GetTeam() == ALLIANCE) ? AV_AllianceDefendObjectives : AV_HordeDefendObjectives;
+        for (auto const& [nodeId, nodeStatus, locationName] : table)
+        {
+            (void)nodeStatus;
+            AVNodeIds const avNode = static_cast<AVNodeIds>(nodeId);
+            if (avBg->GetNodeOwner(avNode) != enemyTeamIdx || avBg->GetNodeState(avNode) != POINT_ASSAULTED)
+                continue;
+
+            WorldLocation loc;
+            if (!sRandomPlayerbotMgr.GetNamedLocation(locationName, loc))
+                continue;
+
+            if (sServerFacade.GetDistance2d(bot, loc.coord_x, loc.coord_y) <= radius)
+                return true;
+        }
+#else
+        (void)radius;
+#endif
+        return false;
+    }
+
+    struct AvInsigniaTarget
+    {
+        Player* deadPlayer = nullptr;
+        Corpse* corpse = nullptr;
+        ObjectGuid guid;
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
+
+        bool IsValid() const { return deadPlayer != nullptr || corpse != nullptr; }
+    };
+
+    // Pure read-only scan over BG map players & their corpses (100% SenseThreads-safe)
+    AvInsigniaTarget FindAvInsigniaTarget(PlayerbotAI* ai, AiObjectContext* context, Player* bot, BattleGroundAV const* avBg)
+    {
+        AvInsigniaTarget best;
+        if (!ai || !context || !bot || !avBg || !avBg->GetBgMap())
+            return best;
+
+        time_t const now = time(nullptr);
+        if (AI_VALUE2_EXISTS(time_t, "manual time", "av loot insignia", 0) > now)
+            return best;
+
+        float bestDistSq = AV_INSIGNIA_SCAN_RANGE * AV_INSIGNIA_SCAN_RANGE;
+        Team const myTeam = bot->GetTeam();
+        uint32 const mapId = bot->GetMapId();
+
+        for (auto const& ref : avBg->GetBgMap()->GetPlayers())
+        {
+            Player* plr = ref.getSource();
+            if (!plr || plr == bot || !plr->IsInWorld() || plr->GetMapId() != mapId)
+                continue;
+
+            if (plr->GetTeam() == myTeam)
+                continue;
+
+            // Case 1: Dead enemy player who has not released spirit yet
+            if (!plr->IsAlive() && plr->GetDeathState() == CORPSE && plr->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SKINNABLE))
+            {
+                float const distSq = bot->GetDistance(plr, true, DIST_CALC_NONE);
+                if (distSq <= bestDistSq)
+                {
+                    ObjectGuid const guid = plr->GetObjectGuid();
+                    std::string const ignoreKey = "av ignore insignia " + std::to_string(guid.GetRawValue());
+                    if (AI_VALUE2_EXISTS(time_t, "manual time", ignoreKey, 0) <= now)
+                    {
+                        bestDistSq = distSq;
+                        best.deadPlayer = plr;
+                        best.corpse = nullptr;
+                        best.guid = guid;
+                        best.x = plr->GetPositionX();
+                        best.y = plr->GetPositionY();
+                        best.z = plr->GetPositionZ();
+                    }
+                }
+                continue;
+            }
+
+            // Case 2: Released enemy player's lootable PvP corpse
+            if (Corpse* corpse = plr->GetCorpse())
+            {
+                if (!corpse->IsInWorld() || corpse->GetMapId() != mapId)
+                    continue;
+
+                if (corpse->GetType() == CORPSE_BONES || corpse->lootForBody)
+                    continue;
+
+                if (!corpse->HasFlag(CORPSE_FIELD_FLAGS, CORPSE_FLAG_LOOTABLE))
+                    continue;
+
+                float const distSq = bot->GetDistance(corpse, true, DIST_CALC_NONE);
+                if (distSq <= bestDistSq)
+                {
+                    ObjectGuid const guid = corpse->GetObjectGuid();
+                    std::string const ignoreKey = "av ignore insignia " + std::to_string(guid.GetRawValue());
+                    if (AI_VALUE2_EXISTS(time_t, "manual time", ignoreKey, 0) <= now)
+                    {
+                        bestDistSq = distSq;
+                        best.deadPlayer = nullptr;
+                        best.corpse = corpse;
+                        best.guid = guid;
+                        best.x = corpse->GetPositionX();
+                        best.y = corpse->GetPositionY();
+                        best.z = corpse->GetPositionZ();
+                    }
+                }
+            }
+        }
+
+        return best;
+    }
+
+    struct AvTurnInCandidate
+    {
+        uint32 npcEntry = 0;
+        ObjectGuid npcGuid; // populated for dynamic Wing Commanders
+        uint32 questId = 0;
+        uint32 itemId = 0;
+        uint32 itemCountReq = 0;
+        Position npcPos = { 0.0f, 0.0f, 0.0f, 0.0f };
+        bool requiresAccept = false; // Method = 2 quests (7223/7224, 5892/6982/5893/6985)
+
+        bool IsValid() const { return npcEntry != 0 && questId != 0 && itemId != 0; }
+    };
+
+    bool CanBotCompleteMethod2Quest(Player const* bot, uint32 questId)
+    {
+        Quest const* qTemplate = sObjectMgr.GetQuestTemplate(questId);
+        if (!qTemplate)
+            return false;
+
+        QuestStatus const status = bot->GetQuestStatus(questId);
+        if (status == QUEST_STATUS_COMPLETE)
+            return bot->CanRewardQuest(qTemplate, false);
+
+        if (status == QUEST_STATUS_INCOMPLETE)
+            return bot->CanCompleteQuest(questId);
+
+        if (status == QUEST_STATUS_NONE)
+            return bot->CanTakeQuest(qTemplate, false) && bot->CanAddQuest(qTemplate, false);
+
+        return false;
+    }
+
+    bool CanBotCompleteAutoQuest(Player const* bot, uint32 questId)
+    {
+        Quest const* qTemplate = sObjectMgr.GetQuestTemplate(questId);
+        if (!qTemplate)
+            return false;
+
+        return bot->CanRewardQuest(qTemplate, false);
+    }
+
+    // Pure read-only check of actionable AV turn-ins (SenseThreads-safe)
+    AvTurnInCandidate FindAvTurnInCandidate(Player* bot, BattleGroundAV const* avBg, bool requireBaseProximity)
+    {
+        AvTurnInCandidate candidate;
+        if (!bot || !avBg)
+            return candidate;
+
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+        bool const isAlliance = (bot->GetTeam() == ALLIANCE);
+        PvpTeamIndex const teamIdx = GetTeamIndexByTeamId(bot->GetTeam());
+        Position const& baseAnchor = isAlliance ? AV_BASE_ANCHOR_ALLIANCE : AV_BASE_ANCHOR_HORDE;
+        float const distToBase = sServerFacade.GetDistance2d(bot, baseAnchor.x, baseAnchor.y);
+
+        auto isNearEnough = [&](Position const& npcPos) -> bool
+        {
+            if (!requireBaseProximity)
+                return true;
+            return distToBase <= AV_TURNIN_BASE_RADIUS ||
+                   sServerFacade.GetDistance2d(bot, npcPos.x, npcPos.y) <= AV_TURNIN_BASE_RADIUS;
+        };
+
+        // 1. Armor Scraps (20x 17422) -> Murgot (13257) / Regzar (13176)
+        {
+            Position const& npcPos = isAlliance ? AV_POS_MURGOT : AV_POS_REGZAR;
+            if (isNearEnough(npcPos) &&
+                avBg->GetTeamQuestProgress(teamIdx, 0) < avBg->GetTeamQuestQuota(0) &&
+                bot->GetItemCount(AV_ITEM_ARMOR_SCRAPS) >= 20)
+            {
+                uint32 const firstQuestId = isAlliance ? BG_AV_QUEST_ARMOR_SCRAPS_A : BG_AV_QUEST_ARMOR_SCRAPS_H;
+                uint32 const repeatQuestId = isAlliance ? BG_AV_QUEST_ARMOR_SCRAPS_A_REPEAT : BG_AV_QUEST_ARMOR_SCRAPS_H_REPEAT;
+
+                // First-time Armor Scraps (7223/7224) is Method=2; fall back to repeatable (6781/6741, Method=0) if already done or quest log full.
+                if (!bot->GetQuestRewardStatus(firstQuestId) && CanBotCompleteMethod2Quest(bot, firstQuestId))
+                {
+                    candidate.npcEntry = isAlliance ? AV_NPC_MURGOT_DEEPFORGE : AV_NPC_SMITH_REGZAR;
+                    candidate.questId = firstQuestId;
+                    candidate.itemId = AV_ITEM_ARMOR_SCRAPS;
+                    candidate.itemCountReq = 20;
+                    candidate.npcPos = npcPos;
+                    candidate.requiresAccept = true;
+                    return candidate;
+                }
+                if (CanBotCompleteAutoQuest(bot, repeatQuestId))
+                {
+                    candidate.npcEntry = isAlliance ? AV_NPC_MURGOT_DEEPFORGE : AV_NPC_SMITH_REGZAR;
+                    candidate.questId = repeatQuestId;
+                    candidate.itemId = AV_ITEM_ARMOR_SCRAPS;
+                    candidate.itemCountReq = 20;
+                    candidate.npcPos = npcPos;
+                    candidate.requiresAccept = false;
+                    return candidate;
+                }
+            }
+        }
+
+        // 2. Storm Crystals (17423) / Stormpike Blood (17306) -> Renferal (13442) / Thurloga (13236)
+        if (avBg->GetElementalState(teamIdx) == ELEM_COLLECTING)
+        {
+            uint32 const progress = avBg->GetTeamQuestProgress(teamIdx, 4);
+            uint32 const quota = avBg->GetTeamQuestQuota(4);
+            Position const& npcPos = isAlliance ? AV_POS_RENFERAL : AV_POS_THURLOGA;
+            uint32 const itemId = isAlliance ? AV_ITEM_STORM_CRYSTAL : AV_ITEM_STORMPIKE_BLOOD;
+            uint32 const count = bot->GetItemCount(itemId);
+
+            if (isNearEnough(npcPos) && progress < quota)
+            {
+                uint32 const remaining = quota - progress;
+                if (count >= 5)
+                {
+                    uint32 const q5 = isAlliance ? BG_AV_QUEST_CRYSTAL_CLUSTER : BG_AV_QUEST_GALLON_OF_BLOOD;
+                    if (CanBotCompleteAutoQuest(bot, q5))
+                    {
+                        candidate.npcEntry = isAlliance ? AV_NPC_RENFERAL : AV_NPC_THURLOGA;
+                        candidate.questId = q5;
+                        candidate.itemId = itemId;
+                        candidate.itemCountReq = 5;
+                        candidate.npcPos = npcPos;
+                        candidate.requiresAccept = false;
+                        return candidate;
+                    }
+                }
+                if (count >= 1 && (remaining <= 10 || !requireBaseProximity))
+                {
+                    // When returning from afar require >= 15 (handled by caller); at base allow >= 1 when close to quota
+                    if (requireBaseProximity ? (remaining <= 10) : (count >= 15))
+                    {
+                        uint32 const q1 = isAlliance ? BG_AV_QUEST_IVUS_FOREST_LORD : BG_AV_QUEST_LOKHOLAR_ICE_LORD;
+                        if (CanBotCompleteAutoQuest(bot, q1))
+                        {
+                            candidate.npcEntry = isAlliance ? AV_NPC_RENFERAL : AV_NPC_THURLOGA;
+                            candidate.questId = q1;
+                            candidate.itemId = itemId;
+                            candidate.itemCountReq = 1;
+                            candidate.npcPos = npcPos;
+                            candidate.requiresAccept = false;
+                            return candidate;
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Wing Commander Fleet Turn-Ins (>= 3 Flesh/Medals when WC_AT_BASE; Phase 3 ready)
+        for (uint8 wcIdx = 0; wcIdx < 3; ++wcIdx)
+        {
+            if (avBg->GetWingCommanderState(teamIdx, wcIdx) != WC_AT_BASE)
+                continue;
+
+            if (avBg->GetTeamQuestProgress(teamIdx, 1 + wcIdx) >= avBg->GetTeamQuestQuota(1 + wcIdx))
+                continue;
+
+            static uint32 const allyWcEntries[3] = { AV_NPC_WC_SLIDORE, AV_NPC_WC_VIPORE, AV_NPC_WC_ICHMAN };
+            static uint32 const allyWcItems[3]   = { AV_ITEM_MEDAL_SOLDIER, AV_ITEM_MEDAL_LIEUTENANT, AV_ITEM_MEDAL_COMMANDER };
+            static uint32 const allyWcQuests[3]  = { BG_AV_QUEST_SLIDORES_FLEET, BG_AV_QUEST_VIPORES_FLEET, BG_AV_QUEST_ICHMANS_FLEET };
+
+            static uint32 const hordeWcEntries[3] = { AV_NPC_WC_GUSE, AV_NPC_WC_JEZTOR, AV_NPC_WC_MULVERICK };
+            static uint32 const hordeWcItems[3]   = { AV_ITEM_FLESH_SOLDIER, AV_ITEM_FLESH_LIEUTENANT, AV_ITEM_FLESH_COMMANDER };
+            static uint32 const hordeWcQuests[3]  = { BG_AV_QUEST_GUSES_FLEET, BG_AV_QUEST_JEZTORS_FLEET, BG_AV_QUEST_MULVERICKS_FLEET };
+
+            uint32 const itemId = isAlliance ? allyWcItems[wcIdx] : hordeWcItems[wcIdx];
+            uint32 const questId = isAlliance ? allyWcQuests[wcIdx] : hordeWcQuests[wcIdx];
+            if (bot->GetItemCount(itemId) < 3 || !CanBotCompleteAutoQuest(bot, questId))
+                continue;
+
+            ObjectGuid const wcGuid = avBg->GetWingCommanderGuid(teamIdx, wcIdx);
+            Position wcPos = baseAnchor;
+            if (!wcGuid.IsEmpty())
+            {
+                if (Creature const* wc = bot->GetMap()->GetCreature(wcGuid))
+                {
+                    if (!wc->IsAlive())
+                        continue;
+                    wcPos = wc->GetPosition();
+                }
+            }
+
+            if (!isNearEnough(wcPos))
+                continue;
+
+            candidate.npcEntry = isAlliance ? allyWcEntries[wcIdx] : hordeWcEntries[wcIdx];
+            candidate.npcGuid = wcGuid;
+            candidate.questId = questId;
+            candidate.itemId = itemId;
+            candidate.itemCountReq = 1;
+            candidate.npcPos = wcPos;
+            candidate.requiresAccept = false;
+            return candidate;
+        }
+
+        // 4. Mine Supplies (10x 17522/17542) -> Quartermaster (12096 / 12097), Method=2 quests
+        if (avBg->GetGroundAssaultState(teamIdx) == GA_COLLECTING)
+        {
+            Position const& qmPos = isAlliance ? AV_POS_STORMPIKE_QM : AV_POS_FROSTWOLF_QM;
+            if (isNearEnough(qmPos))
+            {
+                uint32 const homeItem = isAlliance ? AV_ITEM_IRONDEEP_SUPPLIES : AV_ITEM_COLDTOOTH_SUPPLIES;
+                uint32 const enemyItem = isAlliance ? AV_ITEM_COLDTOOTH_SUPPLIES : AV_ITEM_IRONDEEP_SUPPLIES;
+                uint32 const homeQuest = isAlliance ? BG_AV_QUEST_IRONDEEP_SUPPLIES_A : BG_AV_QUEST_COLDTOOTH_SUPPLIES_H;
+                uint32 const enemyQuest = isAlliance ? BG_AV_QUEST_COLDTOOTH_SUPPLIES_A : BG_AV_QUEST_IRONDEEP_SUPPLIES_H;
+
+                if (avBg->GetTeamQuestProgress(teamIdx, 6) < avBg->GetTeamQuestQuota(6) &&
+                    bot->GetItemCount(enemyItem) >= 10 &&
+                    CanBotCompleteMethod2Quest(bot, enemyQuest))
+                {
+                    candidate.npcEntry = isAlliance ? AV_NPC_STORMPIKE_QM : AV_NPC_FROSTWOLF_QM;
+                    candidate.questId = enemyQuest;
+                    candidate.itemId = enemyItem;
+                    candidate.itemCountReq = 10;
+                    candidate.npcPos = qmPos;
+                    candidate.requiresAccept = true;
+                    return candidate;
+                }
+
+                if (avBg->GetTeamQuestProgress(teamIdx, 5) < avBg->GetTeamQuestQuota(5) &&
+                    bot->GetItemCount(homeItem) >= 10 &&
+                    CanBotCompleteMethod2Quest(bot, homeQuest))
+                {
+                    candidate.npcEntry = isAlliance ? AV_NPC_STORMPIKE_QM : AV_NPC_FROSTWOLF_QM;
+                    candidate.questId = homeQuest;
+                    candidate.itemId = homeItem;
+                    candidate.itemCountReq = 10;
+                    candidate.npcPos = qmPos;
+                    candidate.requiresAccept = true;
+                    return candidate;
+                }
+            }
+        }
+
+        // 5. Cavalry Enemy Hide (1x 17643 A / 17642 H) -> Ram/Wolf Rider Commander (13577 / 13441)
+        if (avBg->GetCavalryState(teamIdx) == CAV_COLLECTING &&
+            avBg->GetTeamQuestProgress(teamIdx, 7) < avBg->GetTeamQuestQuota(7))
+        {
+            Position const& cavPos = isAlliance ? AV_POS_RAM_COMMANDER : AV_POS_WOLF_COMMANDER;
+            uint32 const hideItem = isAlliance ? AV_ITEM_FROSTWOLF_HIDE : AV_ITEM_RAM_HIDE;
+            uint32 const hideQuest = isAlliance ? BG_AV_QUEST_RAM_RIDING : BG_AV_QUEST_RAM_HIDE;
+
+            if (isNearEnough(cavPos) && bot->GetItemCount(hideItem) >= 1 && CanBotCompleteAutoQuest(bot, hideQuest))
+            {
+                candidate.npcEntry = isAlliance ? AV_NPC_RAM_COMMANDER : AV_NPC_WOLF_COMMANDER;
+                candidate.questId = hideQuest;
+                candidate.itemId = hideItem;
+                candidate.itemCountReq = 1;
+                candidate.npcPos = cavPos;
+                candidate.requiresAccept = false;
+                return candidate;
+            }
+        }
+#else
+        (void)requireBaseProximity;
+#endif
+        return candidate;
+    }
+
+    // Read-only lookup for an off-cooldown AV Recall Insignia trinket (equipped first, then bags)
+    Item* FindReadyAvRecallTrinket(Player* bot, uint8& outSpellIndex)
+    {
+        if (!bot)
+            return nullptr;
+
+        auto checkItem = [&](Item* item) -> bool
+        {
+            if (!item || item->IsInTrade())
+                return false;
+
+            ItemPrototype const* proto = item->GetProto();
+            if (!proto || !ItemUsageValue::IsAvRecallTrinket(proto->ItemId))
+                return false;
+
+            if (bot->CanUseItem(proto) != EQUIP_ERR_OK)
+                return false;
+
+            for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+            {
+                if ((proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE ||
+                     proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_NO_DELAY_USE) &&
+                    proto->Spells[i].SpellId > 0)
+                {
+                    if (bot->IsSpellReady(proto->Spells[i].SpellId, proto))
+                    {
+                        outSpellIndex = i;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+
+        if (Item* t1 = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_TRINKET1))
+            if (checkItem(t1))
+                return t1;
+
+        if (Item* t2 = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_TRINKET2))
+            if (checkItem(t2))
+                return t2;
+
+        static uint32 const allyTrinkets[]  = { 17904, 17903, 17902, 17901, 17900, 17691 };
+        static uint32 const hordeTrinkets[] = { 17909, 17908, 17907, 17906, 17905, 17690 };
+
+        auto const& list = (bot->GetTeam() == ALLIANCE) ? allyTrinkets : hordeTrinkets;
+        for (uint32 itemId : list)
+        {
+            if (Item* bagItem = bot->GetItemByEntry(itemId))
+                if (checkItem(bagItem))
+                    return bagItem;
+        }
+
+        return nullptr;
+    }
+
+    enum class AvRecallReason : uint8
+    {
+        NONE = 0,
+        EMERGENCY_BASE_DEFENSE,
+        WAR_CHEST_DELIVERY
+    };
+
+    // Pure read-only evaluation of whether bot should recall via AV insignia (SenseThreads-safe)
+    AvRecallReason EvaluateAvRecallReason(Player* bot, BattleGroundAV const* avBg)
+    {
+        if (!bot || !avBg || !avBg->GetBgMap())
+            return AvRecallReason::NONE;
+
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+        bool const isAlliance = (bot->GetTeam() == ALLIANCE);
+        PvpTeamIndex const teamIdx = GetTeamIndexByTeamId(bot->GetTeam());
+        Position const& baseAnchor = isAlliance ? AV_BASE_ANCHOR_ALLIANCE : AV_BASE_ANCHOR_HORDE;
+
+        if (sServerFacade.GetDistance2d(bot, baseAnchor.x, baseAnchor.y) <= AV_RECALL_MIN_BASE_DIST)
+            return AvRecallReason::NONE;
+
+        // Reason 1: Emergency home Base GY defense (read-only POD node snapshot getters)
+        AVNodeIds const baseGyNode = isAlliance ? BG_AV_NODES_FIRSTAID_STATION : BG_AV_NODES_FROSTWOLF_HUT;
+        PvpTeamIndex const enemyTeamIdx = isAlliance ? TEAM_INDEX_HORDE : TEAM_INDEX_ALLIANCE;
+        if (avBg->GetNodeOwner(baseGyNode) == enemyTeamIdx && avBg->GetNodeState(baseGyNode) == POINT_ASSAULTED)
+        {
+            WorldLocation baseGyLoc;
+            char const* baseGyName = isAlliance ? "AV_STORMPIKE_AID_STATION" : "AV_FROSTWOLF_RELIEF_HUT";
+            if (sRandomPlayerbotMgr.GetNamedLocation(baseGyName, baseGyLoc))
+            {
+                uint32 const defendersNearBase = CountFriendlyPlayersNear(avBg, bot->GetTeam(), baseGyLoc.coord_x, baseGyLoc.coord_y, 100.0f, true);
+                if (defendersNearBase < 6)
+                {
+                    uint32 castingRecall = 0;
+                    for (auto const& ref : avBg->GetBgMap()->GetPlayers())
+                    {
+                        Player const* plr = ref.getSource();
+                        if (!plr || plr->GetTeam() != bot->GetTeam() || !plr->IsAlive())
+                            continue;
+
+                        if (Spell const* spell = plr->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+                        {
+                            if (spell->m_spellInfo && spell->m_spellInfo->Effect[EFFECT_INDEX_0] == SPELL_EFFECT_TELEPORT_UNITS)
+                                ++castingRecall;
+                        }
+                    }
+
+                    if (castingRecall < AV_RECALL_MAX_SIMULTANEOUS)
+                        return AvRecallReason::EMERGENCY_BASE_DEFENSE;
+                }
+            }
+        }
+
+        // Reason 2: War-chest delivery (>= 40 Armor Scraps OR >= 15 Crystals/Blood while incomplete and not actively defending)
+        bool const heavyScraps = bot->GetItemCount(AV_ITEM_ARMOR_SCRAPS) >= 40 &&
+                                 avBg->GetTeamQuestProgress(teamIdx, 0) < avBg->GetTeamQuestQuota(0);
+        uint32 const elemItem = isAlliance ? AV_ITEM_STORM_CRYSTAL : AV_ITEM_STORMPIKE_BLOOD;
+        bool const heavyElem = bot->GetItemCount(elemItem) >= 15 &&
+                               avBg->GetElementalState(teamIdx) == ELEM_COLLECTING &&
+                               avBg->GetTeamQuestProgress(teamIdx, 4) < avBg->GetTeamQuestQuota(4);
+
+        if ((heavyScraps || heavyElem) && !IsBotNearContestedFriendlyNode(bot, avBg, 50.0f))
+            return AvRecallReason::WAR_CHEST_DELIVERY;
+#endif
+        return AvRecallReason::NONE;
+    }
+
+    // Pure read-only lookup for an interactable owned mine supply crate near the bot (SenseThreads-safe)
+    GameObject* FindNearbyAvMineCrate(PlayerbotAI* ai, AiObjectContext* context, Player* bot, BattleGroundAV const* avBg, float maxRange)
+    {
+        if (!ai || !context || !bot || !avBg)
+            return nullptr;
+
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+        PvpTeamIndex const teamIdx = GetTeamIndexByTeamId(bot->GetTeam());
+        if (avBg->GetGroundAssaultState(teamIdx) != GA_COLLECTING)
+            return nullptr;
+
+        bool const isAlliance = (bot->GetTeam() == ALLIANCE);
+        uint8 const irondeepSlot = isAlliance ? 5 : 6;
+        uint8 const coldtoothSlot = isAlliance ? 6 : 5;
+
+        bool const wantIrondeep = (avBg->GetMineOwner(BG_AV_IRONDEEP_MINE_ID) == teamIdx) &&
+                                  (avBg->GetTeamQuestProgress(teamIdx, irondeepSlot) < avBg->GetTeamQuestQuota(irondeepSlot)) &&
+                                  (bot->GetItemCount(AV_ITEM_IRONDEEP_SUPPLIES) < 10) &&
+                                  (sServerFacade.GetDistance2d(bot, AV_IRONDEEP_PATROL_WPS[1].x, AV_IRONDEEP_PATROL_WPS[1].y) <= 220.0f);
+
+        bool const wantColdtooth = (avBg->GetMineOwner(BG_AV_COLDTOOTH_MINE_ID) == teamIdx) &&
+                                   (avBg->GetTeamQuestProgress(teamIdx, coldtoothSlot) < avBg->GetTeamQuestQuota(coldtoothSlot)) &&
+                                   (bot->GetItemCount(AV_ITEM_COLDTOOTH_SUPPLIES) < 10) &&
+                                   (sServerFacade.GetDistance2d(bot, AV_COLDTOOTH_PATROL_WPS[1].x, AV_COLDTOOTH_PATROL_WPS[1].y) <= 220.0f);
+
+        if (!wantIrondeep && !wantColdtooth)
+            return nullptr;
+
+        std::list<ObjectGuid> nearGos = AI_VALUE(std::list<ObjectGuid>, "nearest game objects no los");
+        GameObject* bestCrate = nullptr;
+        float bestDistSq = maxRange * maxRange;
+
+        for (ObjectGuid const& goGuid : nearGos)
+        {
+            GameObject* go = ai->GetGameObject(goGuid);
+            if (!go)
+                continue;
+
+            uint32 const entry = go->GetEntry();
+            bool const validEntry = (wantIrondeep && entry == BG_AV_GO_IRONDEEP_SUPPLIES) ||
+                                    (wantColdtooth && entry == BG_AV_GO_COLDTOOTH_SUPPLIES);
+            if (!validEntry)
+                continue;
+
+            if (!sServerFacade.isSpawned(go) || go->IsInUse() || go->GetLootState() != GO_READY)
+                continue;
+
+            float const distSq = bot->GetDistance(go, true, DIST_CALC_NONE);
+            if (distSq < bestDistSq)
+            {
+                bestDistSq = distSq;
+                bestCrate = go;
+            }
+        }
+
+        return bestCrate;
+#else
+        (void)ai; (void)context; (void)maxRange;
+        return nullptr;
+#endif
+    }
+
+    struct AvCreatureEntryRangeCheck
+    {
+        WorldObject const* center;
+        uint32 entry;
+        float range;
+
+        bool operator()(Creature* creature) const
+        {
+            if (!creature || creature->GetEntry() != entry || !creature->IsAlive())
+                return false;
+            return center->IsWithinDistInMap(creature, range);
+        }
+    };
+
+    // Serial-only helper (Action Execute only — never called during SenseParallel!)
+    Creature* FindNearestAliveCreatureByEntry(Player* bot, uint32 entry, float maxRange)
+    {
+        if (!bot || !entry)
+            return nullptr;
+
+        CreatureList creatures;
+        AvCreatureEntryRangeCheck check{ bot, entry, maxRange };
+        MaNGOS::CreatureListSearcher<AvCreatureEntryRangeCheck> searcher(creatures, check);
+        Cell::VisitAllObjects(bot, searcher, maxRange);
+
+        Creature* best = nullptr;
+        float bestDistSq = maxRange * maxRange;
+        for (Creature* c : creatures)
+        {
+            float const distSq = bot->GetDistance(c, true, DIST_CALC_NONE);
+            if (distSq < bestDistSq)
+            {
+                bestDistSq = distSq;
+                best = c;
+            }
+        }
+        return best;
+    }
+
+    // Serial-only rate limiter for emergency base recalls (strictly Execute-thread only)
+    bool TryConsumeEmergencyRecallSlot(uint32 bgInstanceId, PvpTeamIndex teamIdx)
+    {
+        static std::unordered_map<uint64, std::vector<time_t>> s_recentRecalls;
+        uint64 const key = (static_cast<uint64>(bgInstanceId) << 2) | static_cast<uint64>(teamIdx);
+        time_t const now = time(nullptr);
+        auto& stamps = s_recentRecalls[key];
+        stamps.erase(std::remove_if(stamps.begin(), stamps.end(), [now](time_t t) { return now - t > 15; }), stamps.end());
+
+        if (stamps.size() >= AV_RECALL_MAX_SIMULTANEOUS)
+            return false;
+
+        stamps.push_back(now);
+        return true;
+    }
+}
 
 bool BGTactics::SelectAvNearbyDefendObjective(WorldLocation& objectiveLocation)
 {
@@ -116,8 +940,51 @@ bool BGTactics::SelectAvNearbyDefendObjective(WorldLocation& objectiveLocation)
     else
         defendObjectives.assign(std::begin(AV_HordeDefendObjectives), std::end(AV_HordeDefendObjectives));
 
+    if (!sPlayerbotAIConfig.avEpicTactics)
+    {
+        bool found = false;
+        float closest = AV_NEARBY_DEFEND_DISTANCE;
+        for (auto const& [nodeId, nodeStatus, locationName] : defendObjectives)
+        {
+            if (!bg->IsActiveEvent(nodeId, nodeStatus))
+                continue;
+
+            WorldLocation location;
+            if (!sRandomPlayerbotMgr.GetNamedLocation(locationName, location))
+                continue;
+
+            float distance = bot->GetDistance(location.coord_x, location.coord_y, location.coord_z);
+            if (distance >= closest)
+                continue;
+
+            if (distance > AV_DEFEND_BANNER_RANGE && getDefendersCount(Position(location.coord_x, location.coord_y, 0.0f, 0.0f), AV_DEFEND_BANNER_RANGE) >= AV_MAX_RESPONDING_DEFENDERS)
+                continue;
+
+            closest = distance;
+            objectiveLocation = location;
+            found = true;
+        }
+
+        return found;
+    }
+
+    // Epic AV mode: also defend friendly Snowfall GY if enemy contests it
+#ifndef MANGOSBOT_TWO
+    defendObjectives.emplace_back(
+        BG_AV_NODES_SNOWFALL_GRAVE,
+        bot->GetTeam() == ALLIANCE ? BG_AV_NODE_STATUS_HORDE_CONTESTED : BG_AV_NODE_STATUS_ALLY_CONTESTED,
+        "AV_SNOWFALL_GRAVEYARD");
+#else
+    defendObjectives.emplace_back(
+        BG_AV_NODE_GY_SNOWFALL,
+        bot->GetTeam() == ALLIANCE ? BG_AV_NODE_STATUS_HORDE_CONTESTED : BG_AV_NODE_STATUS_ALLY_CONTESTED,
+        "AV_SNOWFALL_GRAVEYARD");
+#endif
+
     bool found = false;
-    float closest = AV_NEARBY_DEFEND_DISTANCE;
+    uint8 bestUrgency = 255;
+    float bestDistance = FLT_MAX;
+
     for (auto const& [nodeId, nodeStatus, locationName] : defendObjectives)
     {
         if (!bg->IsActiveEvent(nodeId, nodeStatus))
@@ -127,16 +994,24 @@ bool BGTactics::SelectAvNearbyDefendObjective(WorldLocation& objectiveLocation)
         if (!sRandomPlayerbotMgr.GetNamedLocation(locationName, location))
             continue;
 
-        float distance = bot->GetDistance(location.coord_x, location.coord_y, location.coord_z);
-        if (distance >= closest)
+        float const maxRadius = GetAvDefendRadiusForNode(nodeId);
+        float const distance = bot->GetDistance(location.coord_x, location.coord_y, location.coord_z);
+        if (distance > maxRadius)
             continue;
 
-        if (distance > AV_DEFEND_BANNER_RANGE && getDefendersCount(Position(location.coord_x, location.coord_y, 0.0f, 0.0f), AV_DEFEND_BANNER_RANGE) >= AV_MAX_RESPONDING_DEFENDERS)
+        uint32 const maxDefenders = GetAvMaxDefendersForNode(nodeId);
+        if (distance > AV_DEFEND_BANNER_RANGE &&
+            getDefendersCount(Position(location.coord_x, location.coord_y, 0.0f, 0.0f), AV_DEFEND_BANNER_RANGE) >= maxDefenders)
             continue;
 
-        closest = distance;
-        objectiveLocation = location;
-        found = true;
+        uint8 const urgency = GetAvDefendUrgencyForNode(nodeId);
+        if (!found || urgency < bestUrgency || (urgency == bestUrgency && distance < bestDistance))
+        {
+            bestUrgency = urgency;
+            bestDistance = distance;
+            objectiveLocation = location;
+            found = true;
+        }
     }
 
     return found;
@@ -165,12 +1040,378 @@ bool BGTactics::SelectAvObjectiveAlliance(WorldLocation& objectiveLocation)
 {
     BattleGround* bg = bot->GetBattleGround();
     if (!bg)
+        return false;
+
+    if (sPlayerbotAIConfig.avEpicTactics)
     {
+        BattleGroundAV const* avBg = GetActiveAvBgConst(bot);
+        uint32 const role = context->GetValue<uint32>("bg role")->Get();
+        uint32 const mapId = bot->GetMapId();
+
+        // Count destroyed Horde towers (Alliance-occupied = burned)
+        uint32 destroyedEnemyTowers = 0;
+#ifndef MANGOSBOT_TWO
+        if (bg->IsActiveEvent(BG_AV_NODES_ICEBLOOD_TOWER, BG_AV_NODE_STATUS_ALLY_OCCUPIED)) ++destroyedEnemyTowers;
+        if (bg->IsActiveEvent(BG_AV_NODES_TOWER_POINT, BG_AV_NODE_STATUS_ALLY_OCCUPIED)) ++destroyedEnemyTowers;
+        if (bg->IsActiveEvent(BG_AV_NODES_FROSTWOLF_ETOWER, BG_AV_NODE_STATUS_ALLY_OCCUPIED)) ++destroyedEnemyTowers;
+        if (bg->IsActiveEvent(BG_AV_NODES_FROSTWOLF_WTOWER, BG_AV_NODE_STATUS_ALLY_OCCUPIED)) ++destroyedEnemyTowers;
+        bool const enemyBaseGySecured = bg->IsActiveEvent(BG_AV_NODES_FROSTWOLF_HUT, BG_AV_NODE_STATUS_ALLY_OCCUPIED);
+        bool const homeBaseGyEmergency = bg->IsActiveEvent(BG_AV_NODES_FIRSTAID_STATION, BG_AV_NODE_STATUS_HORDE_CONTESTED) ||
+                                         bg->IsActiveEvent(BG_AV_NODES_FIRSTAID_STATION, BG_AV_NODE_STATUS_HORDE_OCCUPIED);
+#else
+        if (bg->IsActiveEvent(BG_AV_NODE_ICEBLOOD_TOWER, BG_AV_NODE_STATUS_ALLY_OCCUPIED)) ++destroyedEnemyTowers;
+        if (bg->IsActiveEvent(BG_AV_NODE_TOWER_POINT, BG_AV_NODE_STATUS_ALLY_OCCUPIED)) ++destroyedEnemyTowers;
+        if (bg->IsActiveEvent(BG_AV_NODE_FROSTWOLF_EAST, BG_AV_NODE_STATUS_ALLY_OCCUPIED)) ++destroyedEnemyTowers;
+        if (bg->IsActiveEvent(BG_AV_NODE_FROSTWOLF_WEST, BG_AV_NODE_STATUS_ALLY_OCCUPIED)) ++destroyedEnemyTowers;
+        bool const enemyBaseGySecured = bg->IsActiveEvent(BG_AV_NODE_GY_FROSTWOLF_KEEP, BG_AV_NODE_STATUS_ALLY_OCCUPIED);
+        bool const homeBaseGyEmergency = bg->IsActiveEvent(BG_AV_NODE_GY_DUN_BALDAR, BG_AV_NODE_STATUS_HORDE_CONTESTED) ||
+                                         bg->IsActiveEvent(BG_AV_NODE_GY_DUN_BALDAR, BG_AV_NODE_STATUS_HORDE_OCCUPIED);
+#endif
+
+        // Home Base GY emergency save for defenders (roles 0-1) and half of specialists/frontline (roles 2-5) when under-defended
+        if (homeBaseGyEmergency)
+        {
+            WorldLocation aidStation;
+            if (sRandomPlayerbotMgr.GetNamedLocation("AV_STORMPIKE_AID_STATION", aidStation))
+            {
+                uint32 const defCount = getDefendersCount(Position(aidStation.coord_x, aidStation.coord_y, aidStation.coord_z, 0.0f), 100.0f, true);
+                if (role <= 1 || (role <= 5 && defCount < 6))
+                {
+                    objectiveLocation = aidStation;
+                    return true;
+                }
+            }
+        }
+
+        // War-chest delivery return for bots carrying a heavy war-chest (so fresh bots without recall trinkets still fuel upgrades!)
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+        if (avBg && !IsBotNearContestedFriendlyNode(bot, avBg, 60.0f))
+        {
+            bool const heavyScraps = bot->GetItemCount(AV_ITEM_ARMOR_SCRAPS) >= 40 &&
+                                     avBg->GetTeamQuestProgress(TEAM_INDEX_ALLIANCE, 0) < avBg->GetTeamQuestQuota(0);
+            bool const heavyCrystals = bot->GetItemCount(AV_ITEM_STORM_CRYSTAL) >= 15 &&
+                                       avBg->GetElementalState(TEAM_INDEX_ALLIANCE) == ELEM_COLLECTING &&
+                                       avBg->GetTeamQuestProgress(TEAM_INDEX_ALLIANCE, 4) < avBg->GetTeamQuestQuota(4);
+            bool const fullSupplies = (bot->GetItemCount(AV_ITEM_IRONDEEP_SUPPLIES) >= 10 || bot->GetItemCount(AV_ITEM_COLDTOOTH_SUPPLIES) >= 10) &&
+                                      avBg->GetGroundAssaultState(TEAM_INDEX_ALLIANCE) == GA_COLLECTING;
+
+            if (heavyScraps || heavyCrystals || fullSupplies)
+            {
+                AvTurnInCandidate turnIn = FindAvTurnInCandidate(bot, avBg, false);
+                if (turnIn.IsValid())
+                {
+                    objectiveLocation = WorldLocation(mapId, turnIn.npcPos.x, turnIn.npcPos.y, turnIn.npcPos.z, 0.0f);
+                    return true;
+                }
+            }
+        }
+#endif
+
+        // =========================================================================
+        // ROLES 0-1 (~20%): Fortress & Choke Defenders
+        // =========================================================================
+        if (role <= 1)
+        {
+            // Respond first to contested/lost home objectives, prioritizing inner/base nodes first (table is ordered base -> forward)
+            for (auto const& [nodeId, nodeStatus, locationName] : AV_AllianceDefendObjectives)
+            {
+                if (!bg->IsActiveEvent(nodeId, nodeStatus))
+                    continue;
+
+                WorldLocation loc;
+                if (!sRandomPlayerbotMgr.GetNamedLocation(locationName, loc))
+                    continue;
+
+                uint32 const cap = GetAvMaxDefendersForNode(nodeId);
+                if (getDefendersCount(Position(loc.coord_x, loc.coord_y, loc.coord_z, 0.0f), 35.0f, true) < cap)
+                {
+                    objectiveLocation = loc;
+                    return true;
+                }
+            }
+
+            // Hold Dun Baldar Bridge / Aid Station (role 0) or forward Stonehearth/Icewing choke (role 1)
+            char const* holdLocations[] =
+            {
+                (role == 0) ? "AV_DUNBALDAR_SOUTH" : "AV_STONEHEART_GRAVEYARD",
+                (role == 0) ? "AV_STORMPIKE_AID_STATION" : "AV_ICEWING_BUNKER",
+                "AV_STORMPIKE_GRAVEYARD"
+            };
+            for (char const* locName : holdLocations)
+            {
+                if (WorldLocation loc; sRandomPlayerbotMgr.GetNamedLocation(locName, loc))
+                {
+                    objectiveLocation = loc;
+                    return true;
+                }
+            }
+        }
+
+        // =========================================================================
+        // ROLES 2-3 (~20%): Snowfall & Mine/War-Machine Specialists
+        // =========================================================================
+        if (role == 2 || role == 3)
+        {
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+            bool const ownMineOwned = avBg && (avBg->GetMineOwner(BG_AV_IRONDEEP_MINE_ID) == TEAM_INDEX_ALLIANCE);
+            bool const needOwnSupplies = avBg && ownMineOwned &&
+                                         avBg->GetGroundAssaultState(TEAM_INDEX_ALLIANCE) == GA_COLLECTING &&
+                                         avBg->GetTeamQuestProgress(TEAM_INDEX_ALLIANCE, 5) < avBg->GetTeamQuestQuota(5);
+#else
+            bool const ownMineOwned = bg->IsActiveEvent(BG_AV_MINE_BOSSES_NORTH, TEAM_INDEX_ALLIANCE);
+            bool const needOwnSupplies = false;
+#endif
+
+            // Role 2: Capture Irondeep Mine -> harvest Irondeep supply crates -> turn in at Quartermaster
+            if (role == 2)
+            {
+                if (!ownMineOwned)
+                {
+                    if (Creature* neutralBoss = bot->GetMap()->GetCreature(bg->GetSingleCreatureGuid(BG_AV_MINE_BOSSES_NORTH, TEAM_INDEX_NEUTRAL)))
+                    {
+                        if (neutralBoss->GetDeathState() != DEAD && bg->IsActiveEvent(BG_AV_MINE_BOSSES_NORTH, TEAM_INDEX_NEUTRAL))
+                        {
+                            objectiveLocation = WorldLocation(neutralBoss->GetMapId(), neutralBoss->GetPosition());
+                            return true;
+                        }
+                    }
+                    if (Creature* hordeBoss = bot->GetMap()->GetCreature(bg->GetSingleCreatureGuid(BG_AV_MINE_BOSSES_NORTH, TEAM_INDEX_HORDE)))
+                    {
+                        if (hordeBoss->GetDeathState() != DEAD && bg->IsActiveEvent(BG_AV_MINE_BOSSES_NORTH, TEAM_INDEX_HORDE))
+                        {
+                            objectiveLocation = WorldLocation(hordeBoss->GetMapId(), hordeBoss->GetPosition());
+                            return true;
+                        }
+                    }
+                    // Route to Irondeep Mine boss chamber via vPaths_AllyMine even when boss isn't in cell visibility yet
+                    Position const& bossWp = AV_IRONDEEP_PATROL_WPS[3];
+                    objectiveLocation = WorldLocation(mapId, bossWp.x, bossWp.y, bossWp.z, 0.0f);
+                    return true;
+                }
+
+                if (needOwnSupplies)
+                {
+                    if (bot->GetItemCount(AV_ITEM_IRONDEEP_SUPPLIES) >= 10 && CanBotCompleteMethod2Quest(bot, BG_AV_QUEST_IRONDEEP_SUPPLIES_A))
+                    {
+                        objectiveLocation = WorldLocation(mapId, AV_POS_STORMPIKE_QM.x, AV_POS_STORMPIKE_QM.y, AV_POS_STORMPIKE_QM.z, 0.0f);
+                        return true;
+                    }
+
+                    if (GameObject* crate = FindNearbyAvMineCrate(ai, context, bot, avBg, 80.0f))
+                    {
+                        objectiveLocation = WorldLocation(crate->GetMapId(), crate->GetPositionX(), crate->GetPositionY(), crate->GetPositionZ(), 0.0f);
+                        return true;
+                    }
+
+                    Position const& patrolWp = AV_IRONDEEP_PATROL_WPS[urand(0, 3)];
+                    objectiveLocation = WorldLocation(mapId, patrolWp.x, patrolWp.y, patrolWp.z, 0.0f);
+                    return true;
+                }
+            }
+
+            // Role 3 (or Role 2 once mine & supplies are complete): Contest & hold Snowfall GY
+#ifndef MANGOSBOT_TWO
+            bool const snowfallNotOwned = !bg->IsActiveEvent(BG_AV_NODES_SNOWFALL_GRAVE, BG_AV_NODE_STATUS_ALLY_OCCUPIED);
+#else
+            bool const snowfallNotOwned = !bg->IsActiveEvent(BG_AV_NODE_GY_SNOWFALL, BG_AV_NODE_STATUS_ALLY_OCCUPIED);
+#endif
+            if (snowfallNotOwned)
+            {
+                if (WorldLocation snowfall; sRandomPlayerbotMgr.GetNamedLocation("AV_SNOWFALL_GRAVEYARD", snowfall))
+                {
+                    objectiveLocation = snowfall;
+                    return true;
+                }
+            }
+
+            // Role 3 secondary: help capture Irondeep Mine if still unowned
+            if (role == 3 && !ownMineOwned)
+            {
+                Position const& bossWp = AV_IRONDEEP_PATROL_WPS[3];
+                objectiveLocation = WorldLocation(mapId, bossWp.x, bossWp.y, bossWp.z, 0.0f);
+                return true;
+            }
+        }
+
+        // =========================================================================
+        // ROLES 4-9 (~60%, plus overflow from 2-3): Tier-by-Tier Front-to-Back Push
+        // =========================================================================
+
+        // Tier 4: General Drek'Thar ONLY once Frostwolf Relief Hut secured AND >= 3 Horde towers destroyed
+        if (enemyBaseGySecured && destroyedEnemyTowers >= 3)
+        {
+            if (Creature* pDrek = bot->GetMap()->GetCreature(bg->GetSingleCreatureGuid(BG_AV_BOSS_H, 0)))
+            {
+                objectiveLocation = WorldLocation(pDrek->GetMapId(), pDrek->GetPosition());
+                return true;
+            }
+            if (WorldLocation drekFallback; sRandomPlayerbotMgr.GetNamedLocation("AV_FROSTWOLF_RELIEF_HUT", drekFallback))
+            {
+                objectiveLocation = drekFallback;
+                return true;
+            }
+        }
+
+        // Tier 1: Field of Strife + Snowfall + Iceblood GY/Tower + Captain Galvangar (when >= 10 bots staging)
+        {
+#ifndef MANGOSBOT_TWO
+            bool const sfNeedsContest = bg->IsActiveEvent(BG_AV_NODES_SNOWFALL_GRAVE, BG_AV_NODE_STATUS_NEUTRAL_OCCUPIED) ||
+                                        bg->IsActiveEvent(BG_AV_NODES_SNOWFALL_GRAVE, BG_AV_NODE_STATUS_HORDE_OCCUPIED) ||
+                                        bg->IsActiveEvent(BG_AV_NODES_SNOWFALL_GRAVE, BG_AV_NODE_STATUS_HORDE_CONTESTED);
+            bool const ibGyEnemy = bg->IsActiveEvent(BG_AV_NODES_ICEBLOOD_GRAVE, BG_AV_NODE_STATUS_HORDE_OCCUPIED) ||
+                                   bg->IsActiveEvent(BG_AV_NODES_ICEBLOOD_GRAVE, BG_AV_NODE_STATUS_HORDE_CONTESTED);
+            bool const ibTowerEnemy = bg->IsActiveEvent(BG_AV_NODES_ICEBLOOD_TOWER, BG_AV_NODE_STATUS_HORDE_OCCUPIED);
+#else
+            bool const sfNeedsContest = bg->IsActiveEvent(BG_AV_NODE_GY_SNOWFALL, BG_AV_NODE_STATUS_NEUTRAL_OCCUPIED) ||
+                                        bg->IsActiveEvent(BG_AV_NODE_GY_SNOWFALL, BG_AV_NODE_STATUS_HORDE_OCCUPIED) ||
+                                        bg->IsActiveEvent(BG_AV_NODE_GY_SNOWFALL, BG_AV_NODE_STATUS_HORDE_CONTESTED);
+            bool const ibGyEnemy = bg->IsActiveEvent(BG_AV_NODE_GY_ICEBLOOD, BG_AV_NODE_STATUS_HORDE_OCCUPIED) ||
+                                   bg->IsActiveEvent(BG_AV_NODE_GY_ICEBLOOD, BG_AV_NODE_STATUS_HORDE_CONTESTED);
+            bool const ibTowerEnemy = bg->IsActiveEvent(BG_AV_NODE_ICEBLOOD_TOWER, BG_AV_NODE_STATUS_HORDE_OCCUPIED);
+#endif
+            // Early Snowfall / Field of Strife brawl (roles 4-5)
+            if (sfNeedsContest && (role == 4 || role == 5))
+            {
+                if (WorldLocation snowfall; sRandomPlayerbotMgr.GetNamedLocation("AV_SNOWFALL_GRAVEYARD", snowfall))
+                {
+                    objectiveLocation = snowfall;
+                    return true;
+                }
+            }
+
+            // Captain Galvangar assault only once match has developed (>= 3m or forward contested) AND >= 10 bots staging (roles 6-7)
+            if ((role == 6 || role == 7) &&
+                !bg->IsActiveEvent(BG_AV_NODE_CAPTAIN_DEAD_H, 0) &&
+                (bg->GetStartTime() >= (uint32)(3 * MINUTE * IN_MILLISECONDS) || !ibGyEnemy))
+            {
+                WorldLocation icebloodStaging;
+                if (sRandomPlayerbotMgr.GetNamedLocation("AV_ICEBLOOD_GARRISON_WAITING_ALLIANCE", icebloodStaging))
+                {
+                    Creature* pGalvangar = bot->GetMap()->GetCreature(bg->GetSingleCreatureGuid(BG_AV_CAPTAIN_H, 0));
+                    if (!pGalvangar)
+                    {
+                        objectiveLocation = icebloodStaging;
+                        return true;
+                    }
+                    if (pGalvangar->GetHealth() > 0)
+                    {
+                        uint32 const stagedCount = getDefendersCount(
+                            Position(icebloodStaging.coord_x, icebloodStaging.coord_y, icebloodStaging.coord_z, 0.0f),
+                            30.0f, true);
+
+                        if (stagedCount < 10 && !sServerFacade.IsInCombat(pGalvangar))
+                            objectiveLocation = icebloodStaging;
+                        else
+                            objectiveLocation = WorldLocation(pGalvangar->GetMapId(), pGalvangar->GetPosition());
+
+                        return true;
+                    }
+                }
+            }
+
+            // Strictly finish Tier 1 forward GY + forward Tower before advancing to Tier 2
+            if (ibGyEnemy || ibTowerEnemy)
+            {
+                std::vector<WorldLocation> tier1;
+                if (ibGyEnemy)
+                {
+                    if (WorldLocation loc; sRandomPlayerbotMgr.GetNamedLocation("AV_ICEBLOOD_GRAVEYARD", loc))
+                        tier1.push_back(loc);
+                }
+                if (ibTowerEnemy)
+                {
+                    if (WorldLocation loc; sRandomPlayerbotMgr.GetNamedLocation("AV_ICEBLOOD_TOWER", loc))
+                        tier1.push_back(loc);
+                }
+                if (!tier1.empty())
+                {
+                    objectiveLocation = tier1[role % tier1.size()];
+                    return true;
+                }
+            }
+        }
+
+        // Tier 2: Tower Point + Frostwolf GY
+        {
+#ifndef MANGOSBOT_TWO
+            bool const tpEnemy = bg->IsActiveEvent(BG_AV_NODES_TOWER_POINT, BG_AV_NODE_STATUS_HORDE_OCCUPIED);
+            bool const fwGyEnemy = bg->IsActiveEvent(BG_AV_NODES_FROSTWOLF_GRAVE, BG_AV_NODE_STATUS_HORDE_OCCUPIED) ||
+                                   bg->IsActiveEvent(BG_AV_NODES_FROSTWOLF_GRAVE, BG_AV_NODE_STATUS_HORDE_CONTESTED);
+#else
+            bool const tpEnemy = bg->IsActiveEvent(BG_AV_NODE_TOWER_POINT, BG_AV_NODE_STATUS_HORDE_OCCUPIED);
+            bool const fwGyEnemy = bg->IsActiveEvent(BG_AV_NODE_GY_FROSTWOLF, BG_AV_NODE_STATUS_HORDE_OCCUPIED) ||
+                                   bg->IsActiveEvent(BG_AV_NODE_GY_FROSTWOLF, BG_AV_NODE_STATUS_HORDE_CONTESTED);
+#endif
+            if (tpEnemy || fwGyEnemy)
+            {
+                std::vector<WorldLocation> tier2;
+                if (fwGyEnemy)
+                {
+                    if (WorldLocation loc; sRandomPlayerbotMgr.GetNamedLocation("AV_FROSTWOLF_GRAVEYARD", loc))
+                        tier2.push_back(loc);
+                }
+                if (tpEnemy)
+                {
+                    if (WorldLocation loc; sRandomPlayerbotMgr.GetNamedLocation("AV_TOWERPOINT", loc))
+                        tier2.push_back(loc);
+                }
+                if (!tier2.empty())
+                {
+                    objectiveLocation = tier2[role % tier2.size()];
+                    return true;
+                }
+            }
+        }
+
+        // Tier 3: Frostwolf Relief Hut + East/West Frostwolf Towers (and hold while burning/capping before Tier 4)
+        {
+#ifndef MANGOSBOT_TWO
+            bool const hutEnemy = bg->IsActiveEvent(BG_AV_NODES_FROSTWOLF_HUT, BG_AV_NODE_STATUS_HORDE_OCCUPIED) ||
+                                  bg->IsActiveEvent(BG_AV_NODES_FROSTWOLF_HUT, BG_AV_NODE_STATUS_HORDE_CONTESTED);
+            bool const eTowerEnemy = bg->IsActiveEvent(BG_AV_NODES_FROSTWOLF_ETOWER, BG_AV_NODE_STATUS_HORDE_OCCUPIED);
+            bool const wTowerEnemy = bg->IsActiveEvent(BG_AV_NODES_FROSTWOLF_WTOWER, BG_AV_NODE_STATUS_HORDE_OCCUPIED);
+#else
+            bool const hutEnemy = bg->IsActiveEvent(BG_AV_NODE_GY_FROSTWOLF_KEEP, BG_AV_NODE_STATUS_HORDE_OCCUPIED) ||
+                                  bg->IsActiveEvent(BG_AV_NODE_GY_FROSTWOLF_KEEP, BG_AV_NODE_STATUS_HORDE_CONTESTED);
+            bool const eTowerEnemy = bg->IsActiveEvent(BG_AV_NODE_FROSTWOLF_EAST, BG_AV_NODE_STATUS_HORDE_OCCUPIED);
+            bool const wTowerEnemy = bg->IsActiveEvent(BG_AV_NODE_FROSTWOLF_WEST, BG_AV_NODE_STATUS_HORDE_OCCUPIED);
+#endif
+            std::vector<WorldLocation> tier3;
+            if (hutEnemy)
+            {
+                if (WorldLocation loc; sRandomPlayerbotMgr.GetNamedLocation("AV_FROSTWOLF_RELIEF_HUT", loc))
+                    tier3.push_back(loc);
+            }
+            if (eTowerEnemy)
+            {
+                if (WorldLocation loc; sRandomPlayerbotMgr.GetNamedLocation("AV_EAST_FROSTWOLF_TOWER", loc))
+                    tier3.push_back(loc);
+            }
+            if (wTowerEnemy)
+            {
+                if (WorldLocation loc; sRandomPlayerbotMgr.GetNamedLocation("AV_WEST_FROSTWOLF_TOWER", loc))
+                    tier3.push_back(loc);
+            }
+            if (!tier3.empty())
+            {
+                objectiveLocation = tier3[role % tier3.size()];
+                return true;
+            }
+
+            // All enemy base targets assaulted but still capping/burning: guard our contested base GY or burning towers!
+            if (WorldLocation hut; sRandomPlayerbotMgr.GetNamedLocation("AV_FROSTWOLF_RELIEF_HUT", hut))
+            {
+                objectiveLocation = hut;
+                return true;
+            }
+        }
+
         return false;
     }
 
+    // Legacy upstream behavior (AvEpicTactics = 0)
     // End boss
-#ifndef MANGOSBOT_TWO  
+#ifndef MANGOSBOT_TWO
     if (bg->IsActiveEvent(BG_AV_NODES_ICEBLOOD_TOWER, BG_AV_NODE_STATUS_ALLY_OCCUPIED) &&
         bg->IsActiveEvent(BG_AV_NODES_TOWER_POINT, BG_AV_NODE_STATUS_ALLY_OCCUPIED) &&
         bg->IsActiveEvent(BG_AV_NODES_FROSTWOLF_ETOWER, BG_AV_NODE_STATUS_ALLY_OCCUPIED) &&
@@ -201,7 +1442,7 @@ bool BGTactics::SelectAvObjectiveAlliance(WorldLocation& objectiveLocation)
     bool supporter = role < (uint32)(strifeTime ? 4 : 2);
 
     // Only go to Snowfall Graveyard if already close to it.
-#ifndef MANGOSBOT_TWO  
+#ifndef MANGOSBOT_TWO
     if (supporter && (bg->IsActiveEvent(BG_AV_NODES_SNOWFALL_GRAVE, BG_AV_NODE_STATUS_HORDE_CONTESTED) || bg->IsActiveEvent(BG_AV_NODES_SNOWFALL_GRAVE, BG_AV_NODE_STATUS_HORDE_OCCUPIED) || bg->IsActiveEvent(BG_AV_NODES_SNOWFALL_GRAVE, BG_AV_NODE_STATUS_NEUTRAL_OCCUPIED)))
     {
 #else
@@ -308,7 +1549,7 @@ bool BGTactics::SelectAvObjectiveAlliance(WorldLocation& objectiveLocation)
             }
 
             // Split team to capture 2 towers at same time
-#ifndef MANGOSBOT_TWO  
+#ifndef MANGOSBOT_TWO
             if (urand(0, 1) && nodeId == BG_AV_NODES_FROSTWOLF_ETOWER && bg->IsActiveEvent(BG_AV_NODES_FROSTWOLF_WTOWER, BG_AV_NODE_STATUS_HORDE_OCCUPIED))
 #else
             if (urand(0, 1) && nodeId == BG_AV_NODE_FROSTWOLF_EAST && bg->IsActiveEvent(BG_AV_NODE_FROSTWOLF_WEST, BG_AV_NODE_STATUS_HORDE_OCCUPIED))
@@ -335,12 +1576,371 @@ bool BGTactics::SelectAvObjectiveHorde(WorldLocation& objectiveLocation)
 {
     BattleGround* bg = bot->GetBattleGround();
     if (!bg)
+        return false;
+
+    if (sPlayerbotAIConfig.avEpicTactics)
     {
+        BattleGroundAV const* avBg = GetActiveAvBgConst(bot);
+        uint32 const role = context->GetValue<uint32>("bg role")->Get();
+        uint32 const mapId = bot->GetMapId();
+
+        // Count destroyed Alliance bunkers (Horde-occupied = burned)
+        uint32 destroyedEnemyTowers = 0;
+#ifndef MANGOSBOT_TWO
+        if (bg->IsActiveEvent(BG_AV_NODES_STONEHEART_BUNKER, BG_AV_NODE_STATUS_HORDE_OCCUPIED)) ++destroyedEnemyTowers;
+        if (bg->IsActiveEvent(BG_AV_NODES_ICEWING_BUNKER, BG_AV_NODE_STATUS_HORDE_OCCUPIED)) ++destroyedEnemyTowers;
+        if (bg->IsActiveEvent(BG_AV_NODES_DUNBALDAR_SOUTH, BG_AV_NODE_STATUS_HORDE_OCCUPIED)) ++destroyedEnemyTowers;
+        if (bg->IsActiveEvent(BG_AV_NODES_DUNBALDAR_NORTH, BG_AV_NODE_STATUS_HORDE_OCCUPIED)) ++destroyedEnemyTowers;
+        bool const enemyBaseGySecured = bg->IsActiveEvent(BG_AV_NODES_FIRSTAID_STATION, BG_AV_NODE_STATUS_HORDE_OCCUPIED);
+        bool const homeBaseGyEmergency = bg->IsActiveEvent(BG_AV_NODES_FROSTWOLF_HUT, BG_AV_NODE_STATUS_ALLY_CONTESTED) ||
+                                         bg->IsActiveEvent(BG_AV_NODES_FROSTWOLF_HUT, BG_AV_NODE_STATUS_ALLY_OCCUPIED);
+#else
+        if (bg->IsActiveEvent(BG_AV_NODE_STONEHEART_BUNKER, BG_AV_NODE_STATUS_HORDE_OCCUPIED)) ++destroyedEnemyTowers;
+        if (bg->IsActiveEvent(BG_AV_NODE_ICEWING_BUNKER, BG_AV_NODE_STATUS_HORDE_OCCUPIED)) ++destroyedEnemyTowers;
+        if (bg->IsActiveEvent(BG_AV_NODE_DUNBALDAR_SOUTH, BG_AV_NODE_STATUS_HORDE_OCCUPIED)) ++destroyedEnemyTowers;
+        if (bg->IsActiveEvent(BG_AV_NODE_DUNBALDAR_NORTH, BG_AV_NODE_STATUS_HORDE_OCCUPIED)) ++destroyedEnemyTowers;
+        bool const enemyBaseGySecured = bg->IsActiveEvent(BG_AV_NODE_GY_DUN_BALDAR, BG_AV_NODE_STATUS_HORDE_OCCUPIED);
+        bool const homeBaseGyEmergency = bg->IsActiveEvent(BG_AV_NODE_GY_FROSTWOLF_KEEP, BG_AV_NODE_STATUS_ALLY_CONTESTED) ||
+                                         bg->IsActiveEvent(BG_AV_NODE_GY_FROSTWOLF_KEEP, BG_AV_NODE_STATUS_ALLY_OCCUPIED);
+#endif
+
+        // Home Base GY emergency save for defenders (roles 0-1) and half of specialists/frontline (roles 2-5) when under-defended
+        if (homeBaseGyEmergency)
+        {
+            WorldLocation reliefHut;
+            if (sRandomPlayerbotMgr.GetNamedLocation("AV_FROSTWOLF_RELIEF_HUT", reliefHut))
+            {
+                uint32 const defCount = getDefendersCount(Position(reliefHut.coord_x, reliefHut.coord_y, reliefHut.coord_z, 0.0f), 100.0f, true);
+                if (role <= 1 || (role <= 5 && defCount < 6))
+                {
+                    objectiveLocation = reliefHut;
+                    return true;
+                }
+            }
+        }
+
+        // War-chest delivery return for bots carrying a heavy war-chest
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+        if (avBg && !IsBotNearContestedFriendlyNode(bot, avBg, 60.0f))
+        {
+            bool const heavyScraps = bot->GetItemCount(AV_ITEM_ARMOR_SCRAPS) >= 40 &&
+                                     avBg->GetTeamQuestProgress(TEAM_INDEX_HORDE, 0) < avBg->GetTeamQuestQuota(0);
+            bool const heavyBlood = bot->GetItemCount(AV_ITEM_STORMPIKE_BLOOD) >= 15 &&
+                                    avBg->GetElementalState(TEAM_INDEX_HORDE) == ELEM_COLLECTING &&
+                                    avBg->GetTeamQuestProgress(TEAM_INDEX_HORDE, 4) < avBg->GetTeamQuestQuota(4);
+            bool const fullSupplies = (bot->GetItemCount(AV_ITEM_COLDTOOTH_SUPPLIES) >= 10 || bot->GetItemCount(AV_ITEM_IRONDEEP_SUPPLIES) >= 10) &&
+                                      avBg->GetGroundAssaultState(TEAM_INDEX_HORDE) == GA_COLLECTING;
+
+            if (heavyScraps || heavyBlood || fullSupplies)
+            {
+                AvTurnInCandidate turnIn = FindAvTurnInCandidate(bot, avBg, false);
+                if (turnIn.IsValid())
+                {
+                    objectiveLocation = WorldLocation(mapId, turnIn.npcPos.x, turnIn.npcPos.y, turnIn.npcPos.z, 0.0f);
+                    return true;
+                }
+            }
+        }
+#endif
+
+        // =========================================================================
+        // ROLES 0-1 (~20%): Fortress & Choke Defenders
+        // =========================================================================
+        if (role <= 1)
+        {
+            for (auto const& [nodeId, nodeStatus, locationName] : AV_HordeDefendObjectives)
+            {
+                if (!bg->IsActiveEvent(nodeId, nodeStatus))
+                    continue;
+
+                WorldLocation loc;
+                if (!sRandomPlayerbotMgr.GetNamedLocation(locationName, loc))
+                    continue;
+
+                uint32 const cap = GetAvMaxDefendersForNode(nodeId);
+                if (getDefendersCount(Position(loc.coord_x, loc.coord_y, loc.coord_z, 0.0f), 35.0f, true) < cap)
+                {
+                    objectiveLocation = loc;
+                    return true;
+                }
+            }
+
+            // Hold Frostwolf Relief Hut / Towers (role 0) or forward Iceblood Garrison choke (role 1)
+            char const* holdLocations[] =
+            {
+                (role == 0) ? "AV_EAST_FROSTWOLF_TOWER" : "AV_ICEBLOOD_GRAVEYARD",
+                (role == 0) ? "AV_FROSTWOLF_RELIEF_HUT" : "AV_TOWERPOINT",
+                "AV_FROSTWOLF_GRAVEYARD"
+            };
+            for (char const* locName : holdLocations)
+            {
+                if (WorldLocation loc; sRandomPlayerbotMgr.GetNamedLocation(locName, loc))
+                {
+                    objectiveLocation = loc;
+                    return true;
+                }
+            }
+        }
+
+        // =========================================================================
+        // ROLES 2-3 (~20%): Snowfall & Mine/War-Machine Specialists
+        // =========================================================================
+        if (role == 2 || role == 3)
+        {
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+            bool const ownMineOwned = avBg && (avBg->GetMineOwner(BG_AV_COLDTOOTH_MINE_ID) == TEAM_INDEX_HORDE);
+            bool const needOwnSupplies = avBg && ownMineOwned &&
+                                         avBg->GetGroundAssaultState(TEAM_INDEX_HORDE) == GA_COLLECTING &&
+                                         avBg->GetTeamQuestProgress(TEAM_INDEX_HORDE, 5) < avBg->GetTeamQuestQuota(5);
+#else
+            bool const ownMineOwned = bg->IsActiveEvent(BG_AV_MINE_BOSSES_SOUTH, TEAM_INDEX_HORDE);
+            bool const needOwnSupplies = false;
+#endif
+
+            // Role 2: Capture Coldtooth Mine -> harvest Coldtooth supply crates -> turn in at Quartermaster
+            if (role == 2)
+            {
+                if (!ownMineOwned)
+                {
+                    if (Creature* neutralBoss = bot->GetMap()->GetCreature(bg->GetSingleCreatureGuid(BG_AV_MINE_BOSSES_SOUTH, TEAM_INDEX_NEUTRAL)))
+                    {
+                        if (neutralBoss->GetDeathState() != DEAD && bg->IsActiveEvent(BG_AV_MINE_BOSSES_SOUTH, TEAM_INDEX_NEUTRAL))
+                        {
+                            objectiveLocation = WorldLocation(neutralBoss->GetMapId(), neutralBoss->GetPosition());
+                            return true;
+                        }
+                    }
+                    if (Creature* allyBoss = bot->GetMap()->GetCreature(bg->GetSingleCreatureGuid(BG_AV_MINE_BOSSES_SOUTH, TEAM_INDEX_ALLIANCE)))
+                    {
+                        if (allyBoss->GetDeathState() != DEAD && bg->IsActiveEvent(BG_AV_MINE_BOSSES_SOUTH, TEAM_INDEX_ALLIANCE))
+                        {
+                            objectiveLocation = WorldLocation(allyBoss->GetMapId(), allyBoss->GetPosition());
+                            return true;
+                        }
+                    }
+                    Position const& bossWp = AV_COLDTOOTH_PATROL_WPS[3];
+                    objectiveLocation = WorldLocation(mapId, bossWp.x, bossWp.y, bossWp.z, 0.0f);
+                    return true;
+                }
+
+                if (needOwnSupplies)
+                {
+                    if (bot->GetItemCount(AV_ITEM_COLDTOOTH_SUPPLIES) >= 10 && CanBotCompleteMethod2Quest(bot, BG_AV_QUEST_COLDTOOTH_SUPPLIES_H))
+                    {
+                        objectiveLocation = WorldLocation(mapId, AV_POS_FROSTWOLF_QM.x, AV_POS_FROSTWOLF_QM.y, AV_POS_FROSTWOLF_QM.z, 0.0f);
+                        return true;
+                    }
+
+                    if (GameObject* crate = FindNearbyAvMineCrate(ai, context, bot, avBg, 80.0f))
+                    {
+                        objectiveLocation = WorldLocation(crate->GetMapId(), crate->GetPositionX(), crate->GetPositionY(), crate->GetPositionZ(), 0.0f);
+                        return true;
+                    }
+
+                    Position const& patrolWp = AV_COLDTOOTH_PATROL_WPS[urand(0, 3)];
+                    objectiveLocation = WorldLocation(mapId, patrolWp.x, patrolWp.y, patrolWp.z, 0.0f);
+                    return true;
+                }
+            }
+
+            // Role 3 (or Role 2 once mine & supplies are complete): Contest & hold Snowfall GY
+#ifndef MANGOSBOT_TWO
+            bool const snowfallNotOwned = !bg->IsActiveEvent(BG_AV_NODES_SNOWFALL_GRAVE, BG_AV_NODE_STATUS_HORDE_OCCUPIED);
+#else
+            bool const snowfallNotOwned = !bg->IsActiveEvent(BG_AV_NODE_GY_SNOWFALL, BG_AV_NODE_STATUS_HORDE_OCCUPIED);
+#endif
+            if (snowfallNotOwned)
+            {
+                if (WorldLocation snowfall; sRandomPlayerbotMgr.GetNamedLocation("AV_SNOWFALL_GRAVEYARD", snowfall))
+                {
+                    objectiveLocation = snowfall;
+                    return true;
+                }
+            }
+
+            if (role == 3 && !ownMineOwned)
+            {
+                Position const& bossWp = AV_COLDTOOTH_PATROL_WPS[3];
+                objectiveLocation = WorldLocation(mapId, bossWp.x, bossWp.y, bossWp.z, 0.0f);
+                return true;
+            }
+        }
+
+        // =========================================================================
+        // ROLES 4-9 (~60%, plus overflow from 2-3): Tier-by-Tier Front-to-Back Push
+        // =========================================================================
+
+        // Tier 4: Vanndar Stormpike ONLY once Stormpike Aid Station secured AND >= 3 Alliance bunkers destroyed
+        if (enemyBaseGySecured && destroyedEnemyTowers >= 3)
+        {
+            if (Creature* pVanndar = bot->GetMap()->GetCreature(bg->GetSingleCreatureGuid(BG_AV_BOSS_A, 0)))
+            {
+                objectiveLocation = WorldLocation(pVanndar->GetMapId(), pVanndar->GetPosition());
+                return true;
+            }
+            if (WorldLocation vanndarFallback; sRandomPlayerbotMgr.GetNamedLocation("AV_STORMPIKE_AID_STATION", vanndarFallback))
+            {
+                objectiveLocation = vanndarFallback;
+                return true;
+            }
+        }
+
+        // Tier 1: Field of Strife + Snowfall + Stonehearth GY/Bunker + Captain Balinda (when >= 10 bots staging)
+        {
+#ifndef MANGOSBOT_TWO
+            bool const sfNeedsContest = bg->IsActiveEvent(BG_AV_NODES_SNOWFALL_GRAVE, BG_AV_NODE_STATUS_NEUTRAL_OCCUPIED) ||
+                                        bg->IsActiveEvent(BG_AV_NODES_SNOWFALL_GRAVE, BG_AV_NODE_STATUS_ALLY_OCCUPIED) ||
+                                        bg->IsActiveEvent(BG_AV_NODES_SNOWFALL_GRAVE, BG_AV_NODE_STATUS_ALLY_CONTESTED);
+            bool const shGyEnemy = bg->IsActiveEvent(BG_AV_NODES_STONEHEART_GRAVE, BG_AV_NODE_STATUS_ALLY_OCCUPIED) ||
+                                   bg->IsActiveEvent(BG_AV_NODES_STONEHEART_GRAVE, BG_AV_NODE_STATUS_ALLY_CONTESTED);
+            bool const shBunkerEnemy = bg->IsActiveEvent(BG_AV_NODES_STONEHEART_BUNKER, BG_AV_NODE_STATUS_ALLY_OCCUPIED);
+#else
+            bool const sfNeedsContest = bg->IsActiveEvent(BG_AV_NODE_GY_SNOWFALL, BG_AV_NODE_STATUS_NEUTRAL_OCCUPIED) ||
+                                        bg->IsActiveEvent(BG_AV_NODE_GY_SNOWFALL, BG_AV_NODE_STATUS_ALLY_OCCUPIED) ||
+                                        bg->IsActiveEvent(BG_AV_NODE_GY_SNOWFALL, BG_AV_NODE_STATUS_ALLY_CONTESTED);
+            bool const shGyEnemy = bg->IsActiveEvent(BG_AV_NODE_GY_STONEHEARTH, BG_AV_NODE_STATUS_ALLY_OCCUPIED) ||
+                                   bg->IsActiveEvent(BG_AV_NODE_GY_STONEHEARTH, BG_AV_NODE_STATUS_ALLY_CONTESTED);
+            bool const shBunkerEnemy = bg->IsActiveEvent(BG_AV_NODE_STONEHEART_BUNKER, BG_AV_NODE_STATUS_ALLY_OCCUPIED);
+#endif
+            if (sfNeedsContest && (role == 4 || role == 5))
+            {
+                if (WorldLocation snowfall; sRandomPlayerbotMgr.GetNamedLocation("AV_SNOWFALL_GRAVEYARD", snowfall))
+                {
+                    objectiveLocation = snowfall;
+                    return true;
+                }
+            }
+
+            if ((role == 6 || role == 7) &&
+                !bg->IsActiveEvent(BG_AV_NODE_CAPTAIN_DEAD_A, 0) &&
+                (bg->GetStartTime() >= (uint32)(3 * MINUTE * IN_MILLISECONDS) || !shGyEnemy))
+            {
+                WorldLocation stonehearthStaging;
+                if (sRandomPlayerbotMgr.GetNamedLocation("AV_STONEHEART_OUTPOST_WAITING_HORDE", stonehearthStaging))
+                {
+                    Creature* pBalinda = bot->GetMap()->GetCreature(bg->GetSingleCreatureGuid(BG_AV_CAPTAIN_A, 0));
+                    if (!pBalinda)
+                    {
+                        objectiveLocation = stonehearthStaging;
+                        return true;
+                    }
+                    if (pBalinda->GetHealth() > 0)
+                    {
+                        uint32 const stagedCount = getDefendersCount(
+                            Position(stonehearthStaging.coord_x, stonehearthStaging.coord_y, stonehearthStaging.coord_z, 0.0f),
+                            30.0f, true);
+
+                        if (stagedCount < 10 && !sServerFacade.IsInCombat(pBalinda))
+                            objectiveLocation = stonehearthStaging;
+                        else
+                            objectiveLocation = WorldLocation(pBalinda->GetMapId(), pBalinda->GetPosition());
+
+                        return true;
+                    }
+                }
+            }
+
+            if (shGyEnemy || shBunkerEnemy)
+            {
+                std::vector<WorldLocation> tier1;
+                if (shGyEnemy)
+                {
+                    if (WorldLocation loc; sRandomPlayerbotMgr.GetNamedLocation("AV_STONEHEART_GRAVEYARD", loc))
+                        tier1.push_back(loc);
+                }
+                if (shBunkerEnemy)
+                {
+                    if (WorldLocation loc; sRandomPlayerbotMgr.GetNamedLocation("AV_STONEHEART_BUNKER", loc))
+                        tier1.push_back(loc);
+                }
+                if (!tier1.empty())
+                {
+                    objectiveLocation = tier1[role % tier1.size()];
+                    return true;
+                }
+            }
+        }
+
+        // Tier 2: Icewing Bunker + Stormpike GY
+        {
+#ifndef MANGOSBOT_TWO
+            bool const iwEnemy = bg->IsActiveEvent(BG_AV_NODES_ICEWING_BUNKER, BG_AV_NODE_STATUS_ALLY_OCCUPIED);
+            bool const spGyEnemy = bg->IsActiveEvent(BG_AV_NODES_STORMPIKE_GRAVE, BG_AV_NODE_STATUS_ALLY_OCCUPIED) ||
+                                   bg->IsActiveEvent(BG_AV_NODES_STORMPIKE_GRAVE, BG_AV_NODE_STATUS_ALLY_CONTESTED);
+#else
+            bool const iwEnemy = bg->IsActiveEvent(BG_AV_NODE_ICEWING_BUNKER, BG_AV_NODE_STATUS_ALLY_OCCUPIED);
+            bool const spGyEnemy = bg->IsActiveEvent(BG_AV_NODE_GY_STORMPIKE, BG_AV_NODE_STATUS_ALLY_OCCUPIED) ||
+                                   bg->IsActiveEvent(BG_AV_NODE_GY_STORMPIKE, BG_AV_NODE_STATUS_ALLY_CONTESTED);
+#endif
+            if (iwEnemy || spGyEnemy)
+            {
+                std::vector<WorldLocation> tier2;
+                if (spGyEnemy)
+                {
+                    if (WorldLocation loc; sRandomPlayerbotMgr.GetNamedLocation("AV_STORMPIKE_GRAVEYARD", loc))
+                        tier2.push_back(loc);
+                }
+                if (iwEnemy)
+                {
+                    if (WorldLocation loc; sRandomPlayerbotMgr.GetNamedLocation("AV_ICEWING_BUNKER", loc))
+                        tier2.push_back(loc);
+                }
+                if (!tier2.empty())
+                {
+                    objectiveLocation = tier2[role % tier2.size()];
+                    return true;
+                }
+            }
+        }
+
+        // Tier 3: Stormpike Aid Station + Dun Baldar North/South Bunkers
+        {
+#ifndef MANGOSBOT_TWO
+            bool const aidEnemy = bg->IsActiveEvent(BG_AV_NODES_FIRSTAID_STATION, BG_AV_NODE_STATUS_ALLY_OCCUPIED) ||
+                                  bg->IsActiveEvent(BG_AV_NODES_FIRSTAID_STATION, BG_AV_NODE_STATUS_ALLY_CONTESTED);
+            bool const southEnemy = bg->IsActiveEvent(BG_AV_NODES_DUNBALDAR_SOUTH, BG_AV_NODE_STATUS_ALLY_OCCUPIED);
+            bool const northEnemy = bg->IsActiveEvent(BG_AV_NODES_DUNBALDAR_NORTH, BG_AV_NODE_STATUS_ALLY_OCCUPIED);
+#else
+            bool const aidEnemy = bg->IsActiveEvent(BG_AV_NODE_GY_DUN_BALDAR, BG_AV_NODE_STATUS_ALLY_OCCUPIED) ||
+                                  bg->IsActiveEvent(BG_AV_NODE_GY_DUN_BALDAR, BG_AV_NODE_STATUS_ALLY_CONTESTED);
+            bool const southEnemy = bg->IsActiveEvent(BG_AV_NODE_DUNBALDAR_SOUTH, BG_AV_NODE_STATUS_ALLY_OCCUPIED);
+            bool const northEnemy = bg->IsActiveEvent(BG_AV_NODE_DUNBALDAR_NORTH, BG_AV_NODE_STATUS_ALLY_OCCUPIED);
+#endif
+            std::vector<WorldLocation> tier3;
+            if (aidEnemy)
+            {
+                if (WorldLocation loc; sRandomPlayerbotMgr.GetNamedLocation("AV_STORMPIKE_AID_STATION", loc))
+                    tier3.push_back(loc);
+            }
+            if (southEnemy)
+            {
+                if (WorldLocation loc; sRandomPlayerbotMgr.GetNamedLocation("AV_DUNBALDAR_SOUTH", loc))
+                    tier3.push_back(loc);
+            }
+            if (northEnemy)
+            {
+                if (WorldLocation loc; sRandomPlayerbotMgr.GetNamedLocation("AV_DUNBALDAR_NORTH", loc))
+                    tier3.push_back(loc);
+            }
+            if (!tier3.empty())
+            {
+                objectiveLocation = tier3[role % tier3.size()];
+                return true;
+            }
+
+            if (WorldLocation aid; sRandomPlayerbotMgr.GetNamedLocation("AV_STORMPIKE_AID_STATION", aid))
+            {
+                objectiveLocation = aid;
+                return true;
+            }
+        }
+
         return false;
     }
 
+    // Legacy upstream behavior (AvEpicTactics = 0)
     // End Boss
-#ifndef MANGOSBOT_TWO  
+#ifndef MANGOSBOT_TWO
     if (bg->IsActiveEvent(BG_AV_NODES_DUNBALDAR_SOUTH, BG_AV_NODE_STATUS_HORDE_OCCUPIED) &&
         bg->IsActiveEvent(BG_AV_NODES_DUNBALDAR_NORTH, BG_AV_NODE_STATUS_HORDE_OCCUPIED) &&
         bg->IsActiveEvent(BG_AV_NODES_ICEWING_BUNKER, BG_AV_NODE_STATUS_HORDE_OCCUPIED) &&
@@ -371,7 +1971,7 @@ bool BGTactics::SelectAvObjectiveHorde(WorldLocation& objectiveLocation)
     bool supporter = role < (uint32)(strifeTime ? 4 : 2); // first bunker strike team
 
     // Only go to Snowfall Graveyard if already close to it.
-#ifndef MANGOSBOT_TWO  
+#ifndef MANGOSBOT_TWO
     if (supporter && (bg->IsActiveEvent(BG_AV_NODES_SNOWFALL_GRAVE, BG_AV_NODE_STATUS_ALLY_CONTESTED) || bg->IsActiveEvent(BG_AV_NODES_SNOWFALL_GRAVE, BG_AV_NODE_STATUS_ALLY_OCCUPIED) || bg->IsActiveEvent(BG_AV_NODES_SNOWFALL_GRAVE, BG_AV_NODE_STATUS_NEUTRAL_OCCUPIED)))
     {
 #else
@@ -445,7 +2045,7 @@ bool BGTactics::SelectAvObjectiveHorde(WorldLocation& objectiveLocation)
     }
 
     // Mine capture (need paths & script fix)
-#ifndef MANGOSBOT_TWO  
+#ifndef MANGOSBOT_TWO
     if (!supporter && (bg->IsActiveEvent(BG_AV_MINE_BOSSES_NORTH, TEAM_INDEX_ALLIANCE) || bg->IsActiveEvent(BG_AV_MINE_BOSSES_NORTH, TEAM_INDEX_NEUTRAL)) &&
         !bg->IsActiveEvent(BG_AV_NODES_STORMPIKE_GRAVE, BG_AV_NODE_STATUS_ALLY_OCCUPIED))
 #else
@@ -484,7 +2084,7 @@ bool BGTactics::SelectAvObjectiveHorde(WorldLocation& objectiveLocation)
             }
 
             // Split team to capture 2 towers at same time
-#ifndef MANGOSBOT_TWO  
+#ifndef MANGOSBOT_TWO
             if (urand(0, 1) && nodeId == BG_AV_NODES_DUNBALDAR_SOUTH && bg->IsActiveEvent(BG_AV_NODES_DUNBALDAR_NORTH, BG_AV_NODE_STATUS_ALLY_OCCUPIED))
 #else
             if (urand(0, 1) && nodeId == BG_AV_NODE_DUNBALDAR_SOUTH && bg->IsActiveEvent(BG_AV_NODE_DUNBALDAR_NORTH, BG_AV_NODE_STATUS_ALLY_OCCUPIED))
@@ -576,14 +2176,453 @@ bool BGTactics::CheckFlagAv()
         spell->SpellStart(&spell->m_targets);
         ai->WaitForSpellCast(spell);
 
-        //WorldPacket data(CMSG_GAMEOBJ_USE);
-        //data << go->GetObjectGuid();
-        //bot->GetSession()->HandleGameObjectUseOpcode(data);
-
         resetObjective();
 
         return true;
     }
 
     return false;
+}
+
+// =============================================================================
+// Epic AV OOC Triggers (100% read-only & SenseThreads-safe!)
+// =============================================================================
+
+bool AvLootInsigniaTrigger::IsActive()
+{
+    if (!sPlayerbotAIConfig.avEpicTactics)
+        return false;
+
+    if (!bot || !bot->IsAlive() || sServerFacade.IsInCombat(bot) || bot->IsNonMeleeSpellCasted(true))
+        return false;
+
+    BattleGroundAV const* avBg = GetActiveAvBgConst(bot);
+    if (!avBg)
+        return false;
+
+    return FindAvInsigniaTarget(ai, context, bot, avBg).IsValid();
+}
+
+bool AvLootMineCrateTrigger::IsActive()
+{
+    if (!sPlayerbotAIConfig.avEpicTactics)
+        return false;
+
+    if (!bot || !bot->IsAlive() || sServerFacade.IsInCombat(bot) || bot->IsNonMeleeSpellCasted(true))
+        return false;
+
+    time_t const now = time(nullptr);
+    if (AI_VALUE2_EXISTS(time_t, "manual time", "av loot mine", 0) > now)
+        return false;
+
+    BattleGroundAV const* avBg = GetActiveAvBgConst(bot);
+    if (!avBg)
+        return false;
+
+    uint32 const role = context->GetValue<uint32>("bg role")->Get();
+    float const scanRange = (role == 2 || role == 3) ? AV_MINE_CRATE_SCAN_RANGE : 18.0f;
+    return FindNearbyAvMineCrate(ai, context, bot, avBg, scanRange) != nullptr;
+}
+
+bool AvTurnInTrigger::IsActive()
+{
+    if (!sPlayerbotAIConfig.avEpicTactics)
+        return false;
+
+    if (!bot || !bot->IsAlive() || sServerFacade.IsInCombat(bot) || bot->IsNonMeleeSpellCasted(true))
+        return false;
+
+    time_t const now = time(nullptr);
+    if (AI_VALUE2_EXISTS(time_t, "manual time", "av turnin", 0) > now)
+        return false;
+
+    BattleGroundAV const* avBg = GetActiveAvBgConst(bot);
+    if (!avBg)
+        return false;
+
+    return FindAvTurnInCandidate(bot, avBg, true).IsValid();
+}
+
+bool AvRecallTrinketTrigger::IsActive()
+{
+    if (!sPlayerbotAIConfig.avEpicTactics || !sPlayerbotAIConfig.avAllowTrinketRecall)
+        return false;
+
+    if (!bot || !bot->IsAlive() || sServerFacade.IsInCombat(bot) || bot->IsNonMeleeSpellCasted(true))
+        return false;
+
+    time_t const now = time(nullptr);
+    if (AI_VALUE2_EXISTS(time_t, "manual time", "av recall trinket", 0) > now)
+        return false;
+
+    BattleGroundAV const* avBg = GetActiveAvBgConst(bot);
+    if (!avBg)
+        return false;
+
+    uint8 spellIndex = 0;
+    if (!FindReadyAvRecallTrinket(bot, spellIndex))
+        return false;
+
+    return EvaluateAvRecallReason(bot, avBg) != AvRecallReason::NONE;
+}
+
+// =============================================================================
+// Epic AV OOC Actions (Apply/Execute thread only)
+// =============================================================================
+
+bool AvLootInsigniaAction::Execute(Event& /*event*/)
+{
+    if (!sPlayerbotAIConfig.avEpicTactics || !bot->IsAlive() || sServerFacade.IsInCombat(bot))
+        return false;
+
+    BattleGroundAV const* avBg = GetActiveAvBgConst(bot);
+    if (!avBg)
+        return false;
+
+    AvInsigniaTarget target = FindAvInsigniaTarget(ai, context, bot, avBg);
+    if (!target.IsValid())
+    {
+        SET_AI_VALUE2(time_t, "manual time", "av loot insignia", time(nullptr) + AV_INSIGNIA_COOLDOWN_SEC);
+        return false;
+    }
+
+    time_t const now = time(nullptr);
+    std::string const ignoreKey = "av ignore insignia " + std::to_string(target.guid.GetRawValue());
+
+    if (!bot->IsWithinDist3d(target.x, target.y, target.z, INTERACTION_DISTANCE))
+    {
+        if (!MoveTo(bot->GetMapId(), target.x, target.y, target.z))
+        {
+            SET_AI_VALUE2(time_t, "manual time", ignoreKey, now + AV_INSIGNIA_IGNORE_SEC);
+            SET_AI_VALUE2(time_t, "manual time", "av loot insignia", now + AV_INSIGNIA_COOLDOWN_SEC);
+            return false;
+        }
+        return true;
+    }
+
+    if (bot->IsMounted())
+        ai->Unmount();
+
+    if (bot->IsShapeShifted())
+        bot->RemoveSpellsCausingAura(SPELL_AURA_MOD_SHAPESHIFT);
+
+    ai->StopMoving();
+
+    WorldObject const* faceObj = target.deadPlayer ? static_cast<WorldObject const*>(target.deadPlayer)
+                                                   : static_cast<WorldObject const*>(target.corpse);
+    if (faceObj)
+        sServerFacade.SetFacingTo(bot, const_cast<WorldObject*>(faceObj));
+
+    SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(AV_SPELL_REMOVE_INSIGNIA);
+    if (!spellInfo)
+    {
+        SET_AI_VALUE2(time_t, "manual time", ignoreKey, now + AV_INSIGNIA_IGNORE_SEC);
+        SET_AI_VALUE2(time_t, "manual time", "av loot insignia", now + AV_INSIGNIA_COOLDOWN_SEC);
+        return false;
+    }
+
+    Spell* spell = new Spell(bot, spellInfo, TRIGGERED_NONE);
+    if (target.deadPlayer)
+    {
+        spell->m_targets.setUnitTarget(target.deadPlayer);
+    }
+    else
+    {
+        spell->m_targets.setCorpseTarget(target.corpse);
+        spell->m_targets.m_targetMask = TARGET_FLAG_CORPSE_ENEMY;
+    }
+
+    SpellCastResult const res = spell->SpellStart(&spell->m_targets);
+    SET_AI_VALUE2(time_t, "manual time", ignoreKey, now + AV_INSIGNIA_IGNORE_SEC);
+    SET_AI_VALUE2(time_t, "manual time", "av loot insignia", now + AV_INSIGNIA_COOLDOWN_SEC);
+
+    if (res == SPELL_CAST_OK)
+    {
+        ai->WaitForSpellCast(spell);
+        return true;
+    }
+
+    return false;
+}
+
+bool AvLootMineCrateAction::Execute(Event& /*event*/)
+{
+    if (!sPlayerbotAIConfig.avEpicTactics || !bot->IsAlive() || sServerFacade.IsInCombat(bot))
+        return false;
+
+    BattleGroundAV const* avBg = GetActiveAvBgConst(bot);
+    if (!avBg)
+        return false;
+
+    time_t const now = time(nullptr);
+    uint32 const role = context->GetValue<uint32>("bg role")->Get();
+    float const scanRange = (role == 2 || role == 3) ? AV_MINE_CRATE_SCAN_RANGE : 18.0f;
+
+    GameObject* crate = FindNearbyAvMineCrate(ai, context, bot, avBg, scanRange);
+    if (!crate)
+    {
+        SET_AI_VALUE2(time_t, "manual time", "av loot mine", now + AV_MINE_LOOT_COOLDOWN_SEC);
+        return false;
+    }
+
+    if (!bot->IsWithinDistInMap(crate, INTERACTION_DISTANCE))
+    {
+        if (!MoveTo(crate->GetMapId(), crate->GetPositionX(), crate->GetPositionY(), crate->GetPositionZ()))
+        {
+            SET_AI_VALUE2(time_t, "manual time", "av loot mine", now + 6);
+            return false;
+        }
+        return true;
+    }
+
+    if (bot->IsMounted())
+        ai->Unmount();
+
+    if (bot->IsShapeShifted())
+        bot->RemoveSpellsCausingAura(SPELL_AURA_MOD_SHAPESHIFT);
+
+    ai->StopMoving();
+    sServerFacade.SetFacingTo(bot, crate);
+
+    if (SpellEntry const* lockSpell = crate->GetSpellForLock(bot))
+    {
+        Spell* spell = new Spell(bot, lockSpell, TRIGGERED_NONE);
+        spell->m_targets.setGOTarget(crate);
+        SpellCastResult const res = spell->SpellStart(&spell->m_targets);
+        SET_AI_VALUE2(time_t, "manual time", "av loot mine", now + AV_MINE_LOOT_COOLDOWN_SEC);
+        if (res != SPELL_CAST_OK)
+            return false;
+
+        ai->WaitForSpellCast(spell);
+    }
+    else
+    {
+        WorldPacket data(CMSG_GAMEOBJ_USE, 8);
+        data << crate->GetObjectGuid();
+        data.rpos(0);
+        bot->GetSession()->HandleGameObjectUseOpcode(data);
+
+        SET_AI_VALUE2(time_t, "manual time", "av loot mine", now + AV_MINE_LOOT_COOLDOWN_SEC);
+    }
+
+    // If bot is at or reaching a full load (>= 9 before/after crate loot), clear bg objective so next tick heads back to Quartermaster
+    if (bot->GetItemCount(AV_ITEM_IRONDEEP_SUPPLIES) >= 9 || bot->GetItemCount(AV_ITEM_COLDTOOTH_SUPPLIES) >= 9)
+    {
+        ai::PositionMap& posMap = context->GetValue<ai::PositionMap&>("position")->Get();
+        ai::PositionEntry pos = posMap["bg objective"];
+        pos.Reset();
+        posMap["bg objective"] = pos;
+    }
+
+    return true;
+}
+
+bool AvTurnInAction::Execute(Event& /*event*/)
+{
+    if (!sPlayerbotAIConfig.avEpicTactics || !bot->IsAlive() || sServerFacade.IsInCombat(bot))
+        return false;
+
+    BattleGroundAV const* avBg = GetActiveAvBgConst(bot);
+    if (!avBg)
+        return false;
+
+    time_t const now = time(nullptr);
+    AvTurnInCandidate turnIn = FindAvTurnInCandidate(bot, avBg, true);
+    if (!turnIn.IsValid())
+    {
+        SET_AI_VALUE2(time_t, "manual time", "av turnin", now + AV_TURNIN_COOLDOWN_SEC);
+        return false;
+    }
+
+    Creature* npc = nullptr;
+    if (!turnIn.npcGuid.IsEmpty())
+        npc = bot->GetMap()->GetCreature(turnIn.npcGuid);
+    if (!npc)
+        npc = FindNearestAliveCreatureByEntry(bot, turnIn.npcEntry, 150.0f);
+
+    if (!npc)
+    {
+        // Walk toward static base anchor if NPC is slightly outside current visibility range
+        if (sServerFacade.GetDistance2d(bot, turnIn.npcPos.x, turnIn.npcPos.y) > 25.0f)
+        {
+            if (MoveTo(bot->GetMapId(), turnIn.npcPos.x, turnIn.npcPos.y, turnIn.npcPos.z))
+                return true;
+        }
+        SET_AI_VALUE2(time_t, "manual time", "av turnin", now + AV_TURNIN_RETRY_FAIL_SEC);
+        return false;
+    }
+
+    if (!bot->IsWithinDistInMap(npc, INTERACTION_DISTANCE))
+    {
+        if (!MoveTo(npc->GetMapId(), npc->GetPositionX(), npc->GetPositionY(), npc->GetPositionZ()))
+        {
+            SET_AI_VALUE2(time_t, "manual time", "av turnin", now + AV_TURNIN_RETRY_FAIL_SEC);
+            return false;
+        }
+        return true;
+    }
+
+    if (bot->IsMounted())
+        ai->Unmount();
+
+    ai->StopMoving();
+    sServerFacade.SetFacingTo(bot, npc);
+
+    uint32 completedCount = 0;
+    for (uint32 iter = 0; iter < 5; ++iter)
+    {
+        AvTurnInCandidate cur = (iter == 0) ? turnIn : FindAvTurnInCandidate(bot, avBg, true);
+        if (!cur.IsValid() || cur.npcEntry != npc->GetEntry())
+            break;
+
+        Quest const* quest = sObjectMgr.GetQuestTemplate(cur.questId);
+        if (!quest)
+            break;
+
+        uint32 const countBefore = bot->GetItemCount(cur.itemId);
+        if (countBefore < cur.itemCountReq)
+            break;
+
+        // Method = 2 quests (7223/7224, 5892/6982/5893/6985) must be accepted before CMSG_QUESTGIVER_CHOOSE_REWARD
+        if (!quest->IsAutoComplete())
+        {
+            if (bot->GetQuestStatus(cur.questId) == QUEST_STATUS_NONE)
+            {
+                WorldPacket acceptPkt(CMSG_QUESTGIVER_ACCEPT_QUEST, 8 + 4);
+                acceptPkt << npc->GetObjectGuid() << uint32(cur.questId);
+                acceptPkt.rpos(0);
+                bot->GetSession()->HandleQuestgiverAcceptQuestOpcode(acceptPkt);
+            }
+
+            if (bot->GetQuestStatus(cur.questId) == QUEST_STATUS_INCOMPLETE && bot->CanCompleteQuest(cur.questId))
+                bot->CompleteQuest(cur.questId);
+        }
+
+        WorldPacket rewardPkt(CMSG_QUESTGIVER_CHOOSE_REWARD, 8 + 4 + 4);
+        rewardPkt << npc->GetObjectGuid() << uint32(cur.questId) << uint32(0);
+        rewardPkt.rpos(0);
+        bot->GetSession()->HandleQuestgiverChooseRewardOpcode(rewardPkt);
+
+        uint32 const countAfter = bot->GetItemCount(cur.itemId);
+        if (countAfter >= countBefore)
+            break;
+
+        ++completedCount;
+        sLog.outDetail("AV TurnIn: Bot <%s> (%s) turned in quest %u (item %u: %u -> %u) at NPC %u",
+            bot->GetName(), bot->GetTeam() == ALLIANCE ? "A" : "H",
+            cur.questId, cur.itemId, countBefore, countAfter, npc->GetEntry());
+    }
+
+    if (completedCount > 0)
+    {
+        SET_AI_VALUE2(time_t, "manual time", "av turnin", now + AV_TURNIN_COOLDOWN_SEC);
+
+        // Reset objective so war-chest-returning bots immediately return to the battlefield
+        ai::PositionMap& posMap = context->GetValue<ai::PositionMap&>("position")->Get();
+        ai::PositionEntry pos = posMap["bg objective"];
+        pos.Reset();
+        posMap["bg objective"] = pos;
+        return true;
+    }
+
+    SET_AI_VALUE2(time_t, "manual time", "av turnin", now + AV_TURNIN_RETRY_FAIL_SEC);
+    return false;
+}
+
+bool AvRecallTrinketAction::Execute(Event& /*event*/)
+{
+    if (!sPlayerbotAIConfig.avEpicTactics || !sPlayerbotAIConfig.avAllowTrinketRecall)
+        return false;
+
+    if (!bot->IsAlive() || sServerFacade.IsInCombat(bot) || bot->IsNonMeleeSpellCasted(true))
+        return false;
+
+    BattleGroundAV const* avBg = GetActiveAvBgConst(bot);
+    if (!avBg)
+        return false;
+
+    time_t const now = time(nullptr);
+    AvRecallReason const reason = EvaluateAvRecallReason(bot, avBg);
+    if (reason == AvRecallReason::NONE)
+    {
+        SET_AI_VALUE2(time_t, "manual time", "av recall trinket", now + 10);
+        return false;
+    }
+
+    uint8 spellIndex = 0;
+    Item* trinket = FindReadyAvRecallTrinket(bot, spellIndex);
+    if (!trinket)
+    {
+        SET_AI_VALUE2(time_t, "manual time", "av recall trinket", now + AV_RECALL_COOLDOWN_SEC);
+        return false;
+    }
+
+    // Enforce global BG-wide cap of 8 simultaneous emergency recallers (serial Execute thread)
+    if (reason == AvRecallReason::EMERGENCY_BASE_DEFENSE)
+    {
+        PvpTeamIndex const teamIdx = GetTeamIndexByTeamId(bot->GetTeam());
+        if (!TryConsumeEmergencyRecallSlot(avBg->GetInstanceId(), teamIdx))
+        {
+            SET_AI_VALUE2(time_t, "manual time", "av recall trinket", now + 15);
+            return false;
+        }
+    }
+
+    // HandleUseItemOpcode requires INVTYPE_TRINKET to be equipped before use
+    if (!trinket->IsEquipped())
+    {
+        uint16 dest = 0;
+        if (bot->CanEquipItem(EQUIPMENT_SLOT_TRINKET2, dest, trinket, true) != EQUIP_ERR_OK)
+        {
+            SET_AI_VALUE2(time_t, "manual time", "av recall trinket", now + AV_RECALL_COOLDOWN_SEC);
+            return false;
+        }
+
+        bot->SwapItem(trinket->GetPos(), dest);
+        trinket = bot->GetItemByPos(dest);
+        if (!trinket)
+        {
+            SET_AI_VALUE2(time_t, "manual time", "av recall trinket", now + AV_RECALL_COOLDOWN_SEC);
+            return false;
+        }
+
+        // If equipping imposed a 30s equip cooldown, wait cleanly and recall once ready
+        ItemPrototype const* proto = trinket->GetProto();
+        uint32 const spellId = proto->Spells[spellIndex].SpellId;
+        if (!bot->IsSpellReady(spellId, proto))
+        {
+            SET_AI_VALUE2(time_t, "manual time", "av recall trinket", now + 31);
+            return true;
+        }
+    }
+
+    if (bot->IsMounted())
+        ai->Unmount();
+
+    if (bot->IsShapeShifted())
+        bot->RemoveSpellsCausingAura(SPELL_AURA_MOD_SHAPESHIFT);
+
+    ai->StopMoving();
+
+    WorldPacket usePkt(CMSG_USE_ITEM, 1 + 1 + 1 + 2);
+    usePkt << uint8(trinket->GetBagSlot()) << uint8(trinket->GetSlot()) << uint8(spellIndex) << uint16(TARGET_FLAG_SELF);
+    usePkt.rpos(0);
+    bot->GetSession()->HandleUseItemOpcode(usePkt);
+
+    SET_AI_VALUE2(time_t, "manual time", "av recall trinket", now + AV_RECALL_COOLDOWN_SEC);
+
+    // Clear objective so upon arriving at home base bot immediately defends or turns in
+    ai::PositionMap& posMap = context->GetValue<ai::PositionMap&>("position")->Get();
+    ai::PositionEntry pos = posMap["bg objective"];
+    pos.Reset();
+    posMap["bg objective"] = pos;
+
+    if (Spell* curSpell = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+        ai->WaitForSpellCast(curSpell);
+
+    sLog.outDetail("AV Recall: Bot <%s> (%s) using insignia %u (reason=%u)",
+        bot->GetName(), bot->GetTeam() == ALLIANCE ? "A" : "H",
+        trinket->GetEntry(), static_cast<uint32>(reason));
+
+    return true;
 }

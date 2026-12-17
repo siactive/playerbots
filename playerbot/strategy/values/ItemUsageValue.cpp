@@ -160,6 +160,10 @@ ItemUsage ItemUsageValue::Calculate()
     if (proto->ItemId == 6948 || proto->ItemId == 40582)
         return ItemUsage::ITEM_USAGE_KEEP;
 
+    //KEEP AV WAR-CHEST TURN-IN ITEMS AND RECALL TRINKETS WHILE IN BATTLEGROUND
+    if (bot->InBattleGround() && (IsAvWarChestItem(proto->ItemId) || IsAvRecallTrinket(proto->ItemId)))
+        return ItemUsage::ITEM_USAGE_KEEP;
+
     //WARLOCKS GOT TO KEEP SOULSHARDS (keep at least 10)
     if (bot->getClass() == CLASS_WARLOCK && proto->ItemId == 6265 && CurrentStacks(ai, proto) <= 10)
         return ItemUsage::ITEM_USAGE_KEEP;
@@ -2147,4 +2151,49 @@ bool ItemUsageValue::IsItemUsefulForFutureCraft(ItemPrototype const* proto)
     }
 
     return false;
+}
+
+bool ItemUsageValue::IsAvWarChestItem(uint32 itemId)
+{
+    switch (itemId)
+    {
+        case 17422: // Armor Scraps
+        case 17423: // Storm Crystal
+        case 17306: // Stormpike Soldier's Blood
+        case 17326: // Stormpike Soldier's Flesh
+        case 17327: // Stormpike Lieutenant's Flesh
+        case 17328: // Stormpike Commander's Flesh
+        case 17502: // Frostwolf Soldier's Medal
+        case 17503: // Frostwolf Lieutenant's Medal
+        case 17504: // Frostwolf Commander's Medal
+        case 17522: // Irondeep Supplies
+        case 17542: // Coldtooth Supplies
+        case 17642: // Alterac Ram Hide
+        case 17643: // Frostwolf Hide
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool ItemUsageValue::IsAvRecallTrinket(uint32 itemId)
+{
+    switch (itemId)
+    {
+        case 17690: // Frostwolf Insignia Rank 1
+        case 17691: // Stormpike Insignia Rank 1
+        case 17900: // Stormpike Insignia Rank 2
+        case 17901: // Stormpike Insignia Rank 3
+        case 17902: // Stormpike Insignia Rank 4
+        case 17903: // Stormpike Insignia Rank 5
+        case 17904: // Stormpike Insignia Rank 6
+        case 17905: // Frostwolf Insignia Rank 2
+        case 17906: // Frostwolf Insignia Rank 3
+        case 17907: // Frostwolf Insignia Rank 4
+        case 17908: // Frostwolf Insignia Rank 5
+        case 17909: // Frostwolf Insignia Rank 6
+            return true;
+        default:
+            return false;
+    }
 }

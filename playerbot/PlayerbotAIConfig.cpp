@@ -267,6 +267,10 @@ bool PlayerbotAIConfig::Initialize()
     logRandomBotJoinLfg = config.GetBoolDefault("AiPlayerbot.LogRandomBotJoinLfg", false);
     randomBotJoinBG = config.GetBoolDefault("AiPlayerbot.RandomBotJoinBG", true);
     randomBotAutoJoinBG = config.GetBoolDefault("AiPlayerbot.RandomBotAutoJoinBG", false);
+    avEpicTactics = config.GetBoolDefault("AiPlayerbot.AvEpicTactics", false);
+    avPvpRangeNoDecay = config.GetBoolDefault("AiPlayerbot.AvPvpRangeNoDecay", false);
+    avAllowTrinketRecall = config.GetBoolDefault("AiPlayerbot.AvAllowTrinketRecall", false);
+    avBotBypassRepGates = config.GetBoolDefault("AiPlayerbot.AvBotBypassRepGates", false);
     randomBotBracketCount = config.GetIntDefault("AiPlayerbot.RandomBotBracketCount", 3);
     logInGroupOnly = config.GetBoolDefault("AiPlayerbot.LogInGroupOnly", true);
     logValuesPerTick = config.GetBoolDefault("AiPlayerbot.LogValuesPerTick", false);

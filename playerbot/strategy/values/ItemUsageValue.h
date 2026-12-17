@@ -91,6 +91,8 @@ namespace ai
         static Item* CurrentItemInSlot(ItemPrototype const* proto, Player* bot);
         static uint32 ItemCreatedFrom(uint32 wantItemId);
         static bool IsNeededForQuest(Player* player, uint32 itemId, bool ignoreInventory = false);
+        static bool IsAvWarChestItem(uint32 itemId);
+        static bool IsAvRecallTrinket(uint32 itemId);
     private:        
         bool IsItemNeededForSkill(ItemPrototype const* proto);
         bool IsItemUsefulForSkill(ItemPrototype const* proto);

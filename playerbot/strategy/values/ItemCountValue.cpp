@@ -1,5 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "ItemCountValue.h"
+#include "ItemUsageValue.h"
 #include "Entities/Item.h"
 #include "Entities/ItemPrototype.h"
 #include "Entities/Player.h"
@@ -65,6 +66,8 @@ std::list<Item*> EquipedUsableTrinketValue::Calculate()
 	for (Item * item : trinkets)
 	{
 		ItemPrototype const* proto = item->GetProto();
+		if (ItemUsageValue::IsAvRecallTrinket(proto->ItemId))
+			continue;
 
 		for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
 		{

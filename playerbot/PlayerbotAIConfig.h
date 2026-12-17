@@ -200,6 +200,11 @@ public:
     bool logRandomBotJoinLfg;
     bool randomBotJoinBG;
     bool randomBotAutoJoinBG;
+    // Epic Alterac Valley tactics (C++ defaults false reproduce upstream behavior)
+    bool avEpicTactics = false;
+    bool avPvpRangeNoDecay = false;
+    bool avAllowTrinketRecall = false;
+    bool avBotBypassRepGates = false;
     uint32 randomBotBracketCount;
     bool randomBotLoginAtStartup;
     uint32 randomBotTeleLevel;

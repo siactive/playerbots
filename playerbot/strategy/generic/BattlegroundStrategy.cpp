@@ -104,6 +104,22 @@ void AlteracStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
         NextAction::array(0, new NextAction("bg check flag", 70.0f), NULL)));
 
     triggers.push_back(new TriggerNode(
+        "av recall trinket",
+        NextAction::array(0, new NextAction("av recall trinket", 68.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "av turnin",
+        NextAction::array(0, new NextAction("av turnin", 64.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "av loot mine",
+        NextAction::array(0, new NextAction("av loot mine", 63.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "av loot insignia",
+        NextAction::array(0, new NextAction("av loot insignia", 62.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "often",
         NextAction::array(0, new NextAction("bg use buff", 30.0f), NULL)));
 
