@@ -83,7 +83,11 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
             uint32 freeMoney = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::ah);
 
             if (deposit + queuedDeposits > freeMoney)
+            {
+                if (sPlayerbotAIConfig.livingEconomyOverhaul)
+                    continue;
                 return false;
+            }
 
             const ItemPrototype* proto = item->GetProto();
 
@@ -218,7 +222,11 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
     AuctionHouseObject::AuctionEntryMap const& map = auctionHouse->GetAuctions();
 
     if (map.empty())
+    {
+        if (text == "vendor" && sPlayerbotAIConfig.livingEconomyOverhaul)
+            SET_AI_VALUE2(time_t, "manual time", "last capital ah shop", time(nullptr));
         return false;
+    }
 
     AuctionEntry* auction = nullptr;
 
@@ -232,7 +240,11 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
         auctionHouse->BuildListBidderItems(data, bot, 9999, count, totalcount);
 
         if (totalcount > 10) //Already have 10 bids, stop.
+        {
+            if (sPlayerbotAIConfig.livingEconomyOverhaul)
+                SET_AI_VALUE2(time_t, "manual time", "last capital ah shop", time(nullptr));
             return false;
+        }
 
         std::unordered_map <ItemUsage, int32> freeMoney;
 

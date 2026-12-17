@@ -139,6 +139,11 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
     if (ai->HasRealPlayerMaster())
         maxCheck = 500;
 
+    bool const livingEco = sPlayerbotAIConfig.livingEconomyOverhaul;
+    bool const wantsMail = livingEco && AI_VALUE(bool, "can get mail");
+    bool const wantsAh = livingEco && (AI_VALUE(bool, "can ah sell") || AI_VALUE(bool, "can ah buy"));
+    bool const wantsBank = livingEco && (AI_VALUE(bool, "should bank deposit") || AI_VALUE(bool, "should bank withdraw"));
+
     std::unordered_map<ObjectGuid, std::string> debugTargets;
 
     for (auto& guid : targetList)
@@ -150,9 +155,13 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
 
         int32 travelEntry = guidP.IsGameObject() ? -(int32)guidP.GetEntry() : (int32)guidP.GetEntry();
         bool isTravelTarget = (travelEntry == travelTarget->GetEntry());
+        bool const isNeededServiceHub = livingEco && (
+            (wantsMail && guidP.isGoType(GAMEOBJECT_TYPE_MAILBOX)) ||
+            (wantsAh && guidP.HasNpcFlag(UNIT_NPC_FLAG_AUCTIONEER)) ||
+            (wantsBank && guidP.HasNpcFlag(UNIT_NPC_FLAG_BANKER)));
 
         //Stop to save peformance.
-        if (checked >= maxCheck && !isTravelTarget)
+        if (checked >= maxCheck && !isTravelTarget && !isNeededServiceHub)
             continue;
 
         //Check if we are allowed to move to this position. This is based on movement strategies follow, free, guard, stay. Bots are limited to finding targets near the center of those movement strategies.
@@ -203,7 +212,8 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
         }
 
         //Limit the amount of bots that can rpg with 1 target. Only if the calculation doesn't involve checking 200+ players.
-        if (possiblePlayers.size() < 200 && HasSameTarget(guidP, urand(5, 15), possiblePlayers))
+        bool const bypassCrowdCap = isNeededServiceHub || (livingEco && isTravelTarget);
+        if (!bypassCrowdCap && possiblePlayers.size() < 200 && HasSameTarget(guidP, urand(5, 15), possiblePlayers))
         {
             sametarget++;
             SkipRpgTarget("Too many bots are rpging with this npc.");

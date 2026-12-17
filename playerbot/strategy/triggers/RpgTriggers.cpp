@@ -240,6 +240,13 @@ bool RpgAHBuyTrigger::IsActive()
     if (!AI_VALUE(bool, "can ah buy"))
         return false;
 
+    if (sPlayerbotAIConfig.livingEconomyOverhaul && !ai->HasRealPlayerMaster())
+    {
+        time_t const lastShop = AI_VALUE2_EXISTS(time_t, "manual time", "last capital ah shop", 0);
+        if (lastShop && (time(nullptr) - lastShop) < 60)
+            return false;
+    }
+
     return true;
 }
 
