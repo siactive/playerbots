@@ -85,6 +85,7 @@ All new `aiplayerbot.conf` settings default to **upstream-compatible behavior** 
 | — | `85884dab` | **Batch C:** Graveyard/homebind `RepopAction` unstuck recovery, Classic `MANGOSBOT_ZERO` BG invite/leave, `AlteracStrategy` triggers + destroyed-tower boss gating + unloaded-grid fallbacks, WSG tunnel & Alliance jump fixes, `CleanQuestLogAction::HasProgress` & repeatable quest loop fix, `TrainerValues` & Talent spec preservation, boat/zeppelin disembark & wait budget, and `FocusTravelTargetAction` fix. |
 | — | `791ce1a0` | **Batch D:** All 10 remaining Classic dungeon OOC scripts (multi-member rituals, non-leader key/item delegation, `CMSG_AREATRIGGER`, Uldaman, RFD, BRD, Stratholme, Dire Maul, ZF, Sunken Temple 6-statue order, UBRS, Scholo), in-combat `ClassicDungeonCombat` (Thermaplugg buttons, Hakkar Eternal Flames, Gandling room recovery), Druid party-healer `Innervate`, BG 80% tank/healer drop & offline Deserter (`26013`) fixes, Warlock `Drain Soul` / Mage `Evocation` / Rogue combo & poison polish, real-bag `ConsumableStrategy`, Classic guilded bag-junk cleanup, and Rare+ BoE / Epic auto-disenchant cap. |
 | — | `5eb84ac1` | Fix `CraftRandomItemAction::Execute` (`CastCustomSpellAction.cpp`) null-deref crash (`GuidPosition(wot)` on `wot == nullptr`) caused by overwriting `wot` inside the craft-spell loop after a skipped non-focus spell (e.g., Basic Campfire / Enchanting before a Cooking Fire / Anvil craft). |
+| — | `9b0bd883` | Add `AiPlayerbot.AvoidOppositeFactionHomeZones` (C++ default `0`): fix `WorldPosition::HasFaction` parent-zone lookup, filter opposite-faction overworld home territories in `TravelMgr::GetPartitions` for routine `Grind`/`Gather*`/`Explore`/`GenericRpg` (keeping contested zones, dungeons, quests, and lvl 22+ WPvP raids intact), fix `DeadValues::GetAnotherAppropriateClosestGraveyard` to skip enemy home zones & use `sTravelMgr.GetAreaLevel(zone)` instead of Classic DBC `area_level == 0`, and fall back to homebind in `RepopAction` when trapped in an enemy/high-level zone. |
 
 ---
 
@@ -103,6 +104,7 @@ All options below are documented in `playerbot/aiplayerbot.conf.dist.in` with th
 | `AiPlayerbot.TravelPathDiagInterval` | `0` | `60`–`300` | `[TravelPath]` diagnostic log interval (sec) |
 | `AiPlayerbot.CheatFreePotions` | `1` | `0` | Require looted/crafted/bought healing & mana potions |
 | `AiPlayerbot.CheatFreeCrafting` | `1` | `0` | Require & consume real reagents/tools for tradeskills |
+| `AiPlayerbot.AvoidOppositeFactionHomeZones` | `0` | `1` | Keep routine overworld Grind/Gather/Explore/Rpg travel & escape/repop graveyards out of enemy home zones |
 | `AiPlayerbot.WorldPvp.Enabled` | `1` | `1` | Enable World PvP town raids |
 | `AiPlayerbot.WorldPvp.MinLevel` | `51` | `20` | Minimum bot level for World PvP raids |
 | `AiPlayerbot.WorldPvp.Chance` | `11` | `30` | Percentage of eligible bots cycling into PvP |
