@@ -3000,6 +3000,46 @@ void TravelMgr::GetPartitionsLock(bool getLock)
     sTravelMgr.getDestinationVar.notify_one();
 }
 
+bool TravelMgr::IsOppositeFactionHomeZone(uint32 areaOrZoneId, Team team)
+{
+    if (!areaOrZoneId)
+        return false;
+
+    AreaTableEntry const* area = GetAreaEntryByAreaID(areaOrZoneId);
+    if (!area)
+        return false;
+
+    // Only filter overworld continents (dungeons like SM/SFK/WC/RFK/RFD/DM also carry faction flags in AreaTable.dbc).
+    if (area->mapid != 0 && area->mapid != 1)
+        return false;
+
+    if (area->team == AREATEAM_NONE && area->zone)
+    {
+        if (AreaTableEntry const* zoneArea = GetAreaEntryByAreaID(area->zone))
+            area = zoneArea;
+    }
+
+    if (team == ALLIANCE && area->team == AREATEAM_HORDE)
+        return true;
+
+    if (team == HORDE && area->team == AREATEAM_ALLY)
+        return true;
+
+    return false;
+}
+
+bool TravelMgr::IsOppositeFactionHomeZone(const WorldPosition& position, Team team)
+{
+    if (!position.isOverworld())
+        return false;
+
+    AreaTableEntry const* area = position.GetArea();
+    if (!area)
+        return false;
+
+    return IsOppositeFactionHomeZone(area->ID, team);
+}
+
 bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const PlayerTravelInfo& info)
 {
     bool canFightElite = info.GetBoolValue("can fight elite");
@@ -3067,8 +3107,22 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
     unsigned seed = std::chrono::system_clock::now().time_since_epoch().count();
     std::shuffle(destinations.begin(), destinations.end(), std::default_random_engine(seed));
 
+    constexpr uint32 kRoutineHomeZoneFilteredPurposes =
+        static_cast<uint32>(TravelDestinationPurpose::Grind) |
+        static_cast<uint32>(TravelDestinationPurpose::Explore) |
+        static_cast<uint32>(TravelDestinationPurpose::GenericRpg) |
+        static_cast<uint32>(TravelDestinationPurpose::GatherSkinning) |
+        static_cast<uint32>(TravelDestinationPurpose::GatherHerbalism) |
+        static_cast<uint32>(TravelDestinationPurpose::GatherMining) |
+        static_cast<uint32>(TravelDestinationPurpose::GatherFishing);
+
+    const bool filterOppositeHomeZones = sPlayerbotAIConfig.avoidOppositeFactionHomeZones && entries.empty();
+
     for (auto& dest : destinations)
     {
+        const bool skipOppositeHomeZone = filterOppositeHomeZones &&
+            ((static_cast<uint32>(dest->GetPurpose()) & kRoutineHomeZoneFilteredPurposes) != 0);
+
         std::pair<uint32, std::vector<WorldPosition*>> pointRange = dest->GetClosestPartition(center, distancePartitions);
 
         if (!pointRange.first)
@@ -3082,6 +3136,9 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
         {
             WorldPosition* position = *it;
             if (!World::IsMapUnlockedByContentPhase(position->getMapId()))
+                continue;
+
+            if (skipOppositeHomeZone && IsOppositeFactionHomeZone(*position, info.GetTeam()))
                 continue;
 
             if (!IsLocationLevelValid(*position, info))

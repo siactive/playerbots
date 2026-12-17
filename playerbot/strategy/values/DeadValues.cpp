@@ -109,8 +109,14 @@ WorldSafeLocsEntry const* GraveyardValue::GetAnotherAppropriateClosestGraveyard(
         if (!graveyardAreaEntry)
             continue;
 
-        //skip higher level zones
-        if (bot->GetLevel() + 5 < (uint32)graveyardAreaEntry->area_level)
+        //skip enemy home territory (e.g., Bulwark GY in Tirisfal / Camp Taurajo GY in Barrens)
+        if (sPlayerbotAIConfig.avoidOppositeFactionHomeZones &&
+            TravelMgr::IsOppositeFactionHomeZone(graveyardZoneId, bot->GetTeam()))
+            continue;
+
+        //skip higher level zones (Classic DBC parent zones have area_level == 0; use TravelMgr's resolved zone level)
+        int32 const graveyardLevel = sTravelMgr.GetAreaLevel(graveyardZoneId);
+        if (graveyardLevel <= 0 || static_cast<int32>(bot->GetLevel()) + 5 < graveyardLevel)
             continue;
 
         float dist = WorldPosition(corpse).sqDistance(graveyardCoreEntry);

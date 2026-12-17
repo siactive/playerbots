@@ -246,6 +246,24 @@ namespace ai
                 ? bot->GetMap()->GetGraveyardManager().GetClosestGraveYard(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId(), bot->GetTeam())
                 : nullptr;
 
+            if (closestGrave && sPlayerbotAIConfig.avoidOppositeFactionHomeZones)
+            {
+                if (TravelMgr::IsOppositeFactionHomeZone(WorldPosition(bot), bot->GetTeam()))
+                {
+                    closestGrave = nullptr;
+                }
+                else
+                {
+                    uint32 const graveZoneId = sTerrainMgr.GetZoneId(closestGrave->map_id, closestGrave->x, closestGrave->y, closestGrave->z);
+                    int32 const graveLevel = graveZoneId ? sTravelMgr.GetAreaLevel(graveZoneId) : 0;
+                    if (TravelMgr::IsOppositeFactionHomeZone(graveZoneId, bot->GetTeam()) ||
+                        (graveLevel > 0 && static_cast<int32>(bot->GetLevel()) + 5 < graveLevel))
+                    {
+                        closestGrave = nullptr;
+                    }
+                }
+            }
+
             if (closestGrave)
             {
                 sLog.outDetail("Repop: Teleporting bot #%d %s:%d <%s> to closest graveyard", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName());

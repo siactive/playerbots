@@ -633,11 +633,15 @@ bool WorldPosition::HasFaction(const Team team) const
     AreaTableEntry const* areaEntry = GetArea();
     if (areaEntry)
     {
-        if (areaEntry->team == 2 && team == ALLIANCE)
+        if (areaEntry->team == AREATEAM_NONE && areaEntry->zone)
+            if (AreaTableEntry const* zoneEntry = GetAreaEntryByAreaID(areaEntry->zone))
+                areaEntry = zoneEntry;
+
+        if (areaEntry->team == AREATEAM_ALLY && team == ALLIANCE)
             return true;
-        if (areaEntry->team == 4 && team == HORDE)
+        if (areaEntry->team == AREATEAM_HORDE && team == HORDE)
             return true;
-        if (areaEntry->team == 6)
+        if (areaEntry->team == (AREATEAM_ALLY | AREATEAM_HORDE))
             return true;
     }
     return false;

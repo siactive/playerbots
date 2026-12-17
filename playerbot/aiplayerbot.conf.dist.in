@@ -1027,6 +1027,9 @@ AiPlayerbot.RandomBotCountChangeMaxInterval = 7200
 #(0-1) enable or disable random teleports
 # AiPlayerbot.EnableRandomTeleports = 1
 
+#(0-1) prevent routine overworld Grind/Gather/Explore/GenericRpg travel and escape/repop graveyards from sending bots into opposite-faction home zones (C++ default 0 = upstream)
+# AiPlayerbot.AvoidOppositeFactionHomeZones = 0
+
 # How far random bots are teleported after death
 AiPlayerbot.RandomBotTeleportDistance = 100
 
