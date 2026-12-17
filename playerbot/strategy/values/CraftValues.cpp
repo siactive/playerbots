@@ -325,12 +325,30 @@ bool ShouldCraftSpellValue::Calculate()
         return false;
     }
 
-    if (SpellGivesSkillUp(spellId, bot))
-        return true;
-
     const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
     if (!pSpellInfo)
         return false;
+
+    if (sPlayerbotAIConfig.livingEconomyOverhaul && pSpellInfo->EffectItemType[0])
+    {
+        ItemPrototype const* outProto = ObjectMgr::GetItemPrototype(pSpellInfo->EffectItemType[0]);
+        if (outProto && ItemUsageValue::IsBandage(outProto))
+        {
+            SkillLineAbilityMapBounds bounds = sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(spellId);
+            for (SkillLineAbilityMap::const_iterator itr = bounds.first; itr != bounds.second; ++itr)
+            {
+                if (itr->second && itr->second->skillId == SKILL_FIRST_AID)
+                {
+                    if (bot->GetItemCount(outProto->ItemId, false) >= 15)
+                        return false;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (SpellGivesSkillUp(spellId, bot))
+        return true;
 
 #ifdef MANGOSBOT_TWO
     if (pSpellInfo->Effect[0] == SPELL_EFFECT_CREATE_ITEM_2) //todo proper check what items are created and if they are needed.

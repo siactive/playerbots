@@ -20,6 +20,59 @@ std::unordered_map<uint32, std::vector<std::pair<uint32, uint32>>> ItemUsageValu
 std::unordered_set<uint32> ItemUsageValue::m_allItemIdsSoldByAnyVendors;
 std::unordered_set<uint32> ItemUsageValue::m_itemIdsSoldByAnyVendorsWithLimitedMaxCount;
 
+static bool IsVanillaCloth(uint32 itemId)
+{
+    switch (itemId)
+    {
+        case 2589:  // Linen Cloth
+        case 2592:  // Wool Cloth
+        case 4306:  // Silk Cloth
+        case 4338:  // Mageweave Cloth
+        case 14047: // Runecloth
+        case 14256: // Felcloth
+            return true;
+        default:
+            return false;
+    }
+}
+
+static bool IsLeatherOrHide(uint32 itemId)
+{
+    switch (itemId)
+    {
+        case 2934: // Ruined Leather Scraps
+        case 2318: // Light Leather
+        case 2319: // Medium Leather
+        case 4234: // Heavy Leather
+        case 4304: // Thick Leather
+        case 8170: // Rugged Leather
+        case 783:  // Light Hide
+        case 4232: // Medium Hide
+        case 4235: // Heavy Hide
+        case 8169: // Thick Hide
+        case 8171: // Rugged Hide
+            return true;
+        default:
+            return false;
+    }
+}
+
+static bool IsHealerClass(uint8 cls)
+{
+    return cls == CLASS_PRIEST || cls == CLASS_PALADIN || cls == CLASS_DRUID || cls == CLASS_SHAMAN;
+}
+
+static bool IsFirstAidSpell(uint32 spellId)
+{
+    SkillLineAbilityMapBounds bounds = sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(spellId);
+    for (SkillLineAbilityMap::const_iterator itr = bounds.first; itr != bounds.second; ++itr)
+    {
+        if (itr->second && itr->second->skillId == SKILL_FIRST_AID)
+            return true;
+    }
+    return false;
+}
+
 ItemQualifier::ItemQualifier(std::string qualifier, bool linkQualifier) : itemId(0), enchantId(0), randomPropertyId(0), gem1(0), gem2(0), gem3(0), gem4(0), proto(nullptr) {
     std::vector<std::string> numbers = Qualified::getMultiQualifiers(qualifier, ":");
 
@@ -143,7 +196,9 @@ ItemUsage ItemUsageValue::Calculate()
                             // finished share-list items, not raw reagents. Only keep reagents on bots whose professions
                             // can actually use them, and cap at 2 stacks to prevent bag bloat.
 #ifdef MANGOSBOT_ZERO
-                            if (IsItemUsefulForSkill(proto) && CurrentStacks(ai, proto) < 2.0f)
+                            bool const skipFirstAidClothLock = sPlayerbotAIConfig.livingEconomyOverhaul &&
+                                IsVanillaCloth(itemId) && !ai->HasSkill(SKILL_TAILORING);
+                            if (!skipFirstAidClothLock && IsItemUsefulForSkill(proto) && CurrentStacks(ai, proto) < 2.0f)
                                 return ItemUsage::ITEM_USAGE_KEEP;
 #else
                             if (CurrentStacks(ai, proto) < 2.0f)
@@ -214,10 +269,21 @@ ItemUsage ItemUsageValue::Calculate()
             if (proto->Class == ITEM_CLASS_RECIPE && stacks > 0) //Only buy one recipe.
                 return ItemUsage::ITEM_USAGE_KEEP;
 
-            if (stacks < 1)
-                return ItemUsage::ITEM_USAGE_SKILL; //Buy more.
-            else if (stacks < 2)
-                return ItemUsage::ITEM_USAGE_KEEP; //Do not buy more.
+            if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+                IsVanillaCloth(proto->ItemId) && !ai->HasSkill(SKILL_TAILORING))
+            {
+                if (stacks < 0.25f)
+                    return ItemUsage::ITEM_USAGE_SKILL; //Buy up to 5 cloth.
+                else if (stacks < 0.5f)
+                    return ItemUsage::ITEM_USAGE_KEEP; //Keep up to 10 cloth; let surplus go to AH.
+            }
+            else
+            {
+                if (stacks < 1)
+                    return ItemUsage::ITEM_USAGE_SKILL; //Buy more.
+                else if (stacks < 2)
+                    return ItemUsage::ITEM_USAGE_KEEP; //Do not buy more.
+            }
         }
     }
 
@@ -1210,6 +1276,8 @@ bool ItemUsageValue::IsItemUsefulForSkill(ItemPrototype const* proto)
 bool ItemUsageValue::IsItemNeededForUsefullCraft(ItemPrototype const* proto, bool checkAllReagents)
 {
     std::vector<uint32> spellIds = AI_VALUE(std::vector<uint32>, "craft spells");
+    bool const limitFirstAidCloth = sPlayerbotAIConfig.livingEconomyOverhaul &&
+        IsVanillaCloth(proto->ItemId) && !ai->HasSkill(SKILL_TAILORING);
 
     for (uint32 spellId : spellIds)
     {
@@ -1243,6 +1311,19 @@ bool ItemUsageValue::IsItemNeededForUsefullCraft(ItemPrototype const* proto, boo
 
         if (!isReagentFor || !hasOtherReagents)
             continue;
+
+        if (limitFirstAidCloth && IsFirstAidSpell(spellId))
+        {
+            if (IsHealerClass(bot->getClass()))
+                continue;
+
+            uint32 const outItemId = pSpellInfo->EffectItemType[0];
+            uint32 const heldBandages = outItemId ? bot->GetItemCount(outItemId, false) : 0u;
+            if (!ShouldCraftSpellValue::SpellGivesSkillUp(spellId, bot) ||
+                heldBandages >= 10u ||
+                ai->GetInventoryItemsCountWithId(proto->ItemId) >= 10u)
+                continue;
+        }
 
         if (!AI_VALUE2(bool, "should craft spell", spellId))
             continue;
@@ -1627,6 +1708,8 @@ bool ItemUsageValue::IsUsefulElixirForBot(ItemPrototype const* proto, Player* bo
             }
             case SPELL_AURA_MOD_INCREASE_HEALTH:
             case SPELL_AURA_MOD_REGEN:
+            case SPELL_AURA_MOD_HEALTH_REGEN_IN_COMBAT:
+            case SPELL_AURA_PERIODIC_HEAL:
                 hasUsefulAura = true;
                 break;
             case SPELL_AURA_MOD_RESISTANCE:
@@ -1993,7 +2076,11 @@ uint32 ItemUsageValue::GetAHFloorPricePerItem(ItemPrototype const* proto)
 
     uint32 const baseVal = GetItemBaseValue(proto);
     if (proto->SellPrice > 0)
-        return std::max<uint32>(static_cast<uint32>(proto->SellPrice * 1.25f), (baseVal * 65u) / 100u);
+    {
+        // Guarantee unit floor clears vendor price + 5% AH cut + 20% deposit even on 1c items (min +2c margin).
+        uint32 const vendorFloor = proto->SellPrice + std::max<uint32>(2u, proto->SellPrice / 4u);
+        return std::max<uint32>(vendorFloor, (baseVal * 65u) / 100u);
+    }
     return std::max<uint32>(1u, (baseVal * 50u) / 100u);
 }
 
@@ -2479,18 +2566,28 @@ bool ItemUsageValue::IsItemUsefulForFutureCraft(ItemPrototype const* proto)
     if (!m_allReagentItemIdsForCraftingSkills.count(proto->ItemId))
         return false;
 
-    // Cap banked future mats at 2 stacks (bags + bank) so surplus stack 3+ flows to the AH.
+    // Cap banked future mats at 1 stack (bags + bank) so surplus stack 2+ flows to the AH.
     if (sPlayerbotAIConfig.livingEconomyOverhaul)
     {
         uint32 const maxStack = std::max<uint32>(1u, proto->GetMaxStackSize());
         uint32 const totalOwned = ai->GetInventoryItemsCountWithId(proto->ItemId) + CountItemInPersonalBank(bot, proto->ItemId);
-        if (totalOwned > maxStack * 2u)
+        if (totalOwned > maxStack)
             return false;
     }
 
     // Check bot has a profession that uses this reagent
     for (auto& [skillId, reagentSet] : m_reagentItemIdsForCraftingSkills)
     {
+        if (sPlayerbotAIConfig.livingEconomyOverhaul)
+        {
+            if (skillId == SKILL_MINING || skillId == SKILL_HERBALISM ||
+                skillId == SKILL_SKINNING || skillId == SKILL_FIRST_AID)
+                continue;
+
+            if (IsLeatherOrHide(proto->ItemId) && skillId != SKILL_LEATHERWORKING)
+                continue;
+        }
+
         if (!reagentSet.count(proto->ItemId))
             continue;
 

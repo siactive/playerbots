@@ -688,6 +688,33 @@ bool ShouldTravelNamedValue::Calculate()
     }
     else if (name.find("trainer") == 0)
     {
+        if (name == "trainer trade" && sPlayerbotAIConfig.livingEconomyOverhaul)
+        {
+            std::vector<TrainerSpell const*> trainableSpells = AI_VALUE2(std::vector<TrainerSpell const*>, "trainable spells", TRAINER_TYPE_TRADESKILLS);
+            if (trainableSpells.empty())
+                return false;
+
+            bool foundSpell = false;
+            uint32 minCost = 0;
+            for (TrainerSpell const* tSpell : trainableSpells)
+            {
+                if (!tSpell)
+                    continue;
+
+                if (!foundSpell || tSpell->spellCost < minCost)
+                {
+                    minCost = tSpell->spellCost;
+                    foundSpell = true;
+                }
+            }
+
+            if (!foundSpell)
+                return false;
+
+            uint32 const freeSkillMoney = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::skilltraining);
+            return minCost <= freeSkillMoney;
+        }
+
         TrainerType trainerType = TRAINER_TYPE_CLASS;
         NeedMoneyFor budgetType = NeedMoneyFor::spells;
 

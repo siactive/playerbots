@@ -158,17 +158,23 @@ bool TrainerAction::IsAllowedInitialPrimaryProfession(Player* bot, TrainerSpell 
     return grantedSkill == pref1 || grantedSkill == pref2;
 }
 
-void TrainerAction::Learn(uint32 cost, ObjectGuid trainerGuid, uint32 spellId, TrainerSpell const* tSpell, std::ostringstream& msg)
+void TrainerAction::Learn(uint32 cost, ObjectGuid trainerGuid, uint32 spellId, TrainerSpell const* tSpell, std::ostringstream& msg, NeedMoneyFor budgetType)
 {
     if (sPlayerbotAIConfig.autoTrainSpells != "free" &&  !ai->HasCheat(BotCheatMask::gold))
     {
-        if (AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::spells) < cost)
+        if (sPlayerbotAIConfig.livingEconomyOverhaul)
+            RESET_AI_VALUE2(uint32, "free money for", (uint32)budgetType);
+
+        if (AI_VALUE2(uint32, "free money for", (uint32)budgetType) < cost)
         {
             msg << " - too expensive";
             return;
         }
 
         bot->ModifyMoney(-int32(cost));
+
+        if (sPlayerbotAIConfig.livingEconomyOverhaul)
+            RESET_AI_VALUE2(uint32, "free money for", (uint32)budgetType);
     }
 
     SpellEntry const* proto = sServerFacade.LookupSpellInfo(tSpell->spell);
@@ -229,6 +235,24 @@ bool TrainerAction::Iterate(Player* requester, Creature* creature, TrainerSpellA
         trainer_spells.insert(cSpells->spellList.begin(), cSpells->spellList.end());
     if (tSpells)
         trainer_spells.insert(tSpells->spellList.begin(), tSpells->spellList.end());
+
+    NeedMoneyFor budgetType = NeedMoneyFor::spells;
+    if (sPlayerbotAIConfig.livingEconomyOverhaul && creature->GetCreatureInfo())
+    {
+        switch (creature->GetCreatureInfo()->TrainerType)
+        {
+        case TRAINER_TYPE_TRADESKILLS:
+            budgetType = NeedMoneyFor::skilltraining;
+            break;
+        case TRAINER_TYPE_MOUNTS:
+            budgetType = NeedMoneyFor::mount;
+            break;
+        case TRAINER_TYPE_CLASS:
+        default:
+            budgetType = NeedMoneyFor::spells;
+            break;
+        }
+    }
 
     for (TrainerSpellMap::const_iterator itr =  trainer_spells.begin(); itr !=  trainer_spells.end(); ++itr)
     {
@@ -330,7 +354,7 @@ bool TrainerAction::Iterate(Player* requester, Creature* creature, TrainerSpellA
         out << chat->formatSpell(pSpellInfo) << chat->formatMoney(cost);
 
         if (action)
-            (this->*action)(cost, creature->GetObjectGuid(), itr->first, tSpell, out);
+            (this->*action)(cost, creature->GetObjectGuid(), itr->first, tSpell, out, budgetType);
 
         if (!hasHeader)
         {

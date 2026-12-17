@@ -360,6 +360,15 @@ uint32 FreeMoneyForValue::Calculate()
     if (ai->HasActivePlayerMaster())
         return money;
 
+    if (sPlayerbotAIConfig.livingEconomyOverhaul && !getQualifier().empty() && NeedMoneyFor(stoi(getQualifier())) == NeedMoneyFor::skilltraining)
+    {
+        uint32 const essentialReserve =
+            AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::repair) +
+            AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo) +
+            AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::spells);
+        return money > essentialReserve ? (money - essentialReserve) : 0;
+    }
+
     uint32 savedMoney = AI_VALUE2(uint32, "total money needed for", getQualifier()) - AI_VALUE2(uint32, "money needed for", getQualifier());
 
     if (savedMoney > money)

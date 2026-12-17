@@ -1,8 +1,10 @@
 
 #include "playerbot/playerbot.h"
 #include "TrainerValues.h"
+#include "BudgetValues.h"
 #include "SharedValueContext.h"
 #include "playerbot/PlayerbotHelpMgr.h"
+#include "playerbot/strategy/actions/TrainerAction.h"
 
 using namespace ai;
 
@@ -153,6 +155,11 @@ std::vector<TrainerSpell const*> TrainableSpellsValue::Calculate()
                 if (state != TRAINER_SPELL_GREEN)
                     continue;
 
+                if (trainerType == TRAINER_TYPE_TRADESKILLS &&
+                    sPlayerbotAIConfig.professionProgressionFixes &&
+                    !TrainerAction::IsAllowedInitialPrimaryProfession(bot, trainerSpell))
+                    continue;
+
                 //Skip initial profession training.
 #ifdef MANGOSBOT_ZERO
                 uint32 learnedSpellId = trainerSpell->learnedSpell;
@@ -211,6 +218,12 @@ std::vector<int32> AvailableTrainersValue::Calculate()
         if (trainerType >= 0 && trainerType != qualifierType)
             continue;
 
+        const bool filterAffordableTradeskills =
+            (trainerType == TRAINER_TYPE_TRADESKILLS && sPlayerbotAIConfig.livingEconomyOverhaul);
+        const uint32 freeSkillMoney = filterAffordableTradeskills
+            ? AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::skilltraining)
+            : 0;
+
         for (auto& [requirement, trainerSpellList] : spellReqList)
         {
             if (trainerType == TRAINER_TYPE_CLASS && requirement != bot->getClass())
@@ -221,6 +234,9 @@ std::vector<int32> AvailableTrainersValue::Calculate()
             for (auto& [trainerSpell, trainers] : trainerSpellList)
             {
                 if (std::find(trainableSpells.begin(), trainableSpells.end(), trainerSpell) == trainableSpells.end())
+                    continue;
+
+                if (filterAffordableTradeskills && trainerSpell->spellCost > freeSkillMoney)
                     continue;
 
                 for (auto& trainer : trainers)

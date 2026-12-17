@@ -93,14 +93,20 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
                 if (sPlayerbotAIConfig.livingEconomyOverhaul)
                 {
                     uint32 const floorPrice = ItemUsageValue::GetAHFloorPricePerItem(proto);
-                    uint32 const maxPrice = std::max<uint32>(floorPrice, ItemUsageValue::GetBotAHSellMaxPrice(proto));
+                    uint32 maxPrice = std::max<uint32>(floorPrice, ItemUsageValue::GetBotAHSellMaxPrice(proto));
+                    if (proto->Quality == ITEM_QUALITY_NORMAL && proto->SellPrice > 0 &&
+                        (proto->Class == ITEM_CLASS_CONSUMABLE || proto->Class == ITEM_CLASS_TRADE_GOODS))
+                    {
+                        uint32 const saneWhiteCap = std::max<uint32>(proto->SellPrice * 12u, 250u);
+                        maxPrice = std::max<uint32>(floorPrice, std::min<uint32>(maxPrice, saneWhiteCap));
+                    }
                     uint32 const factionLots = ItemUsageValue::GetFactionAHListingCount(proto, bot);
                     uint32 const lowestFaction = ItemUsageValue::GetFactionAHLowestBuyoutPerItem(proto, bot);
 
                     if (factionLots < 5 && lowestFaction == 0)
                     {
                         uint32 const baseVal = std::max<uint32>(1u, ItemUsageValue::GetItemBaseValue(proto));
-                        pricePerItem = (baseVal * urand(150, 250)) / 100u;
+                        pricePerItem = (baseVal * urand(125, 175)) / 100u;
                     }
                     else if (lowestFaction > floorPrice)
                     {
@@ -243,7 +249,11 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 return 0;
 
             uint32 budget = AI_VALUE2(uint32, "free money for", it->second);
-            if (sPlayerbotAIConfig.livingEconomyOverhaul && u == ItemUsage::ITEM_USAGE_SKILL && !ai->HasCheat(BotCheatMask::gold))
+            bool const useCraftSlice = sPlayerbotAIConfig.livingEconomyOverhaul && !ai->HasCheat(BotCheatMask::gold) &&
+                (u == ItemUsage::ITEM_USAGE_SKILL ||
+                 (u == ItemUsage::ITEM_USAGE_DISENCHANT && ai->HasSkill(SKILL_ENCHANTING) &&
+                  (bot->GetSkillValue(SKILL_ENCHANTING) < 75 || !bot->HasItemCount(6218, 1) || bot->GetItemCount(10940, false) < 5)));
+            if (useCraftSlice)
             {
                 uint32 const reserve = AI_VALUE(uint32, "max repair cost") + AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
                 uint32 const rawMoney = bot->GetMoney();
@@ -323,6 +333,20 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                         continue;
                 }
                 power = 500;
+                break;
+            }
+            case ItemUsage::ITEM_USAGE_DISENCHANT:
+            {
+                if (sPlayerbotAIConfig.livingEconomyOverhaul)
+                {
+                    uint32 const deCap = bot->GetLevel() < 20 ? 600u : (bot->GetLevel() < 40 ? 2000u : 5000u);
+                    bool const isDisenchantableGreen =
+                        proto->Quality == ITEM_QUALITY_UNCOMMON &&
+                        (proto->Class == ITEM_CLASS_ARMOR || proto->Class == ITEM_CLASS_WEAPON);
+                    if (!isDisenchantableGreen || totalCost > deCap || totalCost > std::max<uint32>(proto->SellPrice * 3u, 500u))
+                        continue;
+                    power = 550u;
+                }
                 break;
             }
             case ItemUsage::ITEM_USAGE_AH:
@@ -477,7 +501,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
     if (auctionPowers.empty())
         return false;
 
-    std::sort(auctionPowers.begin(), auctionPowers.end(), [](std::pair<AuctionEntry*, uint32> i, std::pair<AuctionEntry*, uint32> j) {return i > j; });
+    std::sort(auctionPowers.begin(), auctionPowers.end(), [](std::pair<AuctionEntry*, uint32> const& i, std::pair<AuctionEntry*, uint32> const& j) { return i.second > j.second; });
 
     auction = auctionPowers.begin()->first;
 

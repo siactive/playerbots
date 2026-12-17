@@ -108,7 +108,43 @@ bool ShouldGetMailValue::Calculate() {
     time_t cur_time = time(0);
 
     bool hasGuildShareList = !AI_VALUE(std::vector<GuildShareItemEntry>, "guild share list").empty();
-    bool const inCapital = sPlayerbotAIConfig.livingEconomyOverhaul && WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
+
+    if (sPlayerbotAIConfig.livingEconomyOverhaul)
+    {
+        bool const inCapital = WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
+        uint32 unclaimedAhGold = 0;
+        time_t oldestAhGoldWait = 0;
+
+        for (PlayerMails::iterator itr = bot->GetMailBegin(); itr != bot->GetMailEnd(); ++itr)
+        {
+            if ((*itr)->state == MAIL_STATE_DELETED || cur_time < (*itr)->deliver_time)
+                continue;
+
+            time_t const waitingInBoxTime = cur_time - (*itr)->deliver_time;
+
+            if ((*itr)->stationery == MAIL_STATIONERY_AUCTION)
+            {
+                if ((*itr)->has_items && waitingInBoxTime > MINUTE * 3)
+                    return true;
+
+                if ((*itr)->money > 0)
+                {
+                    unclaimedAhGold += (*itr)->money;
+                    if (waitingInBoxTime > oldestAhGoldWait)
+                        oldestAhGoldWait = waitingInBoxTime;
+
+                    if (inCapital && waitingInBoxTime > MINUTE * 10)
+                        return true;
+
+                    if (!inCapital && waitingInBoxTime > MINUTE * 30 && ((*itr)->money >= 100 || unclaimedAhGold >= 200))
+                        return true;
+                }
+            }
+        }
+
+        if (!inCapital && oldestAhGoldWait > MINUTE * 30 && unclaimedAhGold >= 200)
+            return true;
+    }
 
     for (PlayerMails::iterator itr = bot->GetMailBegin(); itr != bot->GetMailEnd(); ++itr)
     {
@@ -116,15 +152,6 @@ bool ShouldGetMailValue::Calculate() {
             continue;
 
         int32 waitingInBoxTime = cur_time - (*itr)->deliver_time;
-
-        if (sPlayerbotAIConfig.livingEconomyOverhaul && (*itr)->stationery == MAIL_STATIONERY_AUCTION)
-        {
-            if ((*itr)->has_items && waitingInBoxTime > MINUTE * 3)
-                return true;
-
-            if ((*itr)->money && inCapital && waitingInBoxTime > MINUTE * 15)
-                return true;
-        }
 
         if (!hasGuildShareList && waitingInBoxTime < HOUR) //Let mail sit in the inbox for atleast 1 hour
         {
