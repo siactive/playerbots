@@ -300,7 +300,7 @@ bool NeedTravelPurposeValue::Calculate()
             bot->GetMoney() >= 500)
         {
             time_t lastShop = AI_VALUE2_EXISTS(time_t, "manual time", "last capital ah shop", 0);
-            if (!lastShop || (time(nullptr) - lastShop) >= 900)
+            if (!lastShop || (time(nullptr) - lastShop) >= 1800)
                 return true;
         }
         break;

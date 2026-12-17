@@ -9,33 +9,54 @@ using namespace ai;
 
 bool ShouldAHSellValue::Calculate() 
 {
-    if (ShouldSellValue::Calculate()) //We need space so we want to try to AH items anyway.
-        return true;
+    bool const bagsFull = ShouldSellValue::Calculate();
+
+    if (!sPlayerbotAIConfig.livingEconomyOverhaul)
+    {
+        if (bagsFull) //We need space so we want to try to AH items anyway.
+            return true;
+    }
 
     std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", "inventory");
 
-    if (sPlayerbotAIConfig.livingEconomyOverhaul && WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL))
+    if (sPlayerbotAIConfig.livingEconomyOverhaul)
     {
-        uint32 ahItemCount = 0;
-        for (auto& item : items)
+        bool const inCapital = WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
+        if (inCapital && bagsFull)
+            return true;
+
+        if (inCapital || bagsFull)
         {
-            if (!item)
-                continue;
+            uint32 const minStackCount = inCapital ? 5u : 10u;
+            uint32 const minAhItems = inCapital ? 3u : 4u;
+            uint32 ahItemCount = 0;
 
-            ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", ItemQualifier(item).GetQualifier());
-            if (usage != ItemUsage::ITEM_USAGE_AH)
-                continue;
+            for (auto& item : items)
+            {
+                if (!item)
+                    continue;
 
-            ++ahItemCount;
-            ItemPrototype const* proto = item->GetProto();
-            if (proto && (
-                proto->Quality >= ITEM_QUALITY_UNCOMMON ||
-                proto->Class == ITEM_CLASS_RECIPE ||
-                CraftSpellsValue::IsMarketFinishedGood(proto) ||
-                (proto->Class == ITEM_CLASS_TRADE_GOODS && item->GetCount() >= 5)))
-                return true;
+                ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", ItemQualifier(item).GetQualifier());
+                if (usage != ItemUsage::ITEM_USAGE_AH)
+                    continue;
 
-            if (ahItemCount >= 3)
+                ++ahItemCount;
+                ItemPrototype const* proto = item->GetProto();
+                if (proto && (
+                    proto->Quality >= ITEM_QUALITY_UNCOMMON ||
+                    proto->Class == ITEM_CLASS_RECIPE ||
+                    CraftSpellsValue::IsMarketFinishedGood(proto) ||
+                    (proto->Class == ITEM_CLASS_TRADE_GOODS && item->GetCount() >= minStackCount)))
+                    return true;
+
+                if (ahItemCount >= minAhItems)
+                    return true;
+            }
+
+            // Emergency bag-relief valve: if an open-world bot is critically full (>=95%)
+            // with zero local vendorable items, allow an AH trip to free space.
+            if (!inCapital && bagsFull && ahItemCount >= 1 &&
+                !AI_VALUE(bool, "can sell") && AI_VALUE(uint8, "bag space") >= 95)
                 return true;
         }
     }

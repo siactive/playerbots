@@ -534,13 +534,14 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
 
             if (proto->Class == ammoClass && proto->SubClass == subClass)
             {
-                uint32 currentAmmoId = bot->GetUInt32Value(PLAYER_AMMO_ID);
+                bool const isThrownAmmo = sPlayerbotAIConfig.livingEconomyOverhaul && (ammoClass == ITEM_CLASS_WEAPON);
+                uint32 currentAmmoId = isThrownAmmo ? pItem->GetProto()->ItemId : bot->GetUInt32Value(PLAYER_AMMO_ID);
                 const ItemPrototype* currentAmmoProto = nullptr;
                 if (currentAmmoId)
                     currentAmmoProto = sObjectMgr.GetItemPrototype(currentAmmoId);
 
                 float betterAmmoStacks = BetterStacks(proto, "ammo"); // how much better ammo we have
-                float needAmmo = (bot->getClass() == CLASS_HUNTER) ? 8 : 2;
+                float needAmmo = (bot->getClass() == CLASS_HUNTER) ? 8 : (isThrownAmmo ? 1 : 2);
 
                 if (ai->HasCheat(BotCheatMask::item))
                     needAmmo = 1;
@@ -557,8 +558,17 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
                 if (betterAmmoStacks <= 0)
                 {
                     // Equip this ammo if not already equipped
-                    if (currentAmmoId != proto->ItemId)
+                    if (!isThrownAmmo)
+                    {
+                        if (currentAmmoId != proto->ItemId)
+                            return ItemUsage::ITEM_USAGE_EQUIP;
+                    }
+                    else if (currentAmmoId != proto->ItemId &&
+                        proto->ItemLevel > pItem->GetProto()->ItemLevel &&
+                        !ai->HasItemInInventory(proto->ItemId))
+                    {
                         return ItemUsage::ITEM_USAGE_EQUIP;
+                    }
                 }
 
                 // If this ammo is already equipped or after equipping

@@ -45,6 +45,17 @@ std::vector<uint32> CraftSpellsValue::Calculate()
         {
             if (pSpellInfo->EffectItemType[i])
             {
+                // Exclude class conjuration spells (Mage Conjure Food/Water/Mana Gem, Warlock stones)
+                // from generic crafting: HasReagentsForValue returns 9999 for 0-reagent spells, causing
+                // CraftRandomItemAction to dispatch `castnc <conjure> 20` and flood bags with 10-30 stacks.
+                // Class strategies already handle conjuration via NoFoodTrigger/NoDrinkTrigger/etc.
+                if (sPlayerbotAIConfig.livingEconomyOverhaul)
+                {
+                    ItemPrototype const* outProto = ObjectMgr::GetItemPrototype(pSpellInfo->EffectItemType[i]);
+                    if (outProto && (outProto->Flags & ITEM_FLAG_CONJURED))
+                        break;
+                }
+
                 spellIds.push_back(spellId);
                 break;
             }
