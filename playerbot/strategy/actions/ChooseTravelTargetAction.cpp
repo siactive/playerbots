@@ -835,7 +835,8 @@ bool RequestTravelTargetAction::isUseful() {
         TravelDestinationPurpose purposeHint = TravelDestinationPurpose(stoi(getQualifier()));
 
         if (purposeHint == TravelDestinationPurpose::Repair || purposeHint == TravelDestinationPurpose::Vendor ||
-            purposeHint == TravelDestinationPurpose::AH || purposeHint == TravelDestinationPurpose::Mail)
+            purposeHint == TravelDestinationPurpose::AH || purposeHint == TravelDestinationPurpose::Mail ||
+            (sPlayerbotAIConfig.livingEconomyOverhaul && purposeHint == TravelDestinationPurpose::Bank))
         {
             bool urgent = (purposeHint == TravelDestinationPurpose::Repair && AI_VALUE(bool, "should repair")) ||
                 ((purposeHint == TravelDestinationPurpose::Vendor || purposeHint == TravelDestinationPurpose::AH) && AI_VALUE(uint8, "bag space") > 90);

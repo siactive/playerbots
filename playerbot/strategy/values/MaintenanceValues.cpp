@@ -1,6 +1,8 @@
 
 #include "MaintenanceValues.h"
 #include "Mails/Mail.h"
+#include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/values/GuildValues.h"
 
 using namespace ai;
@@ -11,6 +13,32 @@ bool ShouldAHSellValue::Calculate()
         return true;
 
     std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", "inventory");
+
+    if (sPlayerbotAIConfig.livingEconomyOverhaul && WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL))
+    {
+        uint32 ahItemCount = 0;
+        for (auto& item : items)
+        {
+            if (!item)
+                continue;
+
+            ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", ItemQualifier(item).GetQualifier());
+            if (usage != ItemUsage::ITEM_USAGE_AH)
+                continue;
+
+            ++ahItemCount;
+            ItemPrototype const* proto = item->GetProto();
+            if (proto && (
+                proto->Quality >= ITEM_QUALITY_UNCOMMON ||
+                proto->Class == ITEM_CLASS_RECIPE ||
+                CraftSpellsValue::IsMarketFinishedGood(proto) ||
+                (proto->Class == ITEM_CLASS_TRADE_GOODS && item->GetCount() >= 5)))
+                return true;
+
+            if (ahItemCount >= 3)
+                return true;
+        }
+    }
 
     for (auto& item : items)
     {
@@ -80,6 +108,7 @@ bool ShouldGetMailValue::Calculate() {
     time_t cur_time = time(0);
 
     bool hasGuildShareList = !AI_VALUE(std::vector<GuildShareItemEntry>, "guild share list").empty();
+    bool const inCapital = sPlayerbotAIConfig.livingEconomyOverhaul && WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
 
     for (PlayerMails::iterator itr = bot->GetMailBegin(); itr != bot->GetMailEnd(); ++itr)
     {
@@ -87,6 +116,15 @@ bool ShouldGetMailValue::Calculate() {
             continue;
 
         int32 waitingInBoxTime = cur_time - (*itr)->deliver_time;
+
+        if (sPlayerbotAIConfig.livingEconomyOverhaul && (*itr)->stationery == MAIL_STATIONERY_AUCTION)
+        {
+            if ((*itr)->has_items && waitingInBoxTime > MINUTE * 3)
+                return true;
+
+            if ((*itr)->money && inCapital && waitingInBoxTime > MINUTE * 15)
+                return true;
+        }
 
         if (!hasGuildShareList && waitingInBoxTime < HOUR) //Let mail sit in the inbox for atleast 1 hour
         {

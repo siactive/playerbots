@@ -151,6 +151,7 @@ public:
     bool enableRandomTeleports;
     bool avoidOppositeFactionHomeZones;
     bool professionProgressionFixes;
+    bool livingEconomyOverhaul;
     bool enableMinimalMove;
     uint32 randomBotTeleportDistance;
     bool randomBotTeleportNearPlayer;

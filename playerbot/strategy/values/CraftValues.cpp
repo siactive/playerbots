@@ -129,6 +129,79 @@ SelfEnchantCandidate CraftSpellsValue::FindSelfEnchantCandidate(PlayerbotAI* ai)
     return bestUpgrade.spellId ? bestUpgrade : bestSkillUp;
 }
 
+bool CraftSpellsValue::IsMarketFinishedGood(ItemPrototype const* proto)
+{
+    if (!proto || proto->Bonding == BIND_WHEN_PICKED_UP)
+        return false;
+
+    if (proto->Class == ITEM_CLASS_CONTAINER && proto->SubClass == ITEM_SUBCLASS_CONTAINER)
+        return true;
+
+    if (ItemUsageValue::IsArmorKit(proto))
+        return true;
+
+    if (proto->Class == ITEM_CLASS_CONSUMABLE && !ItemUsageValue::IsBandage(proto))
+        return true;
+
+    if (proto->Class == ITEM_CLASS_TRADE_GOODS)
+    {
+        if (proto->SubClass == ITEM_SUBCLASS_EXPLOSIVES || proto->SubClass == ITEM_SUBCLASS_DEVICES)
+            return true;
+
+        if (SpellEntry const* sp = proto->Spells[0].SpellId ? sServerFacade.LookupSpellInfo(proto->Spells[0].SpellId) : nullptr)
+        {
+            for (int i = 0; i < MAX_EFFECT_INDEX; ++i)
+            {
+                if (sp->Effect[i] == SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY)
+                    return true;
+            }
+        }
+    }
+
+    if ((proto->Class == ITEM_CLASS_ARMOR || proto->Class == ITEM_CLASS_WEAPON) && proto->Quality >= ITEM_QUALITY_UNCOMMON)
+        return true;
+
+    return false;
+}
+
+uint8 CraftSpellsValue::GetCraftMarketTier(uint32 spellId, Player* bot)
+{
+    SpellEntry const* info = sServerFacade.LookupSpellInfo(spellId);
+    if (!info || !info->EffectItemType[0])
+        return 4;
+
+    uint32 const outItemId = info->EffectItemType[0];
+    switch (outItemId)
+    {
+        case 6218:  // Runed Copper Rod
+        case 6339:  // Runed Silver Rod
+        case 11130: // Runed Golden Rod
+        case 11145: // Runed Truesilver Rod
+        case 16207: // Runed Arcanite Rod
+        case 6219:  // Arclight Spanner
+            if (bot && !bot->HasItemCount(outItemId, 1))
+                return 1;
+            break;
+        default:
+            break;
+    }
+
+    ItemPrototype const* proto = ObjectMgr::GetItemPrototype(outItemId);
+    if (!proto)
+        return 4;
+
+    if (IsMarketFinishedGood(proto))
+    {
+        uint32 const factionLots = ItemUsageValue::GetFactionAHListingCount(proto, bot);
+        return factionLots < 6u ? 2 : 3;
+    }
+
+    if (proto->Class == ITEM_CLASS_TRADE_GOODS || ItemUsageValue::IsBandage(proto))
+        return 3;
+
+    return 4;
+}
+
 std::vector<uint32> EnchantSpellsValue::Calculate()
 {
     std::vector<uint32> spellIds;
@@ -285,10 +358,56 @@ bool ShouldCraftSpellValue::Calculate()
                 }
                 case ItemUsage::ITEM_USAGE_SKILL:
                 case ItemUsage::ITEM_USAGE_DISENCHANT:
+                {
+                    needItem = !ai->HasFreeCraftingCheat();
+                    break;
+                }
                 case ItemUsage::ITEM_USAGE_AH:
                 case ItemUsage::ITEM_USAGE_BROKEN_AH:
                 {
-                    needItem = !ai->HasFreeCraftingCheat();
+                    if (ai->HasFreeCraftingCheat())
+                    {
+                        needItem = false;
+                        break;
+                    }
+
+                    if (sPlayerbotAIConfig.livingEconomyOverhaul)
+                    {
+                        ItemPrototype const* outProto = ObjectMgr::GetItemPrototype(pSpellInfo->EffectItemType[i]);
+                        if (!outProto || !CraftSpellsValue::IsMarketFinishedGood(outProto))
+                        {
+                            needItem = false;
+                            break;
+                        }
+
+                        if (ItemUsageValue::GetFactionAHListingCount(outProto, bot) >= 6u)
+                        {
+                            needItem = false;
+                            break;
+                        }
+
+                        int32 const bp = pSpellInfo->EffectBasePoints[i];
+                        uint32 const outCount = (bp >= 0 && bp < 20) ? uint32(bp + 1) : 1u;
+                        uint32 const marketUnit = std::max<uint32>(
+                            ItemUsageValue::GetFactionAHLowestBuyoutPerItem(outProto, bot),
+                            ItemUsageValue::GetBotSellPrice(outProto, bot));
+                        uint64 const outputVal = uint64(marketUnit) * outCount;
+
+                        uint64 reagentVal = 0;
+                        for (uint8 r = 0; r < MAX_SPELL_REAGENTS; ++r)
+                        {
+                            if (!pSpellInfo->Reagent[r] || !pSpellInfo->ReagentCount[r])
+                                continue;
+                            if (ItemPrototype const* rProto = sObjectMgr.GetItemPrototype(pSpellInfo->Reagent[r]))
+                                reagentVal += uint64(ItemUsageValue::GetItemBaseValue(rProto)) * pSpellInfo->ReagentCount[r];
+                        }
+
+                        needItem = (outputVal > reagentVal);
+                    }
+                    else
+                    {
+                        needItem = true;
+                    }
                     break;
                 }
                 case ItemUsage::ITEM_USAGE_AMMO:

@@ -89,9 +89,36 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
 
             if (!pricePerItemCache[proto->ItemId])
             {
-                uint32 basePerItem = ItemUsageValue::GetBotSellPrice(proto, bot);
-                uint32 initialPricePercentage = urand(75, 100);
-                uint32 pricePerItem = (basePerItem * initialPricePercentage) / 100;
+                uint32 pricePerItem = 0;
+                if (sPlayerbotAIConfig.livingEconomyOverhaul)
+                {
+                    uint32 const floorPrice = ItemUsageValue::GetAHFloorPricePerItem(proto);
+                    uint32 const maxPrice = std::max<uint32>(floorPrice, ItemUsageValue::GetBotAHSellMaxPrice(proto));
+                    uint32 const factionLots = ItemUsageValue::GetFactionAHListingCount(proto, bot);
+                    uint32 const lowestFaction = ItemUsageValue::GetFactionAHLowestBuyoutPerItem(proto, bot);
+
+                    if (factionLots < 5 && lowestFaction == 0)
+                    {
+                        uint32 const baseVal = std::max<uint32>(1u, ItemUsageValue::GetItemBaseValue(proto));
+                        pricePerItem = (baseVal * urand(150, 250)) / 100u;
+                    }
+                    else if (lowestFaction > floorPrice)
+                    {
+                        pricePerItem = (lowestFaction * urand(95, 99)) / 100u;
+                    }
+                    else
+                    {
+                        pricePerItem = (ItemUsageValue::GetBotSellPrice(proto, bot) * urand(85, 115)) / 100u;
+                    }
+
+                    pricePerItem = std::clamp(pricePerItem, std::max<uint32>(1u, floorPrice), std::max<uint32>(1u, maxPrice));
+                }
+                else
+                {
+                    uint32 basePerItem = ItemUsageValue::GetBotSellPrice(proto, bot);
+                    uint32 initialPricePercentage = urand(75, 100);
+                    pricePerItem = (basePerItem * initialPricePercentage) / 100;
+                }
                 if (!pricePerItem)
                     pricePerItem = 1;
                 pricePerItemCache[proto->ItemId] = pricePerItem;
@@ -106,7 +133,12 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
                     queuedDeposits += deposit;
             }
 
-            if (!urand(0, 5 + (items.size()- postedItems)/10))
+            if (sPlayerbotAIConfig.livingEconomyOverhaul)
+            {
+                if (postedItems >= 12 && !urand(0, 3))
+                    break;
+            }
+            else if (!urand(0, 5 + (items.size()- postedItems)/10))
                 break;
         }
 
@@ -204,6 +236,27 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
         freeMoney[ItemUsage::ITEM_USAGE_AMMO] = (uint32)NeedMoneyFor::ammo;
         freeMoney[ItemUsage::ITEM_USAGE_QUEST] = freeMoney[ItemUsage::ITEM_USAGE_AH] = freeMoney[ItemUsage::ITEM_USAGE_VENDOR] = freeMoney[ItemUsage::ITEM_USAGE_FORCE_NEED] = freeMoney[ItemUsage::ITEM_USAGE_FORCE_GREED] = (uint32)NeedMoneyFor::anything;
 
+        auto getAhBuyBudget = [&](ItemUsage u) -> uint32
+        {
+            auto it = freeMoney.find(u);
+            if (it == freeMoney.end())
+                return 0;
+
+            uint32 budget = AI_VALUE2(uint32, "free money for", it->second);
+            if (sPlayerbotAIConfig.livingEconomyOverhaul && u == ItemUsage::ITEM_USAGE_SKILL && !ai->HasCheat(BotCheatMask::gold))
+            {
+                uint32 const reserve = AI_VALUE(uint32, "max repair cost") + AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
+                uint32 const rawMoney = bot->GetMoney();
+                if (rawMoney > reserve)
+                {
+                    uint32 const craftSlice = (rawMoney - reserve) / 4u;
+                    uint32 const levelCap = bot->GetLevel() < 20 ? 500u : (bot->GetLevel() < 40 ? 2500u : 10000u);
+                    budget = std::max<uint32>(budget, std::min<uint32>(craftSlice, levelCap));
+                }
+            }
+            return budget;
+        };
+
         uint32 checkNumAuctions = map.size();
         if (!sPlayerbotAIConfig.botCheckAllAuctionListings)
         {
@@ -244,7 +297,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
 
             usage = AI_VALUE2(ItemUsage, "item usage", ItemQualifier(auction).GetQualifier());
 
-            if (freeMoney.find(usage) == freeMoney.end() || totalCost > AI_VALUE2(uint32, "free money for", freeMoney[usage]))
+            if (freeMoney.find(usage) == freeMoney.end() || totalCost > getAhBuyBudget(usage))
                 continue;
 
             uint32 power = 1;
@@ -253,7 +306,13 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             {
             case ItemUsage::ITEM_USAGE_EQUIP:
             case ItemUsage::ITEM_USAGE_BAD_EQUIP:
-                power = sRandomItemMgr.GetLiveStatWeight(bot, auction->itemTemplate);
+                if (sPlayerbotAIConfig.livingEconomyOverhaul && proto->Class == ITEM_CLASS_CONTAINER)
+                    power = std::max<uint32>(1500u, proto->ContainerSlots * 250u);
+                else
+                    power = sRandomItemMgr.GetLiveStatWeight(bot, auction->itemTemplate);
+                break;
+            case ItemUsage::ITEM_USAGE_USE:
+                power = sPlayerbotAIConfig.livingEconomyOverhaul ? 400u : 1u;
                 break;
             case ItemUsage::ITEM_USAGE_SKILL:
             {
@@ -295,7 +354,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             auctionPowers.push_back(std::make_pair(auction, power));
         }
 
-        std::sort(auctionPowers.begin(), auctionPowers.end(), [](std::pair<AuctionEntry*, uint32> i, std::pair<AuctionEntry*, uint32> j) {return i > j; });
+        std::sort(auctionPowers.begin(), auctionPowers.end(), [](std::pair<AuctionEntry*, uint32> const& i, std::pair<AuctionEntry*, uint32> const& j) { return i.second > j.second; });
 
         bool bidItems = false;
         uint32 queuedBids = 0;
@@ -334,14 +393,14 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             }
 
             //first check if has money for buyout price (if checking against buyout price)
-            if (price == currentBuyoutPrice && (freeMoney.find(usage) == freeMoney.end() || price + queuedBids > AI_VALUE2(uint32, "free money for", freeMoney[usage])))
+            if (price == currentBuyoutPrice && (freeMoney.find(usage) == freeMoney.end() || price + queuedBids > getAhBuyBudget(usage)))
             {
                 //check for free money for bid price next if has no money for buyout
                 price = currentBidPrice;
             }
 
             //check if have money for bid price (if checking against bid price)
-            if (price != currentBuyoutPrice && (freeMoney.find(usage) == freeMoney.end() || price + queuedBids > AI_VALUE2(uint32, "free money for", freeMoney[usage])))
+            if (price != currentBuyoutPrice && (freeMoney.find(usage) == freeMoney.end() || price + queuedBids > getAhBuyBudget(usage)))
             {
                 if (!urand(0, 5))
                     break;
@@ -372,6 +431,9 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
 
             RESET_AI_VALUE2(uint32, "free money for", freeMoney[usage]);
         }
+
+        if (sPlayerbotAIConfig.livingEconomyOverhaul)
+            SET_AI_VALUE2(time_t, "manual time", "last capital ah shop", time(nullptr));
 
         return bidItems;
     }

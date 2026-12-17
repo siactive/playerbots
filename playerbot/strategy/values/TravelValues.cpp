@@ -293,6 +293,23 @@ bool NeedTravelPurposeValue::Calculate()
             return true;
         if (AI_VALUE2(bool, "has strategy", "free") && AI_VALUE(bool, "should ah sell") && AI_VALUE(bool, "can ah sell"))
             return true;
+        if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+            AI_VALUE2(bool, "has strategy", "free") &&
+            WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&
+            AI_VALUE(bool, "can ah buy") &&
+            bot->GetMoney() >= 500)
+        {
+            time_t lastShop = AI_VALUE2_EXISTS(time_t, "manual time", "last capital ah shop", 0);
+            if (!lastShop || (time(nullptr) - lastShop) >= 900)
+                return true;
+        }
+        break;
+    case TravelDestinationPurpose::Bank:
+        if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+            AI_VALUE2(bool, "has strategy", "free") &&
+            WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&
+            (AI_VALUE(bool, "should bank deposit") || AI_VALUE(bool, "should bank withdraw")))
+            return true;
         break;
     case TravelDestinationPurpose::GatherFishing:
         if (inDungeon)

@@ -286,6 +286,58 @@ ItemUsage ItemUsageValue::Calculate()
             return ItemUsage::ITEM_USAGE_KEEP;
     }
 
+    if (sPlayerbotAIConfig.livingEconomyOverhaul && (!ai->HasCheat(BotCheatMask::item) || !sPlayerbotAIConfig.cheatFreePotions) && bot->CanUseItem(proto) == EQUIP_ERR_OK)
+    {
+        if (IsArmorKit(proto) && proto->RequiredLevel <= bot->GetLevel() &&
+            (proto->ItemLevel == 1 || proto->ItemLevel + 18 >= bot->GetLevel()))
+        {
+            static constexpr uint8 kKitSlots[] = { EQUIPMENT_SLOT_CHEST, EQUIPMENT_SLOT_LEGS, EQUIPMENT_SLOT_HANDS, EQUIPMENT_SLOT_FEET };
+            SpellEntry const* kitSpell = proto->Spells[0].SpellId ? sServerFacade.LookupSpellInfo(proto->Spells[0].SpellId) : nullptr;
+            bool hasUnenchantedSlot = false;
+            if (kitSpell)
+            {
+                for (uint8 slot : kKitSlots)
+                {
+                    Item* eq = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+                    if (eq && eq->GetEnchantmentId(PERM_ENCHANTMENT_SLOT) == 0 && eq->IsFitToSpellRequirements(kitSpell))
+                    {
+                        hasUnenchantedSlot = true;
+                        break;
+                    }
+                }
+            }
+            if (hasUnenchantedSlot)
+            {
+                uint32 cnt = ai->GetInventoryItemsCountWithId(proto->ItemId);
+                if (cnt < 2)
+                    return ItemUsage::ITEM_USAGE_USE;
+                if (cnt < 4)
+                    return ItemUsage::ITEM_USAGE_KEEP;
+            }
+        }
+        else if (IsUsefulElixirForBot(proto, bot) && proto->RequiredLevel <= bot->GetLevel() &&
+            (proto->ItemLevel == 1 || proto->ItemLevel + 12 >= bot->GetLevel()))
+        {
+            uint32 cnt = ai->GetInventoryItemsCountWithId(proto->ItemId);
+            if (cnt < 5)
+                return ItemUsage::ITEM_USAGE_USE;
+            if (cnt < 10)
+                return ItemUsage::ITEM_USAGE_KEEP;
+        }
+        else if (IsWeaponBuffConsumable(proto, bot) && proto->RequiredLevel <= bot->GetLevel() &&
+            (proto->ItemLevel == 1 || proto->ItemLevel + 15 >= bot->GetLevel()))
+        {
+            bool const isOil = (proto->ItemId >= 20744 && proto->ItemId <= 20750);
+            uint32 const wantUse = isOil ? 2u : 5u;
+            uint32 const wantKeep = isOil ? 4u : 10u;
+            uint32 cnt = ai->GetInventoryItemsCountWithId(proto->ItemId);
+            if (cnt < wantUse)
+                return ItemUsage::ITEM_USAGE_USE;
+            if (cnt < wantKeep)
+                return ItemUsage::ITEM_USAGE_KEEP;
+        }
+    }
+
     //EQUIP
     if (MountValue::GetMountSpell(itemId) && bot->CanUseItem(proto) == EQUIP_ERR_OK && MountValue::GetSpeed(MountValue::GetMountSpell(itemId)))
     {
@@ -1458,6 +1510,150 @@ bool ItemUsageValue::IsAntiVenom(ItemPrototype const* proto)
     return false;
 }
 
+bool ItemUsageValue::IsArmorKit(ItemPrototype const* proto)
+{
+    if (!proto)
+        return false;
+
+    switch (proto->ItemId)
+    {
+        case 2304:  // Light Armor Kit
+        case 2313:  // Medium Armor Kit
+        case 4265:  // Heavy Armor Kit
+        case 8173:  // Thick Armor Kit
+        case 15564: // Rugged Armor Kit
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool ItemUsageValue::IsWeaponBuffConsumable(ItemPrototype const* proto, Player* bot)
+{
+    if (!proto || !bot)
+        return false;
+
+    // Classic Sharpening Stones, Weightstones, and Wizard/Mana Oils carry SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY
+    if (proto->Class != ITEM_CLASS_TRADE_GOODS && proto->Class != ITEM_CLASS_CONSUMABLE)
+        return false;
+
+    SpellEntry const* spellInfo = proto->Spells[0].SpellId ? sServerFacade.LookupSpellInfo(proto->Spells[0].SpellId) : nullptr;
+    if (!spellInfo)
+        return false;
+
+    bool isTempWeaponEnchant = false;
+    for (int i = 0; i < MAX_EFFECT_INDEX; ++i)
+    {
+        if (spellInfo->Effect[i] == SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY)
+        {
+            isTempWeaponEnchant = true;
+            break;
+        }
+    }
+    if (!isTempWeaponEnchant)
+        return false;
+
+    // Exclude class-restricted rogue poisons (handled separately by class consumables)
+    if ((proto->AllowableClass & CLASSMASK_ALL_PLAYABLE) != CLASSMASK_ALL_PLAYABLE)
+        return false;
+
+    bool const isOil = (proto->ItemId >= 20744 && proto->ItemId <= 20750);
+    if (isOil)
+    {
+        if (!bot->HasMana() || bot->getClass() == CLASS_HUNTER)
+            return false;
+    }
+    else
+    {
+        // Sharpening/Weightstones match UseConsumableAction: Warriors, Paladins, Hunters (skip cloth casters, Rogues with poisons, Shamans with imbues, Feral Druids)
+        uint8 const cls = bot->getClass();
+        if (cls == CLASS_MAGE || cls == CLASS_PRIEST || cls == CLASS_WARLOCK ||
+            cls == CLASS_ROGUE || cls == CLASS_SHAMAN || cls == CLASS_DRUID)
+            return false;
+    }
+
+    Item* mh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+    Item* oh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
+    return (mh && mh->IsFitToSpellRequirements(spellInfo)) || (oh && oh->IsFitToSpellRequirements(spellInfo));
+}
+
+bool ItemUsageValue::IsUsefulElixirForBot(ItemPrototype const* proto, Player* bot)
+{
+    if (!proto || !bot || proto->Class != ITEM_CLASS_CONSUMABLE)
+        return false;
+
+    if (IsHpFoodOrDrink(proto) || IsManaFoodOrDrink(proto) || IsHealingPotion(proto) ||
+        IsManaPotion(proto) || IsBandage(proto) || IsAntiVenom(proto) || IsArmorKit(proto))
+        return false;
+
+    // Skip scrolls, alcohol, flasks (below lvl 55), and combat-only protection/utility potions
+    if (proto->SubClass == ITEM_SUBCLASS_SCROLL)
+        return false;
+
+    // Must be a crafted Alchemy consumable (prevents buying random vendor booze/novelties)
+    if (GetAllReagentItemIdsForCraftingItem(proto).empty())
+        return false;
+
+    SpellEntry const* spellInfo = proto->Spells[0].SpellId ? sServerFacade.LookupSpellInfo(proto->Spells[0].SpellId) : nullptr;
+    if (!spellInfo)
+        return false;
+
+    // Only long-duration buff elixirs (>= 5 minutes)
+    if (GetSpellDuration(spellInfo) < 5 * MINUTE * IN_MILLISECONDS)
+        return false;
+
+    bool const isCaster = (bot->getClass() == CLASS_MAGE || bot->getClass() == CLASS_PRIEST || bot->getClass() == CLASS_WARLOCK);
+    bool const isMeleeOrHunter = !isCaster;
+
+    bool hasUsefulAura = false;
+    for (int i = 0; i < MAX_EFFECT_INDEX; ++i)
+    {
+        uint32 const aura = spellInfo->EffectApplyAuraName[i];
+        if (aura == SPELL_AURA_SCHOOL_ABSORB)
+            return false; // Skip protection potions
+
+        switch (aura)
+        {
+            case SPELL_AURA_MOD_STAT:
+            {
+                int32 stat = spellInfo->EffectMiscValue[i];
+                if (stat == -1 || stat == STAT_STAMINA)
+                    hasUsefulAura = true;
+                else if (isMeleeOrHunter && (stat == STAT_STRENGTH || stat == STAT_AGILITY))
+                    hasUsefulAura = true;
+                else if (bot->HasMana() && (stat == STAT_INTELLECT || stat == STAT_SPIRIT))
+                    hasUsefulAura = true;
+                break;
+            }
+            case SPELL_AURA_MOD_INCREASE_HEALTH:
+            case SPELL_AURA_MOD_REGEN:
+                hasUsefulAura = true;
+                break;
+            case SPELL_AURA_MOD_RESISTANCE:
+                if (spellInfo->EffectMiscValue[i] == SPELL_SCHOOL_MASK_NORMAL)
+                    hasUsefulAura = true; // Armor elixirs
+                break;
+            case SPELL_AURA_MOD_ATTACK_POWER:
+            case SPELL_AURA_MOD_RANGED_ATTACK_POWER:
+            case SPELL_AURA_MOD_CRIT_PERCENT:
+                if (isMeleeOrHunter)
+                    hasUsefulAura = true;
+                break;
+            case SPELL_AURA_MOD_DAMAGE_DONE:
+            case SPELL_AURA_MOD_HEALING_DONE:
+            case SPELL_AURA_MOD_POWER_REGEN:
+            case SPELL_AURA_PERIODIC_ENERGIZE:
+                if (bot->HasMana())
+                    hasUsefulAura = true;
+                break;
+            default:
+                break;
+        }
+    }
+
+    return hasUsefulAura;
+}
+
 uint32 ItemUsageValue::GetRecipeSpell(ItemPrototype const* proto)
 {
 #ifndef MANGOSBOT_ZERO
@@ -1737,8 +1933,87 @@ uint32 ItemUsageValue::GetAHListingLowestBuyoutPricePerItem(ItemPrototype const*
     return 0;
 }
 
-bool ItemUsageValue::AreCurrentAHListingsTooCheap(ItemPrototype const* proto)
+static bool IsAuctionVisibleToBot(AuctionEntry const& auction, Player* bot)
 {
+    if (!bot || sWorld.getConfig(CONFIG_BOOL_ALLOW_TWO_SIDE_INTERACTION_AUCTION) || !auction.auctionHouseEntry)
+        return true;
+
+    uint32 const houseId = auction.GetHouseId();
+    if (bot->GetTeam() == ALLIANCE)
+        return houseId == 1 || houseId == 2 || houseId == 3;
+    return houseId == 4 || houseId == 5 || houseId == 6;
+}
+
+uint32 ItemUsageValue::GetFactionAHListingCount(ItemPrototype const* proto, Player* bot)
+{
+    if (!proto || !sPlayerbotAIConfig.shouldQueryAHListingsOutsideOfAH)
+        return 0;
+
+    uint32 count = 0;
+    for (auto const& auction : sRandomPlayerbotMgr.GetAhPrices(proto->ItemId))
+    {
+        if (!auction.itemCount || !auction.buyout)
+            continue;
+        if (!IsAuctionVisibleToBot(auction, bot))
+            continue;
+        ++count;
+    }
+    return count;
+}
+
+uint32 ItemUsageValue::GetFactionAHLowestBuyoutPerItem(ItemPrototype const* proto, Player* bot)
+{
+    if (!proto || !sPlayerbotAIConfig.shouldQueryAHListingsOutsideOfAH)
+        return 0;
+
+    bool hasPrice = false;
+    float minPrice = 0.0f;
+    for (auto const& auction : sRandomPlayerbotMgr.GetAhPrices(proto->ItemId))
+    {
+        if (!auction.itemCount || !auction.buyout)
+            continue;
+        if (!IsAuctionVisibleToBot(auction, bot))
+            continue;
+
+        float pricePerItem = static_cast<float>(auction.buyout) / static_cast<float>(auction.itemCount);
+        if (!hasPrice || pricePerItem < minPrice)
+        {
+            hasPrice = true;
+            minPrice = pricePerItem;
+        }
+    }
+
+    return hasPrice ? std::max(1u, static_cast<uint32>(minPrice)) : 0u;
+}
+
+uint32 ItemUsageValue::GetAHFloorPricePerItem(ItemPrototype const* proto)
+{
+    if (!proto)
+        return 1;
+
+    uint32 const baseVal = GetItemBaseValue(proto);
+    if (proto->SellPrice > 0)
+        return std::max<uint32>(static_cast<uint32>(proto->SellPrice * 1.25f), (baseVal * 65u) / 100u);
+    return std::max<uint32>(1u, (baseVal * 50u) / 100u);
+}
+
+bool ItemUsageValue::AreCurrentAHListingsTooCheap(ItemPrototype const* proto, Player* bot)
+{
+    if (sPlayerbotAIConfig.livingEconomyOverhaul)
+    {
+        uint32 const factionLots = GetFactionAHListingCount(proto, bot);
+        uint32 const maxLots = (proto->Class == ITEM_CLASS_TRADE_GOODS) ? 45u : 12u;
+        if (factionLots >= maxLots)
+            return true;
+
+        uint32 const lowestUnit = GetFactionAHLowestBuyoutPerItem(proto, bot);
+        uint32 const floorPrice = GetAHFloorPricePerItem(proto);
+        if (lowestUnit > 0 && lowestUnit <= floorPrice)
+            return true;
+
+        return false;
+    }
+
     uint32 lowestAhItemListingBuyoutPrice = GetAHListingLowestBuyoutPricePerItem(proto);
     uint32 lowestAcceptapleAhBuyoutPrice = GetBotAHSellMinPrice(proto);
 
@@ -1758,7 +2033,7 @@ bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const*
         return false;
     }
 
-    if (AreCurrentAHListingsTooCheap(proto))
+    if (AreCurrentAHListingsTooCheap(proto, bot))
     {
         return false;
     }
@@ -1846,7 +2121,11 @@ bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const*
                 return false;
             }
 
-            //food, drinks, potions, bandages, etc.: only AH if not sold unlimited by vendors
+            //food, drinks, potions, bandages, etc.: allow crafted consumables (e.g. Lesser Healing/Mana Potions, Elixirs, Armor Kits)
+            //even if obscure NPC vendors also stock them; otherwise only AH if not sold unlimited by vendors.
+            if (sPlayerbotAIConfig.livingEconomyOverhaul && !GetAllReagentItemIdsForCraftingItem(proto).empty())
+                return true;
+
             return !IsItemSoldByAnyVendor(proto);
         }
 
@@ -2141,8 +2420,52 @@ bool ItemUsageValue::IsItemUsefulForFutureEquip(ItemPrototype const* proto)
     return true;
 }
 
+static uint32 CountItemInPersonalBank(Player* bot, uint32 itemId)
+{
+    if (!bot)
+        return 0;
+
+    uint32 total = 0;
+    for (uint8 slot = BANK_SLOT_ITEM_START; slot < BANK_SLOT_ITEM_END; ++slot)
+    {
+        if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            if (pItem->GetEntry() == itemId)
+                total += pItem->GetCount();
+    }
+    for (uint8 bagSlot = BANK_SLOT_BAG_START; bagSlot < BANK_SLOT_BAG_END; ++bagSlot)
+    {
+        if (Bag* pBag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot))
+        {
+            for (uint32 i = 0; i < pBag->GetBagSize(); ++i)
+            {
+                if (Item* pItem = pBag->GetItemByPos(i))
+                    if (pItem->GetEntry() == itemId)
+                        total += pItem->GetCount();
+            }
+        }
+    }
+    return total;
+}
+
 bool ItemUsageValue::IsItemUsefulForFutureCraft(ItemPrototype const* proto)
 {
+    if (sPlayerbotAIConfig.livingEconomyOverhaul && proto->Class == ITEM_CLASS_RECIPE)
+    {
+        if (!IsItemUsefulForSkill(proto))
+            return false;
+
+        uint32 const recipeSpell = GetRecipeSpell(proto);
+        if (!recipeSpell || bot->HasSpell(recipeSpell))
+            return false;
+
+        if (bot->CanUseItem(proto) == EQUIP_ERR_OK)
+            return false; // Already learnable now, handled by SKILL usage
+
+        uint32 const inBags = ai->GetInventoryItemsCountWithId(proto->ItemId);
+        uint32 const inBank = CountItemInPersonalBank(bot, proto->ItemId);
+        return (inBank == 0 && inBags <= 1);
+    }
+
     if (proto->Class != ITEM_CLASS_TRADE_GOODS && proto->Class != ITEM_CLASS_MISC && proto->Class != ITEM_CLASS_REAGENT)
         return false;
 
@@ -2155,6 +2478,15 @@ bool ItemUsageValue::IsItemUsefulForFutureCraft(ItemPrototype const* proto)
     // Check if this is a crafting reagent for any recipe the bot's professions use
     if (!m_allReagentItemIdsForCraftingSkills.count(proto->ItemId))
         return false;
+
+    // Cap banked future mats at 2 stacks (bags + bank) so surplus stack 3+ flows to the AH.
+    if (sPlayerbotAIConfig.livingEconomyOverhaul)
+    {
+        uint32 const maxStack = std::max<uint32>(1u, proto->GetMaxStackSize());
+        uint32 const totalOwned = ai->GetInventoryItemsCountWithId(proto->ItemId) + CountItemInPersonalBank(bot, proto->ItemId);
+        if (totalOwned > maxStack * 2u)
+            return false;
+    }
 
     // Check bot has a profession that uses this reagent
     for (auto& [skillId, reagentSet] : m_reagentItemIdsForCraftingSkills)

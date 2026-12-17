@@ -242,6 +242,7 @@ bool PlayerbotAIConfig::Initialize()
     enableRandomTeleports = config.GetBoolDefault("AiPlayerbot.EnableRandomTeleports", true);
     avoidOppositeFactionHomeZones = config.GetBoolDefault("AiPlayerbot.AvoidOppositeFactionHomeZones", false);
     professionProgressionFixes = config.GetBoolDefault("AiPlayerbot.ProfessionProgressionFixes", false);
+    livingEconomyOverhaul = config.GetBoolDefault("AiPlayerbot.LivingEconomyOverhaul", false);
     enableMinimalMove = config.GetBoolDefault("AiPlayerbot.EnableMinimalMove", true);
     
     randomBotTeleportDistance = config.GetIntDefault("AiPlayerbot.RandomBotTeleportDistance", 1000);

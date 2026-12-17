@@ -630,7 +630,14 @@ bool CraftRandomItemAction::Execute(Event& event)
     std::vector<uint32> spellIds = AI_VALUE(std::vector<uint32>, "craft spells");
     std::shuffle(spellIds.begin(), spellIds.end(),*GetRandomGenerator());
 
-    if (sPlayerbotAIConfig.professionProgressionFixes && !spellIds.empty())
+    if (sPlayerbotAIConfig.livingEconomyOverhaul && !spellIds.empty())
+    {
+        std::stable_sort(spellIds.begin(), spellIds.end(), [&](uint32 a, uint32 b)
+        {
+            return CraftSpellsValue::GetCraftMarketTier(a, bot) < CraftSpellsValue::GetCraftMarketTier(b, bot);
+        });
+    }
+    else if (sPlayerbotAIConfig.professionProgressionFixes && !spellIds.empty())
     {
         auto isMissingCraftedToolSpell = [&](uint32 sid) -> bool
         {
