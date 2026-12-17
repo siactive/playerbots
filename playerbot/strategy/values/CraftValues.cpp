@@ -345,6 +345,62 @@ bool ShouldCraftSpellValue::Calculate()
                 }
             }
         }
+
+        // Prevent the multi-reagent "greedy craft" trap: do not burn non-vendor intermediates
+        // (e.g., Bolts of Cloth, Bars, Leather) on tier-4 white filler (shirts/cloaks/etc.)
+        // when the bot knows a tier-1/tier-2 craft (missing tool, Bag, Armor Kit, Green Gear,
+        // or skill-up finished good) that needs more of that reagent than currently held.
+        if (!ai->HasFreeCraftingCheat() &&
+            CraftSpellsValue::GetCraftMarketTier(spellId, bot) == 4 &&
+            AI_VALUE(uint8, "bag space") <= 85)
+        {
+            std::vector<uint32> const allCraftSpells = AI_VALUE(std::vector<uint32>, "craft spells");
+            for (uint8 r = 0; r < MAX_SPELL_REAGENTS; ++r)
+            {
+                uint32 const rId = pSpellInfo->Reagent[r];
+                if (!rId || !pSpellInfo->ReagentCount[r])
+                    continue;
+
+                ItemPrototype const* rProto = ObjectMgr::GetItemPrototype(rId);
+                if (!rProto || ItemUsageValue::IsItemSoldByAnyVendor(rProto))
+                    continue;
+
+                uint32 const heldCount = bot->GetItemCount(rId, false);
+                uint32 const saveCap = std::max<uint32>(12u, rProto->GetMaxStackSize());
+                for (uint32 otherId : allCraftSpells)
+                {
+                    if (otherId == spellId)
+                        continue;
+
+                    uint8 const otherTier = CraftSpellsValue::GetCraftMarketTier(otherId, bot);
+                    if (otherTier > 2)
+                        continue;
+
+                    SpellEntry const* otherInfo = sServerFacade.LookupSpellInfo(otherId);
+                    if (!otherInfo)
+                        continue;
+
+                    if (otherTier == 2 && !SpellGivesSkillUp(otherId, bot))
+                    {
+                        ItemPrototype const* otherOut = otherInfo->EffectItemType[0]
+                            ? ObjectMgr::GetItemPrototype(otherInfo->EffectItemType[0])
+                            : nullptr;
+                        if (!otherOut ||
+                            (otherOut->Class != ITEM_CLASS_CONTAINER &&
+                             !ItemUsageValue::IsArmorKit(otherOut) &&
+                             otherOut->Quality < ITEM_QUALITY_UNCOMMON))
+                            continue;
+                    }
+
+                    for (uint8 orIdx = 0; orIdx < MAX_SPELL_REAGENTS; ++orIdx)
+                    {
+                        uint32 const reqCnt = otherInfo->ReagentCount[orIdx];
+                        if (otherInfo->Reagent[orIdx] == rId && reqCnt > heldCount && reqCnt <= saveCap)
+                            return false;
+                    }
+                }
+            }
+        }
     }
 
     if (SpellGivesSkillUp(spellId, bot))

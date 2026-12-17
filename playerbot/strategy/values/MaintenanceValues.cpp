@@ -85,7 +85,8 @@ bool CanGetMailValue::Calculate() {
     if (!ai->HasStrategy("rpg vendor", BotState::BOT_STATE_NON_COMBAT))
         return false;
 
-    if (AI_VALUE(bool, "should sell"))
+    bool const bagsFull = AI_VALUE(bool, "should sell");
+    if (bagsFull && !sPlayerbotAIConfig.livingEconomyOverhaul)
         return false;
 
     time_t cur_time = time(0);
@@ -94,6 +95,13 @@ bool CanGetMailValue::Calculate() {
     {
         if ((*itr)->state == MAIL_STATE_DELETED || cur_time < (*itr)->deliver_time)
             continue;
+
+        if (bagsFull)
+        {
+            if (!(*itr)->has_items && (*itr)->money > 0)
+                return true;
+            continue;
+        }
 
         if ((*itr)->has_items || (*itr)->money)
         {
