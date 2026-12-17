@@ -189,6 +189,9 @@ namespace ai
             creators["av loot mine"] = [](PlayerbotAI* ai) { return new AvLootMineCrateTrigger(ai); };
             creators["av turnin"] = [](PlayerbotAI* ai) { return new AvTurnInTrigger(ai); };
             creators["av recall trinket"] = [](PlayerbotAI* ai) { return new AvRecallTrinketTrigger(ai); };
+            creators["av elemental ritual hold"] = [](PlayerbotAI* ai) { return new AvElementalRitualHoldTrigger(ai); };
+            creators["av elemental ritual"] = [](PlayerbotAI* ai) { return new AvElementalRitualTrigger(ai); };
+            creators["av elemental engage"] = [](PlayerbotAI* ai) { return new AvElementalEngageTrigger(ai); };
             creators["player has no flag"] = [](PlayerbotAI* ai) { return new PlayerHasNoFlag(ai); };
             creators["player has flag"] = [](PlayerbotAI* ai) { return new PlayerHasFlag(ai); };
             creators["team has flag"] = [](PlayerbotAI* ai) { return new TeamHasFlag(ai); };

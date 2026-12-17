@@ -5,6 +5,10 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/strategy/generic/KarazhanDungeonStrategies.h"
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+#include "BattleGround/BattleGround.h"
+#include "BattleGround/BattleGroundAV.h"
+#endif
 
 using namespace ai;
 
@@ -88,6 +92,63 @@ ObjectGuid PartyMemberToHeal::Calculate()
             }
         }
     }
+
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+    // Epic AV Phase 2: Allow bot healers in AV to heal friendly Elemental Lords (Ivus/Lokholar)
+    // and Elemental Summoners (Renferal/Thurloga during escort/ritual) when below 85% HP.
+    if (bot->InBattleGround() && sPlayerbotAIConfig.avEpicTactics)
+    {
+        BattleGround* bg = bot->GetBattleGround();
+        if (bg && bg->GetStatus() == STATUS_IN_PROGRESS && bg->GetTypeId() == BATTLEGROUND_AV)
+        {
+            BattleGroundAV const* avBg = static_cast<BattleGroundAV const*>(bg);
+            PvpTeamIndex const teamIdx = GetTeamIndexByTeamId(bot->GetTeam());
+            AVElementalState const elemState = avBg->GetElementalState(teamIdx);
+
+            auto tryAddAvElementalAlly = [&](ObjectGuid const& guid, uint32 expectedEntryA, uint32 expectedEntryH)
+            {
+                if (guid.IsEmpty())
+                    return;
+
+                Creature* npc = bot->GetMap()->GetCreature(guid);
+                if (!npc || !npc->IsInWorld() || !sServerFacade.IsAlive(npc))
+                    return;
+
+                uint32 const entry = npc->GetEntry();
+                if (entry != expectedEntryA && entry != expectedEntryH)
+                    return;
+
+                if (!sServerFacade.IsFriendlyTo(bot, npc))
+                    return;
+
+                if (npc->GetHealthPercent() >= 85.0f)
+                    return;
+
+                if (npc->GetMaxNegativeAuraModifier(SPELL_AURA_MOD_HEALING_PCT) <= -100)
+                    return;
+
+                float const maxHealDist = std::max(45.0f, ai->GetRange("heal") * 0.5f);
+                if (!bot->IsWithinCombatDistInMap(npc, maxHealDist))
+                    return;
+
+                if (!sServerFacade.IsWithinLOSInMap(bot, npc))
+                    return;
+
+                if (std::find(needHeals.begin(), needHeals.end(), static_cast<Unit*>(npc)) == needHeals.end())
+                    needHeals.push_back(npc);
+            };
+
+            if (elemState == ELEM_SUMMONED_STAGING || elemState == ELEM_MARCHING)
+            {
+                tryAddAvElementalAlly(avBg->GetElementalBossGuid(teamIdx), BG_AV_NPC_IVUS_FOREST_LORD, BG_AV_NPC_LOKHOLAR_ICE_LORD);
+            }
+            else if (elemState == ELEM_ESCORTING || elemState == ELEM_RITUAL_READY)
+            {
+                tryAddAvElementalAlly(avBg->GetElementalSummonerGuid(teamIdx), BG_AV_NPC_ARCH_DRUID_RENFERAL, BG_AV_NPC_PRIMALIST_THURLOGA);
+            }
+        }
+    }
+#endif
 
     const std::vector<Player*> partyMembers = GetPartyMembers();
     if (partyMembers.empty() && needHeals.empty())

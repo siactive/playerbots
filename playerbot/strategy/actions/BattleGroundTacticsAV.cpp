@@ -7,6 +7,7 @@
 #include "BattleGround/BattleGroundAV.h"
 #include "BattleGroundTactics.h"
 #include "Entities/Corpse.h"
+#include "Entities/GossipDef.h"
 #include "Entities/Item.h"
 #include "Grids/CellImpl.h"
 #include "Grids/GridNotifiers.h"
@@ -14,6 +15,7 @@
 #include "Spells/Spell.h"
 
 #include <algorithm>
+#include <cmath>
 #include <unordered_map>
 #include <vector>
 
@@ -138,6 +140,11 @@ static uint32 const AV_MAX_RESPONDING_DEFENDERS = 3;
 namespace
 {
     constexpr uint32 AV_SPELL_REMOVE_INSIGNIA = 22027;
+    constexpr uint32 AV_SPELL_RITUAL_CHANNEL  = 11206;
+    constexpr uint32 AV_SPELL_CALL_IVUS       = 21648;
+    constexpr uint32 AV_SPELL_CALL_LOKHOLAR   = 21249;
+    constexpr uint32 AV_GO_CIRCLE_OF_CALLING  = 178670;
+    constexpr uint32 AV_GO_ALTAR_OF_SUMMONING = 178465;
 
     // AV war-chest items
     constexpr uint32 AV_ITEM_ARMOR_SCRAPS       = 17422;
@@ -183,6 +190,10 @@ namespace
     Position const AV_POS_RAM_COMMANDER     = { 600.0f, -2.9f, 42.1f, 0.0f };
     Position const AV_POS_WOLF_COMMANDER    = { -1248.8f, -636.0f, 52.6f, 0.0f };
 
+    // Verified Map 30 Field of Strife Elemental Summoning Circle fallback coordinates
+    Position const AV_POS_RITUAL_ALLIANCE   = { -206.645f, -264.661f, 6.668f, 0.0f };
+    Position const AV_POS_RITUAL_HORDE      = { -360.257f, -299.908f, 9.757f, 0.0f };
+
     // Verified interior mine patrol waypoints (from vPath_AV_*_Mine_Entrance_to_*_Mine_Boss)
     Position const AV_IRONDEEP_PATROL_WPS[4] =
     {
@@ -211,6 +222,771 @@ namespace
     constexpr time_t AV_TURNIN_RETRY_FAIL_SEC   = 15;
     constexpr time_t AV_MINE_LOOT_COOLDOWN_SEC  = 3;
     constexpr time_t AV_RECALL_COOLDOWN_SEC     = 20;
+
+    // Phase 2 Elemental Escort / 10-Bot Ritual / Boss Vanguard & Counter tuning
+    constexpr float  AV_ELEM_ESCORT_RALLY_RANGE    = 900.0f;
+    constexpr float  AV_ELEM_RITUAL_RALLY_RANGE    = 1500.0f;
+    constexpr float  AV_ELEM_RITUAL_ACTION_RANGE   = 65.0f;
+    constexpr float  AV_ELEM_RITUAL_CLICK_RANGE    = 4.5f;
+    constexpr float  AV_ELEM_RITUAL_SCREEN_DIST    = 10.0f;
+    constexpr float  AV_ELEM_VANGUARD_RALLY_RANGE  = 1200.0f;
+    constexpr float  AV_ELEM_COUNTER_STAGING_RANGE = 900.0f;
+    constexpr float  AV_ELEM_COUNTER_MARCH_RANGE   = 1200.0f;
+    constexpr float  AV_ELEM_DISRUPT_RANGE         = 120.0f;
+    constexpr float  AV_ELEM_ENGAGE_RANGE          = 35.0f;
+    constexpr uint32 AV_ELEM_ESCORT_COUNT          = 6;
+    constexpr uint32 AV_ELEM_ESCORT_HEALERS        = 2;
+    constexpr uint32 AV_ELEM_RITUAL_RALLY_COUNT    = 14;
+    constexpr uint32 AV_ELEM_RITUAL_SCREEN_COUNT   = 4;
+    constexpr uint32 AV_ELEM_VANGUARD_COUNT        = 12;
+    constexpr uint32 AV_ELEM_VANGUARD_HEALERS      = 4;
+    constexpr uint32 AV_ELEM_COUNTER_STAGING_COUNT = 10;
+    constexpr uint32 AV_ELEM_COUNTER_MARCH_COUNT   = 12;
+    constexpr uint32 AV_ELEM_COUNTER_HEALERS       = 2;
+    constexpr uint32 AV_ELEM_DISRUPT_COUNT         = 8;
+
+    bool IsValidAvCoord(float x, float y, float z)
+    {
+        return (x != 0.0f || y != 0.0f || z != 0.0f) && MaNGOS::IsValidMapCoord(x, y, z);
+    }
+
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+    bool GetAvElementalSummonerLocation(Player const* bot, BattleGroundAV const* avBg, PvpTeamIndex teamIdx, float& x, float& y, float& z)
+    {
+        x = y = z = 0.0f;
+        if (!bot || !avBg)
+            return false;
+
+        avBg->GetElementalSummonerPos(teamIdx, x, y, z);
+        if (IsValidAvCoord(x, y, z))
+            return true;
+
+        ObjectGuid const guid = avBg->GetElementalSummonerGuid(teamIdx);
+        if (!guid.IsEmpty())
+        {
+            if (Creature const* npc = bot->GetMap()->GetCreature(guid))
+            {
+                if (npc->IsInWorld() && npc->IsAlive())
+                {
+                    x = npc->GetPositionX();
+                    y = npc->GetPositionY();
+                    z = npc->GetPositionZ();
+                    return true;
+                }
+            }
+        }
+
+        if (avBg->GetElementalState(teamIdx) == ELEM_ESCORT_READY)
+        {
+            Position const& homePos = (teamIdx == TEAM_INDEX_ALLIANCE) ? AV_POS_RENFERAL : AV_POS_THURLOGA;
+            x = homePos.x;
+            y = homePos.y;
+            z = homePos.z;
+            return true;
+        }
+
+        return false;
+    }
+
+    bool GetAvElementalRitualLocation(Player const* bot, BattleGroundAV const* avBg, PvpTeamIndex teamIdx, float& x, float& y, float& z, GameObject*& outAltar)
+    {
+        x = y = z = 0.0f;
+        outAltar = nullptr;
+        if (!bot || !avBg)
+            return false;
+
+        ObjectGuid const altarGuid = avBg->GetElementalAltarGuid(teamIdx);
+        if (!altarGuid.IsEmpty())
+        {
+            GameObject* go = bot->GetMap()->GetGameObject(altarGuid);
+            if (go && go->IsInWorld() &&
+                (go->GetEntry() == AV_GO_CIRCLE_OF_CALLING || go->GetEntry() == AV_GO_ALTAR_OF_SUMMONING))
+            {
+                outAltar = go;
+            }
+        }
+
+        if (outAltar && outAltar->IsSpawned())
+        {
+            x = outAltar->GetPositionX();
+            y = outAltar->GetPositionY();
+            z = outAltar->GetPositionZ();
+            return true;
+        }
+
+        avBg->GetElementalRitualPos(teamIdx, x, y, z);
+        if (IsValidAvCoord(x, y, z))
+            return true;
+
+        Position const& fallback = (teamIdx == TEAM_INDEX_ALLIANCE) ? AV_POS_RITUAL_ALLIANCE : AV_POS_RITUAL_HORDE;
+        x = fallback.x;
+        y = fallback.y;
+        z = fallback.z;
+        return true;
+    }
+
+    bool GetAvElementalBossLocation(Player const* bot, BattleGroundAV const* avBg, PvpTeamIndex teamIdx, float& x, float& y, float& z)
+    {
+        x = y = z = 0.0f;
+        if (!bot || !avBg)
+            return false;
+
+        avBg->GetElementalBossPos(teamIdx, x, y, z);
+        if (IsValidAvCoord(x, y, z))
+            return true;
+
+        ObjectGuid const bossGuid = avBg->GetElementalBossGuid(teamIdx);
+        if (!bossGuid.IsEmpty())
+        {
+            if (Creature const* boss = bot->GetMap()->GetCreature(bossGuid))
+            {
+                if (boss->IsInWorld() && boss->IsAlive())
+                {
+                    x = boss->GetPositionX();
+                    y = boss->GetPositionY();
+                    z = boss->GetPositionZ();
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // Pure read-only check whether a player is actively channeling the AV summoning ritual (SenseThreads-safe)
+    bool IsPlayerChannelingAvAltar(Player const* plr, float rx, float ry, float channelRange)
+    {
+        if (!plr || !plr->IsInWorld() || !sServerFacade.IsAlive(const_cast<Player*>(plr)))
+            return false;
+
+        if (sServerFacade.GetDistance2d(const_cast<Player*>(plr), rx, ry) > channelRange)
+            return false;
+
+        if (plr->GetCurrentSpell(CURRENT_CHANNELED_SPELL) != nullptr)
+            return true;
+
+        if (Spell const* gen = plr->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+        {
+            if (gen->m_spellInfo &&
+                (gen->m_spellInfo->Id == AV_SPELL_RITUAL_CHANNEL ||
+                 gen->m_spellInfo->Id == AV_SPELL_CALL_IVUS ||
+                 gen->m_spellInfo->Id == AV_SPELL_CALL_LOKHOLAR))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    enum class AvRitualRole : uint8
+    {
+        NONE = 0,
+        HOLD_CHANNEL,
+        CLICKER,
+        SCREENER
+    };
+
+    // Team-wide AV summoning ritual coordinator adapted from DungeonStrategy::IsAssignedToSummoningRitual.
+    // 100% read-only and SenseThreads-safe (zero cross-bot AiObjectContext access).
+    AvRitualRole EvaluateAvSummoningRitualRole(Player* bot, BattleGroundAV const* avBg, float& outRx, float& outRy, float& outRz, GameObject*& outAltar, uint32& outScreenSlot)
+    {
+        outRx = outRy = outRz = 0.0f;
+        outAltar = nullptr;
+        outScreenSlot = 0;
+
+        if (!bot || !avBg || !avBg->GetBgMap() || !sServerFacade.IsAlive(bot))
+            return AvRitualRole::NONE;
+
+        PvpTeamIndex const teamIdx = GetTeamIndexByTeamId(bot->GetTeam());
+        if (avBg->GetElementalState(teamIdx) != ELEM_RITUAL_READY)
+            return AvRitualRole::NONE;
+
+        if (!GetAvElementalRitualLocation(bot, avBg, teamIdx, outRx, outRy, outRz, outAltar))
+            return AvRitualRole::NONE;
+
+        float const channelRange = outAltar ? (outAltar->GetInteractionDistance() + 5.0f) : 10.0f;
+
+        // O(1) fast-path: if this bot is already channeling at the Altar, hold undisturbed!
+        if (IsPlayerChannelingAvAltar(bot, outRx, outRy, channelRange))
+            return AvRitualRole::HOLD_CHANNEL;
+
+        if (sServerFacade.GetDistance2d(bot, outRx, outRy) > AV_ELEM_RITUAL_RALLY_RANGE)
+            return AvRitualRole::NONE;
+
+        uint32 required = 10u;
+        if (outAltar && outAltar->GetGoType() == GAMEOBJECT_TYPE_SUMMONING_RITUAL)
+            required = std::max<uint32>(1u, outAltar->GetGOInfo()->summoningRitual.reqParticipants);
+
+        struct RitualCandidate
+        {
+            Player const* plr;
+            float dist;
+            bool isOoc;
+            bool isHeal;
+        };
+
+        uint32 alreadyChanneling = 0;
+        std::vector<RitualCandidate> rallyPool;
+        rallyPool.reserve(40);
+        Team const myTeam = bot->GetTeam();
+
+        for (auto const& ref : avBg->GetBgMap()->GetPlayers())
+        {
+            Player const* plr = ref.getSource();
+            if (!plr || !plr->IsInWorld() || plr->GetTeam() != myTeam || !sServerFacade.IsAlive(const_cast<Player*>(plr)))
+                continue;
+
+            // Count ALL same-team players & bots currently channeling at the Altar
+            if (IsPlayerChannelingAvAltar(plr, outRx, outRy, channelRange))
+            {
+                ++alreadyChanneling;
+                continue;
+            }
+
+            PlayerbotAI* plrAi = plr->GetPlayerbotAI();
+            if (!plrAi || plrAi->IsRealPlayer())
+                continue;
+
+            float const d = sServerFacade.GetDistance2d(const_cast<Player*>(plr), outRx, outRy);
+            if (d > AV_ELEM_RITUAL_RALLY_RANGE)
+                continue;
+
+            bool const isOoc = !sServerFacade.IsInCombat(const_cast<Player*>(plr));
+            bool const isHeal = PlayerbotAI::IsHeal(const_cast<Player*>(plr));
+            rallyPool.push_back({ plr, d, isOoc, isHeal });
+        }
+
+        std::sort(rallyPool.begin(), rallyPool.end(), [](RitualCandidate const& a, RitualCandidate const& b)
+        {
+            if (a.dist != b.dist)
+                return a.dist < b.dist;
+            return a.plr->GetObjectGuid() < b.plr->GetObjectGuid();
+        });
+
+        uint32 const slotsNeeded = (alreadyChanneling < required) ? (required - alreadyChanneling) : 0u;
+        size_t const primaryCap = (alreadyChanneling < AV_ELEM_RITUAL_RALLY_COUNT)
+            ? static_cast<size_t>(AV_ELEM_RITUAL_RALLY_COUNT - alreadyChanneling)
+            : static_cast<size_t>(AV_ELEM_RITUAL_SCREEN_COUNT);
+        size_t const primaryCount = std::min(rallyPool.size(), primaryCap);
+
+        // Build OOC clicker candidates from the primary 14-bot rally squad (expanding within 350y if combat shrinks OOC count)
+        std::vector<RitualCandidate> oocClickers;
+        oocClickers.reserve(primaryCount);
+        for (size_t i = 0; i < primaryCount; ++i)
+        {
+            if (rallyPool[i].isOoc)
+                oocClickers.push_back(rallyPool[i]);
+        }
+        if (oocClickers.size() < slotsNeeded)
+        {
+            for (size_t i = primaryCount; i < rallyPool.size() && oocClickers.size() < slotsNeeded; ++i)
+            {
+                if (rallyPool[i].isOoc)
+                    oocClickers.push_back(rallyPool[i]);
+            }
+        }
+
+        // Deterministic clicker selection: prioritize bots already close to the Altar (<= 100y) so nearby
+        // clickers never wait on a lower-GUID teammate riding from afar, then non-healers, then GUID order.
+        std::sort(oocClickers.begin(), oocClickers.end(), [](RitualCandidate const& a, RitualCandidate const& b)
+        {
+            bool const aNear = (a.dist <= 100.0f);
+            bool const bNear = (b.dist <= 100.0f);
+            if (aNear != bNear)
+                return aNear;
+            if (a.isHeal != b.isHeal)
+                return !a.isHeal;
+            return a.plr->GetObjectGuid() < b.plr->GetObjectGuid();
+        });
+
+        std::vector<ObjectGuid> clickerGuids;
+        clickerGuids.reserve(slotsNeeded);
+        for (size_t i = 0; i < oocClickers.size() && i < slotsNeeded; ++i)
+        {
+            if (oocClickers[i].plr == bot)
+                return AvRitualRole::CLICKER;
+            clickerGuids.push_back(oocClickers[i].plr->GetObjectGuid());
+        }
+
+        // Remaining up to 4 bots from the primary rally squad screen the perimeter (preferring healers first)
+        std::vector<RitualCandidate> screeners;
+        screeners.reserve(primaryCount);
+        for (size_t i = 0; i < primaryCount; ++i)
+        {
+            ObjectGuid const g = rallyPool[i].plr->GetObjectGuid();
+            if (std::find(clickerGuids.begin(), clickerGuids.end(), g) != clickerGuids.end())
+                continue;
+            screeners.push_back(rallyPool[i]);
+        }
+
+        std::sort(screeners.begin(), screeners.end(), [](RitualCandidate const& a, RitualCandidate const& b)
+        {
+            if (a.isHeal != b.isHeal)
+                return a.isHeal;
+            if (a.dist != b.dist)
+                return a.dist < b.dist;
+            return a.plr->GetObjectGuid() < b.plr->GetObjectGuid();
+        });
+
+        for (size_t i = 0; i < screeners.size() && i < AV_ELEM_RITUAL_SCREEN_COUNT; ++i)
+        {
+            if (screeners[i].plr == bot)
+            {
+                outScreenSlot = static_cast<uint32>(i);
+                return AvRitualRole::SCREENER;
+            }
+        }
+
+        return AvRitualRole::NONE;
+    }
+
+    // Pure read-only deterministic 6-bot escort selection for ELEM_ESCORTING (preferring roles 2-3 + up to 2 healers)
+    bool IsBotAssignedToAvElementalEscort(Player* bot, BattleGroundAV const* avBg, WorldLocation& outLoc)
+    {
+        if (!bot || !avBg || !avBg->GetBgMap() || !sServerFacade.IsAlive(bot))
+            return false;
+
+        PvpTeamIndex const teamIdx = GetTeamIndexByTeamId(bot->GetTeam());
+        if (avBg->GetElementalState(teamIdx) != ELEM_ESCORTING)
+            return false;
+
+        float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+        if (!GetAvElementalSummonerLocation(bot, avBg, teamIdx, sx, sy, sz))
+            return false;
+
+        if (sServerFacade.GetDistance2d(bot, sx, sy) > AV_ELEM_ESCORT_RALLY_RANGE)
+            return false;
+
+        struct EscortCand
+        {
+            Player const* plr;
+            float dist;
+            bool isHeal;
+            bool isSpecialist;
+        };
+
+        std::vector<EscortCand> cands;
+        cands.reserve(40);
+        Team const myTeam = bot->GetTeam();
+
+        for (auto const& ref : avBg->GetBgMap()->GetPlayers())
+        {
+            Player const* plr = ref.getSource();
+            if (!plr || !plr->IsInWorld() || plr->GetTeam() != myTeam || !sServerFacade.IsAlive(const_cast<Player*>(plr)))
+                continue;
+
+            PlayerbotAI* plrAi = plr->GetPlayerbotAI();
+            if (!plrAi || plrAi->IsRealPlayer())
+                continue;
+
+            float const d = sServerFacade.GetDistance2d(const_cast<Player*>(plr), sx, sy);
+            if (d > AV_ELEM_ESCORT_RALLY_RANGE)
+                continue;
+
+            bool const isHeal = PlayerbotAI::IsHeal(const_cast<Player*>(plr));
+            uint32 const bucket = plr->GetGUIDLow() % 10;
+            bool const isSpecialist = (bucket == 2 || bucket == 3);
+            cands.push_back({ plr, d, isHeal, isSpecialist });
+        }
+
+        std::sort(cands.begin(), cands.end(), [](EscortCand const& a, EscortCand const& b)
+        {
+            if (a.dist != b.dist)
+                return a.dist < b.dist;
+            return a.plr->GetObjectGuid() < b.plr->GetObjectGuid();
+        });
+
+        std::vector<Player const*> selected;
+        selected.reserve(AV_ELEM_ESCORT_COUNT);
+        auto tryAdd = [&](Player const* p)
+        {
+            if (selected.size() < AV_ELEM_ESCORT_COUNT &&
+                std::find(selected.begin(), selected.end(), p) == selected.end())
+            {
+                selected.push_back(p);
+            }
+        };
+
+        // 1. Up to 2 closest healers
+        uint32 healersPicked = 0;
+        for (EscortCand const& c : cands)
+        {
+            if (c.isHeal && healersPicked < AV_ELEM_ESCORT_HEALERS)
+            {
+                tryAdd(c.plr);
+                ++healersPicked;
+            }
+        }
+        // 2. Prefer roles 2-3 specialists
+        for (EscortCand const& c : cands)
+        {
+            if (selected.size() >= AV_ELEM_ESCORT_COUNT)
+                break;
+            if (c.isSpecialist)
+                tryAdd(c.plr);
+        }
+        // 3. Fill remaining slots up to 6 with closest alive teammates
+        for (EscortCand const& c : cands)
+        {
+            if (selected.size() >= AV_ELEM_ESCORT_COUNT)
+                break;
+            tryAdd(c.plr);
+        }
+
+        if (std::find(selected.begin(), selected.end(), bot) != selected.end())
+        {
+            outLoc = WorldLocation(bot->GetMapId(), sx, sy, sz, 0.0f);
+            return true;
+        }
+
+        return false;
+    }
+
+    // Pure read-only deterministic 12-bot vanguard (>= 3 healers) behind friendly Ivus / Lokholar
+    bool IsBotAssignedToAvElementalVanguard(Player* bot, BattleGroundAV const* avBg, WorldLocation& outLoc)
+    {
+        if (!bot || !avBg || !avBg->GetBgMap() || !sServerFacade.IsAlive(bot))
+            return false;
+
+        PvpTeamIndex const teamIdx = GetTeamIndexByTeamId(bot->GetTeam());
+        AVElementalState const state = avBg->GetElementalState(teamIdx);
+        if (state != ELEM_SUMMONED_STAGING && state != ELEM_MARCHING)
+            return false;
+
+        float bx = 0.0f, by = 0.0f, bz = 0.0f;
+        if (!GetAvElementalBossLocation(bot, avBg, teamIdx, bx, by, bz))
+            return false;
+
+        if (sServerFacade.GetDistance2d(bot, bx, by) > AV_ELEM_VANGUARD_RALLY_RANGE)
+            return false;
+
+        struct VanguardCand
+        {
+            Player const* plr;
+            float dist;
+            bool isHeal;
+            bool isFortressGuard;
+        };
+
+        std::vector<VanguardCand> cands;
+        cands.reserve(40);
+        Team const myTeam = bot->GetTeam();
+
+        for (auto const& ref : avBg->GetBgMap()->GetPlayers())
+        {
+            Player const* plr = ref.getSource();
+            if (!plr || !plr->IsInWorld() || plr->GetTeam() != myTeam || !sServerFacade.IsAlive(const_cast<Player*>(plr)))
+                continue;
+
+            PlayerbotAI* plrAi = plr->GetPlayerbotAI();
+            if (!plrAi || plrAi->IsRealPlayer())
+                continue;
+
+            float const d = sServerFacade.GetDistance2d(const_cast<Player*>(plr), bx, by);
+            if (d > AV_ELEM_VANGUARD_RALLY_RANGE)
+                continue;
+
+            bool const isHeal = PlayerbotAI::IsHeal(const_cast<Player*>(plr));
+            bool const isFortressGuard = ((plr->GetGUIDLow() % 10) == 0);
+            cands.push_back({ plr, d, isHeal, isFortressGuard });
+        }
+
+        std::sort(cands.begin(), cands.end(), [](VanguardCand const& a, VanguardCand const& b)
+        {
+            if (a.dist != b.dist)
+                return a.dist < b.dist;
+            return a.plr->GetObjectGuid() < b.plr->GetObjectGuid();
+        });
+
+        std::vector<Player const*> selected;
+        selected.reserve(AV_ELEM_VANGUARD_COUNT);
+        auto tryAdd = [&](Player const* p)
+        {
+            if (selected.size() < AV_ELEM_VANGUARD_COUNT &&
+                std::find(selected.begin(), selected.end(), p) == selected.end())
+            {
+                selected.push_back(p);
+            }
+        };
+
+        // 1. Pick up to 4 closest healers (guarantees >= 3 healers whenever available)
+        uint32 healersPicked = 0;
+        for (VanguardCand const& c : cands)
+        {
+            if (c.isHeal && healersPicked < AV_ELEM_VANGUARD_HEALERS)
+            {
+                tryAdd(c.plr);
+                ++healersPicked;
+            }
+        }
+        // 2. Fill with closest non-fortress-guard frontliners/specialists
+        for (VanguardCand const& c : cands)
+        {
+            if (selected.size() >= AV_ELEM_VANGUARD_COUNT)
+                break;
+            if (!c.isFortressGuard)
+                tryAdd(c.plr);
+        }
+        // 3. Fallback to remaining closest if needed
+        for (VanguardCand const& c : cands)
+        {
+            if (selected.size() >= AV_ELEM_VANGUARD_COUNT)
+                break;
+            tryAdd(c.plr);
+        }
+
+        if (std::find(selected.begin(), selected.end(), bot) != selected.end())
+        {
+            outLoc = WorldLocation(bot->GetMapId(), bx, by, bz, 0.0f);
+            return true;
+        }
+
+        return false;
+    }
+
+    // Pure read-only deterministic 10-12 bot counter-squad to focus-fire & slow/CC enemy Ivus / Lokholar
+    bool IsBotAssignedToCounterEnemyElemental(Player* bot, BattleGroundAV const* avBg, WorldLocation& outLoc)
+    {
+        if (!bot || !avBg || !avBg->GetBgMap() || !sServerFacade.IsAlive(bot))
+            return false;
+
+        PvpTeamIndex const enemyTeamIdx = (bot->GetTeam() == ALLIANCE) ? TEAM_INDEX_HORDE : TEAM_INDEX_ALLIANCE;
+        AVElementalState const enemyState = avBg->GetElementalState(enemyTeamIdx);
+        if (enemyState != ELEM_SUMMONED_STAGING && enemyState != ELEM_MARCHING)
+            return false;
+
+        if (avBg->GetElementalBossGuid(enemyTeamIdx).IsEmpty())
+            return false;
+
+        float ebx = 0.0f, eby = 0.0f, ebz = 0.0f;
+        if (!GetAvElementalBossLocation(bot, avBg, enemyTeamIdx, ebx, eby, ebz))
+            return false;
+
+        float const maxRange = (enemyState == ELEM_MARCHING) ? AV_ELEM_COUNTER_MARCH_RANGE : AV_ELEM_COUNTER_STAGING_RANGE;
+        if (sServerFacade.GetDistance2d(bot, ebx, eby) > maxRange)
+            return false;
+
+        uint32 const targetCount = (enemyState == ELEM_MARCHING) ? AV_ELEM_COUNTER_MARCH_COUNT : AV_ELEM_COUNTER_STAGING_COUNT;
+
+        struct CounterCand
+        {
+            Player const* plr;
+            float dist;
+            bool isHeal;
+        };
+
+        std::vector<CounterCand> cands;
+        cands.reserve(40);
+        Team const myTeam = bot->GetTeam();
+
+        for (auto const& ref : avBg->GetBgMap()->GetPlayers())
+        {
+            Player const* plr = ref.getSource();
+            if (!plr || !plr->IsInWorld() || plr->GetTeam() != myTeam || !sServerFacade.IsAlive(const_cast<Player*>(plr)))
+                continue;
+
+            PlayerbotAI* plrAi = plr->GetPlayerbotAI();
+            if (!plrAi || plrAi->IsRealPlayer())
+                continue;
+
+            float const d = sServerFacade.GetDistance2d(const_cast<Player*>(plr), ebx, eby);
+            if (d > maxRange)
+                continue;
+
+            bool const isHeal = PlayerbotAI::IsHeal(const_cast<Player*>(plr));
+            cands.push_back({ plr, d, isHeal });
+        }
+
+        std::sort(cands.begin(), cands.end(), [](CounterCand const& a, CounterCand const& b)
+        {
+            if (a.dist != b.dist)
+                return a.dist < b.dist;
+            return a.plr->GetObjectGuid() < b.plr->GetObjectGuid();
+        });
+
+        std::vector<Player const*> selected;
+        selected.reserve(targetCount);
+        auto tryAdd = [&](Player const* p)
+        {
+            if (selected.size() < targetCount &&
+                std::find(selected.begin(), selected.end(), p) == selected.end())
+            {
+                selected.push_back(p);
+            }
+        };
+
+        uint32 healersPicked = 0;
+        for (CounterCand const& c : cands)
+        {
+            if (c.isHeal && healersPicked < AV_ELEM_COUNTER_HEALERS)
+            {
+                tryAdd(c.plr);
+                ++healersPicked;
+            }
+        }
+        for (CounterCand const& c : cands)
+        {
+            if (selected.size() >= targetCount)
+                break;
+            if (!c.isHeal)
+                tryAdd(c.plr);
+        }
+        for (CounterCand const& c : cands)
+        {
+            if (selected.size() >= targetCount)
+                break;
+            tryAdd(c.plr);
+        }
+
+        if (std::find(selected.begin(), selected.end(), bot) != selected.end())
+        {
+            outLoc = WorldLocation(bot->GetMapId(), ebx, eby, ebz, 0.0f);
+            return true;
+        }
+
+        return false;
+    }
+
+    // Pure read-only check biasing nearby attackers (<= 120y) to disrupt enemy escort or summoning ritual
+    bool IsBotAssignedToDisruptEnemyElemental(Player* bot, BattleGroundAV const* avBg, WorldLocation& outLoc)
+    {
+        if (!bot || !avBg || !avBg->GetBgMap() || !sServerFacade.IsAlive(bot))
+            return false;
+
+        PvpTeamIndex const enemyTeamIdx = (bot->GetTeam() == ALLIANCE) ? TEAM_INDEX_HORDE : TEAM_INDEX_ALLIANCE;
+        AVElementalState const enemyState = avBg->GetElementalState(enemyTeamIdx);
+        if (enemyState != ELEM_ESCORTING && enemyState != ELEM_RITUAL_READY)
+            return false;
+
+        float ex = 0.0f, ey = 0.0f, ez = 0.0f;
+        GameObject* dummyAltar = nullptr;
+        bool const hasPos = (enemyState == ELEM_ESCORTING)
+            ? GetAvElementalSummonerLocation(bot, avBg, enemyTeamIdx, ex, ey, ez)
+            : GetAvElementalRitualLocation(bot, avBg, enemyTeamIdx, ex, ey, ez, dummyAltar);
+
+        if (!hasPos || sServerFacade.GetDistance2d(bot, ex, ey) > AV_ELEM_DISRUPT_RANGE)
+            return false;
+
+        std::vector<std::pair<float, Player const*>> disruptors;
+        disruptors.reserve(20);
+        Team const myTeam = bot->GetTeam();
+
+        for (auto const& ref : avBg->GetBgMap()->GetPlayers())
+        {
+            Player const* plr = ref.getSource();
+            if (!plr || !plr->IsInWorld() || plr->GetTeam() != myTeam || !sServerFacade.IsAlive(const_cast<Player*>(plr)))
+                continue;
+
+            PlayerbotAI* plrAi = plr->GetPlayerbotAI();
+            if (!plrAi || plrAi->IsRealPlayer())
+                continue;
+
+            float const d = sServerFacade.GetDistance2d(const_cast<Player*>(plr), ex, ey);
+            if (d <= AV_ELEM_DISRUPT_RANGE)
+                disruptors.emplace_back(d, plr);
+        }
+
+        std::sort(disruptors.begin(), disruptors.end(), [](auto const& a, auto const& b)
+        {
+            if (a.first != b.first)
+                return a.first < b.first;
+            return a.second->GetObjectGuid() < b.second->GetObjectGuid();
+        });
+
+        for (size_t i = 0; i < disruptors.size() && i < AV_ELEM_DISRUPT_COUNT; ++i)
+        {
+            if (disruptors[i].second == bot)
+            {
+                outLoc = WorldLocation(bot->GetMapId(), ex, ey, ez, 0.0f);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Pure read-only lookup for an attackable hostile enemy Elemental Boss or Summoner within engage range
+    Creature* FindAvElementalHostileTarget(PlayerbotAI* ai, Player* bot, BattleGroundAV const* avBg)
+    {
+        if (!ai || !bot || !avBg || !sServerFacade.IsAlive(bot))
+            return nullptr;
+
+        if (ai->ContainsStrategy(STRATEGY_TYPE_HEAL) && !ai->HasStrategy("offdps", BotState::BOT_STATE_COMBAT))
+            return nullptr;
+
+        PvpTeamIndex const enemyTeamIdx = (bot->GetTeam() == ALLIANCE) ? TEAM_INDEX_HORDE : TEAM_INDEX_ALLIANCE;
+        AVElementalState const enemyState = avBg->GetElementalState(enemyTeamIdx);
+
+        auto validateHostile = [&](ObjectGuid const& guid) -> Creature*
+        {
+            if (guid.IsEmpty())
+                return nullptr;
+
+            Creature* c = bot->GetMap()->GetCreature(guid);
+            if (!c || !c->IsInWorld() || !sServerFacade.IsAlive(c))
+                return nullptr;
+
+            if (sServerFacade.IsFriendlyTo(bot, c) ||
+                c->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_ATTACKABLE_1) ||
+                c->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_UNTARGETABLE) ||
+                c->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_UNINTERACTIBLE) ||
+                !bot->CanAttack(c))
+                return nullptr;
+
+            if (!bot->IsWithinCombatDistInMap(c, AV_ELEM_ENGAGE_RANGE))
+                return nullptr;
+
+            if (!sServerFacade.IsWithinLOSInMap(bot, c))
+                return nullptr;
+
+            return c;
+        };
+
+        if (enemyState == ELEM_SUMMONED_STAGING || enemyState == ELEM_MARCHING)
+        {
+            if (Creature* enemyBoss = validateHostile(avBg->GetElementalBossGuid(enemyTeamIdx)))
+                return enemyBoss;
+        }
+        else if (enemyState == ELEM_ESCORTING || enemyState == ELEM_RITUAL_READY)
+        {
+            if (Creature* enemySummoner = validateHostile(avBg->GetElementalSummonerGuid(enemyTeamIdx)))
+                return enemySummoner;
+        }
+
+        return nullptr;
+    }
+
+    // Serial Execute-thread only: click launch gossip option 0 on Renferal (13442) / Thurloga (13236)
+    bool SendAvElementalLaunchGossip(Player* bot, Creature* npc)
+    {
+        if (!bot || !npc || !bot->GetSession())
+            return false;
+
+        if (bot->GetPlayerMenu())
+            bot->GetPlayerMenu()->ClearMenus();
+
+        WorldPacket helloPkt(CMSG_GOSSIP_HELLO, 8);
+        helloPkt << npc->GetObjectGuid();
+        helloPkt.rpos(0);
+        bot->GetSession()->HandleGossipHelloOpcode(helloPkt);
+
+        bool sent = false;
+        if (bot->GetPlayerMenu() && bot->GetPlayerMenu()->GetGossipMenu().MenuItemCount() > 0)
+        {
+            WorldPacket selectPkt(CMSG_GOSSIP_SELECT_OPTION, 8 + 4);
+            selectPkt << npc->GetObjectGuid() << uint32(0);
+            selectPkt.rpos(0);
+            bot->GetSession()->HandleGossipSelectOptionOpcode(selectPkt);
+            sent = true;
+        }
+
+        if (bot->GetPlayerMenu())
+            bot->GetPlayerMenu()->ClearMenus();
+
+        return sent;
+    }
+#endif
 
     BattleGroundAV const* GetActiveAvBgConst(Player const* bot)
     {
@@ -436,14 +1212,15 @@ namespace
     struct AvTurnInCandidate
     {
         uint32 npcEntry = 0;
-        ObjectGuid npcGuid; // populated for dynamic Wing Commanders
+        ObjectGuid npcGuid; // populated for dynamic Wing Commanders / Summoners
         uint32 questId = 0;
         uint32 itemId = 0;
         uint32 itemCountReq = 0;
         Position npcPos = { 0.0f, 0.0f, 0.0f, 0.0f };
         bool requiresAccept = false; // Method = 2 quests (7223/7224, 5892/6982/5893/6985)
+        bool isGossipLaunch = false; // Phase 2 ELEM_ESCORT_READY launch gossip on Renferal / Thurloga
 
-        bool IsValid() const { return npcEntry != 0 && questId != 0 && itemId != 0; }
+        bool IsValid() const { return npcEntry != 0 && (isGossipLaunch || (questId != 0 && itemId != 0)); }
     };
 
     bool CanBotCompleteMethod2Quest(Player const* bot, uint32 questId)
@@ -495,6 +1272,64 @@ namespace
                    sServerFacade.GetDistance2d(bot, npcPos.x, npcPos.y) <= AV_TURNIN_BASE_RADIUS;
         };
 
+        // 0. Elemental Escort Ready (ELEM_ESCORT_READY) -> click launch gossip option 0 on Renferal (13442) / Thurloga (13236)
+        if (avBg->GetElementalState(teamIdx) == ELEM_ESCORT_READY)
+        {
+            float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+            Position npcPos = isAlliance ? AV_POS_RENFERAL : AV_POS_THURLOGA;
+            if (GetAvElementalSummonerLocation(bot, avBg, teamIdx, sx, sy, sz))
+                npcPos = { sx, sy, sz, 0.0f };
+
+            if (isNearEnough(npcPos))
+            {
+                bool assignedLauncher = (sServerFacade.GetDistance2d(bot, npcPos.x, npcPos.y) <= 15.0f);
+                if (!assignedLauncher && avBg->GetBgMap())
+                {
+                    std::vector<std::pair<float, Player const*>> launchers;
+                    for (auto const& ref : avBg->GetBgMap()->GetPlayers())
+                    {
+                        Player const* plr = ref.getSource();
+                        if (!plr || !plr->IsInWorld() || plr->GetTeam() != bot->GetTeam() ||
+                            !sServerFacade.IsAlive(const_cast<Player*>(plr)) || sServerFacade.IsInCombat(const_cast<Player*>(plr)))
+                            continue;
+
+                        PlayerbotAI* plrAi = plr->GetPlayerbotAI();
+                        if (!plrAi || plrAi->IsRealPlayer())
+                            continue;
+
+                        float const d = sServerFacade.GetDistance2d(const_cast<Player*>(plr), npcPos.x, npcPos.y);
+                        if (d <= AV_TURNIN_BASE_RADIUS)
+                            launchers.emplace_back(d, plr);
+                    }
+
+                    std::sort(launchers.begin(), launchers.end(), [](auto const& a, auto const& b)
+                    {
+                        if (a.first != b.first)
+                            return a.first < b.first;
+                        return a.second->GetObjectGuid() < b.second->GetObjectGuid();
+                    });
+
+                    for (size_t i = 0; i < launchers.size() && i < 2; ++i)
+                    {
+                        if (launchers[i].second == bot)
+                        {
+                            assignedLauncher = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (assignedLauncher)
+                {
+                    candidate.npcEntry = isAlliance ? AV_NPC_RENFERAL : AV_NPC_THURLOGA;
+                    candidate.npcGuid = avBg->GetElementalSummonerGuid(teamIdx);
+                    candidate.npcPos = npcPos;
+                    candidate.isGossipLaunch = true;
+                    return candidate;
+                }
+            }
+        }
+
         // 1. Armor Scraps (20x 17422) -> Murgot (13257) / Regzar (13176)
         {
             Position const& npcPos = isAlliance ? AV_POS_MURGOT : AV_POS_REGZAR;
@@ -540,7 +1375,6 @@ namespace
 
             if (isNearEnough(npcPos) && progress < quota)
             {
-                uint32 const remaining = quota - progress;
                 if (count >= 5)
                 {
                     uint32 const q5 = isAlliance ? BG_AV_QUEST_CRYSTAL_CLUSTER : BG_AV_QUEST_GALLON_OF_BLOOD;
@@ -555,22 +1389,19 @@ namespace
                         return candidate;
                     }
                 }
-                if (count >= 1 && (remaining <= 10 || !requireBaseProximity))
+                // At home base drain any 1-4 Crystals/Blood cleanly; from afar only return with a heavy stack (>= 15)
+                if (requireBaseProximity ? (count >= 1) : (count >= 15))
                 {
-                    // When returning from afar require >= 15 (handled by caller); at base allow >= 1 when close to quota
-                    if (requireBaseProximity ? (remaining <= 10) : (count >= 15))
+                    uint32 const q1 = isAlliance ? BG_AV_QUEST_IVUS_FOREST_LORD : BG_AV_QUEST_LOKHOLAR_ICE_LORD;
+                    if (CanBotCompleteAutoQuest(bot, q1))
                     {
-                        uint32 const q1 = isAlliance ? BG_AV_QUEST_IVUS_FOREST_LORD : BG_AV_QUEST_LOKHOLAR_ICE_LORD;
-                        if (CanBotCompleteAutoQuest(bot, q1))
-                        {
-                            candidate.npcEntry = isAlliance ? AV_NPC_RENFERAL : AV_NPC_THURLOGA;
-                            candidate.questId = q1;
-                            candidate.itemId = itemId;
-                            candidate.itemCountReq = 1;
-                            candidate.npcPos = npcPos;
-                            candidate.requiresAccept = false;
-                            return candidate;
-                        }
+                        candidate.npcEntry = isAlliance ? AV_NPC_RENFERAL : AV_NPC_THURLOGA;
+                        candidate.questId = q1;
+                        candidate.itemId = itemId;
+                        candidate.itemCountReq = 1;
+                        candidate.npcPos = npcPos;
+                        candidate.requiresAccept = false;
+                        return candidate;
                     }
                 }
             }
@@ -805,7 +1636,19 @@ namespace
                                avBg->GetTeamQuestProgress(teamIdx, 4) < avBg->GetTeamQuestQuota(4);
 
         if ((heavyScraps || heavyElem) && !IsBotNearContestedFriendlyNode(bot, avBg, 50.0f))
-            return AvRecallReason::WAR_CHEST_DELIVERY;
+        {
+            // Do not abandon an active summoning ritual, escort, or Elemental Lord vanguard for routine war-chest delivery
+            float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+            GameObject* altarGo = nullptr;
+            uint32 screenSlot = 0;
+            WorldLocation dummyLoc;
+            if (EvaluateAvSummoningRitualRole(bot, avBg, rx, ry, rz, altarGo, screenSlot) == AvRitualRole::NONE &&
+                !IsBotAssignedToAvElementalEscort(bot, avBg, dummyLoc) &&
+                !IsBotAssignedToAvElementalVanguard(bot, avBg, dummyLoc))
+            {
+                return AvRecallReason::WAR_CHEST_DELIVERY;
+            }
+        }
 #endif
         return AvRecallReason::NONE;
     }
@@ -928,6 +1771,62 @@ namespace
     }
 }
 
+bool BGTactics::SelectAvElementalObjective(WorldLocation& objectiveLocation)
+{
+    if (!sPlayerbotAIConfig.avEpicTactics)
+        return false;
+
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+    BattleGroundAV const* avBg = GetActiveAvBgConst(bot);
+    if (!avBg || !bot->IsAlive())
+        return false;
+
+    uint32 const mapId = bot->GetMapId();
+
+    // 1. Friendly Summoning Ritual (ELEM_RITUAL_READY): 14 closest bots (10 clickers + 4 perimeter screeners)
+    {
+        float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+        GameObject* altarGo = nullptr;
+        uint32 screenSlot = 0;
+        AvRitualRole const rRole = EvaluateAvSummoningRitualRole(bot, avBg, rx, ry, rz, altarGo, screenSlot);
+        if (rRole == AvRitualRole::HOLD_CHANNEL)
+            return false; // never move while actively channeling
+        if (rRole == AvRitualRole::CLICKER)
+        {
+            objectiveLocation = WorldLocation(mapId, rx, ry, rz, 0.0f);
+            return true;
+        }
+        if (rRole == AvRitualRole::SCREENER)
+        {
+            float const angle = static_cast<float>(screenSlot) * (M_PI_F * 0.5f);
+            float const ox = rx + std::cos(angle) * AV_ELEM_RITUAL_SCREEN_DIST;
+            float const oy = ry + std::sin(angle) * AV_ELEM_RITUAL_SCREEN_DIST;
+            objectiveLocation = WorldLocation(mapId, ox, oy, rz, 0.0f);
+            return true;
+        }
+    }
+
+    // 2. Friendly Summoner Escort (ELEM_ESCORTING): up to 6 closest bots (preferring roles 2-3 + up to 2 healers)
+    if (IsBotAssignedToAvElementalEscort(bot, avBg, objectiveLocation))
+        return true;
+
+    // 3. Friendly Elemental Boss Vanguard (ELEM_SUMMONED_STAGING / ELEM_MARCHING): 12 bots (>= 3 healers)
+    if (IsBotAssignedToAvElementalVanguard(bot, avBg, objectiveLocation))
+        return true;
+
+    // 4. Counter Enemy Elemental Boss (ELEM_SUMMONED_STAGING / ELEM_MARCHING): 10-12 nearby defenders/frontliners
+    if (IsBotAssignedToCounterEnemyElemental(bot, avBg, objectiveLocation))
+        return true;
+
+    // 5. Disrupt Enemy Summoner / Ritual (ELEM_ESCORTING / ELEM_RITUAL_READY): up to 8 nearby attackers within 120y
+    if (IsBotAssignedToDisruptEnemyElemental(bot, avBg, objectiveLocation))
+        return true;
+#else
+    (void)objectiveLocation;
+#endif
+    return false;
+}
+
 bool BGTactics::SelectAvNearbyDefendObjective(WorldLocation& objectiveLocation)
 {
     BattleGround* bg = bot->GetBattleGround();
@@ -967,6 +1866,21 @@ bool BGTactics::SelectAvNearbyDefendObjective(WorldLocation& objectiveLocation)
 
         return found;
     }
+
+    // Epic AV Phase 2: Keep active Elemental escort/ritual/vanguard/counter objectives refreshed dynamically
+    // (unless home Base GY is under direct emergency assault for fortress defenders).
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+    {
+        bool const isAlliance = (bot->GetTeam() == ALLIANCE);
+        uint32 const role = context->GetValue<uint32>("bg role")->Get();
+        AVNodeIds const baseGyNode = isAlliance ? BG_AV_NODES_FIRSTAID_STATION : BG_AV_NODES_FROSTWOLF_HUT;
+        uint32 const enemyCont = isAlliance ? BG_AV_NODE_STATUS_HORDE_CONTESTED : BG_AV_NODE_STATUS_ALLY_CONTESTED;
+        uint32 const enemyOcc  = isAlliance ? BG_AV_NODE_STATUS_HORDE_OCCUPIED  : BG_AV_NODE_STATUS_ALLY_OCCUPIED;
+        bool const baseGyEmergencyForDefender = (role <= 1) && (bg->IsActiveEvent(baseGyNode, enemyCont) || bg->IsActiveEvent(baseGyNode, enemyOcc));
+        if (!baseGyEmergencyForDefender && SelectAvElementalObjective(objectiveLocation))
+            return true;
+    }
+#endif
 
     // Epic AV mode: also defend friendly Snowfall GY if enemy contests it
 #ifndef MANGOSBOT_TWO
@@ -1082,6 +1996,10 @@ bool BGTactics::SelectAvObjectiveAlliance(WorldLocation& objectiveLocation)
                 }
             }
         }
+
+        // Phase 2 Elemental Boss Escort / 10-Bot Ritual / Vanguard / Counter / Disruption
+        if (SelectAvElementalObjective(objectiveLocation))
+            return true;
 
         // War-chest delivery return for bots carrying a heavy war-chest (so fresh bots without recall trinkets still fuel upgrades!)
 #if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
@@ -1618,6 +2536,10 @@ bool BGTactics::SelectAvObjectiveHorde(WorldLocation& objectiveLocation)
                 }
             }
         }
+
+        // Phase 2 Elemental Boss Escort / 10-Bot Ritual / Vanguard / Counter / Disruption
+        if (SelectAvElementalObjective(objectiveLocation))
+            return true;
 
         // War-chest delivery return for bots carrying a heavy war-chest
 #if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
@@ -2266,6 +3188,84 @@ bool AvRecallTrinketTrigger::IsActive()
     return EvaluateAvRecallReason(bot, avBg) != AvRecallReason::NONE;
 }
 
+bool AvElementalRitualHoldTrigger::IsActive()
+{
+    if (!sPlayerbotAIConfig.avEpicTactics)
+        return false;
+
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+    if (!bot || !bot->IsAlive() || sServerFacade.IsInCombat(bot))
+        return false;
+
+    if (!bot->IsNonMeleeSpellCasted(true))
+        return false;
+
+    BattleGroundAV const* avBg = GetActiveAvBgConst(bot);
+    if (!avBg)
+        return false;
+
+    PvpTeamIndex const teamIdx = GetTeamIndexByTeamId(bot->GetTeam());
+    if (avBg->GetElementalState(teamIdx) != ELEM_RITUAL_READY)
+        return false;
+
+    float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+    GameObject* altarGo = nullptr;
+    if (!GetAvElementalRitualLocation(bot, avBg, teamIdx, rx, ry, rz, altarGo))
+        return false;
+
+    float const channelRange = altarGo ? (altarGo->GetInteractionDistance() + 5.0f) : 10.0f;
+    return IsPlayerChannelingAvAltar(bot, rx, ry, channelRange);
+#else
+    return false;
+#endif
+}
+
+bool AvElementalRitualTrigger::IsActive()
+{
+    if (!sPlayerbotAIConfig.avEpicTactics)
+        return false;
+
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+    if (!bot || !bot->IsAlive() || sServerFacade.IsInCombat(bot) || bot->IsNonMeleeSpellCasted(true))
+        return false;
+
+    BattleGroundAV const* avBg = GetActiveAvBgConst(bot);
+    if (!avBg)
+        return false;
+
+    float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+    GameObject* altarGo = nullptr;
+    uint32 screenSlot = 0;
+    AvRitualRole const rRole = EvaluateAvSummoningRitualRole(bot, avBg, rx, ry, rz, altarGo, screenSlot);
+    if (rRole != AvRitualRole::CLICKER)
+        return false;
+
+    // Farther clickers ride mounted via BGTactics waypoints; take direct high-priority control within 65y
+    return sServerFacade.GetDistance2d(bot, rx, ry) <= AV_ELEM_RITUAL_ACTION_RANGE;
+#else
+    return false;
+#endif
+}
+
+bool AvElementalEngageTrigger::IsActive()
+{
+    if (!sPlayerbotAIConfig.avEpicTactics)
+        return false;
+
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+    if (!bot || !bot->IsAlive() || sServerFacade.IsInCombat(bot) || bot->IsNonMeleeSpellCasted(true))
+        return false;
+
+    BattleGroundAV const* avBg = GetActiveAvBgConst(bot);
+    if (!avBg)
+        return false;
+
+    return FindAvElementalHostileTarget(ai, bot, avBg) != nullptr;
+#else
+    return false;
+#endif
+}
+
 // =============================================================================
 // Epic AV OOC Actions (Apply/Execute thread only)
 // =============================================================================
@@ -2468,11 +3468,32 @@ bool AvTurnInAction::Execute(Event& /*event*/)
     ai->StopMoving();
     sServerFacade.SetFacingTo(bot, npc);
 
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+    // Phase 2: Direct escort launch gossip when ELEM_ESCORT_READY
+    if (turnIn.isGossipLaunch)
+    {
+        bool const launched = SendAvElementalLaunchGossip(bot, npc);
+        SET_AI_VALUE2(time_t, "manual time", "av turnin", now + (launched ? AV_TURNIN_COOLDOWN_SEC : AV_TURNIN_RETRY_FAIL_SEC));
+        if (launched)
+        {
+            ai::PositionMap& posMap = context->GetValue<ai::PositionMap&>("position")->Get();
+            ai::PositionEntry pos = posMap["bg objective"];
+            pos.Reset();
+            posMap["bg objective"] = pos;
+
+            sLog.outDetail("AV Elemental Launch: Bot <%s> (%s) clicked escort launch gossip on NPC %u",
+                bot->GetName(), bot->GetTeam() == ALLIANCE ? "A" : "H", npc->GetEntry());
+            return true;
+        }
+        return false;
+    }
+#endif
+
     uint32 completedCount = 0;
     for (uint32 iter = 0; iter < 5; ++iter)
     {
         AvTurnInCandidate cur = (iter == 0) ? turnIn : FindAvTurnInCandidate(bot, avBg, true);
-        if (!cur.IsValid() || cur.npcEntry != npc->GetEntry())
+        if (!cur.IsValid() || cur.isGossipLaunch || cur.npcEntry != npc->GetEntry())
             break;
 
         Quest const* quest = sObjectMgr.GetQuestTemplate(cur.questId);
@@ -2512,6 +3533,20 @@ bool AvTurnInAction::Execute(Event& /*event*/)
             bot->GetName(), bot->GetTeam() == ALLIANCE ? "A" : "H",
             cur.questId, cur.itemId, countBefore, countAfter, npc->GetEntry());
     }
+
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+    // If our Crystal/Blood turn-in just flipped Elemental state to ELEM_ESCORT_READY, launch escort immediately!
+    if ((npc->GetEntry() == AV_NPC_RENFERAL || npc->GetEntry() == AV_NPC_THURLOGA) &&
+        avBg->GetElementalState(GetTeamIndexByTeamId(bot->GetTeam())) == ELEM_ESCORT_READY)
+    {
+        if (SendAvElementalLaunchGossip(bot, npc))
+        {
+            ++completedCount;
+            sLog.outDetail("AV Elemental Launch: Bot <%s> (%s) launched escort immediately after turn-in at NPC %u",
+                bot->GetName(), bot->GetTeam() == ALLIANCE ? "A" : "H", npc->GetEntry());
+        }
+    }
+#endif
 
     if (completedCount > 0)
     {
@@ -2625,4 +3660,132 @@ bool AvRecallTrinketAction::Execute(Event& /*event*/)
         trinket->GetEntry(), static_cast<uint32>(reason));
 
     return true;
+}
+
+bool AvElementalRitualHoldAction::Execute(Event& /*event*/)
+{
+    if (!sPlayerbotAIConfig.avEpicTactics || !bot->IsAlive() || sServerFacade.IsInCombat(bot))
+        return false;
+
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+    if (!bot->IsNonMeleeSpellCasted(true))
+        return false;
+
+    BattleGroundAV const* avBg = GetActiveAvBgConst(bot);
+    if (!avBg || avBg->GetElementalState(GetTeamIndexByTeamId(bot->GetTeam())) != ELEM_RITUAL_READY)
+        return false;
+
+    // Hold summoning channel undisturbed until all 10 clickers complete the ritual or combat interrupts
+    SetDuration(1000);
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool AvElementalRitualAction::Execute(Event& /*event*/)
+{
+    if (!sPlayerbotAIConfig.avEpicTactics || !bot->IsAlive() || sServerFacade.IsInCombat(bot))
+        return false;
+
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+    BattleGroundAV const* avBg = GetActiveAvBgConst(bot);
+    if (!avBg)
+        return false;
+
+    float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+    GameObject* altarGo = nullptr;
+    uint32 screenSlot = 0;
+    AvRitualRole const rRole = EvaluateAvSummoningRitualRole(bot, avBg, rx, ry, rz, altarGo, screenSlot);
+
+    if (rRole == AvRitualRole::HOLD_CHANNEL)
+    {
+        SetDuration(1000);
+        return true;
+    }
+
+    if (rRole != AvRitualRole::CLICKER)
+        return false;
+
+    if (!altarGo || !altarGo->IsSpawned())
+    {
+        if (sServerFacade.GetDistance2d(bot, rx, ry) > 6.0f)
+        {
+            if (MoveTo(bot->GetMapId(), rx, ry, rz))
+                return true;
+        }
+        SetDuration(1000);
+        return true;
+    }
+
+    float const clickRange = std::min(AV_ELEM_RITUAL_CLICK_RANGE, altarGo->GetInteractionDistance());
+    if (!altarGo->IsWithinDistInMap(bot, clickRange))
+    {
+        if (!MoveTo(altarGo->GetMapId(), altarGo->GetPositionX(), altarGo->GetPositionY(), altarGo->GetPositionZ()))
+        {
+            SetDuration(1000);
+            return false;
+        }
+        return true;
+    }
+
+    if (bot->IsMoving())
+    {
+        ai->StopMoving();
+        bot->StopMoving();
+    }
+
+    if (bot->IsMounted())
+        ai->Unmount();
+
+    if (bot->IsShapeShifted())
+        bot->RemoveSpellsCausingAura(SPELL_AURA_MOD_SHAPESHIFT);
+
+    sServerFacade.SetFacingTo(bot, altarGo);
+
+    if (altarGo->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_IN_USE) ||
+        altarGo->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_NO_INTERACT) ||
+        altarGo->GetSpellForLock(bot) ||
+        !altarGo->CanUseNow(bot))
+    {
+        SetDuration(1500);
+        return false;
+    }
+
+    WorldPacket data(CMSG_GAMEOBJ_USE, 8);
+    data << altarGo->GetObjectGuid();
+    data.rpos(0);
+    bot->GetSession()->HandleGameObjectUseOpcode(data);
+
+    SetDuration(2000);
+    sLog.outDetail("AV Elemental Ritual: Bot <%s> (%s) channeling altar %u",
+        bot->GetName(), bot->GetTeam() == ALLIANCE ? "A" : "H", altarGo->GetEntry());
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool AvElementalEngageAction::Execute(Event& /*event*/)
+{
+    if (!sPlayerbotAIConfig.avEpicTactics || !bot->IsAlive() || sServerFacade.IsInCombat(bot))
+        return false;
+
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+    BattleGroundAV const* avBg = GetActiveAvBgConst(bot);
+    if (!avBg)
+        return false;
+
+    Creature* target = FindAvElementalHostileTarget(ai, bot, avBg);
+    if (!target)
+        return false;
+
+    if (Attack(bot, target))
+    {
+        SET_AI_VALUE(ObjectGuid, "attack target", target->GetObjectGuid());
+        ai->StopMoving();
+        return true;
+    }
+#endif
+    return false;
 }

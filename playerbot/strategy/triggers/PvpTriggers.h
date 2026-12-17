@@ -182,4 +182,31 @@ namespace ai
     public:
         virtual bool IsActive() override;
     };
+
+    class AvElementalRitualHoldTrigger : public Trigger
+    {
+    public:
+        AvElementalRitualHoldTrigger(PlayerbotAI* ai) : Trigger(ai, "av elemental ritual hold", 1) {}
+
+    public:
+        virtual bool IsActive() override;
+    };
+
+    class AvElementalRitualTrigger : public Trigger
+    {
+    public:
+        AvElementalRitualTrigger(PlayerbotAI* ai) : Trigger(ai, "av elemental ritual", 1) {}
+
+    public:
+        virtual bool IsActive() override;
+    };
+
+    class AvElementalEngageTrigger : public Trigger
+    {
+    public:
+        AvElementalEngageTrigger(PlayerbotAI* ai) : Trigger(ai, "av elemental engage", 2) {}
+
+    public:
+        virtual bool IsActive() override;
+    };
 }

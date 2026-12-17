@@ -100,12 +100,24 @@ void WarsongStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void AlteracStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
 {
     triggers.push_back(new TriggerNode(
+        "av elemental ritual hold",
+        NextAction::array(0, new NextAction("av elemental ritual hold", 85.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "av elemental ritual",
+        NextAction::array(0, new NextAction("av elemental ritual", 75.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "bg active",
         NextAction::array(0, new NextAction("bg check flag", 70.0f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "av recall trinket",
         NextAction::array(0, new NextAction("av recall trinket", 68.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "av elemental engage",
+        NextAction::array(0, new NextAction("av elemental engage", 66.0f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "av turnin",
