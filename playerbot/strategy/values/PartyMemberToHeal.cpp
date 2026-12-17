@@ -146,6 +146,15 @@ ObjectGuid PartyMemberToHeal::Calculate()
             {
                 tryAddAvElementalAlly(avBg->GetElementalSummonerGuid(teamIdx), BG_AV_NPC_ARCH_DRUID_RENFERAL, BG_AV_NPC_PRIMALIST_THURLOGA);
             }
+
+            // Epic AV Phase 3: Allow bot healers to heal escaping friendly Wing Commanders during WC_ESCORTING
+            static uint32 const allyWcEntries[3]  = { BG_AV_NPC_WC_SLIDORE, BG_AV_NPC_WC_VIPORE, BG_AV_NPC_WC_ICHMAN };
+            static uint32 const hordeWcEntries[3] = { BG_AV_NPC_WC_GUSE, BG_AV_NPC_WC_JEZTOR, BG_AV_NPC_WC_MULVERICK };
+            for (uint8 wcIdx = 0; wcIdx < 3; ++wcIdx)
+            {
+                if (avBg->GetWingCommanderState(teamIdx, wcIdx) == WC_ESCORTING)
+                    tryAddAvElementalAlly(avBg->GetWingCommanderGuid(teamIdx, wcIdx), allyWcEntries[wcIdx], hordeWcEntries[wcIdx]);
+            }
         }
     }
 #endif

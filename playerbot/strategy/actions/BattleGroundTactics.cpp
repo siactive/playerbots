@@ -6,6 +6,7 @@
 #include "BattleGround/BattleGroundMgr.h"
 #include "BattleGroundTactics.h"
 #include "float.h"
+#include <cmath>
 #ifdef MANGOSBOT_TWO
 #include "Entities/Vehicle.h"
 #endif
@@ -1577,6 +1578,81 @@ BattleBotPath vPath_AV_Irontooth_Mine_Entrance_to_Irontooth_Mine_Boss =
     { 881.273f, -442.002f, 54.664f, nullptr },
 };
 
+// Epic AV Phase 3 verified Cave Exit, Cavalry Pasture & Frostwolf Stables branches (Map 30)
+BattleBotPath vPath_AV_Alliance_Cave_Respawn_to_Cave_Exit =
+{
+    { 874.7f, -482.9f, 96.9f, nullptr },
+    { 836.7f, -471.1f, 96.2f, nullptr },
+    { 819.7f, -460.0f, 94.7f, nullptr },
+    { 795.0f, -476.0f, 96.0f, nullptr },
+    { 769.016f, -491.165f, 97.7772f, nullptr },
+};
+
+BattleBotPath vPath_AV_Alliance_Base_to_Ram_Pasture =
+{
+    { 629.777f, -99.9175f, 40.6453f, nullptr },
+    { 620.254f, -135.032f, 33.4412f, nullptr },
+    { 619.956f, -150.28f, 33.3684f, nullptr },
+    { 622.182f, -167.638f, 36.3214f, nullptr },
+    { 625.312f, -191.934f, 38.782f, nullptr },
+    { 631.23f, -233.502f, 37.2848f, nullptr },
+    { 633.779f, -257.854f, 33.1093f, nullptr },
+    { 635.381f, -271.761f, 30.1326f, nullptr },
+    { 638.087f, -287.84f, 30.1471f, nullptr },
+    { 629.341f, -313.696f, 30.1337f, nullptr },
+    { 621.331f, -324.856f, 30.1337f, nullptr },
+    { 608.74f, -333.816f, 30.5787f, nullptr },
+    { 597.588f, -336.744f, 30.2853f, nullptr },
+    { 578.914f, -330.968f, 28.2467f, nullptr },
+    { 557.529f, -324.368f, 15.726f, nullptr },
+    { 536.967f, -321.273f, 3.75218f, nullptr },
+    { 517.577f, -324.732f, -1.03504f, nullptr },
+    { 517.3f, -297.7f, -9.5f, nullptr },
+    { 514.7f, -266.7f, -5.4f, nullptr },
+    { 512.2f, -235.6f, -1.3f, nullptr },
+    { 509.6f, -204.6f, 2.8f, nullptr },
+    { 500.5f, -187.0f, 10.1f, nullptr },
+    { 491.3f, -169.3f, 17.5f, nullptr },
+};
+
+BattleBotPath vPath_AV_Frostwolf_Village_to_Frostwolf_Stables =
+{
+    { -1245.71f, -338.859f, 59.2882f, nullptr },
+    { -1246.25f, -350.16f, 59.4911f, nullptr },
+    { -1242.44f, -361.619f, 59.7433f, nullptr },
+    { -1238.08f, -364.752f, 59.3705f, nullptr },
+    { -1210.16f, -366.523f, 55.6316f, nullptr },
+    { -1213.9f, -370.6f, 56.4f, nullptr },
+    { -1226.5f, -405.8f, 54.3f, nullptr },
+    { -1239.1f, -440.9f, 52.1f, nullptr },
+    { -1251.7f, -476.1f, 50.0f, nullptr },
+    { -1229.15f, -511.43f, 50.74f, nullptr },
+    { -1223.2f, -556.9f, 52.3f, nullptr },
+    { -1254.0f, -587.4f, 55.4f, nullptr },
+    { -1249.5f, -612.7f, 54.0f, nullptr },
+    { -1245.0f, -638.0f, 52.6f, nullptr },
+};
+
+BattleBotPath vPath_AV_Frostwolf_Graveyard_to_Frostwolf_Stables =
+{
+    { -1081.32f, -348.198f, 54.5837f, nullptr },
+    { -1112.8f, -338.773f, 53.4886f, nullptr },
+    { -1137.95f, -349.136f, 51.1539f, nullptr },
+    { -1160.92f, -352.495f, 51.7134f, nullptr },
+    { -1181.12f, -360.f, 52.4494f, nullptr },
+    { -1191.79f, -365.559f, 52.4952f, nullptr },
+    { -1210.16f, -366.523f, 55.6316f, nullptr },
+    { -1213.9f, -370.6f, 56.4f, nullptr },
+    { -1226.5f, -405.8f, 54.3f, nullptr },
+    { -1239.1f, -440.9f, 52.1f, nullptr },
+    { -1251.7f, -476.1f, 50.0f, nullptr },
+    { -1229.15f, -511.43f, 50.74f, nullptr },
+    { -1223.2f, -556.9f, 52.3f, nullptr },
+    { -1254.0f, -587.4f, 55.4f, nullptr },
+    { -1249.5f, -612.7f, 54.0f, nullptr },
+    { -1245.0f, -638.0f, 52.6f, nullptr },
+};
+
 BattleBotPath vPath_AV_Alliance_Cave_Slop_Crossroad_to_Alliance_Slope_Crossroad =
 {
     { 450.8f, -434.864f, 30.5126f, nullptr },
@@ -2193,6 +2269,10 @@ std::vector<BattleBotPath*> const vPaths_AV =
     &vPath_AV_Coldtooth_Mine_Entrance_to_Coldtooth_Mine_Boss,
     &vPath_AV_Stormpike_Crossroad_to_Irontooth_Mine_Entrance,
     &vPath_AV_Irontooth_Mine_Entrance_to_Irontooth_Mine_Boss,
+    &vPath_AV_Alliance_Cave_Respawn_to_Cave_Exit,
+    &vPath_AV_Alliance_Base_to_Ram_Pasture,
+    &vPath_AV_Frostwolf_Village_to_Frostwolf_Stables,
+    &vPath_AV_Frostwolf_Graveyard_to_Frostwolf_Stables,
 };
 
 #ifndef MANGOSBOT_ZERO
@@ -2264,6 +2344,7 @@ std::vector<BattleBotPath*> const vPaths_NoReverseAllowed =
     &vPath_AV_Iceblood_Graveyard_to_Iceblood_Graveyard_Flag,
     &vPath_AV_Stonehearth_Graveyard_to_Stonehearth_Graveyard_Flag,
     &vPath_AV_Alliance_Cave_to_Alliance_Cave_Slop_Crossroad,
+    &vPath_AV_Alliance_Cave_Respawn_to_Cave_Exit,
     &vPath_AV_Horde_Cave_to_Frostwolf_Graveyard_Flag,
     &vPath_AV_Alliance_Cave_Slop_Crossroad_to_Alliance_Slope_Crossroad,
     &vPath_AV_Iceblood_Graveyard_to_Iceblood_Tower_Crossroad,
@@ -2281,6 +2362,14 @@ std::vector<BattleBotPath*> const vPaths_HordeMine =
 {
     &vPath_AV_Frostwolf_Graveyard_Flag_to_Coldtooth_Mine_Entrance,
     &vPath_AV_Coldtooth_Mine_Entrance_to_Coldtooth_Mine_Boss,
+};
+
+std::vector<BattleBotPath*> const vPaths_AvEpicOnly =
+{
+    &vPath_AV_Alliance_Cave_Respawn_to_Cave_Exit,
+    &vPath_AV_Alliance_Base_to_Ram_Pasture,
+    &vPath_AV_Frostwolf_Village_to_Frostwolf_Stables,
+    &vPath_AV_Frostwolf_Graveyard_to_Frostwolf_Stables,
 };
 
 static std::pair<uint32, uint32> AB_AttackObjectives[] =
@@ -4138,7 +4227,15 @@ bool BGTactics::moveToObjective()
         if (bgType == BATTLEGROUND_WS)
             return MoveTo(bot->GetMapId(), pos.x, pos.y, pos.z);
         else
+        {
+            if (sPlayerbotAIConfig.avEpicTactics && bgType == BATTLEGROUND_AV &&
+                std::fabs(bot->GetPositionZ() - pos.z) > 6.0f &&
+                sServerFacade.GetDistance2d(bot, pos.x, pos.y) > 8.0f &&
+                selectObjectiveWp(vPaths_AV))
+                return true;
+
             return MoveNear(bot->GetMapId(), pos.x, pos.y, pos.z, 3.0f);
+        }
     }
     return false;
 }
@@ -4191,6 +4288,8 @@ bool BGTactics::selectObjectiveWp(std::vector<BattleBotPath*> const& vPaths)
         // skip mine paths of own faction (legacy upstream behavior; enabled in Epic AV tactics so bots capture & harvest own mine)
         if (!sPlayerbotAIConfig.avEpicTactics)
         {
+            if (std::find(vPaths_AvEpicOnly.begin(), vPaths_AvEpicOnly.end(), pPath) != vPaths_AvEpicOnly.end())
+                continue;
             if (bot->GetTeam() == ALLIANCE && std::find(vPaths_AllyMine.begin(), vPaths_AllyMine.end(), pPath) != vPaths_AllyMine.end())
                 continue;
             if (bot->GetTeam() == HORDE && std::find(vPaths_HordeMine.begin(), vPaths_HordeMine.end(), pPath) != vPaths_HordeMine.end())
@@ -4227,6 +4326,8 @@ bool BGTactics::selectObjectiveWp(std::vector<BattleBotPath*> const& vPaths)
         // skip mine paths of own faction (legacy upstream behavior; enabled in Epic AV tactics so bots capture & harvest own mine)
         if (!sPlayerbotAIConfig.avEpicTactics)
         {
+            if (std::find(vPaths_AvEpicOnly.begin(), vPaths_AvEpicOnly.end(), pPath) != vPaths_AvEpicOnly.end())
+                continue;
             if (bot->GetTeam() == ALLIANCE && std::find(vPaths_AllyMine.begin(), vPaths_AllyMine.end(), pPath) != vPaths_AllyMine.end())
                 continue;
             if (bot->GetTeam() == HORDE && std::find(vPaths_HordeMine.begin(), vPaths_HordeMine.end(), pPath) != vPaths_HordeMine.end())
@@ -4380,6 +4481,8 @@ bool BGTactics::startNewPathBegin(std::vector<BattleBotPath*> const& vPaths)
         // skip mine paths of own faction (legacy upstream behavior; enabled in Epic AV tactics so bots capture & harvest own mine)
         if (!sPlayerbotAIConfig.avEpicTactics)
         {
+            if (std::find(vPaths_AvEpicOnly.begin(), vPaths_AvEpicOnly.end(), pPath) != vPaths_AvEpicOnly.end())
+                continue;
             if (bot->GetTeam() == ALLIANCE && std::find(vPaths_AllyMine.begin(), vPaths_AllyMine.end(), pPath) != vPaths_AllyMine.end())
                 continue;
             if (bot->GetTeam() == HORDE && std::find(vPaths_HordeMine.begin(), vPaths_HordeMine.end(), pPath) != vPaths_HordeMine.end())
@@ -4437,6 +4540,8 @@ bool BGTactics::startNewPathFree(std::vector<BattleBotPath*> const& vPaths)
         // skip mine paths of own faction (legacy upstream behavior; enabled in Epic AV tactics so bots capture & harvest own mine)
         if (!sPlayerbotAIConfig.avEpicTactics)
         {
+            if (std::find(vPaths_AvEpicOnly.begin(), vPaths_AvEpicOnly.end(), pPath) != vPaths_AvEpicOnly.end())
+                continue;
             if (bot->GetTeam() == ALLIANCE && std::find(vPaths_AllyMine.begin(), vPaths_AllyMine.end(), pPath) != vPaths_AllyMine.end())
                 continue;
             if (bot->GetTeam() == HORDE && std::find(vPaths_HordeMine.begin(), vPaths_HordeMine.end(), pPath) != vPaths_HordeMine.end())

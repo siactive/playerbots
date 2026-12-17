@@ -192,6 +192,9 @@ namespace ai
             creators["av elemental ritual hold"] = [](PlayerbotAI* ai) { return new AvElementalRitualHoldTrigger(ai); };
             creators["av elemental ritual"] = [](PlayerbotAI* ai) { return new AvElementalRitualTrigger(ai); };
             creators["av elemental engage"] = [](PlayerbotAI* ai) { return new AvElementalEngageTrigger(ai); };
+            creators["av beacon"] = [](PlayerbotAI* ai) { return new AvBeaconTrigger(ai); };
+            creators["av wc rescue"] = [](PlayerbotAI* ai) { return new AvWcRescueTrigger(ai); };
+            creators["av cavalry tame"] = [](PlayerbotAI* ai) { return new AvCavalryTameTrigger(ai); };
             creators["player has no flag"] = [](PlayerbotAI* ai) { return new PlayerHasNoFlag(ai); };
             creators["player has flag"] = [](PlayerbotAI* ai) { return new PlayerHasFlag(ai); };
             creators["team has flag"] = [](PlayerbotAI* ai) { return new TeamHasFlag(ai); };

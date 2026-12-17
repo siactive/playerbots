@@ -209,4 +209,31 @@ namespace ai
     public:
         virtual bool IsActive() override;
     };
+
+    class AvBeaconTrigger : public Trigger
+    {
+    public:
+        AvBeaconTrigger(PlayerbotAI* ai) : Trigger(ai, "av beacon", 1) {}
+
+    public:
+        virtual bool IsActive() override;
+    };
+
+    class AvWcRescueTrigger : public Trigger
+    {
+    public:
+        AvWcRescueTrigger(PlayerbotAI* ai) : Trigger(ai, "av wc rescue", 1) {}
+
+    public:
+        virtual bool IsActive() override;
+    };
+
+    class AvCavalryTameTrigger : public Trigger
+    {
+    public:
+        AvCavalryTameTrigger(PlayerbotAI* ai) : Trigger(ai, "av cavalry tame", 2) {}
+
+    public:
+        virtual bool IsActive() override;
+    };
 }

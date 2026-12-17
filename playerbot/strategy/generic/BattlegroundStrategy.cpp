@@ -108,8 +108,16 @@ void AlteracStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
         NextAction::array(0, new NextAction("av elemental ritual", 75.0f), NULL)));
 
     triggers.push_back(new TriggerNode(
+        "av beacon",
+        NextAction::array(0, new NextAction("av beacon", 72.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "bg active",
         NextAction::array(0, new NextAction("bg check flag", 70.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "av wc rescue",
+        NextAction::array(0, new NextAction("av wc rescue", 69.0f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "av recall trinket",
@@ -118,6 +126,10 @@ void AlteracStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
     triggers.push_back(new TriggerNode(
         "av elemental engage",
         NextAction::array(0, new NextAction("av elemental engage", 66.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "av cavalry tame",
+        NextAction::array(0, new NextAction("av cavalry tame", 65.0f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "av turnin",
@@ -150,6 +162,10 @@ void AlteracStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
 
 void AlteracStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
+    triggers.push_back(new TriggerNode(
+        "av wc rescue",
+        NextAction::array(0, new NextAction("av wc rescue", 85.0f), NULL)));
+
     triggers.push_back(new TriggerNode(
         "bg active",
         NextAction::array(0, new NextAction("bg check flag", 70.0f), NULL)));

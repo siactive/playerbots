@@ -2190,6 +2190,17 @@ bool ItemUsageValue::IsAvWarChestItem(uint32 itemId)
         case 17542: // Coldtooth Supplies
         case 17642: // Alterac Ram Hide
         case 17643: // Frostwolf Hide
+        // Phase 3 War-Machine Beacons, Taming Tools & Attack Orders
+        case 17507: // Slidore's Beacon
+        case 17506: // Vipore's Beacon
+        case 17505: // Ichman's Beacon
+        case 17324: // Guse's Beacon
+        case 17325: // Jeztor's Beacon
+        case 17323: // Mulverick's Beacon
+        case 17689: // Stormpike Training Collar
+        case 17626: // Frostwolf Muzzle
+        case 17353: // Stormpike Assault Orders
+        case 17442: // Frostwolf Assault Orders
             return true;
         default:
             return false;

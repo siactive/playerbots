@@ -62,6 +62,7 @@ private:
     bool SelectAvObjectiveHorde(WorldLocation& objectiveLocation);
     bool SelectAvNearbyDefendObjective(WorldLocation& objectiveLocation);
     bool SelectAvElementalObjective(WorldLocation& objectiveLocation);
+    bool SelectAvWarMachineObjective(WorldLocation& objectiveLocation);
     bool SetAvNearbyDefendObjective(WorldLocation const& defendLocation);
     bool moveToStart(bool force = false);
     bool selectObjective(bool reset = false);
@@ -154,6 +155,28 @@ namespace ai
     {
     public:
         AvElementalEngageAction(PlayerbotAI* ai) : AttackAction(ai, "av elemental engage") {}
+        virtual bool Execute(Event& event) override;
+    };
+
+    class AvBeaconAction : public MovementAction
+    {
+    public:
+        AvBeaconAction(PlayerbotAI* ai) : MovementAction(ai, "av beacon") {}
+        virtual bool Execute(Event& event) override;
+        virtual bool isPossible() override { return !bot->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_CLIENT_CONTROL_LOST); }
+    };
+
+    class AvWcRescueAction : public MovementAction
+    {
+    public:
+        AvWcRescueAction(PlayerbotAI* ai) : MovementAction(ai, "av wc rescue") {}
+        virtual bool Execute(Event& event) override;
+    };
+
+    class AvCavalryTameAction : public MovementAction
+    {
+    public:
+        AvCavalryTameAction(PlayerbotAI* ai) : MovementAction(ai, "av cavalry tame") {}
         virtual bool Execute(Event& event) override;
     };
 }

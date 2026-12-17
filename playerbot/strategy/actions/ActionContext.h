@@ -276,6 +276,9 @@ namespace ai
             creators["av elemental ritual hold"] = [](PlayerbotAI* ai) { return new AvElementalRitualHoldAction(ai); };
             creators["av elemental ritual"] = [](PlayerbotAI* ai) { return new AvElementalRitualAction(ai); };
             creators["av elemental engage"] = [](PlayerbotAI* ai) { return new AvElementalEngageAction(ai); };
+            creators["av beacon"] = [](PlayerbotAI* ai) { return new AvBeaconAction(ai); };
+            creators["av wc rescue"] = [](PlayerbotAI* ai) { return new AvWcRescueAction(ai); };
+            creators["av cavalry tame"] = [](PlayerbotAI* ai) { return new AvCavalryTameAction(ai); };
 
             // lightwell
             creators["use lightwell"] = [](PlayerbotAI* ai) { return new UseLightwellAction(ai); };
