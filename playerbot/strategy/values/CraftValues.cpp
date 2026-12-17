@@ -1,5 +1,7 @@
 #include "CraftValues.h"
 #include "ItemUsageValue.h"
+#include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/RandomItemMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/PlayerbotAI.h"
 
@@ -50,6 +52,81 @@ std::vector<uint32> CraftSpellsValue::Calculate()
     }
 
     return spellIds;
+}
+
+SelfEnchantCandidate CraftSpellsValue::FindSelfEnchantCandidate(PlayerbotAI* ai)
+{
+    if (!ai || !sPlayerbotAIConfig.professionProgressionFixes)
+        return {};
+
+    Player* bot = ai->GetBot();
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (!bot || !context || !ai->HasSkill(SKILL_ENCHANTING))
+        return {};
+
+    std::vector<uint32> enchantSpells = AI_VALUE(std::vector<uint32>, "enchant spells");
+    if (enchantSpells.empty())
+        return {};
+
+    uint32 const specId = sRandomItemMgr.GetPlayerSpecId(bot);
+
+    SelfEnchantCandidate bestUpgrade;
+    uint32 bestUpgradeGain = 0;
+    bool bestUpgradeUnenchanted = false;
+
+    SelfEnchantCandidate bestSkillUp;
+    bool bestSkillUpUnenchanted = false;
+    uint32 bestSkillUpExistingWeight = UINT32_MAX;
+
+    for (uint32 spellId : enchantSpells)
+    {
+        SpellEntry const* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+        if (!pSpellInfo || pSpellInfo->Effect[0] != SPELL_EFFECT_ENCHANT_ITEM)
+            continue;
+
+        if (!AI_VALUE2(bool, "can craft spell", spellId))
+            continue;
+
+        bool const givesSkillUp = ShouldCraftSpellValue::SpellGivesSkillUp(spellId, bot);
+        uint32 const enchantId = pSpellInfo->EffectMiscValue[0];
+        uint32 const newWeight = sRandomItemMgr.CalculateEnchantWeight(bot->getClass(), specId, enchantId);
+
+        for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+        {
+            Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+            if (!item || !item->IsFitToSpellRequirements(pSpellInfo))
+                continue;
+
+            uint32 const existingId = item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT);
+            uint32 const curWeight = existingId ? sRandomItemMgr.CalculateEnchantWeight(bot->getClass(), specId, existingId) : 0;
+
+            if (newWeight > curWeight)
+            {
+                uint32 const gain = newWeight - curWeight;
+                bool const unenchanted = (existingId == 0);
+                if (!bestUpgrade.spellId || gain > bestUpgradeGain || (gain == bestUpgradeGain && unenchanted && !bestUpgradeUnenchanted))
+                {
+                    bestUpgrade = { spellId, item };
+                    bestUpgradeGain = gain;
+                    bestUpgradeUnenchanted = unenchanted;
+                }
+            }
+            else if (givesSkillUp && newWeight >= curWeight)
+            {
+                bool const unenchanted = (existingId == 0);
+                if (!bestSkillUp.spellId ||
+                    (unenchanted && !bestSkillUpUnenchanted) ||
+                    (unenchanted == bestSkillUpUnenchanted && curWeight < bestSkillUpExistingWeight))
+                {
+                    bestSkillUp = { spellId, item };
+                    bestSkillUpUnenchanted = unenchanted;
+                    bestSkillUpExistingWeight = curWeight;
+                }
+            }
+        }
+    }
+
+    return bestUpgrade.spellId ? bestUpgrade : bestSkillUp;
 }
 
 std::vector<uint32> EnchantSpellsValue::Calculate()

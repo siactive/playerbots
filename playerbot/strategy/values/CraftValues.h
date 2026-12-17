@@ -65,11 +65,18 @@ namespace ai
         CraftData data;
     };
 
+    struct SelfEnchantCandidate
+    {
+        uint32 spellId = 0;
+        Item* item = nullptr;
+    };
+
     class CraftSpellsValue : public CalculatedValue<std::vector<uint32>> //All crafting spells
     {
     public:
         CraftSpellsValue(PlayerbotAI* ai, std::string name = "craft spells", int checkInterval = 10) : CalculatedValue<std::vector<uint32>>(ai, name, checkInterval) {}
         virtual std::vector<uint32> Calculate() override;
+        static SelfEnchantCandidate FindSelfEnchantCandidate(PlayerbotAI* ai);
     };
 
     class EnchantSpellsValue : public CalculatedValue<std::vector<uint32>> //All enchanting spells

@@ -1030,6 +1030,9 @@ AiPlayerbot.RandomBotCountChangeMaxInterval = 7200
 #(0-1) prevent routine overworld Grind/Gather/Explore/GenericRpg travel and escape/repop graveyards from sending bots into opposite-faction home zones (C++ default 0 = upstream)
 # AiPlayerbot.AvoidOppositeFactionHomeZones = 0
 
+#(0-1) enable Classic profession progression & raw-materials AH fixes (real 5% faction AH deposit, enchanting dust base valuation, bag>50% reagent deadlock fix, vendor starter catalysts, self-enchanting, herb LOS grace, and class/synergy-aware primary profession training; C++ default 0 = upstream)
+# AiPlayerbot.ProfessionProgressionFixes = 0
+
 # How far random bots are teleported after death
 AiPlayerbot.RandomBotTeleportDistance = 100
 

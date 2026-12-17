@@ -1158,6 +1158,11 @@ bool NeedsProfessionReagentsValue::IsEssentialProfessionTool(uint32 itemId)
         case 4470:  // Simple Wood
         case 4471:  // Flint and Tinder
             return true;
+        case 6217:  // Copper Rod (to craft Runed Copper Rod)
+        case 3371:  // Empty Vial (Alchemy starter catalyst)
+        case 2880:  // Weak Flux (Blacksmithing starter catalyst)
+        case 2320:  // Coarse Thread (Tailoring/LW starter catalyst)
+            return sPlayerbotAIConfig.professionProgressionFixes;
         default:
             return false;
     }
@@ -1226,6 +1231,38 @@ std::vector<uint32> NeedsProfessionReagentsValue::GetMissingProfessionTools(Play
             continue;
 
         missingTools.push_back(tool.itemId);
+    }
+
+    if (sPlayerbotAIConfig.professionProgressionFixes)
+    {
+        auto maybeAddCatalyst = [&](uint32 itemId, uint32 minMoney)
+        {
+            if (bot->HasItemCount(itemId, 1) || ai->GetInventoryItemsCountWithId(itemId) > 0)
+                return;
+
+            ItemPrototype const* proto = sObjectMgr.GetItemPrototype(itemId);
+            if (!proto || proto->BuyPrice > availableMoney || availableMoney < minMoney)
+                return;
+
+            if (GAI_VALUE2(std::list<int32>, "item vendor list", itemId).empty())
+                return;
+
+            missingTools.push_back(itemId);
+        };
+
+        // Copper Rod (6217) is vendor-sold and required to craft Runed Copper Rod (6218).
+        if (ai->HasSkill(SKILL_ENCHANTING) && !bot->HasItemCount(6218, 1))
+            maybeAddCatalyst(6217, 0);
+
+        // Starter vendor catalysts so multi-reagent professions are not starved when tradeskill surplus budget is 0.
+        if (ai->HasSkill(SKILL_ALCHEMY))
+            maybeAddCatalyst(3371, 100); // Empty Vial (20c each; require >= 1s)
+
+        if (ai->HasSkill(SKILL_BLACKSMITHING) && bot->GetSkillValue(SKILL_BLACKSMITHING) >= 25)
+            maybeAddCatalyst(2880, 200); // Weak Flux (1s each; require >= 2s)
+
+        if (ai->HasSkill(SKILL_TAILORING) || ai->HasSkill(SKILL_LEATHERWORKING))
+            maybeAddCatalyst(2320, 100); // Coarse Thread (10c each; require >= 1s)
     }
 
     return missingTools;

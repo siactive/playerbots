@@ -174,7 +174,14 @@ uint32 MoneyNeededForValue::Calculate()
         {
             float deposit = float(item->GetProto()->SellPrice * item->GetCount() * (time / MIN_AUCTION_TIME));
 
+#ifdef MANGOSBOT_ZERO
+            if (sPlayerbotAIConfig.professionProgressionFixes)
+                deposit = deposit * 5.0f / 100.0f;
+            else
+                deposit = deposit * 15 * 3.0f / 100.0f;
+#else
             deposit = deposit * 15 * 3.0f / 100.0f;
+#endif
 
             float min_deposit = float(sWorld.getConfig(CONFIG_UINT32_AUCTION_DEPOSIT_MIN));
 
@@ -190,7 +197,14 @@ uint32 MoneyNeededForValue::Calculate()
         {
             float deposit = float(item->GetProto()->SellPrice * item->GetCount() * (time / MIN_AUCTION_TIME));
 
+#ifdef MANGOSBOT_ZERO
+            if (sPlayerbotAIConfig.professionProgressionFixes)
+                deposit = deposit * 5.0f / 100.0f;
+            else
+                deposit = deposit * 15 * 3.0f / 100.0f;
+#else
             deposit = deposit * 15 * 3.0f / 100.0f;
+#endif
 
             float min_deposit = float(sWorld.getConfig(CONFIG_UINT32_AUCTION_DEPOSIT_MIN));
 

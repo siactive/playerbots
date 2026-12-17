@@ -109,10 +109,18 @@ std::list<Item*> ItemsUsefulToEnchantValue::Calculate()
         if (!pSpellInfo)
             continue;
 
-        uint32 castCount = AI_VALUE2(uint32, "has reagents for", spellId);
+        if (sPlayerbotAIConfig.professionProgressionFixes)
+        {
+            if (!AI_VALUE2(bool, "can craft spell", spellId))
+                continue;
+        }
+        else
+        {
+            uint32 castCount = AI_VALUE2(uint32, "has reagents for", spellId);
 
-        if (!castCount)
-            continue;
+            if (!castCount)
+                continue;
+        }
 
         Item* item = PAI_VALUE2(Item*, "item for spell", spellId);
 

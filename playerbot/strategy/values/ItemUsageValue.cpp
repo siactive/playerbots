@@ -193,7 +193,8 @@ ItemUsage ItemUsageValue::Calculate()
         }
         else
         {
-            bool lowBagSpace = AI_VALUE(uint8, "bag space") > 50;
+            uint8 const reagentBagThreshold = sPlayerbotAIConfig.professionProgressionFixes ? 80 : 50;
+            bool lowBagSpace = AI_VALUE(uint8, "bag space") > reagentBagThreshold;
 
             if (proto->Class == ITEM_CLASS_TRADE_GOODS || proto->Class == ITEM_CLASS_MISC || proto->Class == ITEM_CLASS_REAGENT)
                 needItem = !ai->HasFreeCraftingCheat() && IsItemNeededForUsefullCraft(proto, lowBagSpace);
@@ -358,8 +359,13 @@ ItemUsage ItemUsageValue::Calculate()
             if (!(proto->Bonding == BIND_WHEN_PICKED_UP && !item && IsItemSoldByAnyVendor(proto)))
             {
                 // BoP non-upgrades cannot be posted on AH, so always let Enchanters disenchant them for shards/mats;
-                // BoE Uncommon items check tradeskill surplus budget so gold-starved bots still sell them on AH.
+                // BoE Uncommon items check tradeskill surplus budget so gold-starved bots still sell them on AH,
+                // except low-skill Enchanters who need initial Strange Dust / Lesser Magic Essence to craft rods and level.
+                bool const lowSkillGreenDe = sPlayerbotAIConfig.professionProgressionFixes &&
+                    proto->Quality == ITEM_QUALITY_UNCOMMON &&
+                    (bot->GetSkillValue(SKILL_ENCHANTING) < 75 || bot->GetItemCount(10940, false) < 5);
                 if (proto->Bonding == BIND_WHEN_PICKED_UP || !item || !sRandomPlayerbotMgr.IsRandomBot(bot) ||
+                    lowSkillGreenDe ||
                     AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::tradeskill) > proto->BuyPrice)
                     return ItemUsage::ITEM_USAGE_DISENCHANT;
             }
@@ -545,7 +551,9 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
         if (ahPrice - depositCost < sellPrice)
             return sellUsage; //It costs more to AH then sell.
 
-        if (ahPrice - depositCost - sellPrice < bot->GetMoney() / 500)
+        bool const bypassTradeGoodMarkup = sPlayerbotAIConfig.professionProgressionFixes &&
+            proto->Class == ITEM_CLASS_TRADE_GOODS && count >= 3;
+        if (!bypassTradeGoodMarkup && ahPrice - depositCost - sellPrice < bot->GetMoney() / 500)
             return sellUsage; //Do not move to AH for items with less than 0.2% of bots gold markup.
 
         if(depositCost > ahMoney && AI_VALUE(uint8, "bag space") > 80) 
@@ -967,7 +975,14 @@ uint32 ItemUsageValue::GetAhDepositCost(ItemPrototype const* proto, uint32 count
 
     float deposit = float(proto->SellPrice * count * (time / MIN_AUCTION_TIME));
 
+#ifdef MANGOSBOT_ZERO
+    if (sPlayerbotAIConfig.professionProgressionFixes)
+        deposit = deposit * 5.0f / 100.0f; // AuctionHouse.dbc faction depositPercent = 5 (20% for 8h)
+    else
+        deposit = deposit * 15 * 3.0f / 100.0f;
+#else
     deposit = deposit * 15 * 3.0f / 100.0f;
+#endif
 
     float min_deposit = float(sWorld.getConfig(CONFIG_UINT32_AUCTION_DEPOSIT_MIN));
 
@@ -1035,6 +1050,8 @@ bool ItemUsageValue::IsItemNeededForSkill(ItemPrototype const* proto)
         return ai->HasSkill(SKILL_BLACKSMITHING) || ai->HasSkill(SKILL_ENGINEERING);
     case 6219: //Arclight Spanner
         return ai->HasSkill(SKILL_ENGINEERING);
+    case 6217: //Copper rod (needed to craft Runed Copper Rod 6218)
+        return sPlayerbotAIConfig.professionProgressionFixes && ai->HasSkill(SKILL_ENCHANTING) && !bot->HasItemCount(6218, 1);
     case 6218: //Runed copper rod
         return ai->HasSkill(SKILL_ENCHANTING);
     case 6339: //Runed silver rod
@@ -2003,7 +2020,10 @@ uint32 ItemUsageValue::GetItemBaseValue(ItemPrototype const* proto, uint8 maxRea
     }
 
     //some items, which are not sold by vendors, have very low or very high vendor buy price, can't rely on it, need to adjust SellPrice
-    return static_cast<uint32>(proto->SellPrice * GetRarityPriceMultiplier(proto) * GetLevelPriceMultiplier(proto) * 1.5f);
+    uint32 basePrice = proto->SellPrice;
+    if (sPlayerbotAIConfig.professionProgressionFixes && basePrice == 0 && proto->BuyPrice > 0)
+        basePrice = proto->BuyPrice / 4;
+    return static_cast<uint32>(basePrice * GetRarityPriceMultiplier(proto) * GetLevelPriceMultiplier(proto) * 1.5f);
 }
 
 uint32 ItemUsageValue::GetBotBuyPrice(ItemPrototype const* proto, Player* bot)

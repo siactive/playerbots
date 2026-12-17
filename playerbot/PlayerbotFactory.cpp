@@ -4026,15 +4026,25 @@ void PlayerbotFactory::InitTradeSkills()
 #ifdef MANGOSBOT_TWO
                     case CLASS_DEATH_KNIGHT:
 #endif
-                        firstSkills.push_back(SKILL_BLACKSMITHING);
-                        secondSkills.push_back(SKILL_ENGINEERING);
+                        if (sPlayerbotAIConfig.professionProgressionFixes)
+                        {
+                            firstSkills.push_back(SKILL_MINING);
+                            secondSkills.push_back(SKILL_BLACKSMITHING);
+                            secondSkills.push_back(SKILL_ENGINEERING);
+                        }
+                        else
+                        {
+                            firstSkills.push_back(SKILL_BLACKSMITHING);
+                            secondSkills.push_back(SKILL_ENGINEERING);
+                        }
                         break;
                     case CLASS_SHAMAN:
                     case CLASS_DRUID:
                     case CLASS_HUNTER:
                     case CLASS_ROGUE:
                         firstSkills.push_back(SKILL_SKINNING);
-                        firstSkills.push_back(SKILL_ENGINEERING);
+                        if (!sPlayerbotAIConfig.professionProgressionFixes)
+                            firstSkills.push_back(SKILL_ENGINEERING);
                         secondSkills.push_back(SKILL_LEATHERWORKING);
                         break;
                     case CLASS_WARLOCK:
