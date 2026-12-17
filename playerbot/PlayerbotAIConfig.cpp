@@ -241,6 +241,7 @@ bool PlayerbotAIConfig::Initialize()
     maxRandomBotReviveTime = config.GetIntDefault("AiPlayerbot.MaxRandomReviveTime", 300);
     enableRandomTeleports = config.GetBoolDefault("AiPlayerbot.EnableRandomTeleports", true);
     avoidOppositeFactionHomeZones = config.GetBoolDefault("AiPlayerbot.AvoidOppositeFactionHomeZones", false);
+    professionProgressionFixes = config.GetBoolDefault("AiPlayerbot.ProfessionProgressionFixes", false);
     enableMinimalMove = config.GetBoolDefault("AiPlayerbot.EnableMinimalMove", true);
     
     randomBotTeleportDistance = config.GetIntDefault("AiPlayerbot.RandomBotTeleportDistance", 1000);

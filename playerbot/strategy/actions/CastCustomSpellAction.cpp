@@ -6,6 +6,7 @@
 #include "playerbot/ServerFacade.h"
 #include "CheckMountStateAction.h"
 #include "playerbot/strategy/ItemVisitors.h"
+#include "playerbot/strategy/values/CraftValues.h"
 
 using namespace ai;
 
@@ -629,6 +630,31 @@ bool CraftRandomItemAction::Execute(Event& event)
     std::vector<uint32> spellIds = AI_VALUE(std::vector<uint32>, "craft spells");
     std::shuffle(spellIds.begin(), spellIds.end(),*GetRandomGenerator());
 
+    if (sPlayerbotAIConfig.professionProgressionFixes && !spellIds.empty())
+    {
+        auto isMissingCraftedToolSpell = [&](uint32 sid) -> bool
+        {
+            SpellEntry const* info = sServerFacade.LookupSpellInfo(sid);
+            if (!info || !info->EffectItemType[0])
+                return false;
+
+            switch (info->EffectItemType[0])
+            {
+                case 6218:  // Runed Copper Rod
+                case 6339:  // Runed Silver Rod
+                case 11130: // Runed Golden Rod
+                case 11145: // Runed Truesilver Rod
+                case 16207: // Runed Arcanite Rod
+                case 6219:  // Arclight Spanner
+                    return !bot->HasItemCount(info->EffectItemType[0], 1);
+                default:
+                    return false;
+            }
+        };
+
+        std::stable_partition(spellIds.begin(), spellIds.end(), isMissingCraftedToolSpell);
+    }
+
     std::list<ObjectGuid> wos = chat->parseGameobjects(event.getParam());
     WorldObject* wot = nullptr;
 
@@ -715,6 +741,28 @@ bool CraftRandomItemAction::Execute(Event& event)
         SetDuration(1.0f); //Spel was not cast yet so no delay is needed.
         return true;
 
+    }
+
+    if (sPlayerbotAIConfig.professionProgressionFixes)
+    {
+        SelfEnchantCandidate cand = CraftSpellsValue::FindSelfEnchantCandidate(ai);
+        if (cand.spellId && cand.item && ai->CanCastSpell(cand.spellId, bot, 0, true, cand.item))
+        {
+            if (bot->IsMoving())
+                ai->StopMoving();
+
+            if (AI_VALUE2(uint32, "current mount speed", "self target"))
+                ai->Unmount();
+
+            ai->RemoveShapeshift();
+
+            uint32 duration = sPlayerbotAIConfig.globalCoolDown;
+            if (ai->CastSpell(cand.spellId, bot, cand.item, true, &duration))
+            {
+                SetDuration(duration);
+                return true;
+            }
+        }
     }
 
     return false;

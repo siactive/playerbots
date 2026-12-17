@@ -8,6 +8,7 @@ namespace ai
 	public:
 		TrainerAction(PlayerbotAI* ai) : ChatCommandAction(ai, "trainer") {}
         virtual bool Execute(Event& event) override;
+        static bool IsAllowedInitialPrimaryProfession(Player* bot, TrainerSpell const* tSpell);
 
     private:
         typedef void (TrainerAction::*TrainerSpellAction)(uint32, ObjectGuid trainerGuid, uint32 spellId, TrainerSpell const*, std::ostringstream& msg);

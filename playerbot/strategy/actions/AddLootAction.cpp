@@ -222,10 +222,11 @@ bool AddGatheringLootAction::AddLoot(Player* requester, ObjectGuid guid)
 
     if (!sServerFacade.IsWithinLOSInMap(bot, wo))
     {
-        bool allowCloseMiningNode = loot.skillId == SKILL_MINING &&
+        bool allowCloseGatherNode =
+            (loot.skillId == SKILL_MINING || (sPlayerbotAIConfig.professionProgressionFixes && loot.skillId == SKILL_HERBALISM)) &&
             sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, wo), 15.0f) &&
             std::fabs(bot->GetPositionZ() - wo->GetPositionZ()) <= 6.0f;
-        if (!allowCloseMiningNode)
+        if (!allowCloseGatherNode)
             return false;
     }
 

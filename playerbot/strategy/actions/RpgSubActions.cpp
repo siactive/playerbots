@@ -928,7 +928,12 @@ bool RpgEnchantAction::Execute(Event& event)
         if (!pSpellInfo)
             continue;
 
-        if (!AI_VALUE2(uint32, "has reagents for", spellId))
+        if (sPlayerbotAIConfig.professionProgressionFixes)
+        {
+            if (!AI_VALUE2(bool, "can craft spell", spellId))
+                continue;
+        }
+        else if (!AI_VALUE2(uint32, "has reagents for", spellId))
             continue;
 
         Item* item = PAI_VALUE2(Item*, "item for spell", spellId);

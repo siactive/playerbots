@@ -1,8 +1,10 @@
 #include "VendorValues.h"
 #include "ItemUsageValue.h"
 #include "BudgetValues.h"
+#include "GuildValues.h"
 #include "MountValues.h"
 #include "playerbot/PlayerbotAI.h"
+#include "playerbot/PlayerbotAIConfig.h"
 #include "SharedValueContext.h"
 #include "Globals/Conditions.h"
 #include "Server/DBCStores.h"
@@ -218,6 +220,11 @@ bool VendorHasUsefulItemValue::Calculate()
     FactionTemplateEntry const* vendorFaction = sFactionTemplateStore.LookupEntry(cInfo->Faction);
     float const priceDiscount = vendorFaction ? bot->GetReputationPriceDiscount(vendorFaction) : 1.0f;
 
+    std::vector<uint32> missingProfessionReagents;
+    if (sPlayerbotAIConfig.professionProgressionFixes && AI_VALUE(bool, "needs profession reagents"))
+        missingProfessionReagents = NeedsProfessionReagentsValue::GetMissingReagents(ai);
+    uint32 const rawBotMoney = ai->HasCheat(BotCheatMask::gold) ? 10000000u : bot->GetMoney();
+
     VendorItemData const* const lists[2] = { directItems, templateItems };
     for (VendorItemData const* list : lists)
     {
@@ -238,10 +245,21 @@ bool VendorHasUsefulItemValue::Calculate()
             if (!CanBotBuyVendorItem(bot, cInfo, vendorItem, proto))
                 continue;
 
+            uint32 const price = static_cast<uint32>(std::floor(proto->BuyPrice * priceDiscount));
+
+            if (!missingProfessionReagents.empty() &&
+                std::find(missingProfessionReagents.begin(), missingProfessionReagents.end(), vendorItem->item) != missingProfessionReagents.end())
+            {
+                uint32 const reagentBudget = NeedsProfessionReagentsValue::IsEssentialProfessionTool(vendorItem->item)
+                    ? rawBotMoney
+                    : freeMoney[ItemUsage::ITEM_USAGE_SKILL];
+                if (price <= reagentBudget)
+                    return true;
+            }
+
             ItemUsage usage = AI_VALUE2_LAZY(ItemUsage, "item usage", vendorItem->item);
 
             auto moneyIt = freeMoney.find(usage);
-            uint32 const price = static_cast<uint32>(std::floor(proto->BuyPrice * priceDiscount));
             uint32 const budgetMoney = (usage == ItemUsage::ITEM_USAGE_EQUIP && MountValue::GetMountSpell(proto->ItemId) != 0)
                 ? freeMountMoney
                 : (moneyIt != freeMoney.end() ? moneyIt->second : 0);

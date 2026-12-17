@@ -150,6 +150,7 @@ public:
     std::list<std::string> toggleAlwaysOnlineChars;
     bool enableRandomTeleports;
     bool avoidOppositeFactionHomeZones;
+    bool professionProgressionFixes;
     bool enableMinimalMove;
     uint32 randomBotTeleportDistance;
     bool randomBotTeleportNearPlayer;

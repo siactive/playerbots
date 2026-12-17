@@ -7,6 +7,8 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "playerbot/strategy/values/QuestValues.h"
+#include "playerbot/strategy/values/CraftValues.h"
+#include "playerbot/strategy/actions/TrainerAction.h"
 #include "playerbot/TravelMgr.h"
 #include "AI/ScriptDevAI/ScriptDevAIMgr.h"
 
@@ -363,6 +365,10 @@ bool RpgTrainTrigger::IsActive()
         if (state != TRAINER_SPELL_GREEN)
             continue;
 
+        if (cInfo->TrainerType == TRAINER_TYPE_TRADESKILLS &&
+            !TrainerAction::IsAllowedInitialPrimaryProfession(bot, tSpell))
+            continue;
+
         uint32 spellId = tSpell->spell;
         const SpellEntry* const pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
         if (!pSpellInfo)
@@ -716,6 +722,9 @@ bool RpgCraftTrigger::IsActive()
 
         return true;
     }
+
+    if (sPlayerbotAIConfig.professionProgressionFixes && CraftSpellsValue::FindSelfEnchantCandidate(ai).spellId != 0)
+        return true;
 
     return false;
 }

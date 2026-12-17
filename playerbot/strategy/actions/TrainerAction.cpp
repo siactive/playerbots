@@ -6,6 +6,158 @@
 
 using namespace ai;
 
+bool TrainerAction::IsAllowedInitialPrimaryProfession(Player* bot, TrainerSpell const* tSpell)
+{
+    if (!sPlayerbotAIConfig.professionProgressionFixes || !bot || !tSpell)
+        return true;
+
+    PlayerbotAI* ai = bot->GetPlayerbotAI();
+    if (!ai || ai->HasActivePlayerMaster() || !sRandomPlayerbotMgr.IsFreeBot(bot))
+        return true;
+
+    // Only filter acquiring a brand-new primary profession (reqSkill == 0).
+    if (tSpell->reqSkill != 0)
+        return true;
+
+    uint32 learnedSpellId = 0;
+#ifdef MANGOSBOT_ZERO
+    learnedSpellId = tSpell->learnedSpell ? tSpell->learnedSpell : tSpell->spell;
+#else
+    learnedSpellId = !tSpell->learnedSpell.empty() ? tSpell->learnedSpell[0] : tSpell->spell;
+#endif
+    if (SpellEntry const* teachInfo = sServerFacade.LookupSpellInfo(tSpell->spell))
+    {
+        for (int j = 0; j < MAX_EFFECT_INDEX; ++j)
+        {
+            if (teachInfo->Effect[j] == SPELL_EFFECT_LEARN_SPELL && teachInfo->EffectTriggerSpell[j])
+            {
+                learnedSpellId = teachInfo->EffectTriggerSpell[j];
+                break;
+            }
+        }
+    }
+
+    uint32 grantedSkill = 0;
+    if (SpellEntry const* learnedInfo = sServerFacade.LookupSpellInfo(learnedSpellId))
+    {
+        for (int j = 0; j < MAX_EFFECT_INDEX; ++j)
+        {
+            if ((learnedInfo->Effect[j] == SPELL_EFFECT_SKILL || learnedInfo->Effect[j] == SPELL_EFFECT_SKILL_STEP) &&
+                learnedInfo->EffectMiscValue[j] > 0)
+            {
+                grantedSkill = uint32(learnedInfo->EffectMiscValue[j]);
+                break;
+            }
+        }
+    }
+    if (!grantedSkill)
+    {
+        SkillLineAbilityMapBounds bounds = sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(learnedSpellId);
+        for (auto itr = bounds.first; itr != bounds.second; ++itr)
+        {
+            SkillLineEntry const* sl = sSkillLineStore.LookupEntry(itr->second->skillId);
+            if (sl && sl->categoryId == SKILL_CATEGORY_PROFESSION)
+            {
+                grantedSkill = itr->second->skillId;
+                break;
+            }
+        }
+    }
+
+    if (!grantedSkill)
+        return true;
+
+    SkillLineEntry const* sl = sSkillLineStore.LookupEntry(grantedSkill);
+    if (!sl || sl->categoryId != SKILL_CATEGORY_PROFESSION)
+        return true;
+
+    if (bot->HasSkill(grantedSkill))
+        return true;
+
+    static constexpr uint32 kPrimarySkills[] = {
+        SKILL_ALCHEMY, SKILL_BLACKSMITHING, SKILL_ENCHANTING,
+        SKILL_ENGINEERING, SKILL_HERBALISM, SKILL_LEATHERWORKING,
+        SKILL_MINING, SKILL_SKINNING, SKILL_TAILORING
+    };
+
+    std::vector<uint32> owned;
+    for (uint32 sk : kPrimarySkills)
+    {
+        if (bot->HasSkill(sk))
+            owned.push_back(sk);
+    }
+
+    if (owned.size() >= 2)
+        return false;
+
+    if (owned.size() == 1)
+    {
+        switch (owned[0])
+        {
+            case SKILL_BLACKSMITHING:
+            case SKILL_ENGINEERING:
+                return grantedSkill == SKILL_MINING;
+            case SKILL_ALCHEMY:
+                return grantedSkill == SKILL_HERBALISM;
+            case SKILL_LEATHERWORKING:
+                return grantedSkill == SKILL_SKINNING;
+            case SKILL_TAILORING:
+                return grantedSkill == SKILL_ENCHANTING || grantedSkill == SKILL_HERBALISM || grantedSkill == SKILL_SKINNING;
+            case SKILL_ENCHANTING:
+                return grantedSkill == SKILL_TAILORING || grantedSkill == SKILL_HERBALISM || grantedSkill == SKILL_SKINNING || grantedSkill == SKILL_MINING;
+            case SKILL_MINING:
+                if (bot->getClass() == CLASS_WARRIOR || bot->getClass() == CLASS_PALADIN)
+                    return grantedSkill == SKILL_BLACKSMITHING || grantedSkill == SKILL_ENGINEERING || grantedSkill == SKILL_SKINNING || grantedSkill == SKILL_HERBALISM;
+                if (bot->getClass() == CLASS_MAGE || bot->getClass() == CLASS_WARLOCK || bot->getClass() == CLASS_PRIEST)
+                    return grantedSkill == SKILL_ENGINEERING || grantedSkill == SKILL_HERBALISM || grantedSkill == SKILL_ENCHANTING || grantedSkill == SKILL_SKINNING;
+                return grantedSkill == SKILL_ENGINEERING || grantedSkill == SKILL_BLACKSMITHING || grantedSkill == SKILL_HERBALISM || grantedSkill == SKILL_SKINNING;
+            case SKILL_HERBALISM:
+                return grantedSkill == SKILL_ALCHEMY || grantedSkill == SKILL_TAILORING || grantedSkill == SKILL_ENCHANTING || grantedSkill == SKILL_MINING || grantedSkill == SKILL_SKINNING;
+            case SKILL_SKINNING:
+                if (bot->getClass() == CLASS_MAGE || bot->getClass() == CLASS_WARLOCK || bot->getClass() == CLASS_PRIEST)
+                    return grantedSkill == SKILL_TAILORING || grantedSkill == SKILL_ENCHANTING || grantedSkill == SKILL_HERBALISM || grantedSkill == SKILL_MINING;
+                return grantedSkill == SKILL_LEATHERWORKING || grantedSkill == SKILL_HERBALISM || grantedSkill == SKILL_MINING || grantedSkill == SKILL_ENCHANTING;
+            default:
+                return true;
+        }
+    }
+
+    uint32 const roll = (bot->GetGUIDLow() * 2654435761u) % 100u;
+    uint32 pref1 = 0;
+    uint32 pref2 = 0;
+    switch (bot->getClass())
+    {
+        case CLASS_WARRIOR:
+        case CLASS_PALADIN:
+            if (roll < 55)      { pref1 = SKILL_MINING; pref2 = SKILL_BLACKSMITHING; }
+            else if (roll < 80) { pref1 = SKILL_MINING; pref2 = SKILL_ENGINEERING; }
+            else if (roll < 90) { pref1 = SKILL_HERBALISM; pref2 = SKILL_ALCHEMY; }
+            else                { pref1 = SKILL_MINING; pref2 = SKILL_SKINNING; }
+            break;
+        case CLASS_HUNTER:
+        case CLASS_ROGUE:
+        case CLASS_SHAMAN:
+        case CLASS_DRUID:
+            if (roll < 45)      { pref1 = SKILL_SKINNING; pref2 = SKILL_LEATHERWORKING; }
+            else if (roll < 70) { pref1 = SKILL_HERBALISM; pref2 = SKILL_ALCHEMY; }
+            else if (roll < 90) { pref1 = SKILL_MINING; pref2 = SKILL_ENGINEERING; }
+            else if (roll < 95) { pref1 = SKILL_HERBALISM; pref2 = SKILL_SKINNING; }
+            else                { pref1 = SKILL_HERBALISM; pref2 = SKILL_MINING; }
+            break;
+        case CLASS_MAGE:
+        case CLASS_WARLOCK:
+        case CLASS_PRIEST:
+        default:
+            if (roll < 50)      { pref1 = SKILL_TAILORING; pref2 = SKILL_ENCHANTING; }
+            else if (roll < 80) { pref1 = SKILL_HERBALISM; pref2 = SKILL_ALCHEMY; }
+            else if (roll < 90) { pref1 = SKILL_TAILORING; pref2 = SKILL_HERBALISM; }
+            else                { pref1 = SKILL_MINING; pref2 = SKILL_ENGINEERING; }
+            break;
+    }
+
+    return grantedSkill == pref1 || grantedSkill == pref2;
+}
+
 void TrainerAction::Learn(uint32 cost, ObjectGuid trainerGuid, uint32 spellId, TrainerSpell const* tSpell, std::ostringstream& msg)
 {
     if (sPlayerbotAIConfig.autoTrainSpells != "free" &&  !ai->HasCheat(BotCheatMask::gold))
@@ -90,6 +242,10 @@ bool TrainerAction::Iterate(Player* requester, Creature* creature, TrainerSpellA
         reqLevel = tSpell->isProvidedReqLevel ? tSpell->reqLevel : std::max(reqLevel, tSpell->reqLevel);
         TrainerSpellState state = bot->GetTrainerSpellState(tSpell, reqLevel);
         if (state != TRAINER_SPELL_GREEN)
+            continue;
+
+        if (creature->GetCreatureInfo()->TrainerType == TRAINER_TYPE_TRADESKILLS &&
+            !IsAllowedInitialPrimaryProfession(bot, tSpell))
             continue;
 
         uint32 spellId = tSpell->spell;

@@ -195,6 +195,11 @@ bool BuyAction::Execute(Event& event)
                         continue;
 
                     uint32 maxStack = reagentProto->GetMaxStackSize();
+                    if (sPlayerbotAIConfig.professionProgressionFixes && maxStack > 1 && NeedsProfessionReagentsValue::IsEssentialProfessionTool(reagentId))
+                    {
+                        uint32 const targetCap = (!ai->HasCheat(BotCheatMask::gold) && bot->GetMoney() < 1000) ? 5u : 10u;
+                        maxStack = std::min<uint32>(maxStack, targetCap);
+                    }
                     uint32 currentCount = ai->GetInventoryItemsCountWithId(reagentId);
                     if (currentCount >= maxStack || (maxStack == 1 && bot->HasItemCount(reagentId, 1)))
                         continue;
