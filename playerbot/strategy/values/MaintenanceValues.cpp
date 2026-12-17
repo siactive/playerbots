@@ -96,14 +96,16 @@ bool CanGetMailValue::Calculate() {
         if ((*itr)->state == MAIL_STATE_DELETED || cur_time < (*itr)->deliver_time)
             continue;
 
+        bool const hasRealItems = !(*itr)->items.empty();
+
         if (bagsFull)
         {
-            if (!(*itr)->has_items && (*itr)->money > 0)
+            if (!hasRealItems && (*itr)->money > 0)
                 return true;
             continue;
         }
 
-        if ((*itr)->has_items || (*itr)->money)
+        if (hasRealItems || (*itr)->money > 0)
         {
             return true;
         }
@@ -129,10 +131,11 @@ bool ShouldGetMailValue::Calculate() {
                 continue;
 
             time_t const waitingInBoxTime = cur_time - (*itr)->deliver_time;
+            bool const hasRealItems = !(*itr)->items.empty();
 
             if ((*itr)->stationery == MAIL_STATIONERY_AUCTION)
             {
-                if ((*itr)->has_items && waitingInBoxTime > MINUTE * 3)
+                if (hasRealItems && waitingInBoxTime > MINUTE * 3)
                     return true;
 
                 if ((*itr)->money > 0)
@@ -166,12 +169,14 @@ bool ShouldGetMailValue::Calculate() {
             return false;
         }
 
-        if ((*itr)->has_items && waitingInBoxTime > HOUR * 4) //Items are allowed to sit in the mail for max 4 hours.
+        bool const hasRealItems = !(*itr)->items.empty();
+
+        if (hasRealItems && waitingInBoxTime > HOUR * 4) //Items are allowed to sit in the mail for max 4 hours.
         {
             return true;
         }
 
-        if (hasGuildShareList && (*itr)->has_items && (*itr)->stationery == MAIL_STATIONERY_AUCTION && waitingInBoxTime > MINUTE) //If bot has guild share list and mail is from AH, take mail immediately.
+        if (hasGuildShareList && hasRealItems && (*itr)->stationery == MAIL_STATIONERY_AUCTION && waitingInBoxTime > MINUTE) //If bot has guild share list and mail is from AH, take mail immediately.
         {
             return true;
         }

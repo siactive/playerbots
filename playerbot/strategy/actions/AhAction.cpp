@@ -251,10 +251,10 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             uint32 budget = AI_VALUE2(uint32, "free money for", it->second);
             if (sPlayerbotAIConfig.livingEconomyOverhaul && !ai->HasCheat(BotCheatMask::gold))
             {
-                bool const useCraftSlice =
-                    (u == ItemUsage::ITEM_USAGE_SKILL ||
-                     (u == ItemUsage::ITEM_USAGE_DISENCHANT && ai->HasSkill(SKILL_ENCHANTING) &&
-                      (bot->GetSkillValue(SKILL_ENCHANTING) < 75 || !bot->HasItemCount(6218, 1) || bot->GetItemCount(10940, false) < 5)));
+                bool const useSkillSlice = (u == ItemUsage::ITEM_USAGE_SKILL);
+                bool const useDeBootstrapSlice =
+                    (u == ItemUsage::ITEM_USAGE_DISENCHANT && ai->HasSkill(SKILL_ENCHANTING) &&
+                     (bot->GetSkillValue(SKILL_ENCHANTING) < 75 || !bot->HasItemCount(6218, 1) || bot->GetItemCount(10940, false) < 5));
                 bool const isBagUpgrade = buyProto &&
                     (u == ItemUsage::ITEM_USAGE_EQUIP || u == ItemUsage::ITEM_USAGE_BAD_EQUIP) &&
                     buyProto->Class == ITEM_CLASS_CONTAINER && buyProto->SubClass == ITEM_SUBCLASS_CONTAINER;
@@ -263,7 +263,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                     (buyProto->Class == ITEM_CLASS_ARMOR || buyProto->Class == ITEM_CLASS_WEAPON) &&
                     buyProto->Quality >= ITEM_QUALITY_UNCOMMON;
 
-                if (useCraftSlice || isBagUpgrade || isGreenGearUpgrade)
+                if (useSkillSlice || useDeBootstrapSlice || isBagUpgrade || isGreenGearUpgrade)
                 {
                     uint32 const reserve = AI_VALUE(uint32, "max repair cost") + AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
                     uint32 const rawMoney = bot->GetMoney();
@@ -271,11 +271,17 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                     {
                         uint32 const spare = rawMoney - reserve;
                         uint32 const lvl = bot->GetLevel();
-                        if (useCraftSlice)
+                        if (useSkillSlice)
                         {
                             uint32 const craftSlice = spare / 4u;
                             uint32 const levelCap = lvl < 20 ? 850u : (lvl < 40 ? 2500u : 10000u);
                             budget = std::max<uint32>(budget, std::min<uint32>(craftSlice, levelCap));
+                        }
+                        else if (useDeBootstrapSlice)
+                        {
+                            uint32 const deSlice = spare / 2u;
+                            uint32 const levelCap = lvl < 20 ? 850u : (lvl < 40 ? 2500u : 10000u);
+                            budget = std::max<uint32>(budget, std::min<uint32>(deSlice, levelCap));
                         }
                         else if (isBagUpgrade && (lvl < 38 || AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount) == 0))
                         {

@@ -86,6 +86,7 @@ public:
         Player* bot = ai->GetBot();
         ObjectGuid mailbox = FindMailbox(ai);
         bool deleteMail = false;
+        bool const hasRealItems = !mail->items.empty();
 
         if (mail->money)
         {
@@ -105,11 +106,11 @@ public:
             packet << mail->messageID;
             ai->QueuePacket(packet);
 
-            if (!mail->has_items)
+            if (!hasRealItems)
                 deleteMail = true;
         }
 
-        if (mail->has_items)
+        if (hasRealItems)
         {
             std::list<uint32> guids;
             bool canTakeAllItems = true;
