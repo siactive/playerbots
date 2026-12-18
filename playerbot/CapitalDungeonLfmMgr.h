@@ -1,0 +1,134 @@
+#pragma once
+
+#include "Common.h"
+#include "Entities/ObjectGuid.h"
+#include "Globals/SharedDefines.h"
+
+#include <ctime>
+#include <map>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+class Group;
+class Player;
+
+namespace ai
+{
+    enum class CapitalLfmState : uint8
+    {
+        Recruiting = 0,
+        HumanLeading = 1,
+        Dispatched = 2
+    };
+
+    struct ClassicDungeonSpec
+    {
+        uint32 mapId;
+        uint32 meetingStoneAreaId;
+        uint8 minLevel;
+        uint8 maxLevel;
+        uint32 teamMask;       // 0 = both, ALLIANCE, HORDE
+        uint32 preferredMapId; // overworld continent preference (0 = EK, 1 = Kalimdor, UINT32_MAX = none)
+        const char* shortName;
+        const char* displayName;
+    };
+
+    struct CapitalLfmCampaign
+    {
+        uint32 id = 0;
+        Team team = TEAM_NONE;
+        ObjectGuid leaderGuid;      // Bot recruiter/coordinator
+        ObjectGuid humanLeaderGuid; // Set once a human replies 'lfm join'
+        uint32 groupId = 0;
+        uint32 mapId = 0;
+        uint32 meetingStoneAreaId = 0;
+        uint8 minLevel = 0;
+        uint8 maxLevel = 0;
+        std::string shortName;
+        std::string displayName;
+        CapitalLfmState state = CapitalLfmState::Recruiting;
+        time_t createdAt = 0;
+        time_t expiresAt = 0;
+        time_t lastBroadcastAt = 0;
+        time_t lastBotRecruitAt = 0;
+        time_t humanHoldUntil = 0;
+        uint8 channelCycle = 0;
+        bool autoFillEnabled = true;
+    };
+
+    struct PendingHumanOffer
+    {
+        uint32 campaignId = 0;
+        ObjectGuid leaderBotGuid;
+        time_t expiresAt = 0;
+    };
+
+    struct CapitalDungeonOrder
+    {
+        uint32 mapId = 0;
+        std::string dungeonName;
+        time_t expiresAt = 0;
+    };
+
+    class CapitalDungeonLfmMgr
+    {
+    public:
+        CapitalDungeonLfmMgr() = default;
+
+        // Called periodically on the WorldThread from RandomPlayerbotMgr::UpdateAIInternal.
+        void Update();
+
+        // Thread-safe query for TravelValues / ChooseTravelTargetAction (safe from MapThreads & SenseThreads).
+        bool GetActiveDungeonOrder(uint32 botGuidLow, uint32& outMapId, std::string& outDungeonName) const;
+
+        // WorldThread command handlers invoked by LfmCommandAction.
+        bool HandleLfmJoin(Player* bot, Player* requester);
+        bool HandleLfmPass(Player* bot, Player* requester);
+        bool HandleLfmStatus(Player* bot, Player* requester);
+        bool HandleLfmStop(Player* bot, Player* requester);
+
+        // Diagnostic helper for logs/status.
+        uint32 GetActiveCampaignCount(Team team) const;
+
+    private:
+        struct GroupRoleCounts
+        {
+            uint32 members = 1;
+            bool hasTank = false;
+            bool hasHealer = false;
+            uint32 dpsCount = 0;
+            bool hasHuman = false;
+        };
+
+        static const std::vector<ClassicDungeonSpec>& GetDungeonCatalog();
+        static const ClassicDungeonSpec* FindDungeonByMapId(uint32 mapId);
+        static bool IsPlayerInCapitalCity(Player const* player);
+        static GroupRoleCounts InspectRoleCounts(Player* leaderOrMember, Group* group);
+        static std::string FormatNeededRoles(GroupRoleCounts const& counts);
+        static bool PlayerFitsNeededRole(Player* player, GroupRoleCounts const& counts);
+        static void EnsureCapitalChannels(Player* bot);
+        static bool SendGroupInvite(Player* inviter, Player* invitee);
+        static bool BotHasIncompleteDungeonQuest(Player* bot, uint32 mapId);
+
+        void ReconcileAndPassLeadership(time_t now);
+        void SeedNewCampaigns(time_t now);
+        void BroadcastPendingAds(time_t now);
+        void WhisperEligibleHumansInCapitals(time_t now);
+        void RecruitCapitalBots(time_t now);
+        void DispatchReadySquads(time_t now);
+        void RemoveOrderLocked(uint32 botGuidLow);
+        void ClearGroupOrdersLocked(Group* group, ObjectGuid fallbackBotGuid);
+
+        mutable std::mutex m_mutex;
+        std::unordered_map<uint32, CapitalLfmCampaign> m_campaigns;
+        std::unordered_map<uint32, PendingHumanOffer> m_pendingHumanOffers;    // humanGuidLow -> offer
+        std::unordered_map<uint32, time_t> m_humanAskCooldownUntil;            // humanGuidLow -> unix ts
+        std::unordered_map<uint32, CapitalDungeonOrder> m_dungeonOrders;       // botGuidLow -> order
+        std::map<Team, time_t> m_lastFactionBroadcast;
+        time_t m_lastUpdateAt = 0;
+        time_t m_lastFastReconcileAt = 0;
+        uint32 m_nextCampaignId = 1;
+    };
+}

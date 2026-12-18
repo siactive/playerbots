@@ -2487,6 +2487,7 @@ bool PlayerbotAI::IsAllowedCommand(std::string text)
         unsecuredCommands.insert("leave");
         unsecuredCommands.insert("join");
         unsecuredCommands.insert("lfg");
+        unsecuredCommands.insert("lfm");
         unsecuredCommands.insert("guild invite");
         unsecuredCommands.insert("guild leave");
     }

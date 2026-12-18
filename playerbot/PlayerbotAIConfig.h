@@ -153,6 +153,16 @@ public:
     bool professionProgressionFixes;
     bool livingEconomyOverhaul;
     bool safeTravelAndGraduation = false;
+    bool capitalDungeonLfmEnabled = false;
+    uint32 capitalDungeonLfmMaxPerFaction = 20;
+    uint32 capitalDungeonLfmMaxPerDungeon = 2;
+    uint32 capitalDungeonLfmRecruitTimeoutSec = 240;
+    uint32 capitalDungeonLfmBroadcastMinSec = 25;
+    uint32 capitalDungeonLfmCampaignAdSec = 90;
+    uint32 capitalDungeonLfmPlayerAskCooldown = 900;
+    uint32 capitalDungeonLfmPlayerDeclineCd = 1800;
+    uint32 capitalDungeonLfmOrderDurationSec = 2700;
+    bool capitalDungeonLfmAutoFillAfterHuman = true;
     bool enableMinimalMove;
     uint32 randomBotTeleportDistance;
     bool randomBotTeleportNearPlayer;

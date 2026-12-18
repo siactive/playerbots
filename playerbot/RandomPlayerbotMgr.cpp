@@ -988,6 +988,9 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     if (sPlayerbotAIConfig.worldPvpDefenseEnabled)
         ProcessZoneAttacks();
 
+    if (sPlayerbotAIConfig.capitalDungeonLfmEnabled)
+        capitalDungeonLfmMgr.Update();
+
     if (sPlayerbotAIConfig.llmEnabled > 0 && sPlayerbotAIConfig.llmAmbientGeneralMinSec > 0 && !players.empty())
         ProcessAmbientGeneralChat();
 

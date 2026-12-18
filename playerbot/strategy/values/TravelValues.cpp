@@ -615,6 +615,25 @@ bool ShouldTravelNamedValue::Calculate()
         std::string location;
         return sRandomPlayerbotMgr.GetWorldPvpDefenseOrder(bot->GetObjectGuid().GetCounter(), areaId, location);
     }
+    else if (name == "dungeon lfm")
+    {
+        if (!sPlayerbotAIConfig.capitalDungeonLfmEnabled)
+            return false;
+
+        if (ai->HasRealPlayerMaster() || bot->InBattleGround() || AI_VALUE(bool, "in dungeon"))
+            return false;
+
+        Group* group = bot->GetGroup();
+        if (!group || !group->IsLeader(bot->GetObjectGuid()) || group->GetMembersCount() < 4)
+            return false;
+
+        if (!AI_VALUE(bool, "can fight boss"))
+            return false;
+
+        uint32 dungeonMapId = 0;
+        std::string dungeonName;
+        return sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().GetActiveDungeonOrder(bot->GetGUIDLow(), dungeonMapId, dungeonName);
+    }
     else if (name == "guild meeting")
     {
         if (!bot->GetGuildId())

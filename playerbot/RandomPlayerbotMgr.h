@@ -4,6 +4,7 @@
 #include "Common.h"
 #include "PlayerbotAIBase.h"
 #include "PlayerbotMgr.h"
+#include "CapitalDungeonLfmMgr.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "WorldPosition.h"
 #include <map>
@@ -190,6 +191,10 @@ public:
         void OnZoneUnderAttack(Creature const* victim, Player const* attacker);
         bool GetWorldPvpDefenseOrder(uint32 botGuid, uint32& areaId, std::string& location);
 
+        // Capital-City Dungeon LFM & Group Finding coordinator.
+        ai::CapitalDungeonLfmMgr& GetCapitalDungeonLfmMgr() { return capitalDungeonLfmMgr; }
+        ai::CapitalDungeonLfmMgr const& GetCapitalDungeonLfmMgr() const { return capitalDungeonLfmMgr; }
+
         // Thread-safe delayed packet delivery for async bot LLM chat (drained on World thread).
         void QueueDelayedBotPacket(uint32 botGuidLow, WorldPacket&& packet);
     protected:
@@ -226,6 +231,8 @@ public:
         std::map<uint64, time_t> ambientGeneralNextTime;
         std::map<uint64, uint32> lastAmbientSpeakerByZone;
         void ProcessAmbientGeneralChat();
+
+        ai::CapitalDungeonLfmMgr capitalDungeonLfmMgr;
 #ifdef GenerateBotTests
         time_t AutoTestTimer = 0;
         size_t AutoTestSmokeCursor = 0;

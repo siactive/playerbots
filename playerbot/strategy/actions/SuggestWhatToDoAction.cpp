@@ -54,6 +54,9 @@ bool SuggestWhatToDoAction::Execute(Event& event)
 
 void SuggestWhatToDoAction::instance()
 {
+    if (sPlayerbotAIConfig.capitalDungeonLfmEnabled)
+        return;
+
     if (instances.empty())
     {
         instances["Ragefire Chasm"] = 15;

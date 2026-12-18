@@ -42,6 +42,7 @@
 #include "GossipHelloAction.h"
 #include "CastCustomSpellAction.h"
 #include "InviteToGroupAction.h"
+#include "LfmCommandAction.h"
 #include "TellCastFailedAction.h"
 #include "RtiAction.h"
 #include "ReviveFromCorpseAction.h"
@@ -170,6 +171,7 @@ namespace ai
             creators["invite"] = [](PlayerbotAI* ai) { return new InviteToGroupAction(ai); };
             creators["join"] = [](PlayerbotAI* ai) { return new JoinGroupAction(ai); };
             creators["lfg"] = [](PlayerbotAI* ai) { return new LfgAction(ai); };
+            creators["lfm"] = [](PlayerbotAI* ai) { return new LfmCommandAction(ai); };
             creators["spell"] = [](PlayerbotAI* ai) { return new TellSpellAction(ai); };
             creators["rti"] = [](PlayerbotAI* ai) { return new RtiAction(ai); };
             creators["order"] = [](PlayerbotAI* ai) { return new CombatOrderTargetAction(ai); };

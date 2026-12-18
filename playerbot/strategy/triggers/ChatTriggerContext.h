@@ -102,6 +102,7 @@ namespace ai
             creators["invite"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "invite"); };
             creators["join"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "join"); };
             creators["lfg"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "lfg"); };
+            creators["lfm"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "lfm"); };
             creators["spell"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "spell"); };
             creators["rti"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "rti"); };
             creators["order"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "order"); };

@@ -136,6 +136,10 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         newTarget.SetForced(true);
         newTarget.SetRelevance(std::max<uint32>(targetRelevance, 198u));
     }
+    else if (AI_VALUE2(std::string, "manual string", "future travel condition") == "should travel named::dungeon lfm")
+    {
+        newTarget.SetRelevance(std::max<uint32>(targetRelevance, 198u));
+    }
     else
     {
         newTarget.SetRelevance(targetRelevance);
@@ -954,6 +958,35 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             }
         );
     }
+    else if (travelName == "dungeon lfm")
+    {
+        uint32 dungeonMapId = 0;
+        std::string dungeonName;
+        if (!sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().GetActiveDungeonOrder(bot->GetGUIDLow(), dungeonMapId, dungeonName))
+            return false;
+
+        ai->TellDebug(ai->GetMaster(), "Capital Dungeon LFM target: " + dungeonName + " (map " + std::to_string(dungeonMapId) + ")", "debug travel");
+
+        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [travelInfo = PlayerTravelInfo(bot), center, dungeonMapId]()
+            {
+                PartitionedTravelList list;
+                for (auto& destination : sTravelMgr.GetDestinations(travelInfo, (uint32)TravelDestinationPurpose::Boss, {}, false, 1000000.0f))
+                {
+                    if (!destination || destination->ClosestMapId(center) != dungeonMapId)
+                        continue;
+
+                    std::list<uint8> chancesToGoFar = { 10, 50, 90 };
+                    WorldPosition* point = destination->GetNextPoint(center, chancesToGoFar);
+                    if (!point)
+                        continue;
+
+                    list[0].push_back(TravelPoint(destination, point, point->distance(center)));
+                }
+
+                return list;
+            }
+        );
+    }
     else if (travelName == "guild meeting")
     {
         // Parse guild MOTD for the meeting time.
@@ -1487,6 +1520,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         travelName == "pvp defense" ? "should travel named::pvp defense" :
         travelName == "guild meeting" ? "should travel named::guild meeting" :
         travelName == "guild order" ? "should travel named::guild order" :
+        travelName == "dungeon lfm" ? "should travel named::dungeon lfm" :
         travelName == "pvp vendor" ? "should travel named::pvp vendor" :
         travelName == "craft station" ? "should travel named::craft station" :
         event.getSource());
@@ -1516,6 +1550,32 @@ bool RequestNamedTravelTargetAction::isUseful()
 			for (auto& cond : travelTarget->GetConditions())
 				if (cond == "should travel named::pvp defense")
 					return false; // Already responding.
+
+		if (AI_VALUE2(bool, "no active travel destinations", travelName))
+			return false;
+
+		if (!AI_VALUE(bool, "can move around"))
+			return false;
+
+		return true;
+	}
+
+	if (travelName == "dungeon lfm")
+	{
+		if (bot->InBattleGround() || !bot->GetGroup() || AI_VALUE(bool, "in dungeon") || ai->HasRealPlayerMaster())
+			return false;
+
+		if (!ai->AllowActivity(TRAVEL_ACTIVITY))
+			return false;
+
+		TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
+		if (travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_PREPARE)
+			return false;
+
+		if (travelTarget->IsActive())
+			for (auto& cond : travelTarget->GetConditions())
+				if (cond == "should travel named::dungeon lfm")
+					return false; // Already traveling to the recruited dungeon.
 
 		if (AI_VALUE2(bool, "no active travel destinations", travelName))
 			return false;
@@ -1578,6 +1638,8 @@ bool RequestNamedTravelTargetAction::isAllowed() const
     else if (name == "craft station")
         return true;
     else if (name == "guild order")
+        return true;
+    else if (name == "dungeon lfm")
         return true;
     else if (name == "mount")
     {
