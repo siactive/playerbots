@@ -1,6 +1,7 @@
 #pragma once
 #include "playerbot/strategy/Value.h"
 #include "playerbot/TravelMgr.h"
+#include "playerbot/PlayerbotAIConfig.h"
 
 namespace ai
 {          
@@ -144,7 +145,13 @@ namespace ai
     public:
         CanAcceptQuestValue(PlayerbotAI* ai) : BoolCalculatedValue(ai, "can accept quest npc"), Qualified() {}
         static bool CanAcceptAutoCompleteQuest(Player* bot, int32 questgiver);
-        virtual bool Calculate() override  { return AI_VALUE2(uint32, "dialog status", getQualifier()) == DIALOG_STATUS_AVAILABLE || CanAcceptAutoCompleteQuest(bot, stoi(getQualifier()));};
+        virtual bool Calculate() override
+        {
+            if (sPlayerbotAIConfig.safeTravelAndGraduation && AI_VALUE(uint8, "free quest log slots") == 0)
+                return false;
+
+            return AI_VALUE2(uint32, "dialog status", getQualifier()) == DIALOG_STATUS_AVAILABLE || CanAcceptAutoCompleteQuest(bot, stoi(getQualifier()));
+        };
     };
 
     //Can accept low level quest from npc
@@ -155,6 +162,9 @@ namespace ai
 
         virtual bool Calculate() override
         {
+            if (sPlayerbotAIConfig.safeTravelAndGraduation && AI_VALUE(uint8, "free quest log slots") == 0)
+                return false;
+
             uint32 dialogStatus = AI_VALUE2(uint32, "dialog status", getQualifier());
             bool autoComplete = CanAcceptQuestValue::CanAcceptAutoCompleteQuest(bot, stoi(getQualifier()));
 #ifndef MANGOSBOT_TWO

@@ -3,6 +3,7 @@
 #include "InviteToGroupAction.h"
 #include "playerbot/AiFactory.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/TravelMgr.h"
 #include "playerbot/strategy/values/Formations.h"
 #include "Guilds/GuildMgr.h"
 #include <limits>
@@ -417,9 +418,10 @@ namespace ai
         }
 
         GrouperType const grouperType = ai->GetGrouperType();
+        bool const inCapital = WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
         bool const tightenCapitalLevelSpread = sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
-            bot->GetLevel() >= 13 &&
-            WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
+            bot->GetLevel() >= 10 &&
+            inCapital;
         // Keep capital dungeon-level groups tightly clustered (+/-2 around leader) so pre-formed 5-mans fit dungeon brackets.
         int32 const maxLevelDiff = tightenCapitalLevelSpread
             ? 2
@@ -460,6 +462,10 @@ namespace ai
                     continue;
 
                 if (player->isRealPlayer() || player->IsDead())
+                    continue;
+
+                if (sPlayerbotAIConfig.safeTravelAndGraduation && inCapital &&
+                    sServerFacade.GetDistance2d(bot, player) > 100.0f)
                     continue;
 
                 if (!seenGuids.insert(player->GetObjectGuid()).second)
@@ -513,6 +519,22 @@ namespace ai
 
                 if (botAi->HasActivePlayerMaster()) //Do not invite alts of active players.
                     continue;
+
+                if (sPlayerbotAIConfig.safeTravelAndGraduation && inCapital &&
+                    ai->IsSafe(player) && botAi->GetAiObjectContext() &&
+                    botAi->GetAiObjectContext()->HasValue("travel target"))
+                {
+                    if (auto* targetValue = botAi->GetAiObjectContext()->GetValue<TravelTarget*>("travel target"))
+                    {
+                        TravelTarget* candidateTarget = targetValue->Get();
+                        if (candidateTarget &&
+                            (candidateTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_READY ||
+                             candidateTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL) &&
+                            candidateTarget->GetPosition() &&
+                            !candidateTarget->GetPosition()->HasAreaFlag(AREA_FLAG_CAPITAL))
+                            continue;
+                    }
+                }
             }
 
             if (abs(int32(player->GetLevel()) - int32(bot->GetLevel())) > maxLevelDiff)

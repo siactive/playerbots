@@ -38,12 +38,21 @@ bool MoveToTravelTargetAction::Execute(Event& event)
     }
 
     Group* group = bot->GetGroup();
-    if (ai->IsGroupLeader() && !urand(0, 1) && !bot->IsInCombat())
-    {        
+    bool const isCapitalExit = sPlayerbotAIConfig.safeTravelAndGraduation &&
+        ai->IsGroupLeader() &&
+        !bot->IsInCombat() &&
+        botLocation.HasAreaFlag(AREA_FLAG_CAPITAL) &&
+        !location.HasAreaFlag(AREA_FLAG_CAPITAL);
+    if (ai->IsGroupLeader() && !bot->IsInCombat() && !urand(0, isCapitalExit ? 4 : 1))
+    {
+        float const maxWaitDist = isCapitalExit ? 200.0f : (sPlayerbotAIConfig.reactDistance * 20.0f);
         for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
         {
             Player* member = ref->getSource();
-            if (member == bot)
+            if (!member || member == bot)
+                continue;
+
+            if (isCapitalExit && member->GetMapId() != bot->GetMapId())
                 continue;
 
             if (!member->IsAlive())
@@ -63,7 +72,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
 
             if (memberDistance < 50.0f)
                 continue;
-            if (memberDistance > sPlayerbotAIConfig.reactDistance * 20)
+            if (memberDistance > maxWaitDist)
                 continue;
 
            // float memberAngle = botLocation.getAngleBetween(targetPos, memberPos);
@@ -233,6 +242,7 @@ bool MoveToTravelTargetAction::isUseful()
 
     if (bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->GetObjectGuid()))
         if (ai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) ||
+            (sPlayerbotAIConfig.safeTravelAndGraduation && ai->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT)) ||
             ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) ||
             ai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT))
             if (!travelTarget->IsForced())

@@ -278,19 +278,19 @@ bool NeedTravelPurposeValue::Calculate()
     switch (purpose)
     {
     case TravelDestinationPurpose::Repair:
-        if (AI_VALUE2(bool, "group or", "should repair,can repair,following party"))
+        if (AI_VALUE2(bool, "group or", sPlayerbotAIConfig.safeTravelAndGraduation ? "should repair,can repair,following party,near leader" : "should repair,can repair,following party"))
             return true;
         if (AI_VALUE2(bool, "has strategy", "free") && AI_VALUE(bool, "should repair") && AI_VALUE(bool, "can repair"))
             return true;
         break;
     case TravelDestinationPurpose::Vendor:
-        if (AI_VALUE2(bool, "group or", "should sell,can sell,following party"))
+        if (AI_VALUE2(bool, "group or", sPlayerbotAIConfig.safeTravelAndGraduation ? "should sell,can sell,following party,near leader" : "should sell,can sell,following party"))
             return true;
         if (AI_VALUE2(bool, "has strategy", "free") && AI_VALUE(bool, "should sell") && AI_VALUE(bool, "can sell"))
             return true;
         break;
     case TravelDestinationPurpose::AH:
-        if (AI_VALUE2(bool, "group or", "should ah sell,can ah sell,following party"))
+        if (AI_VALUE2(bool, "group or", sPlayerbotAIConfig.safeTravelAndGraduation ? "should ah sell,can ah sell,following party,near leader" : "should ah sell,can ah sell,following party"))
             return true;
         if (AI_VALUE2(bool, "has strategy", "free") && AI_VALUE(bool, "should ah sell") && AI_VALUE(bool, "can ah sell"))
             return true;
@@ -549,6 +549,9 @@ bool ShouldTravelNamedValue::Calculate()
 
     if (name == "city")
     {
+        if (sPlayerbotAIConfig.safeTravelAndGraduation && bot->GetGroup())
+            return false;
+
         if (bot->GetLevel() <= 5)
             return false;
 

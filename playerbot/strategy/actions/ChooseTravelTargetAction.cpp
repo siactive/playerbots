@@ -3,6 +3,7 @@
 #include "playerbot/LootObjectStack.h"
 #include "ChooseTravelTargetAction.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/TravelValues.h"
 #include "playerbot/strategy/values/SharedValueContext.h"
 #include "playerbot/strategy/values/GuildValues.h"
@@ -606,7 +607,14 @@ bool ChooseGroupTravelTargetAction::Execute(Event& event)
         if (!player->GetPlayerbotAI()->GetAiObjectContext())
             continue;
 
+        if (sPlayerbotAIConfig.safeTravelAndGraduation &&
+            sServerFacade.GetDistance2d(bot, player) > sPlayerbotAIConfig.reactDistance * 2.0f)
+            continue;
+
         TravelTarget* groupTarget = PAI_VALUE(TravelTarget*, "travel target");
+
+        if (!groupTarget || !groupTarget->GetDestination())
+            continue;
 
         if (groupTarget->IsGroupCopy())
             continue;
@@ -616,6 +624,53 @@ bool ChooseGroupTravelTargetAction::Execute(Event& event)
 
         if (groupTarget->IsForced())
             continue;
+
+        if (sPlayerbotAIConfig.safeTravelAndGraduation)
+        {
+            TravelDestination* dest = groupTarget->GetDestination();
+            WorldPosition* pos = groupTarget->GetPosition();
+            if (pos && pos->HasAreaFlag(AREA_FLAG_CAPITAL))
+            {
+                bool skipPersonalCapitalErrand = false;
+                if (dest)
+                {
+                    switch (dest->GetPurpose())
+                    {
+                    case TravelDestinationPurpose::AH:
+                    case TravelDestinationPurpose::Vendor:
+                    case TravelDestinationPurpose::Repair:
+                    case TravelDestinationPurpose::Mail:
+                    case TravelDestinationPurpose::Bank:
+                    case TravelDestinationPurpose::Trainer:
+                    case TravelDestinationPurpose::GenericRpg:
+                    case TravelDestinationPurpose::None:
+                        skipPersonalCapitalErrand = true;
+                        break;
+                    default:
+                        break;
+                    }
+                }
+
+                if (!skipPersonalCapitalErrand)
+                {
+                    for (std::string const& cond : groupTarget->GetConditions())
+                    {
+                        if (cond == "should travel named::city" ||
+                            cond.rfind("should travel named::trainer", 0) == 0 ||
+                            cond == "should travel named::craft station" ||
+                            cond == "should travel named::reagent vendor" ||
+                            cond == "should travel named::mount")
+                        {
+                            skipPersonalCapitalErrand = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (skipPersonalCapitalErrand)
+                    continue;
+            }
+        }
 
         if (!groupTarget->GetDestination()->IsActive(player, PlayerTravelInfo(player)) || !groupTarget->IsConditionsActive())
         {
@@ -695,6 +750,15 @@ bool RefreshTravelTargetAction::Execute(Event& event)
 
     if (!oldDestination) //Does this target have a destination?
         return false;
+
+    if (sPlayerbotAIConfig.safeTravelAndGraduation &&
+        WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&
+        (dynamic_cast<RpgTravelDestination*>(oldDestination) != nullptr ||
+         dynamic_cast<QuestRelationTravelDestination*>(oldDestination) != nullptr))
+    {
+        ai->TellDebug(requester, "Skipping capital service/quest travel refresh.", "debug travel");
+        return false;
+    }
 
     if (!target->IsDestinationActive()) //Is the destination still valid?
     {
@@ -1751,6 +1815,14 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
         !hasNearLevelObjective)
     {
         std::get<2>(destinationFetches[0]) = std::max(std::get<2>(destinationFetches[0]), 3000.0f);
+    }
+    else if (safeGrad &&
+        bot->GetGroup() &&
+        WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&
+        hasNearLevelObjective &&
+        destinationFetches.size() > 1)
+    {
+        destinationFetches.erase(destinationFetches.begin());
     }
 
     *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, destinationFetches]()

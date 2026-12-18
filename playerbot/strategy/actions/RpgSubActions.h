@@ -110,7 +110,12 @@ namespace ai
 
         static bool IsSafeTaxiDestination(TaxiNodesEntry const* nodeTo, Player const* bot);
 
-        virtual bool isUseful() override { return rpg->InRange() && !ai->HasRealPlayerMaster() && bot->GetGroup(); }
+        virtual bool isUseful() override
+        {
+            if (!rpg->InRange() || ai->HasRealPlayerMaster())
+                return false;
+            return sPlayerbotAIConfig.safeTravelAndGraduation ? !bot->GetGroup() : (bot->GetGroup() != nullptr);
+        }
 
         virtual std::string GetRpgActionName() const override { return "grabbing a taxi from"; };
 

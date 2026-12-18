@@ -71,7 +71,10 @@ namespace ai
         {
             Player* member = gref->getSource();
             if (!ai->IsSafe(member))
-                return false;
+            {
+                if (!sPlayerbotAIConfig.safeTravelAndGraduation || !member || member->isRealPlayer())
+                    return false;
+            }
         }
 
         if (!sPlayerbotAIConfig.randomBotGroupNearby)
