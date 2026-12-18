@@ -77,6 +77,11 @@ namespace ai
         CraftSpellsValue(PlayerbotAI* ai, std::string name = "craft spells", int checkInterval = 10) : CalculatedValue<std::vector<uint32>>(ai, name, checkInterval) {}
         virtual std::vector<uint32> Calculate() override;
         static SelfEnchantCandidate FindSelfEnchantCandidate(PlayerbotAI* ai);
+        static bool IsMarketFinishedGood(ItemPrototype const* proto);
+        static uint8 GetCraftMarketTier(uint32 spellId, Player* bot);
+        static uint32 GetNeededSpellFocus(PlayerbotAI* ai, bool inCapital);
+        static uint32 GetFreeRegularBagSlots(Player* bot);
+        static bool HasBagSpaceForCraft(PlayerbotAI* ai, uint32 spellId, SpellEntry const* pSpellInfo, uint8 bagSpace);
     };
 
     class EnchantSpellsValue : public CalculatedValue<std::vector<uint32>> //All enchanting spells

@@ -138,6 +138,9 @@ namespace ai
         static bool IsManaPotion(ItemPrototype const* proto);
         static bool IsBandage(ItemPrototype const* proto);
         static bool IsAntiVenom(ItemPrototype const* proto);
+        static bool IsArmorKit(ItemPrototype const* proto);
+        static bool IsWeaponBuffConsumable(ItemPrototype const* proto, Player* bot);
+        static bool IsUsefulElixirForBot(ItemPrototype const* proto, Player* bot);
 
         static uint32 GetRecipeSpell(ItemPrototype const* proto);
 
@@ -153,13 +156,18 @@ namespace ai
 
         static bool IsItemUsedBySkill(ItemPrototype const* proto, SkillType skillType);
         static bool IsItemUsedToCraftAnything(ItemPrototype const* proto);
+        static bool IsPureMiner(PlayerbotAI* ai);
+        static bool IsMiningSmeltSpell(uint32 spellId);
 
         /*
         * Median buyout price for current listings of the item on AH
         */
         static uint32 GetAHMedianBuyoutPricePerItem(ItemPrototype const* proto);
         static uint32 GetAHListingLowestBuyoutPricePerItem(ItemPrototype const* proto);
-        static bool AreCurrentAHListingsTooCheap(ItemPrototype const* proto);
+        static uint32 GetFactionAHListingCount(ItemPrototype const* proto, Player* bot);
+        static uint32 GetFactionAHLowestBuyoutPerItem(ItemPrototype const* proto, Player* bot);
+        static uint32 GetAHFloorPricePerItem(ItemPrototype const* proto);
+        static bool AreCurrentAHListingsTooCheap(ItemPrototype const* proto, Player* bot = nullptr);
         static bool IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const* proto, Player* bot);
         static bool IsWorthBuyingFromVendorToResellAtAH(ItemPrototype const* proto, bool isLimitedSupply);
         static bool IsWorthBuyingFromAhToResellAtAH(ItemPrototype const* proto, uint32 totalCost, uint32 itemCount);

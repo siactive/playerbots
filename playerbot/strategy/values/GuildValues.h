@@ -260,10 +260,29 @@ namespace ai
         uint32 Calculate() override;
     };
 
-    class PetitionSignsValue : public SingleCalculatedValue<uint8>
+    class PetitionSignsValue : public CalculatedValue<uint8>
     {
     public:
-        PetitionSignsValue(PlayerbotAI* ai) : SingleCalculatedValue<uint8>(ai, "petition signs") {}
+        PetitionSignsValue(PlayerbotAI* ai) : CalculatedValue<uint8>(ai, "petition signs", 30) { this->value = 0; }
+
+        uint8 Get() override
+        {
+            time_t now = time(0);
+            if (!lastCheckTime || now - lastCheckTime >= checkInterval)
+            {
+                auto pmo = sPerformanceMonitor.start(PERF_MON_VALUE, AiNamedObject::getName(), this->ai);
+                uint8 newValue = Calculate();
+                this->value = newValue;
+                this->lastCheckTime = now;
+            }
+            return this->value;
+        }
+
+        void Set(uint8 value) override
+        {
+            this->value = value;
+            this->lastCheckTime = time(0);
+        }
 
         uint8 Calculate() override;
     };
@@ -271,9 +290,22 @@ namespace ai
     class CanHandInPetitionValue : public CalculatedValue<bool>
     {
     public:
-        CanHandInPetitionValue(PlayerbotAI* ai) : CalculatedValue<bool>(ai, "can hand in guild petition") {}
+        CanHandInPetitionValue(PlayerbotAI* ai) : CalculatedValue<bool>(ai, "can hand in guild petition") { this->value = false; }
 
-        bool Calculate() override { return !bot->GetGuildId() && AI_VALUE2(uint32, "item count", chat->formatQItem(5863)) && AI_VALUE(uint8, "petition signs") >= sWorld.getConfig(CONFIG_UINT32_MIN_PETITION_SIGNS); };
+        bool Get() override
+        {
+            time_t now = time(0);
+            if (!lastCheckTime || (checkInterval < 2 && (now - lastCheckTime > 0.1)) || now - lastCheckTime >= checkInterval / 2)
+            {
+                auto pmo = sPerformanceMonitor.start(PERF_MON_VALUE, AiNamedObject::getName(), this->ai);
+                bool newValue = Calculate();
+                this->value = newValue;
+                this->lastCheckTime = now;
+            }
+            return this->value;
+        }
+
+        bool Calculate() override { return !bot->GetGuildId() && bot->HasItemCount(5863, 1) && AI_VALUE(uint8, "petition signs") >= sWorld.getConfig(CONFIG_UINT32_MIN_PETITION_SIGNS); };
     };
 
     class CanBuyTabard : public CalculatedValue<bool>

@@ -132,7 +132,8 @@ bool QuestRelationTravelDestination::IsPossible(const PlayerTravelInfo& info) co
         {
             if (info.GetBoolValue("can fight equal"))
             {
-                if (info.GetUint8Value("free quest log slots") < 5)
+                uint8 const minFreeSlots = sPlayerbotAIConfig.safeTravelAndGraduation ? 4 : 5;
+                if (info.GetUint8Value("free quest log slots") < minFreeSlots)
                     return false;
             }
             else
@@ -622,6 +623,17 @@ bool GrindTravelDestination::IsPossible(const PlayerTravelInfo& info) const
 
     int32 maxLevel = std::max(botLevel * (0.5f + levelMod), botLevel - 5.0f + levelBoost);
     int32 minLevel = std::max(botLevel * (0.4f + levelMod), botLevel - 12.0f + levelBoost);
+
+    if (sPlayerbotAIConfig.safeTravelAndGraduation &&
+        botLevel >= 8 &&
+        botLevel < DEFAULT_MAX_LEVEL &&
+        info.GetBoolValue("can fight equal") &&
+        botPowerLevel >= 60)
+    {
+        int32 const durPenalty = (botPowerLevel < 80) ? 1 : 0;
+        maxLevel = std::max<int32>(maxLevel, std::max<int32>(1, botLevel - 1 - durPenalty));
+        minLevel = std::max<int32>(minLevel, std::max<int32>(1, botLevel - 4 - durPenalty));
+    }
 
     if (botLevel >= DEFAULT_MAX_LEVEL)
     {
@@ -3040,6 +3052,46 @@ bool TravelMgr::IsOppositeFactionHomeZone(const WorldPosition& position, Team te
     return IsOppositeFactionHomeZone(area->ID, team);
 }
 
+bool TravelMgr::IsOwnFactionHomeZone(uint32 areaOrZoneId, Team team)
+{
+    if (!areaOrZoneId)
+        return false;
+
+    AreaTableEntry const* area = GetAreaEntryByAreaID(areaOrZoneId);
+    if (!area)
+        return false;
+
+    // Only consider overworld continents (Eastern Kingdoms = 0, Kalimdor = 1).
+    if (area->mapid != 0 && area->mapid != 1)
+        return false;
+
+    if (area->team == AREATEAM_NONE && area->zone)
+    {
+        if (AreaTableEntry const* zoneArea = GetAreaEntryByAreaID(area->zone))
+            area = zoneArea;
+    }
+
+    if (team == ALLIANCE && area->team == AREATEAM_ALLY)
+        return true;
+
+    if (team == HORDE && area->team == AREATEAM_HORDE)
+        return true;
+
+    return false;
+}
+
+bool TravelMgr::IsOwnFactionHomeZone(const WorldPosition& position, Team team)
+{
+    if (!position.isOverworld())
+        return false;
+
+    AreaTableEntry const* area = position.GetArea();
+    if (!area)
+        return false;
+
+    return IsOwnFactionHomeZone(area->ID, team);
+}
+
 bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const PlayerTravelInfo& info)
 {
     bool canFightElite = info.GetBoolValue("can fight elite");
@@ -3074,6 +3126,16 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
 
     if (areaLevel <= 0)
         return false;
+
+    if (sPlayerbotAIConfig.safeTravelAndGraduation &&
+        position.isOverworld() &&
+        areaLevel <= 18 &&
+        info.GetLevel() >= 10 &&
+        info.GetBoolValue("can fight equal") &&
+        IsOwnFactionHomeZone(position, info.GetTeam()))
+    {
+        botLevel += 4;
+    }
 
     if (!position.isOverworld() && !canFightElite)
         areaLevel += 10;

@@ -3,6 +3,10 @@
 #include "ChooseTravelTargetAction.h"
 #include "playerbot/TravelMgr.h"
 
+#include <algorithm>
+#include <deque>
+#include <unordered_map>
+
 
 using namespace ai;
 
@@ -192,6 +196,69 @@ void WorldBuffTravelApplyAction::ApplyBuffToSelfAndRealPlayers(uint32 spellId)
     }
 }
 
+static std::vector<uint32> BuildTaxiNodeRoute(uint32 srcNode, uint32 destNode, Team team)
+{
+    if (!srcNode || !destNode || srcNode == destNode)
+        return {};
+
+    TaxiNodesEntry const* startEntry = sTaxiNodesStore.LookupEntry(srcNode);
+    TaxiNodesEntry const* destEntry = sTaxiNodesStore.LookupEntry(destNode);
+    uint32 const mountIdx = (team == ALLIANCE) ? 1u : 0u;
+    if (!startEntry || !destEntry ||
+        startEntry->map_id != destEntry->map_id ||
+        !startEntry->MountCreatureID[mountIdx] || !destEntry->MountCreatureID[mountIdx])
+        return {};
+
+    MapEntry const* mapEntry = sMapStore.LookupEntry(destEntry->map_id);
+    if (!mapEntry || mapEntry->Instanceable())
+        return {};
+
+    std::deque<uint32> frontier;
+    std::unordered_map<uint32, uint32> parent;
+    frontier.push_back(srcNode);
+    parent[srcNode] = 0;
+
+    while (!frontier.empty())
+    {
+        uint32 curr = frontier.front();
+        frontier.pop_front();
+
+        if (curr == destNode)
+            break;
+
+        auto srcIt = sTaxiPathSetBySource.find(curr);
+        if (srcIt == sTaxiPathSetBySource.end())
+            continue;
+
+        for (auto const& [nextNode, pathInfo] : srcIt->second)
+        {
+            if (!pathInfo.ID || parent.find(nextNode) != parent.end())
+                continue;
+
+            TaxiNodesEntry const* nextEntry = sTaxiNodesStore.LookupEntry(nextNode);
+            if (!nextEntry || nextEntry->map_id != startEntry->map_id || !nextEntry->MountCreatureID[mountIdx])
+                continue;
+
+            parent[nextNode] = curr;
+            if (nextNode == destNode)
+            {
+                frontier.clear();
+                break;
+            }
+            frontier.push_back(nextNode);
+        }
+    }
+
+    if (parent.find(destNode) == parent.end())
+        return {};
+
+    std::vector<uint32> route;
+    for (uint32 node = destNode; node != 0; node = parent[node])
+        route.push_back(node);
+    std::reverse(route.begin(), route.end());
+    return route;
+}
+
 bool WorldBuffTravelApplyAction::TakeFlightFromMaster(uint32 npcEntry, uint32 destTaxiNode)
 {
     if (bot->IsTaxiFlying())
@@ -220,14 +287,19 @@ bool WorldBuffTravelApplyAction::TakeFlightFromMaster(uint32 npcEntry, uint32 de
         if (!srcNode)
             return false;
 
-        uint32 savedMoney = bot->GetMoney();
-        bot->SetMoney(savedMoney + 100000);
+        std::vector<uint32> route = BuildTaxiNodeRoute(srcNode, destTaxiNode, bot->GetTeam());
+        if (route.size() < 2)
+            return false;
 
-        bool didFly = bot->ActivateTaxiPathTo({ srcNode, destTaxiNode }, flightMaster, 0);
+        if (!bot->IsTaxiFlying())
+            bot->OnTaxiFlightEject(true);
 
-        bot->SetMoney(savedMoney);
+        ai->Unmount();
+        ai->RemoveShapeshift();
+        if (bot->IsInDisallowedMountForm())
+            bot->RemoveSpellsCausingAura(SPELL_AURA_MOD_SHAPESHIFT);
 
-        return didFly;
+        return bot->ActivateTaxiPathTo(route, flightMaster, 0, true);
     }
 
     return false;

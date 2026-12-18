@@ -4,6 +4,8 @@
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/PlayerbotAI.h"
+#include "Entities/Bag.h"
+#include <unordered_map>
 
 using namespace ai;
 
@@ -45,6 +47,17 @@ std::vector<uint32> CraftSpellsValue::Calculate()
         {
             if (pSpellInfo->EffectItemType[i])
             {
+                // Exclude class conjuration spells (Mage Conjure Food/Water/Mana Gem, Warlock stones)
+                // from generic crafting: HasReagentsForValue returns 9999 for 0-reagent spells, causing
+                // CraftRandomItemAction to dispatch `castnc <conjure> 20` and flood bags with 10-30 stacks.
+                // Class strategies already handle conjuration via NoFoodTrigger/NoDrinkTrigger/etc.
+                if (sPlayerbotAIConfig.livingEconomyOverhaul)
+                {
+                    ItemPrototype const* outProto = ObjectMgr::GetItemPrototype(pSpellInfo->EffectItemType[i]);
+                    if (outProto && (outProto->Flags & ITEM_FLAG_CONJURED))
+                        break;
+                }
+
                 spellIds.push_back(spellId);
                 break;
             }
@@ -129,6 +142,280 @@ SelfEnchantCandidate CraftSpellsValue::FindSelfEnchantCandidate(PlayerbotAI* ai)
     return bestUpgrade.spellId ? bestUpgrade : bestSkillUp;
 }
 
+bool CraftSpellsValue::IsMarketFinishedGood(ItemPrototype const* proto)
+{
+    if (!proto || proto->Bonding == BIND_WHEN_PICKED_UP)
+        return false;
+
+    if (proto->Class == ITEM_CLASS_CONTAINER && proto->SubClass == ITEM_SUBCLASS_CONTAINER)
+        return true;
+
+    if (ItemUsageValue::IsArmorKit(proto))
+        return true;
+
+    if (proto->Class == ITEM_CLASS_CONSUMABLE && !ItemUsageValue::IsBandage(proto))
+        return true;
+
+    if (proto->Class == ITEM_CLASS_TRADE_GOODS)
+    {
+        if (proto->SubClass == ITEM_SUBCLASS_EXPLOSIVES || proto->SubClass == ITEM_SUBCLASS_DEVICES)
+            return true;
+
+        if (SpellEntry const* sp = proto->Spells[0].SpellId ? sServerFacade.LookupSpellInfo(proto->Spells[0].SpellId) : nullptr)
+        {
+            for (int i = 0; i < MAX_EFFECT_INDEX; ++i)
+            {
+                if (sp->Effect[i] == SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY)
+                    return true;
+            }
+        }
+    }
+
+    if ((proto->Class == ITEM_CLASS_ARMOR || proto->Class == ITEM_CLASS_WEAPON) && proto->Quality >= ITEM_QUALITY_UNCOMMON)
+        return true;
+
+    return false;
+}
+
+uint8 CraftSpellsValue::GetCraftMarketTier(uint32 spellId, Player* bot)
+{
+    SpellEntry const* info = sServerFacade.LookupSpellInfo(spellId);
+    if (!info || !info->EffectItemType[0])
+        return 4;
+
+    uint32 const outItemId = info->EffectItemType[0];
+    switch (outItemId)
+    {
+        case 6218:  // Runed Copper Rod
+        case 6339:  // Runed Silver Rod
+        case 11130: // Runed Golden Rod
+        case 11145: // Runed Truesilver Rod
+        case 16207: // Runed Arcanite Rod
+        case 6219:  // Arclight Spanner
+            if (bot && !bot->HasItemCount(outItemId, 1))
+                return 1;
+            break;
+        default:
+            break;
+    }
+
+    ItemPrototype const* proto = ObjectMgr::GetItemPrototype(outItemId);
+    if (!proto)
+        return 4;
+
+    if (IsMarketFinishedGood(proto))
+    {
+        uint32 const factionLots = ItemUsageValue::GetFactionAHListingCount(proto, bot);
+        return factionLots < 6u ? 2 : 3;
+    }
+
+    if (proto->Class == ITEM_CLASS_TRADE_GOODS || ItemUsageValue::IsBandage(proto))
+        return 3;
+
+    return 4;
+}
+
+uint32 CraftSpellsValue::GetFreeRegularBagSlots(Player* bot)
+{
+    if (!bot)
+        return 0;
+
+    uint32 freeSlots = 0;
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    {
+        if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            ++freeSlots;
+    }
+
+    for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+    {
+        if (Bag const* pBag = static_cast<Bag const*>(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag)))
+        {
+            ItemPrototype const* pBagProto = pBag->GetProto();
+            if (pBagProto && pBagProto->Class == ITEM_CLASS_CONTAINER && pBagProto->SubClass == ITEM_SUBCLASS_CONTAINER)
+                freeSlots += pBag->GetFreeSlots();
+        }
+    }
+
+    return freeSlots;
+}
+
+bool CraftSpellsValue::HasBagSpaceForCraft(PlayerbotAI* ai, uint32 spellId, SpellEntry const* pSpellInfo, uint8 bagSpace)
+{
+    if (!ai || !pSpellInfo)
+        return false;
+
+    if (bagSpace <= 80)
+        return true;
+
+    if (bagSpace >= 100)
+        return false;
+
+    uint32 const outItemId = pSpellInfo->EffectItemType[0];
+    if (!outItemId)
+        return true;
+
+    Player* bot = ai->GetBot();
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (!bot || !context)
+        return false;
+
+    if (AI_VALUE2(uint32, "stack space for item", outItemId) > 0)
+        return true;
+
+    uint32 const freeSlots = GetFreeRegularBagSlots(bot);
+    if (freeSlots == 0)
+        return false;
+
+    ItemPrototype const* outProto = ObjectMgr::GetItemPrototype(outItemId);
+    if (!outProto)
+        return false;
+
+    uint32 const craftable = AI_VALUE2(uint32, "has reagents for", spellId);
+    if (craftable == 0)
+        return false;
+
+    uint32 const outMaxStack = std::max<uint32>(1u, outProto->GetMaxStackSize());
+    uint32 batchCount = 1u;
+    if (outMaxStack > 1u)
+        batchCount = std::min<uint32>(craftable, outMaxStack);
+    else if (ShouldCraftSpellValue::SpellGivesSkillUp(spellId, bot))
+        batchCount = std::min<uint32>(craftable, std::min<uint32>(5u, freeSlots));
+
+    for (uint8 r = 0; r < MAX_SPELL_REAGENTS; ++r)
+    {
+        if (pSpellInfo->Reagent[r] <= 0 || !pSpellInfo->ReagentCount[r])
+            continue;
+
+        uint32 const rId = static_cast<uint32>(pSpellInfo->Reagent[r]);
+        uint32 const reqCnt = pSpellInfo->ReagentCount[r];
+
+        ItemPrototype const* rProto = ObjectMgr::GetItemPrototype(rId);
+        uint32 const rMaxStack = rProto ? std::max<uint32>(1u, rProto->GetMaxStackSize()) : 1u;
+        uint32 const held = bot->GetItemCount(rId, false);
+        if (held == 0)
+            continue;
+
+        uint32 const curSlots = (held + rMaxStack - 1u) / rMaxStack;
+        uint64 const consumed = static_cast<uint64>(batchCount) * reqCnt;
+        uint32 const remaining = (consumed >= held) ? 0u : static_cast<uint32>(held - consumed);
+        uint32 const newSlots = (remaining + rMaxStack - 1u) / rMaxStack;
+        if (newSlots < curSlots)
+            return true;
+    }
+
+    return false;
+}
+
+uint32 CraftSpellsValue::GetNeededSpellFocus(PlayerbotAI* ai, bool inCapital)
+{
+    if (!ai)
+        return 0;
+
+    Player* bot = ai->GetBot();
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (!bot || !context || !bot->IsInWorld())
+        return 0;
+
+    Map const* map = bot->GetMap();
+    if (!map || map->IsDungeon() || map->IsBattleGround() || bot->InBattleGround())
+        return 0;
+
+    if (ai->GetGroupMaster() && ai->GetGroupMaster() != bot)
+        return 0;
+
+    uint8 const bagSpace = AI_VALUE(uint8, "bag space");
+    if (bagSpace >= 98)
+        return 0;
+
+    if (ai->HasFreeCraftingCheat() && bagSpace > 60)
+        return 0;
+
+    std::vector<uint32> const spellIds = AI_VALUE(std::vector<uint32>, "craft spells");
+    if (spellIds.empty())
+        return 0;
+
+    bool hasForge = false;
+    bool hasAnvil = false;
+    std::unordered_map<uint32, uint32> primaryReagentCrafts;
+    std::unordered_map<uint32, uint32> reagentToProcess;
+
+    for (uint32 spellId : spellIds)
+    {
+        SpellEntry const* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+        if (!pSpellInfo || (pSpellInfo->RequiresSpellFocus != 1 && pSpellInfo->RequiresSpellFocus != 3))
+            continue;
+
+        if (!AI_VALUE2(bool, "can craft spell", spellId))
+            continue;
+
+        if (!AI_VALUE2(bool, "should craft spell", spellId))
+            continue;
+
+        uint32 const craftable = AI_VALUE2(uint32, "has reagents for", spellId);
+        if (craftable == 0)
+            continue;
+
+        if (bagSpace > 80 && !HasBagSpaceForCraft(ai, spellId, pSpellInfo, bagSpace))
+            continue;
+
+        if (pSpellInfo->RequiresSpellFocus == 3)
+        {
+            hasForge = true;
+            if (inCapital)
+                return 3;
+        }
+        else
+        {
+            hasAnvil = true;
+        }
+
+        if (!inCapital)
+        {
+            uint32 const cappedCrafts = std::min<uint32>(craftable, 20u);
+            uint32 const primaryReagent = pSpellInfo->Reagent[0] > 0 ? static_cast<uint32>(pSpellInfo->Reagent[0]) : 0u;
+            uint32& maxPrimary = primaryReagentCrafts[primaryReagent];
+            if (cappedCrafts > maxPrimary)
+                maxPrimary = cappedCrafts;
+
+            for (uint8 r = 0; r < MAX_SPELL_REAGENTS; ++r)
+            {
+                if (pSpellInfo->Reagent[r] <= 0 || !pSpellInfo->ReagentCount[r])
+                    continue;
+
+                uint32 const rId = static_cast<uint32>(pSpellInfo->Reagent[r]);
+                uint32 const reqCnt = pSpellInfo->ReagentCount[r];
+
+                uint32 const held = bot->GetItemCount(rId, false);
+                uint64 const needed = static_cast<uint64>(cappedCrafts) * reqCnt;
+                uint32 const used = (needed >= held) ? held : static_cast<uint32>(needed);
+                uint32& bestUsed = reagentToProcess[rId];
+                if (used > bestUsed)
+                    bestUsed = used;
+            }
+        }
+    }
+
+    if (!hasForge && !hasAnvil)
+        return 0;
+
+    if (inCapital)
+        return hasForge ? 3u : 1u;
+
+    uint32 totalCrafts = 0;
+    for (auto const& kv : primaryReagentCrafts)
+        totalCrafts += kv.second;
+
+    uint32 totalReagents = 0;
+    for (auto const& kv : reagentToProcess)
+        totalReagents += kv.second;
+
+    if (totalCrafts >= 3u || totalReagents >= 10u)
+        return hasForge ? 3u : 1u;
+
+    return 0;
+}
+
 std::vector<uint32> EnchantSpellsValue::Calculate()
 {
     std::vector<uint32> spellIds;
@@ -159,7 +446,8 @@ uint32 HasReagentsForValue::Calculate()
 {
     uint32 spellId = stoi(getQualifier());
 
-    if (ai->HasCheat(BotCheatMask::item) && (sPlayerbotAIConfig.cheatFreeCrafting || (!PlayerbotAI::IsTradeCraftSpell(spellId) && spellId != 818)))
+    bool const campfireCheat = sPlayerbotAIConfig.livingEconomyOverhaul && spellId == 818;
+    if (ai->HasCheat(BotCheatMask::item) && (sPlayerbotAIConfig.cheatFreeCrafting || campfireCheat || (!PlayerbotAI::IsTradeCraftSpell(spellId) && spellId != 818)))
         return true;
 
     const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
@@ -200,7 +488,8 @@ bool CanCraftSpellValue::Calculate()
     if (AI_VALUE2(uint32, "has reagents for", spellId) == 0)
         return false;
 
-    if (!ai->HasFreeCraftingCheat())
+    bool const ignoreCampfireTotem = sPlayerbotAIConfig.livingEconomyOverhaul && spellId == 818 && ai->HasCheat(BotCheatMask::item);
+    if (!ai->HasFreeCraftingCheat() && !ignoreCampfireTotem)
     {
         for (uint8 i = 0; i < MAX_SPELL_TOTEMS; i++)
         {
@@ -252,12 +541,86 @@ bool ShouldCraftSpellValue::Calculate()
         return false;
     }
 
-    if (SpellGivesSkillUp(spellId, bot))
-        return true;
-
     const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
     if (!pSpellInfo)
         return false;
+
+    if (sPlayerbotAIConfig.livingEconomyOverhaul && pSpellInfo->EffectItemType[0])
+    {
+        ItemPrototype const* outProto = ObjectMgr::GetItemPrototype(pSpellInfo->EffectItemType[0]);
+        if (outProto && ItemUsageValue::IsBandage(outProto))
+        {
+            SkillLineAbilityMapBounds bounds = sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(spellId);
+            for (SkillLineAbilityMap::const_iterator itr = bounds.first; itr != bounds.second; ++itr)
+            {
+                if (itr->second && itr->second->skillId == SKILL_FIRST_AID)
+                {
+                    if (bot->GetItemCount(outProto->ItemId, false) >= 15)
+                        return false;
+                    break;
+                }
+            }
+        }
+
+        // Prevent the multi-reagent "greedy craft" trap: do not burn non-vendor intermediates
+        // (e.g., Bolts of Cloth, Bars, Leather) on tier-4 white filler (shirts/cloaks/etc.)
+        // when the bot knows a tier-1/tier-2 craft (missing tool, Bag, Armor Kit, Green Gear,
+        // or skill-up finished good) that needs more of that reagent than currently held.
+        if (!ai->HasFreeCraftingCheat() &&
+            CraftSpellsValue::GetCraftMarketTier(spellId, bot) == 4 &&
+            AI_VALUE(uint8, "bag space") <= 85)
+        {
+            std::vector<uint32> const allCraftSpells = AI_VALUE(std::vector<uint32>, "craft spells");
+            for (uint8 r = 0; r < MAX_SPELL_REAGENTS; ++r)
+            {
+                uint32 const rId = pSpellInfo->Reagent[r];
+                if (!rId || !pSpellInfo->ReagentCount[r])
+                    continue;
+
+                ItemPrototype const* rProto = ObjectMgr::GetItemPrototype(rId);
+                if (!rProto || ItemUsageValue::IsItemSoldByAnyVendor(rProto))
+                    continue;
+
+                uint32 const heldCount = bot->GetItemCount(rId, false);
+                uint32 const saveCap = std::max<uint32>(12u, rProto->GetMaxStackSize());
+                for (uint32 otherId : allCraftSpells)
+                {
+                    if (otherId == spellId)
+                        continue;
+
+                    uint8 const otherTier = CraftSpellsValue::GetCraftMarketTier(otherId, bot);
+                    if (otherTier > 2)
+                        continue;
+
+                    SpellEntry const* otherInfo = sServerFacade.LookupSpellInfo(otherId);
+                    if (!otherInfo)
+                        continue;
+
+                    if (otherTier == 2 && !SpellGivesSkillUp(otherId, bot))
+                    {
+                        ItemPrototype const* otherOut = otherInfo->EffectItemType[0]
+                            ? ObjectMgr::GetItemPrototype(otherInfo->EffectItemType[0])
+                            : nullptr;
+                        if (!otherOut ||
+                            (otherOut->Class != ITEM_CLASS_CONTAINER &&
+                             !ItemUsageValue::IsArmorKit(otherOut) &&
+                             otherOut->Quality < ITEM_QUALITY_UNCOMMON))
+                            continue;
+                    }
+
+                    for (uint8 orIdx = 0; orIdx < MAX_SPELL_REAGENTS; ++orIdx)
+                    {
+                        uint32 const reqCnt = otherInfo->ReagentCount[orIdx];
+                        if (otherInfo->Reagent[orIdx] == rId && reqCnt > heldCount && reqCnt <= saveCap)
+                            return false;
+                    }
+                }
+            }
+        }
+    }
+
+    if (SpellGivesSkillUp(spellId, bot))
+        return true;
 
 #ifdef MANGOSBOT_TWO
     if (pSpellInfo->Effect[0] == SPELL_EFFECT_CREATE_ITEM_2) //todo proper check what items are created and if they are needed.
@@ -285,10 +648,56 @@ bool ShouldCraftSpellValue::Calculate()
                 }
                 case ItemUsage::ITEM_USAGE_SKILL:
                 case ItemUsage::ITEM_USAGE_DISENCHANT:
+                {
+                    needItem = !ai->HasFreeCraftingCheat();
+                    break;
+                }
                 case ItemUsage::ITEM_USAGE_AH:
                 case ItemUsage::ITEM_USAGE_BROKEN_AH:
                 {
-                    needItem = !ai->HasFreeCraftingCheat();
+                    if (ai->HasFreeCraftingCheat())
+                    {
+                        needItem = false;
+                        break;
+                    }
+
+                    if (sPlayerbotAIConfig.livingEconomyOverhaul)
+                    {
+                        ItemPrototype const* outProto = ObjectMgr::GetItemPrototype(pSpellInfo->EffectItemType[i]);
+                        if (!outProto || !CraftSpellsValue::IsMarketFinishedGood(outProto))
+                        {
+                            needItem = false;
+                            break;
+                        }
+
+                        if (ItemUsageValue::GetFactionAHListingCount(outProto, bot) >= 6u)
+                        {
+                            needItem = false;
+                            break;
+                        }
+
+                        int32 const bp = pSpellInfo->EffectBasePoints[i];
+                        uint32 const outCount = (bp >= 0 && bp < 20) ? uint32(bp + 1) : 1u;
+                        uint32 const marketUnit = std::max<uint32>(
+                            ItemUsageValue::GetFactionAHLowestBuyoutPerItem(outProto, bot),
+                            ItemUsageValue::GetBotSellPrice(outProto, bot));
+                        uint64 const outputVal = uint64(marketUnit) * outCount;
+
+                        uint64 reagentVal = 0;
+                        for (uint8 r = 0; r < MAX_SPELL_REAGENTS; ++r)
+                        {
+                            if (!pSpellInfo->Reagent[r] || !pSpellInfo->ReagentCount[r])
+                                continue;
+                            if (ItemPrototype const* rProto = sObjectMgr.GetItemPrototype(pSpellInfo->Reagent[r]))
+                                reagentVal += uint64(ItemUsageValue::GetItemBaseValue(rProto)) * pSpellInfo->ReagentCount[r];
+                        }
+
+                        needItem = (outputVal > reagentVal);
+                    }
+                    else
+                    {
+                        needItem = true;
+                    }
                     break;
                 }
                 case ItemUsage::ITEM_USAGE_AMMO:

@@ -1,16 +1,65 @@
 
 #include "MaintenanceValues.h"
 #include "Mails/Mail.h"
+#include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/values/GuildValues.h"
 
 using namespace ai;
 
 bool ShouldAHSellValue::Calculate() 
 {
-    if (ShouldSellValue::Calculate()) //We need space so we want to try to AH items anyway.
-        return true;
+    bool const bagsFull = ShouldSellValue::Calculate();
+
+    if (!sPlayerbotAIConfig.livingEconomyOverhaul)
+    {
+        if (bagsFull) //We need space so we want to try to AH items anyway.
+            return true;
+    }
 
     std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", "inventory");
+
+    if (sPlayerbotAIConfig.livingEconomyOverhaul)
+    {
+        bool const inCapital = WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
+        if (inCapital && bagsFull)
+            return true;
+
+        if (inCapital || bagsFull)
+        {
+            uint32 const minStackCount = inCapital ? 3u : 6u;
+            uint32 const minAhItems = inCapital ? 3u : 4u;
+            uint32 ahItemCount = 0;
+
+            for (auto& item : items)
+            {
+                if (!item)
+                    continue;
+
+                ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", ItemQualifier(item).GetQualifier());
+                if (usage != ItemUsage::ITEM_USAGE_AH)
+                    continue;
+
+                ++ahItemCount;
+                ItemPrototype const* proto = item->GetProto();
+                if (proto && (
+                    proto->Quality >= ITEM_QUALITY_UNCOMMON ||
+                    proto->Class == ITEM_CLASS_RECIPE ||
+                    CraftSpellsValue::IsMarketFinishedGood(proto) ||
+                    (proto->Class == ITEM_CLASS_TRADE_GOODS && item->GetCount() >= minStackCount)))
+                    return true;
+
+                if (ahItemCount >= minAhItems)
+                    return true;
+            }
+
+            // Emergency bag-relief valve: if an open-world bot is critically full (>=95%)
+            // with zero local vendorable items, allow an AH trip to free space.
+            if (!inCapital && bagsFull && ahItemCount >= 1 &&
+                !AI_VALUE(bool, "can sell") && AI_VALUE(uint8, "bag space") >= 95)
+                return true;
+        }
+    }
 
     for (auto& item : items)
     {
@@ -57,7 +106,8 @@ bool CanGetMailValue::Calculate() {
     if (!ai->HasStrategy("rpg vendor", BotState::BOT_STATE_NON_COMBAT))
         return false;
 
-    if (AI_VALUE(bool, "should sell"))
+    bool const bagsFull = AI_VALUE(bool, "should sell");
+    if (bagsFull && !sPlayerbotAIConfig.livingEconomyOverhaul)
         return false;
 
     time_t cur_time = time(0);
@@ -67,7 +117,16 @@ bool CanGetMailValue::Calculate() {
         if ((*itr)->state == MAIL_STATE_DELETED || cur_time < (*itr)->deliver_time)
             continue;
 
-        if ((*itr)->has_items || (*itr)->money)
+        bool const hasRealItems = !(*itr)->items.empty();
+
+        if (bagsFull)
+        {
+            if (!hasRealItems && (*itr)->money > 0)
+                return true;
+            continue;
+        }
+
+        if (hasRealItems || (*itr)->money > 0)
         {
             return true;
         }
@@ -81,6 +140,44 @@ bool ShouldGetMailValue::Calculate() {
 
     bool hasGuildShareList = !AI_VALUE(std::vector<GuildShareItemEntry>, "guild share list").empty();
 
+    if (sPlayerbotAIConfig.livingEconomyOverhaul)
+    {
+        bool const inCapital = WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
+        uint32 unclaimedAhGold = 0;
+        time_t oldestAhGoldWait = 0;
+
+        for (PlayerMails::iterator itr = bot->GetMailBegin(); itr != bot->GetMailEnd(); ++itr)
+        {
+            if ((*itr)->state == MAIL_STATE_DELETED || cur_time < (*itr)->deliver_time)
+                continue;
+
+            time_t const waitingInBoxTime = cur_time - (*itr)->deliver_time;
+            bool const hasRealItems = !(*itr)->items.empty();
+
+            if ((*itr)->stationery == MAIL_STATIONERY_AUCTION)
+            {
+                if (hasRealItems && waitingInBoxTime > MINUTE * 3)
+                    return true;
+
+                if ((*itr)->money > 0)
+                {
+                    unclaimedAhGold += (*itr)->money;
+                    if (waitingInBoxTime > oldestAhGoldWait)
+                        oldestAhGoldWait = waitingInBoxTime;
+
+                    if (inCapital && waitingInBoxTime > MINUTE * 10)
+                        return true;
+
+                    if (!inCapital && waitingInBoxTime > MINUTE * 30 && ((*itr)->money >= 100 || unclaimedAhGold >= 200))
+                        return true;
+                }
+            }
+        }
+
+        if (!inCapital && oldestAhGoldWait > MINUTE * 30 && unclaimedAhGold >= 200)
+            return true;
+    }
+
     for (PlayerMails::iterator itr = bot->GetMailBegin(); itr != bot->GetMailEnd(); ++itr)
     {
         if ((*itr)->state == MAIL_STATE_DELETED || cur_time < (*itr)->deliver_time)
@@ -93,12 +190,14 @@ bool ShouldGetMailValue::Calculate() {
             return false;
         }
 
-        if ((*itr)->has_items && waitingInBoxTime > HOUR * 4) //Items are allowed to sit in the mail for max 4 hours.
+        bool const hasRealItems = !(*itr)->items.empty();
+
+        if (hasRealItems && waitingInBoxTime > HOUR * 4) //Items are allowed to sit in the mail for max 4 hours.
         {
             return true;
         }
 
-        if (hasGuildShareList && (*itr)->has_items && (*itr)->stationery == MAIL_STATIONERY_AUCTION && waitingInBoxTime > MINUTE) //If bot has guild share list and mail is from AH, take mail immediately.
+        if (hasGuildShareList && hasRealItems && (*itr)->stationery == MAIL_STATIONERY_AUCTION && waitingInBoxTime > MINUTE) //If bot has guild share list and mail is from AH, take mail immediately.
         {
             return true;
         }

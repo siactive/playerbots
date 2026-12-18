@@ -156,9 +156,22 @@ bool BuyAction::Execute(Event& event)
                     if (usage == ItemUsage::ITEM_USAGE_USE && ItemUsageValue::CurrentStacks(ai, proto) >= 1)
                         break;
 
-                    // Stop buying reagents/recipes once we have 1 stack
-                    if (usage == ItemUsage::ITEM_USAGE_SKILL && ItemUsageValue::CurrentStacks(ai, proto) >= 1)
-                        break;
+                    // Stop buying reagents/recipes once we have 1 stack (or another BuyCount batch would overflow 1 stack)
+                    if (usage == ItemUsage::ITEM_USAGE_SKILL)
+                    {
+                        if (sPlayerbotAIConfig.livingEconomyOverhaul)
+                        {
+                            uint32 const heldCount = ai->GetInventoryItemsCountWithId(proto->ItemId);
+                            uint32 const buyStep = std::max<uint32>(1u, proto->BuyCount);
+                            uint32 const protoMaxStack = std::max<uint32>(1u, proto->GetMaxStackSize());
+                            if (heldCount + buyStep > protoMaxStack)
+                                break;
+                        }
+                        else if (ItemUsageValue::CurrentStacks(ai, proto) >= 1)
+                        {
+                            break;
+                        }
+                    }
 
                     bool didBuy = false;
                     didBuy = BuyItem(requester, tItems, vendorguid, proto, bought, usage);
@@ -200,13 +213,21 @@ bool BuyAction::Execute(Event& event)
                         uint32 const targetCap = (!ai->HasCheat(BotCheatMask::gold) && bot->GetMoney() < 1000) ? 5u : 10u;
                         maxStack = std::min<uint32>(maxStack, targetCap);
                     }
+                    if (sPlayerbotAIConfig.livingEconomyOverhaul && reagentId == 4470)
+                    {
+                        maxStack = std::min<uint32>(maxStack, 5u);
+                    }
+                    uint32 const buyStep = std::max<uint32>(1u, reagentProto->BuyCount);
+                    uint32 const protoMaxStack = std::max<uint32>(1u, reagentProto->GetMaxStackSize());
                     uint32 currentCount = ai->GetInventoryItemsCountWithId(reagentId);
-                    if (currentCount >= maxStack || (maxStack == 1 && bot->HasItemCount(reagentId, 1)))
+                    if (currentCount >= maxStack || (maxStack == 1 && bot->HasItemCount(reagentId, 1)) ||
+                        (sPlayerbotAIConfig.livingEconomyOverhaul && currentCount + buyStep > protoMaxStack))
                         continue;
 
                     uint32 reagentPrice = uint32(floor(reagentProto->BuyPrice * bot->GetReputationPriceDiscount(pCreature)));
 
-                    while (currentCount < maxStack && !(maxStack == 1 && bot->HasItemCount(reagentId, 1)))
+                    while (currentCount < maxStack && !(maxStack == 1 && bot->HasItemCount(reagentId, 1)) &&
+                        (!sPlayerbotAIConfig.livingEconomyOverhaul || currentCount + buyStep <= protoMaxStack))
                     {
                         uint32 money = 0;
                         if (NeedsProfessionReagentsValue::IsEssentialProfessionTool(reagentId))

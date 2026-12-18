@@ -1039,6 +1039,12 @@ AiPlayerbot.RandomBotCountChangeMaxInterval = 7200
 #(0-1) enable Classic profession progression & raw-materials AH fixes (real 5% faction AH deposit, enchanting dust base valuation, bag>50% reagent deadlock fix, vendor starter catalysts, self-enchanting, herb LOS grace, and class/synergy-aware primary profession training; C++ default 0 = upstream)
 # AiPlayerbot.ProfessionProgressionFixes = 0
 
+#(0-1) enable Classic Living Economy Phase 2 (faction-aware AH depth 45 lots Trade Goods / 12 finished goods, scarcity/undercut pricing, bag/consumable/armor-kit AH demand & application, tiered market crafting & profit arbitrage, capital AH/bank visits, strategic future-mat/recipe banking, and fast AH mail pickup; C++ default 0 = upstream)
+# AiPlayerbot.LivingEconomyOverhaul = 0
+
+#(0-1) enable safe low-level taxi/travel-node routing, friendly home-territory guard clamping, and Tier-2 zone graduation tuning (C++ default 0 = upstream)
+# AiPlayerbot.SafeTravelAndGraduation = 0
+
 # How far random bots are teleported after death
 AiPlayerbot.RandomBotTeleportDistance = 100
 

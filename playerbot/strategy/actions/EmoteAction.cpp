@@ -100,7 +100,7 @@ void EmoteActionBase::InitEmotes()
 
 bool EmoteActionBase::Emote(Unit* target, uint32 type, bool textEmote)
 {
-    if (target && !sServerFacade.IsInFront(bot, target, sPlayerbotAIConfig.sightDistance, M_PI_F))
+    if (target && !bot->IsTaxiFlying() && bot->IsStopped() && !sServerFacade.IsInFront(bot, target, sPlayerbotAIConfig.sightDistance, M_PI_F))
         sServerFacade.SetFacingTo(bot, target);
 
     ObjectGuid oldSelection = bot->GetSelectionGuid();
@@ -108,7 +108,7 @@ bool EmoteActionBase::Emote(Unit* target, uint32 type, bool textEmote)
     {
         bot->SetSelectionGuid(target->GetObjectGuid());
         Player* player = dynamic_cast<Player*>(target);
-        if (player && player->GetPlayerbotAI() && !sServerFacade.IsInFront(player, bot, sPlayerbotAIConfig.sightDistance, M_PI_F))
+        if (player && player->GetPlayerbotAI() && !player->IsTaxiFlying() && player->IsStopped() && !sServerFacade.IsInFront(player, bot, sPlayerbotAIConfig.sightDistance, M_PI_F))
             sServerFacade.SetFacingTo(player, bot);
     }
 
@@ -138,11 +138,12 @@ Unit* EmoteActionBase::GetTarget()
     for (std::list<ObjectGuid>::iterator i = nfp.begin(); i != nfp.end(); ++i)
     {
         Unit* unit = ai->GetUnit(*i);
-        if (unit && sServerFacade.GetDistance2d(bot, unit) < sPlayerbotAIConfig.tooCloseDistance) targets.push_back(unit);
+        if (unit && !unit->IsTaxiFlying() && unit->IsStopped() && sServerFacade.GetDistance2d(bot, unit) < sPlayerbotAIConfig.tooCloseDistance)
+            targets.push_back(unit);
     }
 
     if (!targets.empty())
-        target = targets[urand(0, targets.size() - 1)];
+        target = targets[urand(0, uint32(targets.size() - 1))];
 
     return target;
 }
@@ -621,7 +622,7 @@ bool EmoteActionBase::ReceiveEmote(Player* requester, Player* source, uint32 emo
         break;
     }
 
-    if (source && !sServerFacade.isMoving(bot) && !sServerFacade.IsInFront(bot, source, sPlayerbotAIConfig.farDistance, M_PI_F))
+    if (source && !bot->IsTaxiFlying() && bot->IsStopped() && !sServerFacade.isMoving(bot) && !sServerFacade.IsInFront(bot, source, sPlayerbotAIConfig.farDistance, M_PI_F))
         sServerFacade.SetFacingTo(bot, source);
 
     if (verbal)

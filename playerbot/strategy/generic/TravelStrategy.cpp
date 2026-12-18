@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "TravelStrategy.h"
 #include "playerbot/TravelMgr.h"
+#include "playerbot/PlayerbotAIConfig.h"
 
 using namespace ai;
 
@@ -78,7 +79,7 @@ void TravelStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         {"",TravelDestinationPurpose::Vendor, 6.94f},                                                          // 90%
         {"",TravelDestinationPurpose::Repair, 6.93f},                                                          // 90%
         {"val::and::{should get money,can get mail,should get mail}", TravelDestinationPurpose::Mail, 6.79f},  //100%
-        {"val::or::{should bank deposit,should bank withdraw}", TravelDestinationPurpose::Bank, 6.78f},    //100%
+        {sPlayerbotAIConfig.livingEconomyOverhaul ? "" : "val::or::{should bank deposit,should bank withdraw}", TravelDestinationPurpose::Bank, 6.78f},    //100%
         {"val::should get money", TravelDestinationPurpose::Grind, 6.77f},                                     // 90%
         {"",TravelDestinationPurpose::Mail, 6.6f},                                                             // 30%
         {"",TravelDestinationPurpose::GatherMining, 6.5f},                                                     // 90%/40% in group
@@ -117,7 +118,8 @@ void TravelStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         {"val::and::{has strategy::rpg quest,should get money}", "request quest travel target", 6.78f},       // 90%
         {"val::not::travel target active","refresh travel target", 6.7f},                                     // 90%
         {"val::not::travel target active","choose group travel target", 6.65f},                               // 50%
-        {"val::should travel named::trainer trade","request named travel target::trainer trade", 6.51f},      // 25%
+        {"val::should travel named::trainer trade","request named travel target::trainer trade", sPlayerbotAIConfig.livingEconomyOverhaul ? 6.76f : 6.51f},      // 25%
+        {"val::should travel named::craft station","request named travel target::craft station", 6.75f},
         {"val::has strategy::rpg quest", "request quest travel target", 6.3f}                                 // 95%
     };
 

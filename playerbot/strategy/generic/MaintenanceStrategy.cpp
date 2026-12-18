@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "MaintenanceStrategy.h"
+#include "playerbot/PlayerbotAIConfig.h"
 
 using namespace ai;
 
@@ -20,7 +21,7 @@ void MaintenanceStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &trigger
 
     triggers.push_back(new TriggerNode(
         "random",
-        NextAction::array(0, new NextAction("disenchant random item", 1.0f), NULL)));
+        NextAction::array(0, new NextAction("disenchant random item", sPlayerbotAIConfig.livingEconomyOverhaul ? 1.5f : 1.0f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "random",

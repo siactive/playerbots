@@ -765,6 +765,9 @@ float UseConsumableAction::ScoreSpellStats(uint32 spellId) const
 
 float UseConsumableAction::ScoreCandidate(const ConsumableCandidate& candidate) const
 {
+    if (candidate.type == ConsumableType::ArmorKit)
+        return 600.0f + float(candidate.item ? candidate.item->GetProto()->ItemLevel : 0);
+
     if (candidate.type == ConsumableType::WeaponEnhancement)
         return 400.0f + float(candidate.item ? candidate.item->GetProto()->ItemLevel : 0);
 
@@ -867,6 +870,75 @@ bool UseConsumableAction::FindWeaponEnhancementCandidate(ConsumableCandidate& ou
     return false;
 }
 
+bool UseConsumableAction::FindArmorKitCandidate(ConsumableCandidate& outCandidate) const
+{
+    if (!sPlayerbotAIConfig.livingEconomyOverhaul)
+        return false;
+
+    static constexpr uint32 kArmorKitIds[] = { 15564, 8173, 4265, 2313, 2304 }; // Rugged -> Light
+    static constexpr uint8 kArmorKitSlots[] = { EQUIPMENT_SLOT_CHEST, EQUIPMENT_SLOT_LEGS, EQUIPMENT_SLOT_HANDS, EQUIPMENT_SLOT_FEET };
+
+    auto findItemInBags = [&](uint32 entry) -> Item*
+    {
+        for (uint32 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        {
+            if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                if (pItem->GetEntry() == entry)
+                    return pItem;
+        }
+        for (int bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+        {
+            if (Bag* pBag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag))
+            {
+                for (uint32 slot = 0; slot < pBag->GetBagSize(); ++slot)
+                {
+                    if (Item* pItem = pBag->GetItemByPos(slot))
+                        if (pItem->GetEntry() == entry)
+                            return pItem;
+                }
+            }
+        }
+        return nullptr;
+    };
+
+    for (uint32 kitId : kArmorKitIds)
+    {
+        if (HasItemCooldown(kitId))
+            continue;
+
+        Item* kitItem = findItemInBags(kitId);
+        if (!kitItem)
+            continue;
+
+        ItemPrototype const* proto = kitItem->GetProto();
+        if (!proto || bot->CanUseItem(proto) != EQUIP_ERR_OK)
+            continue;
+
+        uint32 const spellId = proto->Spells[0].SpellId;
+        SpellEntry const* spellInfo = spellId ? sServerFacade.LookupSpellInfo(spellId) : nullptr;
+        if (!spellInfo)
+            continue;
+
+        for (uint8 eqSlot : kArmorKitSlots)
+        {
+            Item* armor = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, eqSlot);
+            if (!armor || armor->GetEnchantmentId(PERM_ENCHANTMENT_SLOT) != 0)
+                continue;
+
+            if (!armor->IsFitToSpellRequirements(spellInfo))
+                continue;
+
+            outCandidate.item = kitItem;
+            outCandidate.targetWeapon = armor;
+            outCandidate.spellId = spellId;
+            outCandidate.type = ConsumableType::ArmorKit;
+            return true;
+        }
+    }
+
+    return false;
+}
+
 std::vector<ConsumableCandidate> UseConsumableAction::CollectCandidates() const
 {
     std::vector<ConsumableCandidate> results;
@@ -915,6 +987,10 @@ std::vector<ConsumableCandidate> UseConsumableAction::CollectCandidates() const
     if (FindWeaponEnhancementCandidate(weaponEnhancement))
         results.push_back(weaponEnhancement);
 
+    ConsumableCandidate armorKit;
+    if (FindArmorKitCandidate(armorKit))
+        results.push_back(armorKit);
+
     return results;
 }
 
@@ -941,7 +1017,7 @@ bool UseConsumableAction::SelectBestCandidate(ConsumableCandidate& outCandidate)
         if (c.score <= 0.0f)
             continue;
 
-        if (c.type == ConsumableType::WeaponEnhancement)
+        if (c.type == ConsumableType::WeaponEnhancement || c.type == ConsumableType::ArmorKit)
         {
             if (bot->IsMoving())
                 continue;
@@ -1022,7 +1098,7 @@ bool UseConsumableAction::Execute(Event& event)
     if (!SelectBestCandidate(chosen) || !chosen.item)
         return false;
 
-    if (chosen.type == ConsumableType::WeaponEnhancement && chosen.targetWeapon)
+    if ((chosen.type == ConsumableType::WeaponEnhancement || chosen.type == ConsumableType::ArmorKit) && chosen.targetWeapon)
     {
         if (bot->HasAuraType(SPELL_AURA_MOD_STEALTH))
             bot->RemoveSpellsCausingAura(SPELL_AURA_MOD_STEALTH);

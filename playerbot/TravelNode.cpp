@@ -372,6 +372,21 @@ float TravelNodePath::getCost(Unit* unit, uint32 cGold)
             if (!bot->IsAlive())
                 return -1;
 
+            if (!path.empty())
+            {
+                if (path.front().getMapId() != path.back().getMapId())
+                    return -1;
+
+                MapEntry const* pathDestMap = sMapStore.LookupEntry(path.back().getMapId());
+                if (!pathDestMap || pathDestMap->Instanceable())
+                    return -1;
+            }
+
+            if (sPlayerbotAIConfig.safeTravelAndGraduation &&
+                bot->GetLevel() < DEFAULT_MAX_LEVEL &&
+                endAreaLevel > static_cast<int32>(bot->GetLevel()) + 5)
+                return -1;
+
             TaxiPathEntry const* taxiPath = sTaxiPathStore.LookupEntry(pathObject);
 
             if (taxiPath)
@@ -387,6 +402,13 @@ float TravelNodePath::getCost(Unit* unit, uint32 cGold)
                 TaxiNodesEntry const* endTaxiNode = sTaxiNodesStore.LookupEntry(taxiPath->to);
 
                 if (!startTaxiNode || !endTaxiNode || !startTaxiNode->MountCreatureID[bot->GetTeam() == ALLIANCE ? 1 : 0] || !endTaxiNode->MountCreatureID[bot->GetTeam() == ALLIANCE ? 1 : 0])
+                    return -1;
+
+                if (startTaxiNode->map_id != endTaxiNode->map_id)
+                    return -1;
+
+                MapEntry const* destMap = sMapStore.LookupEntry(endTaxiNode->map_id);
+                if (!destMap || destMap->Instanceable())
                     return -1;
             }
             else
@@ -409,17 +431,39 @@ float TravelNodePath::getCost(Unit* unit, uint32 cGold)
 
         if (maxLevelCreature.size() > 0)
         {
-            int mobAnnoyance = (maxLevelCreature[0] - level) - 10; //Mobs 10 levels below do not bother us.
+            int effectiveMaxMob = static_cast<int>(maxLevelCreature[0]);
+            if (sPlayerbotAIConfig.safeTravelAndGraduation && getPathType() == TravelNodePathType::walk)
+            {
+                uint8 const ownAreaTeam = isAlliance ? AREATEAM_ALLY : AREATEAM_HORDE;
+                if (startAreaLevel > 0 && endAreaLevel > 0 &&
+                    startAreaTeam == ownAreaTeam && endAreaTeam == ownAreaTeam)
+                {
+                    effectiveMaxMob = std::min<int>(effectiveMaxMob, std::max<int>(startAreaLevel, endAreaLevel) + 5);
+                }
+            }
 
-            if (isAlliance)
-                factionAnnoyance = (maxLevelCreature[2] - level) - 10;              //Opposite faction below 10 do not bother us.
-            else if (!isAlliance)
-                factionAnnoyance = (maxLevelCreature[1] - level) - 10;
+            int mobAnnoyance = (effectiveMaxMob - static_cast<int>(level)) - 10; //Mobs 10 levels below do not bother us.
+
+            if (maxLevelCreature.size() >= 3)
+            {
+                if (isAlliance)
+                    factionAnnoyance = (static_cast<int>(maxLevelCreature[2]) - static_cast<int>(level)) - 10; //Opposite faction below 10 do not bother us.
+                else
+                    factionAnnoyance = (static_cast<int>(maxLevelCreature[1]) - static_cast<int>(level)) - 10;
+            }
 
             if (mobAnnoyance > 0)
-                modifier += 0.1 * mobAnnoyance;     //For each level the whole path takes 10% longer.
+                modifier += 0.1f * mobAnnoyance;     //For each level the whole path takes 10% longer.
             if (factionAnnoyance > 0)
-                modifier += 0.3 * factionAnnoyance; //For each level the whole path takes 30% longer.
+                modifier += 0.3f * factionAnnoyance; //For each level the whole path takes 30% longer.
+        }
+
+        if (sPlayerbotAIConfig.safeTravelAndGraduation &&
+            getPathType() == TravelNodePathType::walk &&
+            level < DEFAULT_MAX_LEVEL &&
+            endAreaLevel > static_cast<int32>(level) + 10)
+        {
+            modifier += 0.5f * static_cast<float>(endAreaLevel - static_cast<int32>(level) - 10);
         }
     }
     else if (getPathType() == TravelNodePathType::flightPath)
@@ -562,6 +606,21 @@ float TravelNodePath::getCostSnapshot(const TravelPathRequest& req, uint32 cGold
             if (!req.isAlive)
                 return -1;
 
+            if (!path.empty())
+            {
+                if (path.front().getMapId() != path.back().getMapId())
+                    return -1;
+
+                MapEntry const* pathDestMap = sMapStore.LookupEntry(path.back().getMapId());
+                if (!pathDestMap || pathDestMap->Instanceable())
+                    return -1;
+            }
+
+            if (sPlayerbotAIConfig.safeTravelAndGraduation &&
+                req.botLevel < DEFAULT_MAX_LEVEL &&
+                endAreaLevel > static_cast<int32>(req.botLevel) + 5)
+                return -1;
+
             TaxiPathEntry const* taxiPath = sTaxiPathStore.LookupEntry(pathObject);
             if (!taxiPath)
                 return -1;
@@ -577,11 +636,29 @@ float TravelNodePath::getCostSnapshot(const TravelPathRequest& req, uint32 cGold
             uint32 mountIdx = (req.team == ALLIANCE) ? 1u : 0u;
             if (!startTaxiNode || !endTaxiNode || !startTaxiNode->MountCreatureID[mountIdx] || !endTaxiNode->MountCreatureID[mountIdx])
                 return -1;
+
+            if (startTaxiNode->map_id != endTaxiNode->map_id)
+                return -1;
+
+            MapEntry const* destMap = sMapStore.LookupEntry(endTaxiNode->map_id);
+            if (!destMap || destMap->Instanceable())
+                return -1;
         }
 
         if (!maxLevelCreature.empty())
         {
-            int mobAnnoyance = (int(maxLevelCreature[0]) - int(req.botLevel)) - 10;
+            int effectiveMaxMob = static_cast<int>(maxLevelCreature[0]);
+            if (sPlayerbotAIConfig.safeTravelAndGraduation && pathType == TravelNodePathType::walk)
+            {
+                uint8 const ownAreaTeam = req.isAlliance ? AREATEAM_ALLY : AREATEAM_HORDE;
+                if (startAreaLevel > 0 && endAreaLevel > 0 &&
+                    startAreaTeam == ownAreaTeam && endAreaTeam == ownAreaTeam)
+                {
+                    effectiveMaxMob = std::min<int>(effectiveMaxMob, std::max<int>(startAreaLevel, endAreaLevel) + 5);
+                }
+            }
+
+            int mobAnnoyance = (effectiveMaxMob - int(req.botLevel)) - 10;
             int factionAnnoyance = 0;
             if (maxLevelCreature.size() >= 3)
             {
@@ -594,6 +671,14 @@ float TravelNodePath::getCostSnapshot(const TravelPathRequest& req, uint32 cGold
                 modifier += 0.1f * mobAnnoyance;
             if (factionAnnoyance > 0)
                 modifier += 0.3f * factionAnnoyance;
+        }
+
+        if (sPlayerbotAIConfig.safeTravelAndGraduation &&
+            pathType == TravelNodePathType::walk &&
+            req.botLevel < DEFAULT_MAX_LEVEL &&
+            endAreaLevel > static_cast<int32>(req.botLevel) + 10)
+        {
+            modifier += 0.5f * static_cast<float>(endAreaLevel - static_cast<int32>(req.botLevel) - 10);
         }
     }
     else if (pathType == TravelNodePathType::flightPath)
@@ -4261,9 +4346,28 @@ void TravelNodeMap::generateTaxiPaths()
         if (!endTaxiNode)
             continue;
 
+        if (startTaxiNode->map_id != endTaxiNode->map_id)
+            continue;
+
+        MapEntry const* mapEntry = sMapStore.LookupEntry(endTaxiNode->map_id);
+        if (!mapEntry || mapEntry->Instanceable())
+            continue;
+
         TaxiPathNodeList const& nodes = sTaxiPathNodesByPath[taxiPath->ID];
 
         if (nodes.empty())
+            continue;
+
+        bool invalidWaypointMap = false;
+        for (auto& n : nodes)
+        {
+            if (n->mapid != startTaxiNode->map_id)
+            {
+                invalidWaypointMap = true;
+                break;
+            }
+        }
+        if (invalidWaypointMap)
             continue;
 
         WorldPosition startPos(startTaxiNode->map_id, startTaxiNode->x, startTaxiNode->y, startTaxiNode->z);
@@ -4754,7 +4858,15 @@ void TravelNodeMap::loadNodeStore()
                 if (!startNode || !endNode)
                     continue;
 
-                startNode->setPathTo(endNode, TravelNodePath(fields[4].GetFloat(), fields[6].GetFloat(), fields[2].GetUInt8(), fields[3].GetUInt64(), fields[7].GetBool(), { fields[8].GetUInt8(),fields[9].GetUInt8(),fields[10].GetUInt8() }, fields[5].GetFloat()), true);
+                uint8 const linkType = fields[2].GetUInt8();
+                if (TravelNodePathType(linkType) == TravelNodePathType::flightPath)
+                {
+                    MapEntry const* destMap = sMapStore.LookupEntry(endNode->getMapId());
+                    if (startNode->getMapId() != endNode->getMapId() || !destMap || destMap->Instanceable())
+                        continue;
+                }
+
+                startNode->setPathTo(endNode, TravelNodePath(fields[4].GetFloat(), fields[6].GetFloat(), linkType, fields[3].GetUInt64(), fields[7].GetBool(), { fields[8].GetUInt8(),fields[9].GetUInt8(),fields[10].GetUInt8() }, fields[5].GetFloat()), true);
 
                 if (!fields[7].GetBool())
                     hasToGen = true;
@@ -4932,6 +5044,65 @@ void TravelNodeMap::loadNodeStore()
             hasToSave = true;
             sLog.outString(">> Repaired %u travel link costs.", repaired);
         }
+    }
+
+    // Precompute endpoint area level & faction territory metadata once single-threaded at boot
+    // so getCost()/getCostSnapshot() (the latter on BotAsyncTaskPool threads) never call VMap/TerrainMgr.
+    {
+        struct NodeAreaMeta
+        {
+            int16 areaLevel = 0;
+            uint8 areaTeam = 0;
+        };
+
+        std::unordered_map<TravelNode*, NodeAreaMeta> nodeMeta;
+        nodeMeta.reserve(m_nodes.size());
+
+        for (TravelNode* node : m_nodes)
+        {
+            NodeAreaMeta meta;
+            WorldPosition const* pos = node ? node->getPosition() : nullptr;
+            if (pos && pos->isValid() && (pos->getMapId() == 0 || pos->getMapId() == 1))
+            {
+                uint16 const areaFlag = sTerrainMgr.GetAreaFlag(pos->getMapId(), pos->getX(), pos->getY(), pos->getZ());
+                if (AreaTableEntry const* area = GetAreaEntryByAreaFlagAndMap(areaFlag, pos->getMapId()))
+                {
+                    int32 resolvedLevel = sTravelMgr.GetAreaLevel(area->ID);
+                    if (resolvedLevel <= 0 && area->zone)
+                        resolvedLevel = sTravelMgr.GetAreaLevel(area->zone);
+                    if (resolvedLevel > 0)
+                        meta.areaLevel = static_cast<int16>(resolvedLevel);
+
+                    AreaTableEntry const* teamArea = area;
+                    if (teamArea->team == AREATEAM_NONE && teamArea->zone)
+                    {
+                        if (AreaTableEntry const* zoneArea = GetAreaEntryByAreaID(teamArea->zone))
+                            teamArea = zoneArea;
+                    }
+                    meta.areaTeam = static_cast<uint8>(teamArea->team);
+                }
+            }
+            nodeMeta[node] = meta;
+        }
+
+        uint32 cachedPaths = 0;
+        for (TravelNode* node : m_nodes)
+        {
+            if (!node)
+                continue;
+
+            NodeAreaMeta const& startMeta = nodeMeta[node];
+            for (auto& [endNode, path] : *node->getPaths())
+            {
+                auto it = nodeMeta.find(endNode);
+                NodeAreaMeta const endMeta = (it != nodeMeta.end()) ? it->second : NodeAreaMeta{};
+                path.setAreaMetadata(startMeta.areaLevel, endMeta.areaLevel, startMeta.areaTeam, endMeta.areaTeam);
+                if (startMeta.areaLevel > 0 || endMeta.areaLevel > 0)
+                    ++cachedPaths;
+            }
+        }
+
+        sLog.outString(">> Cached overworld area metadata for %u travelNode paths.", cachedPaths);
     }
 }
 

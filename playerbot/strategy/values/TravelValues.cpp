@@ -5,6 +5,7 @@
 #include "BudgetValues.h"
 #include "GuildValues.h"
 #include "VendorValues.h"
+#include "CraftValues.h"
 #include "Chat/Channel.h"
 #include "Guilds/GuildMgr.h"
 #include "playerbot/strategy/actions/ChooseTravelTargetAction.h"
@@ -292,6 +293,23 @@ bool NeedTravelPurposeValue::Calculate()
         if (AI_VALUE2(bool, "group or", "should ah sell,can ah sell,following party"))
             return true;
         if (AI_VALUE2(bool, "has strategy", "free") && AI_VALUE(bool, "should ah sell") && AI_VALUE(bool, "can ah sell"))
+            return true;
+        if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+            AI_VALUE2(bool, "has strategy", "free") &&
+            WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&
+            AI_VALUE(bool, "can ah buy") &&
+            bot->GetMoney() >= 500)
+        {
+            time_t lastShop = AI_VALUE2_EXISTS(time_t, "manual time", "last capital ah shop", 0);
+            if (!lastShop || (time(nullptr) - lastShop) >= 1800)
+                return true;
+        }
+        break;
+    case TravelDestinationPurpose::Bank:
+        if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+            AI_VALUE2(bool, "has strategy", "free") &&
+            WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&
+            (AI_VALUE(bool, "should bank deposit") || AI_VALUE(bool, "should bank withdraw")))
             return true;
         break;
     case TravelDestinationPurpose::GatherFishing:
@@ -662,6 +680,40 @@ bool ShouldTravelNamedValue::Calculate()
     {
         return !GetEligiblePvpVendorEntries(ai, true).empty();
     }
+    else if (name == "craft station")
+    {
+        if (!sPlayerbotAIConfig.livingEconomyOverhaul)
+            return false;
+
+        if (!botPos.isOverworld() || bot->GetGroup() || bot->InBattleGround())
+            return false;
+
+        bool const inCapital = botPos.HasAreaFlag(AREA_FLAG_CAPITAL);
+        bool alreadyHeadingToCraftStation = false;
+        if (TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target"))
+        {
+            if (travelTarget->IsActive() && travelTarget->GetStatus() != TravelStatus::TRAVEL_STATUS_COOLDOWN)
+            {
+                for (std::string const& cond : travelTarget->GetConditions())
+                {
+                    if (cond == "should travel named::craft station")
+                    {
+                        alreadyHeadingToCraftStation = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (!inCapital && !alreadyHeadingToCraftStation)
+        {
+            time_t const lastVisit = AI_VALUE2_EXISTS(time_t, "manual time", "last craft station visit", 0);
+            if (lastVisit && (time(nullptr) - lastVisit) < 900)
+                return false;
+        }
+
+        return CraftSpellsValue::GetNeededSpellFocus(ai, inCapital || alreadyHeadingToCraftStation) != 0;
+    }
     else if (name == "mount")
     {
         if (AI_VALUE(bool, "can buy mount"))
@@ -671,6 +723,33 @@ bool ShouldTravelNamedValue::Calculate()
     }
     else if (name.find("trainer") == 0)
     {
+        if (name == "trainer trade" && sPlayerbotAIConfig.livingEconomyOverhaul)
+        {
+            std::vector<TrainerSpell const*> trainableSpells = AI_VALUE2(std::vector<TrainerSpell const*>, "trainable spells", TRAINER_TYPE_TRADESKILLS);
+            if (trainableSpells.empty())
+                return false;
+
+            bool foundSpell = false;
+            uint32 minCost = 0;
+            for (TrainerSpell const* tSpell : trainableSpells)
+            {
+                if (!tSpell)
+                    continue;
+
+                if (!foundSpell || tSpell->spellCost < minCost)
+                {
+                    minCost = tSpell->spellCost;
+                    foundSpell = true;
+                }
+            }
+
+            if (!foundSpell)
+                return false;
+
+            uint32 const freeSkillMoney = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::skilltraining);
+            return minCost <= freeSkillMoney;
+        }
+
         TrainerType trainerType = TRAINER_TYPE_CLASS;
         NeedMoneyFor budgetType = NeedMoneyFor::spells;
 

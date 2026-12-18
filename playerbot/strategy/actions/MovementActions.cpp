@@ -486,12 +486,16 @@ bool MovementAction::UseTaxi(PlayerbotAI* ai, uint32 entry, bool needNpc)
     if (!tEntry)
     {
 #ifdef MANGOSBOT_TWO
-        bot->OnTaxiFlightEject(true);
+        if (!bot->IsTaxiFlying())
+            bot->OnTaxiFlightEject(true);
         ai->Unmount();
 #endif
         bool goClick = ai->HandleSpellClick(entry); //Source gryphon of ebonhold.
         return goClick;
     }
+
+    if (bot->IsTaxiFlying())
+        return false;
 
     Creature* unit = nullptr;
 
@@ -518,22 +522,17 @@ bool MovementAction::UseTaxi(PlayerbotAI* ai, uint32 entry, bool needNpc)
         }
     }
 
-    uint32 botMoney = bot->GetMoney();
-    if (ai->HasCheat(BotCheatMask::gold) || ai->HasCheat(BotCheatMask::taxi))
-    {
-        bot->SetMoney(botMoney + tEntry->price);
-    }
+    const bool freeFlight = ai->HasCheat(BotCheatMask::gold) || ai->HasCheat(BotCheatMask::taxi);
 
-    bot->OnTaxiFlightEject(true);
+    if (!bot->IsTaxiFlying())
+        bot->OnTaxiFlightEject(true);
 
     ai->Unmount();
+    ai->RemoveShapeshift();
+    if (bot->IsInDisallowedMountForm())
+        bot->RemoveSpellsCausingAura(SPELL_AURA_MOD_SHAPESHIFT);
 
-    bool goTaxi = bot->ActivateTaxiPathTo({tEntry->from, tEntry->to}, unit, 1);
-
-    if (!goTaxi)
-        bot->SetMoney(botMoney);
-
-    return goTaxi;
+    return bot->ActivateTaxiPathTo({ tEntry->from, tEntry->to }, unit, 0, freeFlight);
 }
 
 bool MovementAction::MoveOnTransport(PlayerbotAI* ai, GenericTransport* transport, bool doTeleport, WorldPosition dockPosition, WorldPosition exitPosition, const char* caller)
@@ -1311,16 +1310,22 @@ bool MovementAction::MinimalMove(PlayerbotAI* ai)
             return true;
         }
 
-        bool didTaxi = UseTaxi(ai, nextStep->entry, false);
-
-        for (auto& step : path)
+        const uint32 flightEntry = nextStep->entry;
+        bool didTaxi = UseTaxi(ai, flightEntry, false);
+        if (!didTaxi)
         {
-            if (step.type == PathNodeType::NODE_FLIGHTPATH && step.entry == nextStep->entry)
-                continue;
-
-            lastMove.lastPath.cutTo(step, false); //Remove path until next walk or taxi.
-            break;
+            lastMove.lastPath.clear();
+            return false;
         }
+
+        size_t cutIdx = 0;
+        while (cutIdx < path.size() && path[cutIdx].type == PathNodeType::NODE_FLIGHTPATH && path[cutIdx].entry == flightEntry)
+            ++cutIdx;
+
+        if (cutIdx < path.size())
+            lastMove.lastPath.cutTo(cutIdx, false); //Remove path until next walk or taxi.
+        else
+            lastMove.lastPath.clear();
 
         return true;
     }

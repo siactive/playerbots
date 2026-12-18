@@ -11,6 +11,7 @@
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/values/TravelValues.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
+#include "playerbot/strategy/values/CraftValues.h"
 #include <iomanip>
 
 using namespace ai;
@@ -139,6 +140,13 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
     if (ai->HasRealPlayerMaster())
         maxCheck = 500;
 
+    bool const livingEco = sPlayerbotAIConfig.livingEconomyOverhaul;
+    bool const wantsMail = livingEco && AI_VALUE(bool, "can get mail");
+    bool const wantsAh = livingEco && (AI_VALUE(bool, "can ah sell") || AI_VALUE(bool, "can ah buy"));
+    bool const wantsBank = livingEco && (AI_VALUE(bool, "should bank deposit") || AI_VALUE(bool, "should bank withdraw"));
+    uint32 const neededFocus = livingEco ? CraftSpellsValue::GetNeededSpellFocus(ai, true) : 0;
+    std::set<ObjectGuid> neededFocusGos;
+
     std::unordered_map<ObjectGuid, std::string> debugTargets;
 
     for (auto& guid : targetList)
@@ -150,9 +158,19 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
 
         int32 travelEntry = guidP.IsGameObject() ? -(int32)guidP.GetEntry() : (int32)guidP.GetEntry();
         bool isTravelTarget = (travelEntry == travelTarget->GetEntry());
+        bool const isNeededFocusGo = neededFocus != 0 &&
+            guidP.IsGameObject() &&
+            guidP.GetGameObjectInfo() &&
+            guidP.GetGameObjectInfo()->type == GAMEOBJECT_TYPE_SPELL_FOCUS &&
+            guidP.GetGameObjectInfo()->spellFocus.focusId == neededFocus;
+        bool const isNeededServiceHub = livingEco && (
+            (wantsMail && guidP.isGoType(GAMEOBJECT_TYPE_MAILBOX)) ||
+            (wantsAh && guidP.HasNpcFlag(UNIT_NPC_FLAG_AUCTIONEER)) ||
+            (wantsBank && guidP.HasNpcFlag(UNIT_NPC_FLAG_BANKER)) ||
+            isNeededFocusGo);
 
         //Stop to save peformance.
-        if (checked >= maxCheck && !isTravelTarget)
+        if (checked >= maxCheck && !isTravelTarget && !isNeededServiceHub)
             continue;
 
         //Check if we are allowed to move to this position. This is based on movement strategies follow, free, guard, stay. Bots are limited to finding targets near the center of those movement strategies.
@@ -203,7 +221,8 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
         }
 
         //Limit the amount of bots that can rpg with 1 target. Only if the calculation doesn't involve checking 200+ players.
-        if (possiblePlayers.size() < 200 && HasSameTarget(guidP, urand(5, 15), possiblePlayers))
+        bool const bypassCrowdCap = isNeededServiceHub || (livingEco && isTravelTarget);
+        if (!bypassCrowdCap && possiblePlayers.size() < 200 && HasSameTarget(guidP, urand(5, 15), possiblePlayers))
         {
             sametarget++;
             SkipRpgTarget("Too many bots are rpging with this npc.");
@@ -248,9 +267,27 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
             }
 
             targets[guidP] = newRelevance;
+            if (isNeededFocusGo && newRelevance > 1.0f)
+                neededFocusGos.insert(guidP);
         }
 
         checked++;
+    }
+
+    if (livingEco && !neededFocusGos.empty())
+    {
+        for (auto& [tGuid, tRel] : targets)
+        {
+            if (tRel <= 1.0f || neededFocusGos.count(tGuid))
+                continue;
+
+            auto reasonIt = rgpActionReason.find(tGuid);
+            if (reasonIt != rgpActionReason.end() &&
+                (reasonIt->second == "crafting an item near" || reasonIt->second == "crafting an item at"))
+            {
+                tRel = 1.0f;
+            }
+        }
     }
 
     if (debug)

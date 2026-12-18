@@ -77,6 +77,10 @@ std::list<Item*> ItemsUsefulToGiveValue::Calculate()
 
             ItemUsage otherUsage = PAI_VALUE2(ItemUsage, "item usage", ItemQualifier(item).GetQualifier());
 
+            if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+                (otherUsage == ItemUsage::ITEM_USAGE_KEEP || otherUsage == ItemUsage::ITEM_USAGE_BANK))
+                continue;
+
             if (std::find(myUsages.begin(), myUsages.end(), otherUsage) == myUsages.end())
                 giveItems.push_back(item);
         }

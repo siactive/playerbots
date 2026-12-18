@@ -92,6 +92,7 @@ namespace ai
 
         TravelNodePath(TravelNodePath* basePath) {
             complete = basePath->complete; path = basePath->path; extraCost = basePath->extraCost; calculated = basePath->calculated; distance = basePath->distance; maxLevelCreature = basePath->maxLevelCreature; swimDistance = basePath->swimDistance; pathType = basePath->pathType; pathObject = basePath->pathObject;
+            startAreaLevel = basePath->startAreaLevel; endAreaLevel = basePath->endAreaLevel; startAreaTeam = basePath->startAreaTeam; endAreaTeam = basePath->endAreaTeam;
         };
 
         //Getters
@@ -105,6 +106,10 @@ namespace ai
         float getSwimDistance() { return swimDistance; }
         float getExtraCost() { return extraCost; }
         std::vector<uint8> getMaxLevelCreature() { return  maxLevelCreature; }
+        int16 getStartAreaLevel() const { return startAreaLevel; }
+        int16 getEndAreaLevel() const { return endAreaLevel; }
+        uint8 getStartAreaTeam() const { return startAreaTeam; }
+        uint8 getEndAreaTeam() const { return endAreaTeam; }
 
         void setCalculated(bool calculated1 = true) { calculated = calculated1; }
         bool getCalculated() { return calculated; }
@@ -121,6 +126,13 @@ namespace ai
         //void setTransport(bool transport1) { transport = transport1; }
         void setPathType(TravelNodePathType pathType1) { pathType = pathType1; }
         void setPathObject(uint64 pathObject1) { pathObject = pathObject1; }
+        void setAreaMetadata(int16 startLevel, int16 endLevel, uint8 startTeam, uint8 endTeam)
+        {
+            startAreaLevel = startLevel;
+            endAreaLevel = endLevel;
+            startAreaTeam = startTeam;
+            endAreaTeam = endTeam;
+        }
 
         void calculateCost(bool distanceOnly = false);
 
@@ -150,6 +162,12 @@ namespace ai
 
         TravelNodePathType pathType = TravelNodePathType::walk;
         uint64 pathObject = 0;
+
+        // Precomputed endpoint overworld area metadata (populated single-threaded at boot in loadNodeStore).
+        int16 startAreaLevel = 0;
+        int16 endAreaLevel = 0;
+        uint8 startAreaTeam = 0;
+        uint8 endAreaTeam = 0;
 
         /*
         //Is the path a portal/teleport to the destination?

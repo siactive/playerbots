@@ -24,7 +24,13 @@ bool PetitionSignAction::Execute(Event& event)
     p >> petitionGuid >> inviter;
     uint32 type = 9;
 
-#ifndef MANGOSBOT_ZERO
+#ifdef MANGOSBOT_ZERO
+    auto result = CharacterDatabase.PQuery("SELECT `ownerguid` FROM `petition` WHERE `petitionguid` = '%u'", petitionGuid.GetCounter());
+    if (!result)
+    {
+        return false;
+    }
+#else
     auto result = CharacterDatabase.PQuery("SELECT `type` FROM `petition` WHERE `petitionguid` = '%u'", petitionGuid.GetCounter());
     if (!result)
     {

@@ -96,7 +96,9 @@ bool AddAllLootAction::AddLoot(Player* requester, ObjectGuid guid)
         return false;
     }
 
-    if (abs(wo->GetPositionZ() - bot->GetPositionZ()) > INTERACTION_DISTANCE)
+    float const maxLootZDiff = (sPlayerbotAIConfig.professionProgressionFixes &&
+        (loot.skillId == SKILL_HERBALISM || loot.skillId == SKILL_MINING)) ? 6.0f : INTERACTION_DISTANCE;
+    if (std::fabs(wo->GetPositionZ() - bot->GetPositionZ()) > maxLootZDiff)
     {
         ai->TellDebug(requester, "Object too high or low.", "debug loot");
         return false;

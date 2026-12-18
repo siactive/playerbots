@@ -9,7 +9,6 @@ using namespace ai;
 bool TaxiAction::Execute(Event& event)
 {
     Player* requester = event.getOwner() ? event.getOwner() : GetMaster();
-    ai->RemoveShapeshift();
 
     LastMovement& movement = context->GetValue<LastMovement&>("last taxi")->Get();
 
@@ -23,6 +22,9 @@ bool TaxiAction::Execute(Event& event)
         return true;
     }
 
+    const bool freeFlight = ai->HasCheat(BotCheatMask::gold) || ai->HasCheat(BotCheatMask::taxi);
+    const uint32 teamIdx = (bot->GetTeam() == ALLIANCE ? 1 : 0);
+
     std::list<ObjectGuid> units = *context->GetValue<std::list<ObjectGuid> >("nearest npcs");
     for (std::list<ObjectGuid>::iterator i = units.begin(); i != units.end(); i++)
     {
@@ -31,25 +33,40 @@ bool TaxiAction::Execute(Event& event)
             continue;
 
         uint32 curloc = sObjectMgr.GetNearestTaxiNode(npc->GetPositionX(), npc->GetPositionY(), npc->GetPositionZ(), npc->GetMapId(), bot->GetTeam());
+        if (!curloc)
+            continue;
 
         std::vector<uint32> nodes;
-        for (uint32 i = 0; i < sTaxiPathStore.GetNumRows(); ++i)
+        for (uint32 pathId = 0; pathId < sTaxiPathStore.GetNumRows(); ++pathId)
         {
-            TaxiPathEntry const* entry = sTaxiPathStore.LookupEntry(i);
-            if (entry && entry->from == curloc)
-            {
-                uint8  field = uint8((i - 1) / 32);
-                if (field < TaxiMaskSize) nodes.push_back(i);
-            }
+            TaxiPathEntry const* entry = sTaxiPathStore.LookupEntry(pathId);
+            if (!entry || entry->from != curloc || !entry->to)
+                continue;
+
+            if ((entry->to - 1) / 32 >= TaxiMaskSize)
+                continue;
+
+            TaxiNodesEntry const* dest = sTaxiNodesStore.LookupEntry(entry->to);
+            if (!dest || dest->map_id != bot->GetMapId())
+                continue;
+
+            MapEntry const* destMap = sMapStore.LookupEntry(dest->map_id);
+            if (!destMap || destMap->Instanceable())
+                continue;
+
+            if (!dest->MountCreatureID[teamIdx])
+                continue;
+
+            nodes.push_back(pathId);
         }
 
         if (param == "?")
         {
             ai->TellPlayerNoFacing(requester, "=== Taxi ===");
             int index = 1;
-            for (std::vector<uint32>::iterator i = nodes.begin(); i != nodes.end(); ++i)
+            for (std::vector<uint32>::iterator pathIt = nodes.begin(); pathIt != nodes.end(); ++pathIt)
             {
-                TaxiPathEntry const* entry = sTaxiPathStore.LookupEntry(*i);
+                TaxiPathEntry const* entry = sTaxiPathStore.LookupEntry(*pathIt);
                 if (!entry) continue;
 
                 TaxiNodesEntry const* dest = sTaxiNodesStore.LookupEntry(entry->to);
@@ -65,28 +82,45 @@ bool TaxiAction::Execute(Event& event)
         int selected = atoi(param.c_str());
         if (selected)
         {
+            if (selected < 1 || static_cast<size_t>(selected) > nodes.size())
+            {
+                ai->TellPlayerNoFacing(requester, "Invalid taxi destination");
+                return false;
+            }
+
             uint32 path = nodes[selected - 1];
             TaxiPathEntry const* entry = sTaxiPathStore.LookupEntry(path);
             if (!entry) return false;
-#ifdef MANGOSBOT_TWO                
-            bot->OnTaxiFlightEject(true);
-#endif
-            bool didTaxi =  bot->ActivateTaxiPathTo({ entry->from, entry->to }, npc, 0);
+
+            if (!bot->IsTaxiFlying())
+                bot->OnTaxiFlightEject(true);
+
+            ai->Unmount();
+            ai->RemoveShapeshift();
+
+            bool didTaxi = bot->ActivateTaxiPathTo({ entry->from, entry->to }, npc, 0, freeFlight);
 #ifdef MANGOSBOT_TWO
             bot->ResolvePendingMount();
 #endif
             return didTaxi;
         }
-#ifdef MANGOSBOT_TWO                
-        bot->OnTaxiFlightEject(true);
-#endif
-        if (!movement.taxiNodes.empty() && !bot->ActivateTaxiPathTo(movement.taxiNodes, npc))
+
+        if (!movement.taxiNodes.empty())
         {
-            movement.taxiNodes.clear();
-            movement.Set(NULL);
-            if (!ai->GetMaster() || sServerFacade.GetDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
-                ai->TellPlayerNoFacing(requester, "I can't fly with you");
-            return false;
+            if (!bot->IsTaxiFlying())
+                bot->OnTaxiFlightEject(true);
+
+            ai->Unmount();
+            ai->RemoveShapeshift();
+
+            if (!bot->ActivateTaxiPathTo(movement.taxiNodes, npc, 0, freeFlight))
+            {
+                movement.taxiNodes.clear();
+                movement.Set(NULL);
+                if (!ai->GetMaster() || sServerFacade.GetDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
+                    ai->TellPlayerNoFacing(requester, "I can't fly with you");
+                return false;
+            }
         }
 
 #ifdef MANGOSBOT_TWO

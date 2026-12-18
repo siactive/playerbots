@@ -9,6 +9,7 @@ namespace ai
         Flask = 0,
         Elixir,
         WeaponEnhancement,
+        ArmorKit,
         FoodBuff,
         Alcohol,
         Scroll,
@@ -52,6 +53,8 @@ namespace ai
         std::vector<ConsumableCandidate> CollectCandidates() const;
 
         bool FindWeaponEnhancementCandidate(ConsumableCandidate& outCandidate) const;
+
+        bool FindArmorKitCandidate(ConsumableCandidate& outCandidate) const;
 
         bool SelectBestCandidate(ConsumableCandidate& outCandidate) const;
 
