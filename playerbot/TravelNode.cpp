@@ -372,6 +372,16 @@ float TravelNodePath::getCost(Unit* unit, uint32 cGold)
             if (!bot->IsAlive())
                 return -1;
 
+            if (!path.empty())
+            {
+                if (path.front().getMapId() != path.back().getMapId())
+                    return -1;
+
+                MapEntry const* pathDestMap = sMapStore.LookupEntry(path.back().getMapId());
+                if (!pathDestMap || pathDestMap->Instanceable())
+                    return -1;
+            }
+
             if (sPlayerbotAIConfig.safeTravelAndGraduation &&
                 bot->GetLevel() < DEFAULT_MAX_LEVEL &&
                 endAreaLevel > static_cast<int32>(bot->GetLevel()) + 5)
@@ -392,6 +402,13 @@ float TravelNodePath::getCost(Unit* unit, uint32 cGold)
                 TaxiNodesEntry const* endTaxiNode = sTaxiNodesStore.LookupEntry(taxiPath->to);
 
                 if (!startTaxiNode || !endTaxiNode || !startTaxiNode->MountCreatureID[bot->GetTeam() == ALLIANCE ? 1 : 0] || !endTaxiNode->MountCreatureID[bot->GetTeam() == ALLIANCE ? 1 : 0])
+                    return -1;
+
+                if (startTaxiNode->map_id != endTaxiNode->map_id)
+                    return -1;
+
+                MapEntry const* destMap = sMapStore.LookupEntry(endTaxiNode->map_id);
+                if (!destMap || destMap->Instanceable())
                     return -1;
             }
             else
@@ -589,6 +606,16 @@ float TravelNodePath::getCostSnapshot(const TravelPathRequest& req, uint32 cGold
             if (!req.isAlive)
                 return -1;
 
+            if (!path.empty())
+            {
+                if (path.front().getMapId() != path.back().getMapId())
+                    return -1;
+
+                MapEntry const* pathDestMap = sMapStore.LookupEntry(path.back().getMapId());
+                if (!pathDestMap || pathDestMap->Instanceable())
+                    return -1;
+            }
+
             if (sPlayerbotAIConfig.safeTravelAndGraduation &&
                 req.botLevel < DEFAULT_MAX_LEVEL &&
                 endAreaLevel > static_cast<int32>(req.botLevel) + 5)
@@ -608,6 +635,13 @@ float TravelNodePath::getCostSnapshot(const TravelPathRequest& req, uint32 cGold
             TaxiNodesEntry const* endTaxiNode = sTaxiNodesStore.LookupEntry(taxiPath->to);
             uint32 mountIdx = (req.team == ALLIANCE) ? 1u : 0u;
             if (!startTaxiNode || !endTaxiNode || !startTaxiNode->MountCreatureID[mountIdx] || !endTaxiNode->MountCreatureID[mountIdx])
+                return -1;
+
+            if (startTaxiNode->map_id != endTaxiNode->map_id)
+                return -1;
+
+            MapEntry const* destMap = sMapStore.LookupEntry(endTaxiNode->map_id);
+            if (!destMap || destMap->Instanceable())
                 return -1;
         }
 
@@ -4312,9 +4346,28 @@ void TravelNodeMap::generateTaxiPaths()
         if (!endTaxiNode)
             continue;
 
+        if (startTaxiNode->map_id != endTaxiNode->map_id)
+            continue;
+
+        MapEntry const* mapEntry = sMapStore.LookupEntry(endTaxiNode->map_id);
+        if (!mapEntry || mapEntry->Instanceable())
+            continue;
+
         TaxiPathNodeList const& nodes = sTaxiPathNodesByPath[taxiPath->ID];
 
         if (nodes.empty())
+            continue;
+
+        bool invalidWaypointMap = false;
+        for (auto& n : nodes)
+        {
+            if (n->mapid != startTaxiNode->map_id)
+            {
+                invalidWaypointMap = true;
+                break;
+            }
+        }
+        if (invalidWaypointMap)
             continue;
 
         WorldPosition startPos(startTaxiNode->map_id, startTaxiNode->x, startTaxiNode->y, startTaxiNode->z);
@@ -4805,7 +4858,15 @@ void TravelNodeMap::loadNodeStore()
                 if (!startNode || !endNode)
                     continue;
 
-                startNode->setPathTo(endNode, TravelNodePath(fields[4].GetFloat(), fields[6].GetFloat(), fields[2].GetUInt8(), fields[3].GetUInt64(), fields[7].GetBool(), { fields[8].GetUInt8(),fields[9].GetUInt8(),fields[10].GetUInt8() }, fields[5].GetFloat()), true);
+                uint8 const linkType = fields[2].GetUInt8();
+                if (TravelNodePathType(linkType) == TravelNodePathType::flightPath)
+                {
+                    MapEntry const* destMap = sMapStore.LookupEntry(endNode->getMapId());
+                    if (startNode->getMapId() != endNode->getMapId() || !destMap || destMap->Instanceable())
+                        continue;
+                }
+
+                startNode->setPathTo(endNode, TravelNodePath(fields[4].GetFloat(), fields[6].GetFloat(), linkType, fields[3].GetUInt64(), fields[7].GetBool(), { fields[8].GetUInt8(),fields[9].GetUInt8(),fields[10].GetUInt8() }, fields[5].GetFloat()), true);
 
                 if (!fields[7].GetBool())
                     hasToGen = true;

@@ -165,6 +165,16 @@ bool RpgTaxiAction::IsSafeTaxiDestination(TaxiNodesEntry const* nodeTo, Player c
     if (!nodeTo || !bot)
         return false;
 
+    if (nodeTo->map_id != bot->GetMapId())
+        return false;
+
+    MapEntry const* destMap = sMapStore.LookupEntry(nodeTo->map_id);
+    if (!destMap || destMap->Instanceable())
+        return false;
+
+    if (!nodeTo->MountCreatureID[bot->GetTeam() == ALLIANCE ? 1 : 0])
+        return false;
+
     struct TaxiNodeAreaMeta
     {
         uint32 areaId = 0;
@@ -226,28 +236,54 @@ bool RpgTaxiAction::IsSafeTaxiDestination(TaxiNodesEntry const* nodeTo, Player c
 
 bool RpgTaxiAction::Execute(Event& event)
 {
+    if (bot->IsTaxiFlying())
+        return false;
+
     rpg->BeforeExecute();
 
     GuidPosition guidP = rpg->guidP();
 
-    ai->Unmount();
-
     uint32 node = sObjectMgr.GetNearestTaxiNode(guidP.getX(), guidP.getY(), guidP.getZ(), guidP.getMapId(), bot->GetTeam());
+    if (!node)
+        return false;
+
+    const bool freeTaxi = ai->HasCheat(BotCheatMask::gold) || ai->HasCheat(BotCheatMask::taxi);
+    const uint32 teamIdx = (bot->GetTeam() == ALLIANCE ? 1 : 0);
 
     std::vector<uint32> nodes;
     for (uint32 i = 0; i < sTaxiPathStore.GetNumRows(); ++i)
     {
         TaxiPathEntry const* entry = sTaxiPathStore.LookupEntry(i);
-        if (entry && entry->from == node && (bot->m_taxi.IsTaximaskNodeKnown(entry->to) || bot->isTaxiCheater()))
-        {
-            if (sPlayerbotAIConfig.safeTravelAndGraduation && bot->GetLevel() < DEFAULT_MAX_LEVEL)
-            {
-                if (!IsSafeTaxiDestination(sTaxiNodesStore.LookupEntry(entry->to), bot))
-                    continue;
-            }
+        if (!entry || entry->from != node || !entry->to)
+            continue;
 
-            nodes.push_back(i);
+        if ((entry->to - 1) / 32 >= TaxiMaskSize)
+            continue;
+
+        if (!bot->isTaxiCheater() && !bot->m_taxi.IsTaximaskNodeKnown(entry->to))
+            continue;
+
+        TaxiNodesEntry const* nodeTo = sTaxiNodesStore.LookupEntry(entry->to);
+        if (!nodeTo || nodeTo->map_id != bot->GetMapId())
+            continue;
+
+        MapEntry const* destMap = sMapStore.LookupEntry(nodeTo->map_id);
+        if (!destMap || destMap->Instanceable())
+            continue;
+
+        if (!nodeTo->MountCreatureID[teamIdx])
+            continue;
+
+        if (!freeTaxi && bot->GetMoney() < entry->price)
+            continue;
+
+        if (sPlayerbotAIConfig.safeTravelAndGraduation && bot->GetLevel() < DEFAULT_MAX_LEVEL)
+        {
+            if (!IsSafeTaxiDestination(nodeTo, bot))
+                continue;
         }
+
+        nodes.push_back(i);
     }
 
     if (nodes.empty())
@@ -256,7 +292,7 @@ bool RpgTaxiAction::Execute(Event& event)
         return false;
     }
 
-    uint32 path = nodes[urand(0, nodes.size() - 1)];
+    uint32 path = nodes[urand(0, uint32(nodes.size() - 1))];
 
     TaxiPathEntry const* entry = sTaxiPathStore.LookupEntry(path);
     if (!entry)
@@ -264,6 +300,8 @@ bool RpgTaxiAction::Execute(Event& event)
 
     TaxiNodesEntry const* nodeFrom = sTaxiNodesStore.LookupEntry(entry->from);
     TaxiNodesEntry const* nodeTo = sTaxiNodesStore.LookupEntry(entry->to);
+    if (!nodeFrom || !nodeTo)
+        return false;
 
     Creature* flightMaster = bot->GetNPCIfCanInteractWith(guidP, UNIT_NPC_FLAG_FLIGHTMASTER);
     if (!flightMaster)
@@ -271,19 +309,14 @@ bool RpgTaxiAction::Execute(Event& event)
         sLog.outError("Bot %s cannot talk to flightmaster (%zu location available)", bot->GetName(), nodes.size());
         return false;
     }
-#ifdef MANGOSBOT_TWO
-    bot->OnTaxiFlightEject(true);
-#endif
 
-    uint32 money = bot->GetMoney();
-    bool freeTaxi = ai->HasCheat(BotCheatMask::gold) || ai->HasCheat(BotCheatMask::taxi);
-    if (freeTaxi)
-        bot->SetMoney(money + 100000);
+    if (!bot->IsTaxiFlying())
+        bot->OnTaxiFlightEject(true);
 
-    bool flew = bot->ActivateTaxiPathTo({ entry->from, entry->to }, flightMaster, 0);
+    ai->Unmount();
+    ai->RemoveShapeshift();
 
-    if (freeTaxi)
-        bot->SetMoney(money);
+    bool flew = bot->ActivateTaxiPathTo({ entry->from, entry->to }, flightMaster, 0, freeTaxi);
 
     if (!flew)
     {

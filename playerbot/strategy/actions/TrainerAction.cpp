@@ -160,7 +160,14 @@ bool TrainerAction::IsAllowedInitialPrimaryProfession(Player* bot, TrainerSpell 
 
 void TrainerAction::Learn(uint32 cost, ObjectGuid trainerGuid, uint32 spellId, TrainerSpell const* tSpell, std::ostringstream& msg, NeedMoneyFor budgetType)
 {
-    if (sPlayerbotAIConfig.autoTrainSpells != "free" &&  !ai->HasCheat(BotCheatMask::gold))
+    if (!tSpell)
+        return;
+
+    SpellEntry const* proto = sServerFacade.LookupSpellInfo(tSpell->spell);
+    if (!proto)
+        return;
+
+    if (sPlayerbotAIConfig.autoTrainSpells != "free" && !ai->HasCheat(BotCheatMask::gold))
     {
         if (sPlayerbotAIConfig.livingEconomyOverhaul)
             RESET_AI_VALUE2(uint32, "free money for", (uint32)budgetType);
@@ -176,10 +183,6 @@ void TrainerAction::Learn(uint32 cost, ObjectGuid trainerGuid, uint32 spellId, T
         if (sPlayerbotAIConfig.livingEconomyOverhaul)
             RESET_AI_VALUE2(uint32, "free money for", (uint32)budgetType);
     }
-
-    SpellEntry const* proto = sServerFacade.LookupSpellInfo(tSpell->spell);
-    if (!proto)
-        return;
 
 #ifdef MANGOSBOT_ZERO
     if (tSpell->learnedSpell)

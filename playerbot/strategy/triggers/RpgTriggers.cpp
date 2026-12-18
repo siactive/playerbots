@@ -45,23 +45,45 @@ bool RpgTaxiTrigger::IsActive()
     if (!node)
         return false;
 
-    if (!bot->m_taxi.IsTaximaskNodeKnown(node))
+    if (!bot->m_taxi.IsTaximaskNodeKnown(node) && !bot->isTaxiCheater())
         return false;
 
-    std::vector<uint32> nodes;
+    const bool freeTaxi = ai->HasCheat(BotCheatMask::gold) || ai->HasCheat(BotCheatMask::taxi);
+    const uint32 teamIdx = (bot->GetTeam() == ALLIANCE ? 1 : 0);
+
     for (uint32 i = 0; i < sTaxiPathStore.GetNumRows(); ++i)
     {
         TaxiPathEntry const* entry = sTaxiPathStore.LookupEntry(i);
-        if (entry && entry->from == node && (bot->m_taxi.IsTaximaskNodeKnown(entry->to) || bot->isTaxiCheater()))
-        {
-            if (sPlayerbotAIConfig.safeTravelAndGraduation && bot->GetLevel() < DEFAULT_MAX_LEVEL)
-            {
-                if (!RpgTaxiAction::IsSafeTaxiDestination(sTaxiNodesStore.LookupEntry(entry->to), bot))
-                    continue;
-            }
+        if (!entry || entry->from != node || !entry->to)
+            continue;
 
-            return true;
+        if ((entry->to - 1) / 32 >= TaxiMaskSize)
+            continue;
+
+        if (!bot->isTaxiCheater() && !bot->m_taxi.IsTaximaskNodeKnown(entry->to))
+            continue;
+
+        TaxiNodesEntry const* nodeTo = sTaxiNodesStore.LookupEntry(entry->to);
+        if (!nodeTo || nodeTo->map_id != bot->GetMapId())
+            continue;
+
+        MapEntry const* destMap = sMapStore.LookupEntry(nodeTo->map_id);
+        if (!destMap || destMap->Instanceable())
+            continue;
+
+        if (!nodeTo->MountCreatureID[teamIdx])
+            continue;
+
+        if (!freeTaxi && bot->GetMoney() < entry->price)
+            continue;
+
+        if (sPlayerbotAIConfig.safeTravelAndGraduation && bot->GetLevel() < DEFAULT_MAX_LEVEL)
+        {
+            if (!RpgTaxiAction::IsSafeTaxiDestination(nodeTo, bot))
+                continue;
         }
+
+        return true;
     }
 
     return false;
