@@ -34,6 +34,9 @@
 
 #include "BattleGround/BattleGround.h"
 #include "BattleGround/BattleGroundMgr.h"
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+#include "BattleGround/BattleGroundAV.h"
+#endif
 
 #ifdef GenerateBotTests
 #include "strategy/tests/TestRegistry.h"
@@ -992,7 +995,11 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
         capitalDungeonLfmMgr.Update();
 
     if (sPlayerbotAIConfig.llmEnabled > 0 && sPlayerbotAIConfig.llmAmbientGeneralMinSec > 0 && !players.empty())
+    {
         ProcessAmbientGeneralChat();
+        if (sPlayerbotAIConfig.avEpicTactics)
+            ProcessAmbientAvChat();
+    }
 
     if (time(nullptr) > (OfflineGroupBotsTimer + 5) && players.size())
         AddOfflineGroupBots();
@@ -1284,6 +1291,172 @@ void RandomPlayerbotMgr::ProcessAmbientGeneralChat()
 
         PlayerbotAI::SendDelayedPacket(speaker->GetGUIDLow(), std::move(futPackets));
     }
+}
+
+void RandomPlayerbotMgr::ProcessAmbientAvChat()
+{
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+    if (!sPlayerbotAIConfig.llmEnabled || !sPlayerbotAIConfig.llmAmbientGeneralMinSec || !sPlayerbotAIConfig.avEpicTactics)
+        return;
+
+    if (players.empty() || sWorld.IsStopped() || sWorld.IsShutdowning())
+        return;
+
+    if (sPlayerbotAIConfig.llmBlockedReplyChannels.count(static_cast<uint32>(ChatChannelSource::SRC_BATTLEGROUND)))
+        return;
+
+    struct AmbientAvTarget
+    {
+        BattleGroundAV const* avBg = nullptr;
+        uint32 instanceId = 0;
+        Team team = TEAM_NONE;
+    };
+
+    std::map<uint64, AmbientAvTarget> targets;
+    for (auto const& [guid, plr] : players)
+    {
+        if (!plr || !plr->IsInWorld() || !plr->InBattleGround())
+            continue;
+
+        BattleGround* bg = plr->GetBattleGround();
+        if (!bg || bg->GetTypeId() != BATTLEGROUND_AV || bg->GetStatus() != STATUS_IN_PROGRESS)
+            continue;
+
+        BattleGroundAV const* avBg = static_cast<BattleGroundAV const*>(bg);
+        if (!avBg->IsEpicAvMode())
+            continue;
+
+        Team const team = plr->GetTeam();
+        if (team == TEAM_NONE)
+            continue;
+
+        uint32 const instId = bg->GetInstanceId();
+        uint64 const key = (static_cast<uint64>(instId) << 32) | static_cast<uint64>(team);
+        if (!targets.count(key))
+            targets[key] = { avBg, instId, team };
+    }
+
+    if (targets.empty())
+        return;
+
+    time_t const now = time(nullptr);
+    uint32 const minSec = std::max<uint32>(120u, sPlayerbotAIConfig.llmAmbientGeneralMinSec);
+    uint32 const maxSec = std::max<uint32>(240u, std::max<uint32>(minSec, sPlayerbotAIConfig.llmAmbientGeneralMaxSec));
+
+    for (auto const& [key, target] : targets)
+    {
+        auto timerIt = ambientAvNextTime.find(key);
+        if (timerIt == ambientAvNextTime.end())
+        {
+            ambientAvNextTime[key] = now + urand(45, 90);
+            continue;
+        }
+
+        if (now < timerIt->second)
+            continue;
+
+        if (PlayerbotLLMInterface::SecondsSinceChannelActivity(CHAT_MSG_BATTLEGROUND, "") < 60)
+        {
+            timerIt->second = now + urand(45, 90);
+            continue;
+        }
+
+        timerIt->second = now + urand(minSec, maxSec);
+
+        std::vector<Player*> candidates;
+        ForEachPlayerbot([&](Player* bot)
+        {
+            if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported() || !bot->InBattleGround())
+                return;
+
+            if (bot->GetTeam() != target.team || bot->GetBattleGround() != target.avBg)
+                return;
+
+            Group* grp = bot->GetGroup();
+            if (!grp || !grp->IsBattleGroup())
+                return;
+
+            PlayerbotAI* ai = bot->GetPlayerbotAI();
+            if (!ai || ai->HasRealPlayerMaster() || ai->HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT))
+                return;
+
+            if (!ai->HasStrategy("ai chat", BotState::BOT_STATE_NON_COMBAT) && sPlayerbotAIConfig.llmEnabled != 3)
+                return;
+
+            candidates.push_back(bot);
+        });
+
+        if (candidates.empty())
+            continue;
+
+        uint32 lastSpeaker = 0;
+        auto lastIt = lastAmbientSpeakerByAv.find(key);
+        if (lastIt != lastAmbientSpeakerByAv.end())
+            lastSpeaker = lastIt->second;
+
+        if (candidates.size() > 1 && lastSpeaker != 0)
+        {
+            candidates.erase(
+                std::remove_if(candidates.begin(), candidates.end(),
+                    [lastSpeaker](Player* b) { return b->GetGUIDLow() == lastSpeaker; }),
+                candidates.end());
+        }
+
+        Player* speaker = candidates[urand(0, candidates.size() - 1)];
+        lastAmbientSpeakerByAv[key] = speaker->GetGUIDLow();
+
+        std::map<std::string, std::string> placeholders;
+        ChatReplyAction::GetAIChatPlaceholders(placeholders, speaker, speaker);
+        ChatReplyAction::GetAIChatPlaceholders(placeholders, speaker, "bot");
+        placeholders["<channel name>"] = "in battleground chat";
+
+        PlayerbotAI* speakerAi = speaker->GetPlayerbotAI();
+        std::string persona = speakerAi->GetAiObjectContext()->GetValue<std::string>("manual saved string", "llmdefaultprompt")->Get();
+        if (sPlayerbotAIConfig.llmPersonasEnabled && persona.empty())
+            persona = PlayerbotLLMInterface::BuildBotPersonaPrompt(speaker->GetGUIDLow(), speaker->getRace(), speaker->getClass(), speaker->GetLevel(), true);
+
+        std::string const avContext = PlayerbotAI::BuildAvBattleContextPrompt(speaker);
+        if (!avContext.empty())
+            persona = persona.empty() ? avContext : (persona + " " + avContext);
+
+        std::string const topicPrompt = "Post one brief, casual battleground (/bg) tactical callout or reaction based on the current Alterac Valley fight (pushing, defending, Korrak, Snowfall, scraps, mines, cavalry, or summoning). Keep it under 110 characters, natural WoW player tone.";
+
+        std::map<std::string, std::string> jsonFill;
+        jsonFill["<pre prompt>"] = sPlayerbotAIConfig.llmAmbientGeneralPrompt + (persona.empty() ? "" : (" " + persona));
+        jsonFill["<prompt>"] = topicPrompt;
+        jsonFill["<post prompt>"] = sPlayerbotAIConfig.llmPostPrompt;
+        jsonFill["<context>"] = "";
+
+        for (auto& prompt : jsonFill)
+            prompt.second = PlayerbotTextMgr::GetReplacePlaceholders(prompt.second, placeholders);
+
+        for (auto& prompt : jsonFill)
+            prompt.second = PlayerbotLLMInterface::SanitizeForJson(prompt.second);
+
+        for (auto& placeholder : placeholders)
+            placeholder.second = PlayerbotLLMInterface::SanitizeForJson(placeholder.second);
+
+        std::string startPattern = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmResponseStartPattern, placeholders);
+        std::string endPattern = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmResponseEndPattern, placeholders);
+        std::string deletePattern = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmResponseDeletePattern, placeholders);
+        std::string splitPattern = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmResponseSplitPattern, placeholders);
+
+        std::string json = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmApiJson, jsonFill);
+        json = PlayerbotTextMgr::GetReplacePlaceholders(json, placeholders);
+
+        PlayerbotLLMInterface::TouchChannelActivity(CHAT_MSG_BATTLEGROUND, "", false);
+
+        bool debug = speakerAi->HasStrategy("debug llm", BotState::BOT_STATE_NON_COMBAT);
+        WorldPacket chatTemplate = ChatReplyAction::GetPacketTemplate(CMSG_MESSAGECHAT, CHAT_MSG_BATTLEGROUND, speaker, nullptr);
+        WorldPacket emoteTemplate;
+        WorldPacket systemTemplate = ChatReplyAction::GetPacketTemplate(CMSG_MESSAGECHAT, CHAT_MSG_WHISPER, speaker, speaker);
+
+        futurePackets futPackets = std::async(std::launch::async, ChatReplyAction::GenerateResponsePackets,
+            json, chatTemplate, emoteTemplate, systemTemplate, startPattern, endPattern, deletePattern, splitPattern, debug, 0u);
+
+        PlayerbotAI::SendDelayedPacket(speaker->GetGUIDLow(), std::move(futPackets));
+    }
+#endif
 }
 
 void RandomPlayerbotMgr::OnZoneUnderAttack(Creature const* victim, Player const* attacker)

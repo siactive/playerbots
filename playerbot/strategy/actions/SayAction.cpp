@@ -562,6 +562,7 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
                             break;
                         case ChatChannelSource::SRC_PARTY:
                         case ChatChannelSource::SRC_RAID:
+                        case ChatChannelSource::SRC_BATTLEGROUND:
                             maxResp = sPlayerbotAIConfig.llmMaxPartyResponders;
                             break;
                         default:
@@ -630,6 +631,7 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
                 sourceName[ChatChannelSource::SRC_YELL] = "with a yell";
                 sourceName[ChatChannelSource::SRC_PARTY] = "in party chat";
                 sourceName[ChatChannelSource::SRC_RAID] = "in raid chat";
+                sourceName[ChatChannelSource::SRC_BATTLEGROUND] = "in battleground chat";
 
                 placeholders["<channel name>"] = sourceName[chatChannelSource];
 
@@ -639,6 +641,10 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
                 std::string llmPromptCustom = AI_VALUE(std::string, "manual saved string::llmdefaultprompt");
                 if (sPlayerbotAIConfig.llmPersonasEnabled && llmPromptCustom.empty())
                     llmPromptCustom = PlayerbotLLMInterface::BuildBotPersonaPrompt(bot->GetGUIDLow(), bot->getRace(), bot->getClass(), bot->GetLevel(), false);
+
+                std::string const avContext = PlayerbotAI::BuildAvBattleContextPrompt(bot);
+                if (!avContext.empty())
+                    llmPromptCustom = llmPromptCustom.empty() ? avContext : (llmPromptCustom + " " + avContext);
 
                 std::map<std::string, std::string> jsonFill;
                 jsonFill["<pre prompt>"] = sPlayerbotAIConfig.llmPrePrompt + " " + llmPromptCustom;
@@ -700,6 +706,16 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
                 case ChatChannelSource::SRC_PARTY:
                 {
                     type = CHAT_MSG_PARTY;
+                    break;
+                }
+                case ChatChannelSource::SRC_RAID:
+                {
+                    type = CHAT_MSG_RAID;
+                    break;
+                }
+                case ChatChannelSource::SRC_BATTLEGROUND:
+                {
+                    type = CHAT_MSG_BATTLEGROUND;
                     break;
                 }
                 case ChatChannelSource::SRC_GUILD:

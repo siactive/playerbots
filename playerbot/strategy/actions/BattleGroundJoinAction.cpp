@@ -419,6 +419,11 @@ bool BGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleGroun
 
     uint32 BracketSize = bg->GetMaxPlayers();
     uint32 TeamSize = bg->GetMaxPlayersPerTeam();
+    if (bgTypeId == BATTLEGROUND_AV && sPlayerbotAIConfig.avEpicTactics && sPlayerbotAIConfig.avMaxAutoJoinInstances > 1)
+    {
+        BracketSize *= sPlayerbotAIConfig.avMaxAutoJoinInstances;
+        TeamSize *= sPlayerbotAIConfig.avMaxAutoJoinInstances;
+    }
 
     uint32 ACount = sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][0] + sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][0];
     uint32 HCount = sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][1] + sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][1];
@@ -899,6 +904,11 @@ bool FreeBGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleG
 
     uint32 BracketSize = bg->GetMaxPlayers();
     uint32 TeamSize = bg->GetMaxPlayersPerTeam();
+    if (bgTypeId == BATTLEGROUND_AV && sPlayerbotAIConfig.avEpicTactics && sPlayerbotAIConfig.avMaxAutoJoinInstances > 1)
+    {
+        BracketSize *= sPlayerbotAIConfig.avMaxAutoJoinInstances;
+        TeamSize *= sPlayerbotAIConfig.avMaxAutoJoinInstances;
+    }
 
     uint32 ACount = sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][0] + sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][0];
     uint32 HCount = sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][1] + sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][1];

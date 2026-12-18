@@ -284,6 +284,7 @@ bool PlayerbotAIConfig::Initialize()
     avPvpRangeNoDecay = config.GetBoolDefault("AiPlayerbot.AvPvpRangeNoDecay", false);
     avAllowTrinketRecall = config.GetBoolDefault("AiPlayerbot.AvAllowTrinketRecall", false);
     avBotBypassRepGates = config.GetBoolDefault("AiPlayerbot.AvBotBypassRepGates", false);
+    avMaxAutoJoinInstances = static_cast<uint32>(std::max<int32>(1, std::min<int32>(16, config.GetIntDefault("AiPlayerbot.AvMaxAutoJoinInstances", 1))));
     randomBotBracketCount = config.GetIntDefault("AiPlayerbot.RandomBotBracketCount", 3);
     logInGroupOnly = config.GetBoolDefault("AiPlayerbot.LogInGroupOnly", true);
     logValuesPerTick = config.GetBoolDefault("AiPlayerbot.LogValuesPerTick", false);
@@ -851,6 +852,8 @@ bool PlayerbotAIConfig::Initialize()
     sourceName["yell"] = ChatChannelSource::SRC_YELL;
     sourceName["party"] = ChatChannelSource::SRC_PARTY;
     sourceName["raid"] = ChatChannelSource::SRC_RAID;
+    sourceName["battleground"] = ChatChannelSource::SRC_BATTLEGROUND;
+    sourceName["bg"] = ChatChannelSource::SRC_BATTLEGROUND;
 
     for (auto& channelName : blockedChannels)
         llmBlockedReplyChannels.insert(sourceName[channelName]);

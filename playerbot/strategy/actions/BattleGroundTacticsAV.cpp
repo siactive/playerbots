@@ -2746,6 +2746,308 @@ namespace
 
         return !cands.empty() && cands[0].plr == bot;
     }
+
+    // Phase 5: Pure read-only O(N) real-player /bg & /rw tactical nudge bias (6-8 closest eligible bots, SenseThreads-safe)
+    bool IsBotAssignedToAvTacticalNudge(Player* bot, AiObjectContext* context, BattleGroundAV const* avBg, WorldLocation& outLoc)
+    {
+        if (!bot || !context || !avBg || !avBg->GetBgMap() || !sServerFacade.IsAlive(bot))
+            return false;
+
+        BattleGround* bg = bot->GetBattleGround();
+        if (!bg)
+            return false;
+
+        Team const myTeam = bot->GetTeam();
+        bool const isAlliance = (myTeam == ALLIANCE);
+        PvpTeamIndex const teamIdx = GetTeamIndexByTeamId(myTeam);
+        PvpTeamIndex const enemyTeamIdx = isAlliance ? TEAM_INDEX_HORDE : TEAM_INDEX_ALLIANCE;
+
+        AVTacticalNudgeType const nudge = avBg->GetTeamTacticalNudge(teamIdx);
+        if (nudge == NUDGE_NONE || nudge == NUDGE_TRINKET_RECALL)
+            return false;
+
+        // Never pull a bot actively escorting a tamed Cavalry mount back to the stables
+        if (AI_VALUE2_EXISTS(time_t, "manual time", "av escorting mount", 0) > time(nullptr))
+            return false;
+
+        AVNodeIds const baseGyNode = isAlliance ? BG_AV_NODES_FIRSTAID_STATION : BG_AV_NODES_FROSTWOLF_HUT;
+        bool const homeBaseGyEmergency = (avBg->GetNodeOwner(baseGyNode) == enemyTeamIdx) &&
+                                         (avBg->GetNodeState(baseGyNode) == POINT_ASSAULTED ||
+                                          avBg->GetNodeState(baseGyNode) == POINT_CONTROLLED);
+        if (homeBaseGyEmergency && (bot->GetGUIDLow() % 10) == 0 && nudge != NUDGE_DEFEND_BASE)
+            return false;
+
+        uint32 const mapId = bot->GetMapId();
+        WorldLocation targetLoc;
+        bool hasTarget = false;
+        float maxRange = 500.0f;
+        uint32 maxBots = 8;
+
+        switch (nudge)
+        {
+            case NUDGE_DEFEND_BASE:
+            {
+                maxRange = 500.0f;
+                maxBots = 8;
+                auto const& defTable = isAlliance ? AV_AllianceDefendObjectives : AV_HordeDefendObjectives;
+                for (auto const& [nodeId, nodeStatus, locationName] : defTable)
+                {
+                    if (!bg->IsActiveEvent(nodeId, nodeStatus))
+                        continue;
+                    if (sRandomPlayerbotMgr.GetNamedLocation(locationName, targetLoc))
+                    {
+                        hasTarget = true;
+                        break;
+                    }
+                }
+                if (!hasTarget)
+                {
+                    char const* baseGyName = isAlliance ? "AV_STORMPIKE_AID_STATION" : "AV_FROSTWOLF_RELIEF_HUT";
+                    hasTarget = sRandomPlayerbotMgr.GetNamedLocation(baseGyName, targetLoc);
+                }
+                break;
+            }
+            case NUDGE_SNOWFALL_KORRAK:
+            {
+                maxRange = 500.0f;
+                maxBots = 8;
+                if (IsAvKorrakAlive(bot, avBg) && avBg->GetNodeOwner(BG_AV_NODES_SNOWFALL_GRAVE) == TEAM_INDEX_NEUTRAL)
+                {
+                    float kx = 0.0f, ky = 0.0f, kz = 0.0f;
+                    if (GetAvKorrakLocation(bot, avBg, kx, ky, kz))
+                    {
+                        Position const& stagePos = isAlliance ? AV_POS_KORRAK_STAGE_A : AV_POS_KORRAK_STAGE_H;
+                        Creature const* korrak = bot->GetMap()->GetCreature(avBg->GetKorrakGuid());
+                        bool const korrakInCombat = korrak && sServerFacade.IsAlive(const_cast<Creature*>(korrak)) && sServerFacade.IsInCombat(const_cast<Creature*>(korrak));
+                        uint32 alliesNear = 0;
+                        if (!korrakInCombat)
+                        {
+                            for (auto const& ref : avBg->GetBgMap()->GetPlayers())
+                            {
+                                Player const* plr = ref.getSource();
+                                if (!plr || !plr->IsInWorld() || plr->GetTeam() != myTeam || !sServerFacade.IsAlive(const_cast<Player*>(plr)))
+                                    continue;
+                                if (sServerFacade.GetDistance2d(const_cast<Player*>(plr), kx, ky) <= 45.0f ||
+                                    sServerFacade.GetDistance2d(const_cast<Player*>(plr), stagePos.x, stagePos.y) <= 45.0f)
+                                    ++alliesNear;
+                            }
+                        }
+                        if (!korrakInCombat && alliesNear < AV_KORRAK_STAGE_MIN_ALLIES)
+                            targetLoc = WorldLocation(mapId, stagePos.x, stagePos.y, stagePos.z, 0.0f);
+                        else
+                            targetLoc = WorldLocation(mapId, kx, ky, kz, 0.0f);
+                        hasTarget = true;
+                    }
+                }
+                if (!hasTarget)
+                    hasTarget = sRandomPlayerbotMgr.GetNamedLocation("AV_SNOWFALL_GRAVEYARD", targetLoc);
+                break;
+            }
+            case NUDGE_ELEMENTAL:
+            {
+                maxRange = 600.0f;
+                maxBots = 8;
+                AVElementalState const myElem = avBg->GetElementalState(teamIdx);
+                AVElementalState const enemyElem = avBg->GetElementalState(enemyTeamIdx);
+                float ex = 0.0f, ey = 0.0f, ez = 0.0f;
+                if ((myElem == ELEM_SUMMONED_STAGING || myElem == ELEM_MARCHING) &&
+                    GetAvElementalBossLocation(bot, avBg, teamIdx, ex, ey, ez))
+                {
+                    targetLoc = WorldLocation(mapId, ex, ey, ez, 0.0f);
+                    hasTarget = true;
+                }
+                else if (myElem == ELEM_RITUAL_READY)
+                {
+                    GameObject* dummyAltar = nullptr;
+                    if (GetAvElementalRitualLocation(bot, avBg, teamIdx, ex, ey, ez, dummyAltar))
+                    {
+                        targetLoc = WorldLocation(mapId, ex, ey, ez, 0.0f);
+                        hasTarget = true;
+                    }
+                }
+                else if ((myElem == ELEM_ESCORT_READY || myElem == ELEM_ESCORTING) &&
+                         GetAvElementalSummonerLocation(bot, avBg, teamIdx, ex, ey, ez))
+                {
+                    targetLoc = WorldLocation(mapId, ex, ey, ez, 0.0f);
+                    hasTarget = true;
+                }
+                else if (myElem == ELEM_COLLECTING &&
+                         bot->GetItemCount(isAlliance ? AV_ITEM_STORM_CRYSTAL : AV_ITEM_STORMPIKE_BLOOD) >= 1)
+                {
+                    Position const& sumPos = isAlliance ? AV_POS_RENFERAL : AV_POS_THURLOGA;
+                    targetLoc = WorldLocation(mapId, sumPos.x, sumPos.y, sumPos.z, 0.0f);
+                    hasTarget = true;
+                }
+                else if ((enemyElem == ELEM_SUMMONED_STAGING || enemyElem == ELEM_MARCHING) &&
+                         GetAvElementalBossLocation(bot, avBg, enemyTeamIdx, ex, ey, ez))
+                {
+                    targetLoc = WorldLocation(mapId, ex, ey, ez, 0.0f);
+                    hasTarget = true;
+                }
+                else
+                {
+                    Position const& fosPos = isAlliance ? AV_POS_RITUAL_ALLIANCE : AV_POS_RITUAL_HORDE;
+                    targetLoc = WorldLocation(mapId, fosPos.x, fosPos.y, fosPos.z, 0.0f);
+                    hasTarget = true;
+                }
+                break;
+            }
+            case NUDGE_CAVALRY:
+            {
+                maxRange = 500.0f;
+                maxBots = 6;
+                AVCavalryState const cavState = avBg->GetCavalryState(teamIdx);
+                if (cavState == CAV_CHARGING)
+                {
+                    float cx = 0.0f, cy = 0.0f, cz = 0.0f;
+                    avBg->GetCavalryPos(teamIdx, cx, cy, cz);
+                    if (IsValidAvCoord(cx, cy, cz))
+                    {
+                        targetLoc = WorldLocation(mapId, cx, cy, cz, 0.0f);
+                        hasTarget = true;
+                    }
+                }
+                if (!hasTarget)
+                {
+                    Position const& cavPos = (cavState == CAV_READY)
+                        ? (isAlliance ? AV_POS_RAM_COMMANDER : AV_POS_WOLF_COMMANDER)
+                        : (isAlliance ? AV_POS_SP_STABLE_MASTER : AV_POS_FW_STABLE_MASTER);
+                    targetLoc = WorldLocation(mapId, cavPos.x, cavPos.y, cavPos.z, 0.0f);
+                    hasTarget = true;
+                }
+                break;
+            }
+            case NUDGE_MINES:
+            {
+                maxRange = 600.0f;
+                maxBots = 6;
+                AVMineIds const ownMine = isAlliance ? BG_AV_IRONDEEP_MINE_ID : BG_AV_COLDTOOTH_MINE_ID;
+                Position const* mineWps = isAlliance ? AV_IRONDEEP_PATROL_WPS : AV_COLDTOOTH_PATROL_WPS;
+                uint32 const wpIdx = (avBg->GetMineOwner(ownMine) == teamIdx)
+                    ? ((static_cast<uint32>(time(nullptr) / 20) + bot->GetGUIDLow()) % 4)
+                    : 3u;
+                targetLoc = WorldLocation(mapId, mineWps[wpIdx].x, mineWps[wpIdx].y, mineWps[wpIdx].z, 0.0f);
+                hasTarget = true;
+                break;
+            }
+            case NUDGE_SHREDDER:
+            {
+                maxRange = 500.0f;
+                maxBots = 6;
+                if (!avBg->IsShreddersEnabled())
+                    return false;
+                if (avBg->GetShredderState(teamIdx) == SHREDDER_ACTIVE)
+                {
+                    float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+                    avBg->GetShredderPos(teamIdx, sx, sy, sz);
+                    if (IsValidAvCoord(sx, sy, sz))
+                    {
+                        targetLoc = WorldLocation(mapId, sx, sy, sz, 0.0f);
+                        hasTarget = true;
+                    }
+                }
+                else if (avBg->GetShredderState(teamIdx) == SHREDDER_READY)
+                {
+                    float zx = 0.0f, zy = 0.0f, zz = 0.0f;
+                    if (GetAvZinfizzlexLocation(avBg, zx, zy, zz))
+                    {
+                        targetLoc = WorldLocation(mapId, zx, zy, zz, 0.0f);
+                        hasTarget = true;
+                    }
+                }
+                else if (avBg->GetShredderState(enemyTeamIdx) == SHREDDER_ACTIVE)
+                {
+                    float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+                    avBg->GetShredderPos(enemyTeamIdx, sx, sy, sz);
+                    if (IsValidAvCoord(sx, sy, sz))
+                    {
+                        targetLoc = WorldLocation(mapId, sx, sy, sz, 0.0f);
+                        hasTarget = true;
+                    }
+                }
+                break;
+            }
+            case NUDGE_PUSH_OFFENSE:
+            {
+                maxRange = 600.0f;
+                maxBots = 8;
+                auto const& atkTable = isAlliance ? AV_AllianceAttackObjectives : AV_HordeAttackObjectives;
+                for (auto const& [nodeId, nodeStatus, locationName] : atkTable)
+                {
+                    if (!bg->IsActiveEvent(nodeId, nodeStatus))
+                        continue;
+                    if (sRandomPlayerbotMgr.GetNamedLocation(locationName, targetLoc))
+                    {
+                        hasTarget = true;
+                        break;
+                    }
+                }
+                if (!hasTarget && !avBg->IsEarlyRushProtected())
+                {
+                    if (Creature* pBoss = bot->GetMap()->GetCreature(bg->GetSingleCreatureGuid(isAlliance ? BG_AV_BOSS_H : BG_AV_BOSS_A, 0)))
+                    {
+                        targetLoc = WorldLocation(pBoss->GetMapId(), pBoss->GetPosition());
+                        hasTarget = true;
+                    }
+                }
+                break;
+            }
+            default:
+                return false;
+        }
+
+        if (!hasTarget)
+            return false;
+
+        if (sServerFacade.GetDistance2d(bot, targetLoc.coord_x, targetLoc.coord_y) > maxRange)
+            return false;
+
+        std::vector<ObjectGuid> tamerGuids;
+        if (nudge != NUDGE_CAVALRY)
+        {
+            tamerGuids.reserve(AV_CAV_TAME_COUNT);
+            CollectAvCavalryTamerGuids(avBg, myTeam, tamerGuids);
+            if (ContainsAvGuid(tamerGuids, bot->GetObjectGuid()))
+                return false;
+        }
+
+        std::vector<std::pair<float, Player const*>> cands;
+        cands.reserve(28);
+        for (auto const& ref : avBg->GetBgMap()->GetPlayers())
+        {
+            Player const* plr = ref.getSource();
+            if (!plr || !plr->IsInWorld() || plr->GetTeam() != myTeam || !sServerFacade.IsAlive(const_cast<Player*>(plr)))
+                continue;
+            PlayerbotAI* plrAi = plr->GetPlayerbotAI();
+            if (!plrAi || plrAi->IsRealPlayer())
+                continue;
+            if (homeBaseGyEmergency && (plr->GetGUIDLow() % 10) == 0 && nudge != NUDGE_DEFEND_BASE)
+                continue;
+            if (!tamerGuids.empty() && ContainsAvGuid(tamerGuids, plr->GetObjectGuid()))
+                continue;
+            float const d = sServerFacade.GetDistance2d(const_cast<Player*>(plr), targetLoc.coord_x, targetLoc.coord_y);
+            if (d <= maxRange)
+                cands.emplace_back(d, plr);
+        }
+
+        std::sort(cands.begin(), cands.end(), [](auto const& a, auto const& b)
+        {
+            if (a.first != b.first)
+                return a.first < b.first;
+            return a.second->GetObjectGuid() < b.second->GetObjectGuid();
+        });
+
+        for (size_t i = 0; i < cands.size() && i < maxBots; ++i)
+        {
+            if (cands[i].second == bot)
+            {
+                outLoc = targetLoc;
+                return true;
+            }
+        }
+
+        return false;
+    }
 #endif
 
     BattleGroundAV const* GetActiveAvBgConst(Player const* bot)
@@ -3738,6 +4040,39 @@ namespace
             }
         }
 
+        // Reason 1b (Phase 5): Real-player /bg "trinket" / "recall" tactical nudge (capped <= AV_RECALL_MAX_SIMULTANEOUS = 8)
+        if (avBg->GetTeamTacticalNudge(teamIdx) == NUDGE_TRINKET_RECALL)
+        {
+            float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+            GameObject* altarGo = nullptr;
+            uint32 screenSlot = 0;
+            WorldLocation dummyLoc;
+            uint32 const ordersItem = isAlliance ? AV_ITEM_SP_ATTACK_ORDERS : AV_ITEM_FW_ATTACK_ORDERS;
+            if (EvaluateAvSummoningRitualRole(bot, avBg, rx, ry, rz, altarGo, screenSlot) == AvRitualRole::NONE &&
+                !IsBotAssignedToAvElementalEscort(bot, avBg, dummyLoc) &&
+                !IsBotAssignedToAvElementalVanguard(bot, avBg, dummyLoc) &&
+                FindAvBeaconTask(bot, avBg, false).type != AvBeaconTaskType::PLANT_FRIENDLY &&
+                !(avBg->GetGroundAssaultState(teamIdx) == GA_READY && bot->HasItemCount(ordersItem, 1)))
+            {
+                uint32 castingRecall = 0;
+                for (auto const& ref : avBg->GetBgMap()->GetPlayers())
+                {
+                    Player const* plr = ref.getSource();
+                    if (!plr || plr->GetTeam() != bot->GetTeam() || !plr->IsAlive())
+                        continue;
+
+                    if (Spell const* spell = plr->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+                    {
+                        if (spell->m_spellInfo && spell->m_spellInfo->Effect[EFFECT_INDEX_0] == SPELL_EFFECT_TELEPORT_UNITS)
+                            ++castingRecall;
+                    }
+                }
+
+                if (castingRecall < AV_RECALL_MAX_SIMULTANEOUS)
+                    return AvRecallReason::EMERGENCY_BASE_DEFENSE;
+            }
+        }
+
         // Reason 2: War-chest delivery (>= 40 Armor Scraps OR >= 15 Crystals/Blood OR actionable Flesh/Medals for WC_AT_BASE)
         bool const heavyScraps = bot->GetItemCount(AV_ITEM_ARMOR_SCRAPS) >= 40 &&
                                  avBg->GetTeamQuestProgress(teamIdx, 0) < avBg->GetTeamQuestQuota(0);
@@ -3769,13 +4104,21 @@ namespace
 
         if ((heavyScraps || heavyElem || heavyFleet) && !IsBotNearContestedFriendlyNode(bot, avBg, 50.0f))
         {
-            // Do not abandon an active summoning ritual, escort, Elemental vanguard, Beacon run, or Attack Orders run
+            // Do not abandon an active summoning ritual, escort, Elemental vanguard, Beacon run, Attack Orders run, or Shredder run
             float rx = 0.0f, ry = 0.0f, rz = 0.0f;
             GameObject* altarGo = nullptr;
             uint32 screenSlot = 0;
             WorldLocation dummyLoc;
             uint32 const ordersItem = isAlliance ? AV_ITEM_SP_ATTACK_ORDERS : AV_ITEM_FW_ATTACK_ORDERS;
-            if (EvaluateAvSummoningRitualRole(bot, avBg, rx, ry, rz, altarGo, screenSlot) == AvRitualRole::NONE &&
+            bool isShredderRunner = false;
+            if (avBg->IsShreddersEnabled() && avBg->GetShredderState(teamIdx) == SHREDDER_READY && BotCanLaunchAvShredder(bot))
+            {
+                float zx = 0.0f, zy = 0.0f, zz = 0.0f;
+                if (GetAvZinfizzlexLocation(avBg, zx, zy, zz))
+                    isShredderRunner = IsBotAssignedAvShredderRunner(bot, avBg, zx, zy);
+            }
+            if (!isShredderRunner &&
+                EvaluateAvSummoningRitualRole(bot, avBg, rx, ry, rz, altarGo, screenSlot) == AvRitualRole::NONE &&
                 !IsBotAssignedToAvElementalEscort(bot, avBg, dummyLoc) &&
                 !IsBotAssignedToAvElementalVanguard(bot, avBg, dummyLoc) &&
                 FindAvBeaconTask(bot, avBg, false).type != AvBeaconTaskType::PLANT_FRIENDLY &&
@@ -4006,6 +4349,10 @@ bool BGTactics::SelectAvWarMachineObjective(WorldLocation& objectiveLocation)
 
     // 4. Friendly Escaping Wing Commander Escort (WC_ESCORTING): 2 closest bots (preferring 1 healer) within 120y
     if (IsBotAssignedToEscortAvWingCmdr(bot, avBg, objectiveLocation))
+        return true;
+
+    // 4b. Phase 5 Real-Player /bg & /rw Tactical Nudge (6-8 closest eligible bots, never overrides ritual/beacon/orders/escorts)
+    if (IsBotAssignedToAvTacticalNudge(bot, context, avBg, objectiveLocation))
         return true;
 
     // 5. Wing Commander Rescue: 2 closest non-tamer bots within 180y of any WC_CAPTIVE, or >= 5m 2-bot breakout squad for forward wcIdx 0
@@ -4542,8 +4889,13 @@ bool BGTactics::SelectAvObjectiveAlliance(WorldLocation& objectiveLocation)
         // ROLES 4-9 (~60%, plus overflow from 2-3): Tier-by-Tier Front-to-Back Push
         // =========================================================================
 
-        // Tier 4: General Drek'Thar ONLY once Frostwolf Relief Hut secured AND >= 3 Horde towers destroyed
-        if (enemyBaseGySecured && destroyedEnemyTowers >= 3)
+        // Tier 4: General Drek'Thar ONLY once Frostwolf Relief Hut secured, >= 3 Horde towers destroyed, and early-rush guard clear
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+        bool const earlyRushBlocked = avBg && avBg->IsEarlyRushProtected();
+#else
+        bool const earlyRushBlocked = false;
+#endif
+        if (enemyBaseGySecured && destroyedEnemyTowers >= 3 && !earlyRushBlocked)
         {
             if (Creature* pDrek = bot->GetMap()->GetCreature(bg->GetSingleCreatureGuid(BG_AV_BOSS_H, 0)))
             {
@@ -5088,8 +5440,13 @@ bool BGTactics::SelectAvObjectiveHorde(WorldLocation& objectiveLocation)
         // ROLES 4-9 (~60%, plus overflow from 2-3): Tier-by-Tier Front-to-Back Push
         // =========================================================================
 
-        // Tier 4: Vanndar Stormpike ONLY once Stormpike Aid Station secured AND >= 3 Alliance bunkers destroyed
-        if (enemyBaseGySecured && destroyedEnemyTowers >= 3)
+        // Tier 4: Vanndar Stormpike ONLY once Stormpike Aid Station secured, >= 3 Alliance bunkers destroyed, and early-rush guard clear
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+        bool const earlyRushBlocked = avBg && avBg->IsEarlyRushProtected();
+#else
+        bool const earlyRushBlocked = false;
+#endif
+        if (enemyBaseGySecured && destroyedEnemyTowers >= 3 && !earlyRushBlocked)
         {
             if (Creature* pVanndar = bot->GetMap()->GetCreature(bg->GetSingleCreatureGuid(BG_AV_BOSS_A, 0)))
             {

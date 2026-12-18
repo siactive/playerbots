@@ -218,6 +218,7 @@ public:
     bool avPvpRangeNoDecay = false;
     bool avAllowTrinketRecall = false;
     bool avBotBypassRepGates = false;
+    uint32 avMaxAutoJoinInstances = 1;
     uint32 randomBotBracketCount;
     bool randomBotLoginAtStartup;
     uint32 randomBotTeleLevel;

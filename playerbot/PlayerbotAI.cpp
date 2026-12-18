@@ -51,6 +51,13 @@
 #include "strategy/values/Stances.h"
 
 #include <boost/algorithm/string.hpp>
+#include <cctype>
+#include <cstring>
+#include <sstream>
+
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+#include "BattleGround/BattleGroundAV.h"
+#endif
 
 #ifdef MANGOSBOT_TWO
 #include "Entities/Vehicle.h"
@@ -2900,6 +2907,14 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
             case CHAT_MSG_YELL:
             case CHAT_MSG_WHISPER:
             case CHAT_MSG_GUILD:
+            case CHAT_MSG_RAID:
+            case CHAT_MSG_RAID_LEADER:
+                break;
+            case CHAT_MSG_BATTLEGROUND:
+            case CHAT_MSG_BATTLEGROUND_LEADER:
+            case CHAT_MSG_RAID_WARNING:
+                if (!bot->InBattleGround())
+                    return;
                 break;
             default:
                 return;
@@ -2942,6 +2957,11 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
             case CHAT_MSG_YELL:
             case CHAT_MSG_WHISPER:
             case CHAT_MSG_GUILD:
+            case CHAT_MSG_RAID:
+            case CHAT_MSG_RAID_LEADER:
+            case CHAT_MSG_RAID_WARNING:
+            case CHAT_MSG_BATTLEGROUND:
+            case CHAT_MSG_BATTLEGROUND_LEADER:
                 p >> guid2;
                 p >> textLen >> message >> chatTag;
                 break;
@@ -2971,6 +2991,11 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
             case CHAT_MSG_YELL:
             case CHAT_MSG_WHISPER:
             case CHAT_MSG_GUILD:
+            case CHAT_MSG_RAID:
+            case CHAT_MSG_RAID_LEADER:
+            case CHAT_MSG_RAID_WARNING:
+            case CHAT_MSG_BATTLEGROUND:
+            case CHAT_MSG_BATTLEGROUND_LEADER:
                 p >> guid2;
                 p >> textLen >> message >> chatTag;
                 break;
@@ -2981,6 +3006,75 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
 
             if (message.empty())
                 return;
+
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+            // Phase 5 Epic AV: Real-player /bg, /rw & /raid tactical keyword nudges (120s team-scoped, deduped in core)
+            if (sPlayerbotAIConfig.avEpicTactics && lang != LANG_ADDON && bot->InBattleGround() &&
+                (msgtype == CHAT_MSG_BATTLEGROUND || msgtype == CHAT_MSG_BATTLEGROUND_LEADER ||
+                 msgtype == CHAT_MSG_RAID_WARNING || msgtype == CHAT_MSG_RAID || msgtype == CHAT_MSG_RAID_LEADER))
+            {
+                BattleGround* bg = bot->GetBattleGround();
+                if (bg && bg->GetTypeId() == BATTLEGROUND_AV && bg->GetStatus() == STATUS_IN_PROGRESS)
+                {
+                    Player* sender = sObjectAccessor.FindPlayer(guid1);
+                    if (sender && sender->isRealPlayer() &&
+                        sender->GetTeam() == bot->GetTeam() &&
+                        sender->GetBattleGround() == bg)
+                    {
+                        std::string lowerMsg;
+                        lowerMsg.reserve(message.size());
+                        for (unsigned char ch : message)
+                            lowerMsg.push_back(static_cast<char>(std::tolower(ch)));
+
+                        auto hasWord = [&lowerMsg](char const* word) -> bool
+                        {
+                            size_t const len = std::strlen(word);
+                            size_t pos = lowerMsg.find(word);
+                            while (pos != std::string::npos)
+                            {
+                                bool const leftOk = (pos == 0) || !std::isalnum(static_cast<unsigned char>(lowerMsg[pos - 1]));
+                                bool const rightOk = (pos + len >= lowerMsg.size()) || !std::isalnum(static_cast<unsigned char>(lowerMsg[pos + len]));
+                                if (leftOk && rightOk)
+                                    return true;
+                                pos = lowerMsg.find(word, pos + 1);
+                            }
+                            return false;
+                        };
+                        auto hasSub = [&lowerMsg](char const* sub) -> bool
+                        {
+                            return lowerMsg.find(sub) != std::string::npos;
+                        };
+
+                        AVTacticalNudgeType nudge = NUDGE_NONE;
+                        if (hasSub("trinket") || hasSub("recall"))
+                            nudge = NUDGE_TRINKET_RECALL;
+                        else if (hasSub("defend") || hasSub("backcap") || hasSub("recap") || hasWord("base"))
+                            nudge = NUDGE_DEFEND_BASE;
+                        else if (hasSub("korrak") || hasSub("snowfall"))
+                            nudge = NUDGE_SNOWFALL_KORRAK;
+                        else if (hasSub("ivus") || hasSub("lokholar") || hasSub("summon") || hasSub("altar") || hasSub("ritual"))
+                            nudge = NUDGE_ELEMENTAL;
+                        else if (hasSub("cavalry") || hasWord("rams") || hasWord("wolves") || hasSub("riders"))
+                            nudge = NUDGE_CAVALRY;
+                        else if (hasWord("mines") || hasWord("mine") || hasSub("irondeep") || hasSub("coldtooth") || hasSub("supplies"))
+                            nudge = NUDGE_MINES;
+                        else if (hasSub("shredder") || hasSub("zinfizzlex"))
+                            nudge = NUDGE_SHREDDER;
+                        else if (hasWord("push") || hasSub("attack") || hasSub("galv") || hasSub("balinda") || hasSub("drek") || hasSub("vanndar"))
+                            nudge = NUDGE_PUSH_OFFENSE;
+
+                        if (nudge != NUDGE_NONE)
+                        {
+                            BattleGroundAV* avBg = static_cast<BattleGroundAV*>(bg);
+                            avBg->SetTeamTacticalNudge(GetTeamIndexByTeamId(bot->GetTeam()), nudge, 120 * IN_MILLISECONDS, guid1);
+                        }
+                    }
+                }
+            }
+
+            if (msgtype == CHAT_MSG_RAID_WARNING)
+                return;
+#endif
 
             bool isAiChat = sPlayerbotAIConfig.llmEnabled > 0 && (HasStrategy("ai chat", BotState::BOT_STATE_NON_COMBAT) || sPlayerbotAIConfig.llmEnabled == 3);
 
@@ -3072,6 +3166,8 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
                 {
                     if (msgtype == CHAT_MSG_CHANNEL && !chanName.empty())
                         PlayerbotLLMInterface::TouchChannelActivity(msgtype, chanName, true);
+                    else if (msgtype == CHAT_MSG_BATTLEGROUND || msgtype == CHAT_MSG_BATTLEGROUND_LEADER)
+                        PlayerbotLLMInterface::TouchChannelActivity(CHAT_MSG_BATTLEGROUND, "", true);
 
                     if (!isMentioned && msgtype != CHAT_MSG_WHISPER)
                     {
@@ -4415,6 +4511,11 @@ ChatChannelSource PlayerbotAI::GetChatChannelSource(Player* bot, uint32 type, st
         {
             return ChatChannelSource::SRC_RAID;
         }
+        case CHAT_MSG_BATTLEGROUND:
+        case CHAT_MSG_BATTLEGROUND_LEADER:
+        {
+            return ChatChannelSource::SRC_BATTLEGROUND;
+        }
         case CHAT_MSG_EMOTE:
         {
             return ChatChannelSource::SRC_EMOTE;
@@ -4429,6 +4530,110 @@ ChatChannelSource PlayerbotAI::GetChatChannelSource(Player* bot, uint32 type, st
     }
 
     return ChatChannelSource::SRC_UNDEFINED;
+}
+
+std::string PlayerbotAI::BuildAvBattleContextPrompt(Player const* bot)
+{
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+    if (!bot || !bot->InBattleGround() || !sPlayerbotAIConfig.avEpicTactics)
+        return "";
+
+    BattleGround* bg = bot->GetBattleGround();
+    if (!bg || bg->GetTypeId() != BATTLEGROUND_AV || bg->GetStatus() != STATUS_IN_PROGRESS)
+        return "";
+
+    BattleGroundAV const* avBg = static_cast<BattleGroundAV const*>(bg);
+    if (!avBg->IsEpicAvMode())
+        return "";
+
+    bool const isAlliance = (bot->GetTeam() == ALLIANCE);
+    PvpTeamIndex const teamIdx = GetTeamIndexByTeamId(bot->GetTeam());
+    PvpTeamIndex const enemyTeamIdx = isAlliance ? TEAM_INDEX_HORDE : TEAM_INDEX_ALLIANCE;
+
+    std::vector<std::string> parts;
+    parts.reserve(8);
+
+    uint8 const armorTier = avBg->GetArmorScrapTier(teamIdx);
+    if (armorTier > 0)
+        parts.push_back("Armor Tier " + std::to_string(armorTier) + " guards");
+    else
+        parts.push_back("Armor Tier 0 (" + std::to_string(avBg->GetTeamQuestProgress(teamIdx, 0)) + "/" + std::to_string(avBg->GetTeamQuestQuota(0)) + " scraps)");
+
+    if (avBg->IsKorrakEnabled() && !avBg->GetKorrakGuid().IsEmpty())
+        parts.push_back("Korrak alive at Snowfall");
+    else
+    {
+        PvpTeamIndex const sfOwner = avBg->GetNodeOwner(BG_AV_NODES_SNOWFALL_GRAVE);
+        if (sfOwner == teamIdx)
+            parts.push_back("our team holds Snowfall");
+        else if (sfOwner == enemyTeamIdx)
+            parts.push_back("enemy holds Snowfall");
+    }
+
+    char const* ourBoss = isAlliance ? "Ivus" : "Lokholar";
+    char const* enemyBoss = isAlliance ? "Lokholar" : "Ivus";
+    switch (avBg->GetElementalState(teamIdx))
+    {
+        case ELEM_ESCORT_READY:
+        case ELEM_ESCORTING:        parts.push_back(std::string(ourBoss) + " escort moving"); break;
+        case ELEM_RITUAL_READY:     parts.push_back(std::string(ourBoss) + " summoning ritual up"); break;
+        case ELEM_SUMMONED_STAGING: parts.push_back(std::string(ourBoss) + " staging in Field of Strife"); break;
+        case ELEM_MARCHING:         parts.push_back(std::string(ourBoss) + " marching on enemy base"); break;
+        default: break;
+    }
+    AVElementalState const enemyElem = avBg->GetElementalState(enemyTeamIdx);
+    if (enemyElem == ELEM_SUMMONED_STAGING || enemyElem == ELEM_MARCHING)
+        parts.push_back(std::string("enemy ") + enemyBoss + " is on the field");
+
+    if (avBg->GetCavalryState(teamIdx) == CAV_CHARGING)
+        parts.push_back("our Cavalry is charging");
+    if (avBg->GetGroundAssaultState(teamIdx) == GA_MARCHING)
+        parts.push_back("our Ground Assault squad is marching");
+    if (avBg->IsShreddersEnabled() && avBg->GetShredderState(teamIdx) == SHREDDER_ACTIVE)
+        parts.push_back("our Shredder is active");
+
+    for (uint8 idx = 0; idx < 3; ++idx)
+    {
+        AVWingCmdrState const wc = avBg->GetWingCommanderState(teamIdx, idx);
+        if (wc == WC_AIRBORNE)
+        {
+            parts.push_back("our Air Strike is airborne");
+            break;
+        }
+        if (wc == WC_BEACON_ARMING)
+        {
+            parts.push_back("our Air Strike beacon is arming");
+            break;
+        }
+    }
+
+    switch (avBg->GetTeamTacticalNudge(teamIdx))
+    {
+        case NUDGE_DEFEND_BASE:     parts.push_back("team callout: defend base"); break;
+        case NUDGE_TRINKET_RECALL:  parts.push_back("team callout: trinket recall"); break;
+        case NUDGE_SNOWFALL_KORRAK: parts.push_back("team callout: Snowfall/Korrak"); break;
+        case NUDGE_ELEMENTAL:       parts.push_back("team callout: Elemental boss"); break;
+        case NUDGE_CAVALRY:         parts.push_back("team callout: Cavalry"); break;
+        case NUDGE_MINES:           parts.push_back("team callout: Mines"); break;
+        case NUDGE_SHREDDER:        parts.push_back("team callout: Shredder"); break;
+        case NUDGE_PUSH_OFFENSE:    parts.push_back("team callout: push offense"); break;
+        default: break;
+    }
+
+    std::ostringstream oss;
+    oss << "Current Alterac Valley battle status (weave in naturally only if relevant): ";
+    for (size_t i = 0; i < parts.size(); ++i)
+    {
+        if (i > 0)
+            oss << "; ";
+        oss << parts[i];
+    }
+    oss << ".";
+    return oss.str();
+#else
+    (void)bot;
+    return "";
+#endif
 }
 
 bool PlayerbotAI::SayToGuild(std::string msg, bool likePlayer)

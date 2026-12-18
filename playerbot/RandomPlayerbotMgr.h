@@ -232,6 +232,10 @@ public:
         std::map<uint64, uint32> lastAmbientSpeakerByZone;
         void ProcessAmbientGeneralChat();
 
+        std::map<uint64, time_t> ambientAvNextTime;
+        std::map<uint64, uint32> lastAmbientSpeakerByAv;
+        void ProcessAmbientAvChat();
+
         ai::CapitalDungeonLfmMgr capitalDungeonLfmMgr;
 #ifdef GenerateBotTests
         time_t AutoTestTimer = 0;

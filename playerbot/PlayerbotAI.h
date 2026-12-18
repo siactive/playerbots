@@ -215,6 +215,7 @@ enum ChatChannelSource
 
     SRC_PARTY,
     SRC_RAID,
+    SRC_BATTLEGROUND,
 
     SRC_UNDEFINED
 };
@@ -566,6 +567,7 @@ public:
     std::string GetLocalizedAreaName(const AreaTableEntry* entry);
     bool IsInCapitalCity();
     ChatChannelSource GetChatChannelSource(Player* bot, uint32 type, std::string channelName);
+    static std::string BuildAvBattleContextPrompt(Player const* bot);
     bool SayToGuild(std::string msg, bool likePlayer = false);
     bool SayToWorld(std::string msg);
     bool SayToGeneral(std::string msg);
