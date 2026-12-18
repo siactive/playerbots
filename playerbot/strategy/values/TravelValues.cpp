@@ -5,6 +5,7 @@
 #include "BudgetValues.h"
 #include "GuildValues.h"
 #include "VendorValues.h"
+#include "CraftValues.h"
 #include "Chat/Channel.h"
 #include "Guilds/GuildMgr.h"
 #include "playerbot/strategy/actions/ChooseTravelTargetAction.h"
@@ -678,6 +679,40 @@ bool ShouldTravelNamedValue::Calculate()
     else if (name == "pvp vendor")
     {
         return !GetEligiblePvpVendorEntries(ai, true).empty();
+    }
+    else if (name == "craft station")
+    {
+        if (!sPlayerbotAIConfig.livingEconomyOverhaul)
+            return false;
+
+        if (!botPos.isOverworld() || bot->GetGroup() || bot->InBattleGround())
+            return false;
+
+        bool const inCapital = botPos.HasAreaFlag(AREA_FLAG_CAPITAL);
+        bool alreadyHeadingToCraftStation = false;
+        if (TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target"))
+        {
+            if (travelTarget->IsActive() && travelTarget->GetStatus() != TravelStatus::TRAVEL_STATUS_COOLDOWN)
+            {
+                for (std::string const& cond : travelTarget->GetConditions())
+                {
+                    if (cond == "should travel named::craft station")
+                    {
+                        alreadyHeadingToCraftStation = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (!inCapital && !alreadyHeadingToCraftStation)
+        {
+            time_t const lastVisit = AI_VALUE2_EXISTS(time_t, "manual time", "last craft station visit", 0);
+            if (lastVisit && (time(nullptr) - lastVisit) < 900)
+                return false;
+        }
+
+        return CraftSpellsValue::GetNeededSpellFocus(ai, inCapital || alreadyHeadingToCraftStation) != 0;
     }
     else if (name == "mount")
     {

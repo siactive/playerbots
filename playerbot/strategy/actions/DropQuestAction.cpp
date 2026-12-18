@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/PlayerbotAIConfig.h"
 #include "DropQuestAction.h"
 
 using namespace ai;
@@ -72,12 +73,71 @@ bool CleanQuestLogAction::Execute(Event& event)
         DropQuestType(requester, totalQuests, MAX_QUEST_LOG_SIZE - 6); //Drop gray/red quests.
         DropQuestType(requester, totalQuests, MAX_QUEST_LOG_SIZE - 6, false, true); //Drop gray/red quests with progress.
         DropQuestType(requester, totalQuests, MAX_QUEST_LOG_SIZE - 6, false, true, true); //Drop gray/red completed quests.
+
+        // Prune stale incomplete non-class green quests (QuestLevel + 3 <= botLevel) so starter quests
+        // free up quest log slots for Tier-2 hubs without ever dropping completed/turn-in quests.
+        if (sPlayerbotAIConfig.safeTravelAndGraduation && totalQuests > MAX_QUEST_LOG_SIZE - 6)
+        {
+            uint8 const wantNum = MAX_QUEST_LOG_SIZE - 6;
+            for (int pass = 0; pass < 2 && totalQuests > wantNum; ++pass)
+            {
+                bool const allowProgress = (pass == 1);
+                std::vector<uint8> slots;
+                slots.reserve(MAX_QUEST_LOG_SIZE);
+                for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+                    slots.push_back(slot);
+                std::shuffle(slots.begin(), slots.end(), *GetRandomGenerator());
+
+                for (uint8 slot : slots)
+                {
+                    if (totalQuests <= wantNum)
+                        break;
+
+                    uint32 const questId = bot->GetQuestSlotQuestId(slot);
+                    if (!questId)
+                        continue;
+
+                    Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+                    if (!quest)
+                        continue;
+
+                    if (quest->GetRequiredClasses()) //Do not drop class specific quests
+                        continue;
+
+                    uint32 const questLevel = quest->GetQuestLevel();
+                    if (questLevel == 0 || questLevel + 3 > bot->GetLevel())
+                        continue;
+
+                    if (bot->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE || bot->CanRewardQuest(quest, false))
+                        continue;
+
+                    if (!allowProgress && HasProgress(bot, quest))
+                        continue;
+
+                    bot->GetPlayerbotAI()->DropQuest(questId);
+                    if (totalQuests)
+                        totalQuests--;
+
+                    ai->TellPlayer(requester, BOT_TEXT("quest_remove") + " " + chat->formatQuest(quest), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+                }
+            }
+        }
     }
 
-    if (MAX_QUEST_LOG_SIZE - totalQuests > 4)
-        return true;
+    if (sPlayerbotAIConfig.safeTravelAndGraduation)
+    {
+        if (MAX_QUEST_LOG_SIZE - totalQuests >= 5)
+            return true;
 
-    DropQuestType(requester, totalQuests, MAX_QUEST_LOG_SIZE - 4, true); //Drop quests without progress.
+        DropQuestType(requester, totalQuests, MAX_QUEST_LOG_SIZE - 5, true); //Drop quests without progress down to 5 free slots.
+    }
+    else
+    {
+        if (MAX_QUEST_LOG_SIZE - totalQuests > 4)
+            return true;
+
+        DropQuestType(requester, totalQuests, MAX_QUEST_LOG_SIZE - 4, true); //Drop quests without progress.
+    }
 
     if (MAX_QUEST_LOG_SIZE - totalQuests > 2)
         return true;
@@ -150,7 +210,8 @@ void CleanQuestLogAction::DropQuestType(Player* requester, uint8 &numQuest, uint
             if (HasProgress(bot, quest) && !hasProgress && bot->GetQuestStatus(questId) != QUEST_STATUS_FAILED)
                 continue;
 
-            if (bot->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE && !isComplete)
+            if ((bot->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE ||
+                 (sPlayerbotAIConfig.safeTravelAndGraduation && bot->CanRewardQuest(quest, false))) && !isComplete)
                 continue;
 
             if (numQuest <= wantNum)

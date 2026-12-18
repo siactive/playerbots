@@ -9,8 +9,12 @@
 #include "playerbot/strategy/values/QuestValues.h"
 #include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/actions/TrainerAction.h"
+#include "playerbot/strategy/actions/RpgSubActions.h"
 #include "playerbot/TravelMgr.h"
 #include "AI/ScriptDevAI/ScriptDevAIMgr.h"
+#include "Grids/GridNotifiers.h"
+#include "Grids/GridNotifiersImpl.h"
+#include "Grids/CellImpl.h"
 
 using namespace ai;
 
@@ -50,6 +54,12 @@ bool RpgTaxiTrigger::IsActive()
         TaxiPathEntry const* entry = sTaxiPathStore.LookupEntry(i);
         if (entry && entry->from == node && (bot->m_taxi.IsTaximaskNodeKnown(entry->to) || bot->isTaxiCheater()))
         {
+            if (sPlayerbotAIConfig.safeTravelAndGraduation && bot->GetLevel() < DEFAULT_MAX_LEVEL)
+            {
+                if (!RpgTaxiAction::IsSafeTaxiDestination(sTaxiNodesStore.LookupEntry(entry->to), bot))
+                    continue;
+            }
+
             return true;
         }
     }
@@ -694,30 +704,68 @@ bool RpgCraftTrigger::IsActive()
 {
     GuidPosition guidP(getGuidP());
 
-    if (AI_VALUE(uint8, "bag space") > 80)
-        return false;
+    uint8 const bagSpace = AI_VALUE(uint8, "bag space");
+    if (sPlayerbotAIConfig.livingEconomyOverhaul)
+    {
+        if (bagSpace >= 100)
+            return false;
+    }
+    else
+    {
+        if (bagSpace > 80)
+            return false;
+    }
 
-    if (ai->HasFreeCraftingCheat() && AI_VALUE(uint8, "bag space") > 60)
+    if (ai->HasFreeCraftingCheat() && bagSpace > 60)
         return false;
 
     if (!guidP.GetWorldObject(bot->GetInstanceId()))
         return false;
+
+    bool const livingEco = sPlayerbotAIConfig.livingEconomyOverhaul;
+    bool const choosingTarget = (AI_VALUE(std::string, "next rpg action") == "choose rpg target");
+    int8 hasNearbyAnvil = -1;
+    int8 hasNearbyForge = -1;
 
     std::vector<uint32> spellIds = AI_VALUE(std::vector<uint32>, "craft spells");
 
     for (uint32 spellId : spellIds)
     {
         const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+        if (!pSpellInfo)
+            continue;
 
         if (pSpellInfo->RequiresSpellFocus)
         {
-            if (!guidP.IsGameObject())
-                continue;
+            bool focusMatched = false;
+            if (guidP.IsGameObject())
+            {
+                GameObjectInfo const* goInfo = guidP.GetGameObjectInfo();
+                if (goInfo && goInfo->type == GAMEOBJECT_TYPE_SPELL_FOCUS &&
+                    goInfo->spellFocus.focusId == pSpellInfo->RequiresSpellFocus)
+                {
+                    focusMatched = true;
+                }
+            }
 
-            if (guidP.GetGameObjectInfo()->type != GAMEOBJECT_TYPE_SPELL_FOCUS)
-                continue;
+            if (!focusMatched && livingEco && !choosingTarget &&
+                (pSpellInfo->RequiresSpellFocus == 1 || pSpellInfo->RequiresSpellFocus == 3) &&
+                bot->IsInWorld() && bot->GetMap())
+            {
+                int8& cached = (pSpellInfo->RequiresSpellFocus == 1) ? hasNearbyAnvil : hasNearbyForge;
+                if (cached == -1)
+                {
+                    GameObject* focusGo = nullptr;
+                    MaNGOS::GameObjectFocusCheck focusCheck(bot, pSpellInfo->RequiresSpellFocus);
+                    MaNGOS::GameObjectSearcher<MaNGOS::GameObjectFocusCheck> searcher(focusGo, focusCheck);
+                    Cell::VisitGridObjects(bot, searcher, bot->GetMap()->GetVisibilityDistance());
+                    cached = focusGo ? 1 : 0;
+                }
+                if (cached == 1)
+                    focusMatched = true;
+            }
 
-            if (guidP.GetGameObjectInfo()->spellFocus.focusId != pSpellInfo->RequiresSpellFocus)
+            if (!focusMatched)
                 continue;
         }
 
@@ -725,6 +773,9 @@ bool RpgCraftTrigger::IsActive()
             continue;
 
         if (!AI_VALUE2(bool, "should craft spell", spellId))
+            continue;
+
+        if (livingEco && bagSpace > 80 && !CraftSpellsValue::HasBagSpaceForCraft(ai, spellId, pSpellInfo, bagSpace))
             continue;
 
         return true;

@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "RpgStrategy.h"
+#include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/strategy/actions/RpgSubActions.h"
 
 using namespace ai;
@@ -219,9 +220,12 @@ void RpgCraftStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         "rpg spell",
         NextAction::array(0, new NextAction("rpg spell", 1.001f), NULL)));
 
+    float const craftRelevance = ai->HasFreeCraftingCheat()
+        ? 1.001f
+        : (sPlayerbotAIConfig.livingEconomyOverhaul ? 1.065f : 1.010f);
     triggers.push_back(new TriggerNode(
         "rpg craft",
-        NextAction::array(0, new NextAction("rpg craft", ai->HasFreeCraftingCheat() ? 1.001f : 1.010f), NULL)));
+        NextAction::array(0, new NextAction("rpg craft", craftRelevance), NULL)));
 
     triggers.push_back(new TriggerNode(
         "rpg item",

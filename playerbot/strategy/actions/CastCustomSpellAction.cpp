@@ -7,6 +7,9 @@
 #include "CheckMountStateAction.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/strategy/values/CraftValues.h"
+#include "Grids/GridNotifiers.h"
+#include "Grids/GridNotifiersImpl.h"
+#include "Grids/CellImpl.h"
 
 using namespace ai;
 
@@ -677,6 +680,7 @@ bool CraftRandomItemAction::Execute(Event& event)
         wot = bot;
 
     WorldObject* const focusTarget = wot;
+    uint8 const bagSpace = AI_VALUE(uint8, "bag space");
 
     for (uint32 spellId : spellIds)
     {
@@ -690,21 +694,41 @@ bool CraftRandomItemAction::Execute(Event& event)
         if (!pSpellInfo)
             continue;
 
+        if (sPlayerbotAIConfig.livingEconomyOverhaul && bagSpace > 80 && !CraftSpellsValue::HasBagSpaceForCraft(ai, spellId, pSpellInfo, bagSpace))
+            continue;
+
         WorldObject* castTarget = focusTarget;
         if (pSpellInfo->RequiresSpellFocus)
         {
-            if (!castTarget)
-                continue;
+            bool focusMatched = false;
+            if (castTarget)
+            {
+                GuidPosition focusPos(castTarget);
+                if (focusPos.IsGameObject())
+                {
+                    GameObjectInfo const* goInfo = focusPos.GetGameObjectInfo();
+                    if (goInfo && goInfo->type == GAMEOBJECT_TYPE_SPELL_FOCUS &&
+                        goInfo->spellFocus.focusId == pSpellInfo->RequiresSpellFocus)
+                    {
+                        focusMatched = true;
+                    }
+                }
+            }
 
-            GuidPosition focusPos(castTarget);
-            if (!focusPos.IsGameObject())
-                continue;
+            if (!focusMatched && sPlayerbotAIConfig.livingEconomyOverhaul && bot->IsInWorld() && bot->GetMap())
+            {
+                GameObject* focusGo = nullptr;
+                MaNGOS::GameObjectFocusCheck focusCheck(bot, pSpellInfo->RequiresSpellFocus);
+                MaNGOS::GameObjectSearcher<MaNGOS::GameObjectFocusCheck> searcher(focusGo, focusCheck);
+                Cell::VisitGridObjects(bot, searcher, bot->GetMap()->GetVisibilityDistance());
+                if (focusGo)
+                {
+                    castTarget = focusGo;
+                    focusMatched = true;
+                }
+            }
 
-            GameObjectInfo const* goInfo = focusPos.GetGameObjectInfo();
-            if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_SPELL_FOCUS)
-                continue;
-
-            if (goInfo->spellFocus.focusId != pSpellInfo->RequiresSpellFocus)
+            if (!focusMatched)
                 continue;
         }
         else if (castTarget != bot)
@@ -713,6 +737,8 @@ bool CraftRandomItemAction::Execute(Event& event)
         }
 
         uint32 castCount = AI_VALUE2(uint32, "has reagents for", spellId);
+        if (!castCount)
+            continue;
 
         if (spellId == 61288) //Crafting random glyph
         {
@@ -730,8 +756,28 @@ bool CraftRandomItemAction::Execute(Event& event)
             if (!proto)
                 continue;
 
-            if (castCount > proto->GetMaxStackSize())
+            if (sPlayerbotAIConfig.livingEconomyOverhaul && proto->MaxCount > 0)
+            {
+                uint32 const heldOut = bot->GetItemCount(newItemId, true);
+                if (heldOut >= proto->MaxCount)
+                    continue;
+                castCount = std::min<uint32>(castCount, proto->MaxCount - heldOut);
+            }
+
+            if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+                proto->GetMaxStackSize() == 1 &&
+                ShouldCraftSpellValue::SpellGivesSkillUp(spellId, bot))
+            {
+                uint32 const freeSlots = CraftSpellsValue::GetFreeRegularBagSlots(bot);
+                if (freeSlots == 0)
+                    continue;
+                uint32 const maxBatch = std::min<uint32>(5u, freeSlots);
+                castCount = std::min<uint32>(castCount, maxBatch);
+            }
+            else if (castCount > proto->GetMaxStackSize())
+            {
                 castCount = proto->GetMaxStackSize();
+            }
         }
 
         std::ostringstream cmd;
@@ -782,6 +828,11 @@ bool DisenchantRandomItemAction::Execute(Event& event)
 
     items.reverse();
 
+    if (items.empty() || bot->IsTaxiFlying())
+    {
+        return false;
+    }
+
     if (bot->IsMoving())
     {
         ai->StopMoving();
@@ -789,7 +840,11 @@ bool DisenchantRandomItemAction::Execute(Event& event)
 
     if (bot->IsMounted())
     {
-        return false;
+        if (!sPlayerbotAIConfig.livingEconomyOverhaul)
+            return false;
+
+        if (bot->IsFlying() && WorldPosition(bot).currentHeight() > 10.0f)
+            return false;
     }
 
     for (auto& item: items)
@@ -816,6 +871,9 @@ bool DisenchantRandomItemAction::Execute(Event& event)
 
         if (proto->Quality == ITEM_QUALITY_RARE && (proto->Bonding != BIND_WHEN_PICKED_UP || ai->HasRealPlayerMaster()))
             continue;
+
+        if (bot->IsMounted())
+            ai->Unmount();
 
         ItemQualifier itemQualifier(item);
 

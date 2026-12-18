@@ -38,16 +38,19 @@ namespace ai
 
         virtual bool AcceptSpell(const SpellEntry* pSpellInfo)
         {
-            bool isTradeSkill = pSpellInfo->Effect[0] == SPELL_EFFECT_CREATE_ITEM && pSpellInfo->ReagentCount[0] > 0 &&
-#ifdef MANGOSBOT_ZERO
-                pSpellInfo->School == 0;
-#else
-                pSpellInfo->SchoolMask == 1;
+            for (uint8 i = 0; i < MAX_EFFECT_INDEX; ++i)
+            {
+                if (pSpellInfo->Effect[i] == SPELL_EFFECT_CREATE_ITEM
+#ifdef MANGOSBOT_TWO
+                    || pSpellInfo->Effect[i] == SPELL_EFFECT_CREATE_ITEM_2
 #endif
+                )
+                    return false;
+            }
 
             bool hasCost = pSpellInfo->manaCost > 0;
 
-            return hasCost && !isTradeSkill && (GetSpellRecoveryTime(pSpellInfo) < MINUTE * IN_MILLISECONDS || !ai->HasActivePlayerMaster());
+            return hasCost && (GetSpellRecoveryTime(pSpellInfo) < MINUTE * IN_MILLISECONDS || !ai->HasActivePlayerMaster());
         }
 
         virtual uint32 GetSpellPriority(const SpellEntry* pSpellInfo) { return 1; }

@@ -27,7 +27,7 @@ bool ShouldAHSellValue::Calculate()
 
         if (inCapital || bagsFull)
         {
-            uint32 const minStackCount = inCapital ? 5u : 10u;
+            uint32 const minStackCount = inCapital ? 3u : 6u;
             uint32 const minAhItems = inCapital ? 3u : 4u;
             uint32 ahItemCount = 0;
 

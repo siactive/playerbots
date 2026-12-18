@@ -16,6 +16,9 @@
 #include "playerbot/RandomItemMgr.h"
 #include "BankAction.h"
 #include "GuildBankAction.h"
+#include "Maps/GridMap.h"
+#include <shared_mutex>
+#include <unordered_map>
 
 
 using namespace ai;
@@ -157,6 +160,70 @@ bool RpgCancelAction::Execute(Event& event)
     return true;
 };
 
+bool RpgTaxiAction::IsSafeTaxiDestination(TaxiNodesEntry const* nodeTo, Player const* bot)
+{
+    if (!nodeTo || !bot)
+        return false;
+
+    struct TaxiNodeAreaMeta
+    {
+        uint32 areaId = 0;
+        int32 areaLevel = 0;
+    };
+
+    static std::shared_mutex s_taxiNodeAreaMutex;
+    static std::unordered_map<uint32, TaxiNodeAreaMeta> s_taxiNodeAreaCache;
+
+    TaxiNodeAreaMeta meta;
+    bool found = false;
+    {
+        std::shared_lock<std::shared_mutex> readLock(s_taxiNodeAreaMutex);
+        auto it = s_taxiNodeAreaCache.find(nodeTo->ID);
+        if (it != s_taxiNodeAreaCache.end())
+        {
+            meta = it->second;
+            found = true;
+        }
+    }
+
+    if (!found)
+    {
+        std::unique_lock<std::shared_mutex> writeLock(s_taxiNodeAreaMutex);
+        auto it = s_taxiNodeAreaCache.find(nodeTo->ID);
+        if (it != s_taxiNodeAreaCache.end())
+        {
+            meta = it->second;
+        }
+        else
+        {
+            if (MaNGOS::IsValidMapCoord(nodeTo->x, nodeTo->y, nodeTo->z) && sMapStore.LookupEntry(nodeTo->map_id))
+            {
+                uint16 const areaFlag = sTerrainMgr.GetAreaFlag(nodeTo->map_id, nodeTo->x, nodeTo->y, nodeTo->z);
+                if (AreaTableEntry const* area = GetAreaEntryByAreaFlagAndMap(areaFlag, nodeTo->map_id))
+                {
+                    meta.areaId = area->ID;
+                    int32 resolvedLevel = sTravelMgr.GetAreaLevel(area->ID);
+                    if (resolvedLevel <= 0 && area->zone)
+                        resolvedLevel = sTravelMgr.GetAreaLevel(area->zone);
+                    if (resolvedLevel > 0)
+                        meta.areaLevel = resolvedLevel;
+                }
+            }
+            s_taxiNodeAreaCache.emplace(nodeTo->ID, meta);
+        }
+    }
+
+    if (meta.areaLevel > static_cast<int32>(bot->GetLevel()) + 5)
+        return false;
+
+    if (sPlayerbotAIConfig.avoidOppositeFactionHomeZones &&
+        meta.areaId != 0 &&
+        TravelMgr::IsOppositeFactionHomeZone(meta.areaId, bot->GetTeam()))
+        return false;
+
+    return true;
+}
+
 bool RpgTaxiAction::Execute(Event& event)
 {
     rpg->BeforeExecute();
@@ -173,6 +240,12 @@ bool RpgTaxiAction::Execute(Event& event)
         TaxiPathEntry const* entry = sTaxiPathStore.LookupEntry(i);
         if (entry && entry->from == node && (bot->m_taxi.IsTaximaskNodeKnown(entry->to) || bot->isTaxiCheater()))
         {
+            if (sPlayerbotAIConfig.safeTravelAndGraduation && bot->GetLevel() < DEFAULT_MAX_LEVEL)
+            {
+                if (!IsSafeTaxiDestination(sTaxiNodesStore.LookupEntry(entry->to), bot))
+                    continue;
+            }
+
             nodes.push_back(i);
         }
     }
@@ -728,6 +801,26 @@ void RpgAIChatAction::ManualChat(GuidPosition target, const std::string& line)
     SET_GAI_VALUE2(std::string, "global string", "llmcontext manual" + std::to_string(target.GetCounter()), llmContext);
 }
 
+bool RpgCraftAction::isUseful()
+{
+    if (rpg->InRange())
+        return true;
+
+    if (sPlayerbotAIConfig.livingEconomyOverhaul)
+    {
+        GuidPosition guidP = rpg->guidP();
+        if (guidP.IsGameObject())
+        {
+            GameObject* go = guidP.GetGameObject(bot->GetInstanceId());
+            GameObjectInfo const* goInfo = go ? go->GetGOInfo() : nullptr;
+            if (go && goInfo && goInfo->type == GAMEOBJECT_TYPE_SPELL_FOCUS && goInfo->spellFocus.dist > 0)
+                return go->IsWithinDistInMap(bot, static_cast<float>(goInfo->spellFocus.dist));
+        }
+    }
+
+    return false;
+}
+
 bool RpgCraftAction::Execute(Event& event)
 {
     rpg->BeforeExecute();
@@ -748,6 +841,8 @@ bool RpgCraftAction::Execute(Event& event)
 
     bool needsCookingFire = false;
     bool matchesTargetFocus = false;
+    bool wantsForge = false;
+    bool wantsAnvil = false;
     for (uint32 spellId : AI_VALUE(std::vector<uint32>, "craft spells"))
     {
         const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
@@ -762,6 +857,13 @@ bool RpgCraftAction::Execute(Event& event)
 
         if (pSpellInfo->RequiresSpellFocus == COOKING_FIRE_FOCUS_ID)
             needsCookingFire = true;
+        else if (sPlayerbotAIConfig.livingEconomyOverhaul)
+        {
+            if (pSpellInfo->RequiresSpellFocus == 3)
+                wantsForge = true;
+            else if (pSpellInfo->RequiresSpellFocus == 1)
+                wantsAnvil = true;
+        }
     }
 
     GameObject* cookingFire = nullptr;
@@ -793,12 +895,57 @@ bool RpgCraftAction::Execute(Event& event)
         }
     }
 
+    GameObject* nearbyStationGo = nullptr;
+    if (!matchesTargetFocus && !cookingFire && sPlayerbotAIConfig.livingEconomyOverhaul &&
+        (wantsForge || wantsAnvil) && bot->IsInWorld() && bot->GetMap())
+    {
+        auto findNearbyFocus = [&](uint32 focusId) -> GameObject*
+        {
+            GameObject* go = nullptr;
+            MaNGOS::GameObjectFocusCheck goCheck(bot, focusId);
+            MaNGOS::GameObjectSearcher<MaNGOS::GameObjectFocusCheck> searcher(go, goCheck);
+            Cell::VisitGridObjects(bot, searcher, bot->GetMap()->GetVisibilityDistance());
+            return go;
+        };
+
+        if (wantsForge)
+            nearbyStationGo = findNearbyFocus(3);
+        if (!nearbyStationGo && wantsAnvil)
+            nearbyStationGo = findNearbyFocus(1);
+    }
+
     Event craftEvent = (!matchesTargetFocus && cookingFire)
         ? Event("rpg action", chat->formatWorldobject(cookingFire))
-        : ActionEvent(event);
+        : ((!matchesTargetFocus && nearbyStationGo)
+            ? Event("rpg action", chat->formatWorldobject(nearbyStationGo))
+            : ActionEvent(event));
 
     bool doAction = ai->DoSpecificAction(ActionName(), craftEvent, true);
-    rpg->AfterExecute(doAction, true);
+    if (sPlayerbotAIConfig.livingEconomyOverhaul && doAction && (matchesTargetFocus || nearbyStationGo != nullptr))
+    {
+        ObjectGuid const curTarget = targetGuidP;
+        if (curTarget != lastCraftTarget)
+        {
+            lastCraftTarget = curTarget;
+            craftChainCount = 0;
+        }
+
+        if (craftChainCount < 8)
+        {
+            ++craftChainCount;
+            rpg->AfterExecute(doAction, true, "rpg craft");
+        }
+        else
+        {
+            craftChainCount = 0;
+            rpg->AfterExecute(doAction, true);
+        }
+    }
+    else
+    {
+        craftChainCount = 0;
+        rpg->AfterExecute(doAction, true);
+    }
     DoDelay();
     return doAction;
 }

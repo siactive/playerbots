@@ -1211,6 +1211,10 @@ std::vector<uint32> NeedsProfessionReagentsValue::GetMissingProfessionTools(Play
 
     for (const auto& tool : requiredTools)
     {
+        if (sPlayerbotAIConfig.livingEconomyOverhaul && ai->HasCheat(BotCheatMask::item) &&
+            (tool.itemId == 4470 || tool.itemId == 4471))
+            continue;
+
         bool needsTool = (ai->HasSkill(tool.primarySkill) && bot->GetSkillValue(tool.primarySkill) >= tool.minSkillValue)
             || (tool.secondarySkill != SKILL_NONE && ai->HasSkill(tool.secondarySkill) && bot->GetSkillValue(tool.secondarySkill) >= tool.minSkillValue);
         if (!needsTool)

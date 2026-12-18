@@ -152,6 +152,7 @@ public:
     bool avoidOppositeFactionHomeZones;
     bool professionProgressionFixes;
     bool livingEconomyOverhaul;
+    bool safeTravelAndGraduation = false;
     bool enableMinimalMove;
     uint32 randomBotTeleportDistance;
     bool randomBotTeleportNearPlayer;

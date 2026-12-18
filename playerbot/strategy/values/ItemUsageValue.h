@@ -154,6 +154,8 @@ namespace ai
 
         static bool IsItemUsedBySkill(ItemPrototype const* proto, SkillType skillType);
         static bool IsItemUsedToCraftAnything(ItemPrototype const* proto);
+        static bool IsPureMiner(PlayerbotAI* ai);
+        static bool IsMiningSmeltSpell(uint32 spellId);
 
         /*
         * Median buyout price for current listings of the item on AH

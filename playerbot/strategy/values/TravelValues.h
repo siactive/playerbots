@@ -184,6 +184,8 @@ namespace ai
             Qualified::Qualify(qualifier);
             if (qualifier == "pvp vendor")
                 checkInterval = 120; // Evaluate at most every 60s across 1,500 bots
+            else if (qualifier == "craft station")
+                checkInterval = 10;
         }
 
         virtual bool Calculate() override;

@@ -19,6 +19,9 @@ using namespace ai;
 
 bool BuyPetitionAction::Execute(Event& event)
 {
+    if (!canBuyPetition(bot))
+        return false;
+
     std::list<ObjectGuid> vendors = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid> >("nearest npcs")->Get();
     bool vendored = false, result = false;
     for (std::list<ObjectGuid>::iterator i = vendors.begin(); i != vendors.end(); ++i)
@@ -82,17 +85,23 @@ bool BuyPetitionAction::canBuyPetition(Player* bot)
     if (!sPlayerbotAIConfig.randomBotFormGuild)
         return false;
 
+    if (sPlayerbotAIConfig.randomBotGuildCount > 0 && sGuildMgr.GetGuildsCount() >= sPlayerbotAIConfig.randomBotGuildCount)
+        return false;
+
     if (bot->GetGuildId())
         return false;
 
     if (bot->GetGuildIdInvited())
         return false;    
 
-    PlayerbotAI* ai = bot->GetPlayerbotAI();
-    AiObjectContext* context = ai->GetAiObjectContext();
-
-    if (AI_VALUE2(uint32, "item count", "Hitem:5863:"))
+    if (bot->HasItemCount(5863, 1))
         return false;
+
+    PlayerbotAI* ai = bot->GetPlayerbotAI();
+    if (!ai)
+        return false;
+
+    AiObjectContext* context = ai->GetAiObjectContext();
 
     if (ai->GetGuilderType() == GuilderType::SOLO)
         return false;
@@ -111,12 +120,120 @@ bool BuyPetitionAction::canBuyPetition(Player* bot)
     return true;
 }
 
+bool PetitionOfferAction::DestroyInvalidGuildCharters(Player* bot, PlayerbotAI* ai)
+{
+    if (!bot || !ai || ai::IsInParallelBotSense())
+        return false;
+
+    if (!bot->HasItemCount(5863, 1))
+        return false;
+
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (!context)
+        return false;
+
+    std::string const charterQItem = ChatHelper::formatQItem(5863);
+    RESET_AI_VALUE2(std::list<Item*>, "inventory items", charterQItem);
+    std::list<Item*> petitions = AI_VALUE2(std::list<Item*>, "inventory items", charterQItem);
+    if (petitions.empty())
+        return false;
+
+    bool destroyedAny = false;
+    bool const inGuild = (bot->GetGuildId() != 0);
+
+    for (Item* item : petitions)
+    {
+        if (!item)
+            continue;
+
+        uint8 const bagSlot = item->GetBagSlot();
+        uint8 const slot = item->GetSlot();
+        if (bot->GetItemByPos(bagSlot, slot) != item)
+            continue;
+
+        uint32 const petitionLowGuid = item->GetGUIDLow();
+        bool destroyItem = false;
+        bool deleteDbRows = false;
+
+        if (inGuild)
+        {
+            destroyItem = true;
+            auto queryResult = CharacterDatabase.PQuery("SELECT ownerguid FROM petition WHERE petitionguid = '%u'", petitionLowGuid);
+            if (queryResult && queryResult->Fetch()[0].GetUInt32() == bot->GetGUIDLow())
+                deleteDbRows = true;
+        }
+        else
+        {
+            auto queryResult = CharacterDatabase.PQuery("SELECT ownerguid, name FROM petition WHERE petitionguid = '%u'", petitionLowGuid);
+            if (!queryResult)
+            {
+                destroyItem = true;
+            }
+            else
+            {
+                Field* fields = queryResult->Fetch();
+                uint32 const ownerLowGuid = fields[0].GetUInt32();
+                std::string const guildName = fields[1].GetCppString();
+
+                if (ownerLowGuid != bot->GetGUIDLow())
+                {
+                    destroyItem = true;
+                }
+                else if (sGuildMgr.GetGuildByName(guildName) != nullptr)
+                {
+                    destroyItem = true;
+                    deleteDbRows = true;
+                }
+            }
+        }
+
+        if (destroyItem)
+        {
+            bot->DestroyItem(bagSlot, slot, true);
+            destroyedAny = true;
+
+            if (deleteDbRows)
+            {
+                CharacterDatabase.BeginTransaction();
+                CharacterDatabase.PExecute("DELETE FROM petition WHERE petitionguid = '%u'", petitionLowGuid);
+                CharacterDatabase.PExecute("DELETE FROM petition_sign WHERE petitionguid = '%u'", petitionLowGuid);
+                CharacterDatabase.CommitTransaction();
+            }
+        }
+    }
+
+    if (destroyedAny)
+    {
+        RESET_AI_VALUE2(std::list<Item*>, "inventory items", charterQItem);
+        if (HAS_AI_VALUE2("item count", charterQItem))
+            RESET_AI_VALUE2(uint32, "item count", charterQItem);
+        if (HAS_AI_VALUE2("item count", "Hitem:5863:"))
+            RESET_AI_VALUE2(uint32, "item count", "Hitem:5863:");
+        if (HAS_AI_VALUE("petition signs"))
+            RESET_AI_VALUE(uint8, "petition signs");
+        if (HAS_AI_VALUE("can hand in petition"))
+            RESET_AI_VALUE(bool, "can hand in petition");
+        if (HAS_AI_VALUE("bag space"))
+            RESET_AI_VALUE(uint8, "bag space");
+    }
+
+    return destroyedAny;
+}
+
 bool PetitionOfferAction::Execute(Event& event)
 {
-    uint32 petitionEntry = 5863; //GUILD_CHARTER
+    DestroyInvalidGuildCharters(bot, ai);
+
+    if (bot->GetGuildId() || !bot->HasItemCount(5863, 1))
+        return false;
+
     std::list<Item*> petitions = AI_VALUE2(std::list<Item*>, "inventory items", chat->formatQItem(5863));
 
     if (petitions.empty())
+        return false;
+
+    Item* petition = petitions.front();
+    if (!petition)
         return false;
 
     ObjectGuid guid = event.getObject();
@@ -137,7 +254,10 @@ bool PetitionOfferAction::Execute(Event& event)
 
     Player* player = sObjectMgr.GetPlayer(guid);
 
-    if (!player)
+    if (!player || player == bot || !player->GetSession())
+        return false;
+
+    if (player->GetGuildId() || player->GetGuildIdInvited())
         return false;
 
     WorldPacket data(CMSG_OFFER_PETITION);
@@ -145,10 +265,10 @@ bool PetitionOfferAction::Execute(Event& event)
 #ifndef MANGOSBOT_ZERO
     data << uint32(0);
 #endif
-    data << petitions.front()->GetObjectGuid();
+    data << petition->GetObjectGuid();
     data << guid;
 
-    auto result = CharacterDatabase.PQuery("SELECT playerguid FROM petition_sign WHERE player_account = '%u' AND petitionguid = '%u'", player->GetSession()->GetAccountId(), petitions.front()->GetObjectGuid().GetCounter());
+    auto result = CharacterDatabase.PQuery("SELECT playerguid FROM petition_sign WHERE player_account = '%u' AND petitionguid = '%u'", player->GetSession()->GetAccountId(), petition->GetObjectGuid().GetCounter());
 
     if (result)
     {
@@ -157,7 +277,7 @@ bool PetitionOfferAction::Execute(Event& event)
 
     bot->GetSession()->HandleOfferPetitionOpcode(data);
 
-    result = CharacterDatabase.PQuery("SELECT playerguid FROM petition_sign WHERE petitionguid = '%u'", petitions.front()->GetObjectGuid().GetCounter());
+    result = CharacterDatabase.PQuery("SELECT playerguid FROM petition_sign WHERE petitionguid = '%u'", petition->GetObjectGuid().GetCounter());
     uint8 signs = result ? (uint8)result->GetRowCount() : 0;
 
     context->GetValue<uint8>("petition signs")->Set(signs);
@@ -167,6 +287,14 @@ bool PetitionOfferAction::Execute(Event& event)
 
 bool PetitionOfferNearbyAction::Execute(Event& event)
 {
+    DestroyInvalidGuildCharters(bot, ai);
+
+    if (bot->GetGuildId() || !bot->HasItemCount(5863, 1))
+        return false;
+
+    if (!sPlayerbotAIConfig.randomBotFormGuild)
+        return false;
+
     uint32 found = 0;
 
     std::list<ObjectGuid> nearGuids = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid> >("nearest friendly players")->Get();
@@ -223,6 +351,11 @@ bool PetitionOfferNearbyAction::Execute(Event& event)
 
 bool PetitionTurnInAction::Execute(Event& event)
 {
+    PetitionOfferAction::DestroyInvalidGuildCharters(bot, ai);
+
+    if (bot->GetGuildId() || !bot->HasItemCount(5863, 1))
+        return false;
+
     Player* requester = event.getOwner() ? event.getOwner() : GetMaster();
     std::list<ObjectGuid> vendors = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid> >("nearest npcs")->Get();
     bool vendored = false, result = false;
@@ -259,19 +392,21 @@ bool PetitionTurnInAction::Execute(Event& event)
 
             if (bot->GetGuildId())
             {
-                Guild* guild = sGuildMgr.GetGuildById(bot->GetGuildId());
-                uint32 st, cl, br, bc, bg;
-                bg = urand(0, 51);
-                bc = urand(0, 17);
-                cl = urand(0, 17);
-                br = urand(0, 7);
-                st = urand(0, 180);
-                guild->SetEmblem(st, cl, br, bc, bg);
+                if (Guild* guild = sGuildMgr.GetGuildById(bot->GetGuildId()))
+                {
+                    uint32 st, cl, br, bc, bg;
+                    bg = urand(0, 51);
+                    bc = urand(0, 17);
+                    cl = urand(0, 17);
+                    br = urand(0, 7);
+                    st = urand(0, 180);
+                    guild->SetEmblem(st, cl, br, bc, bg);
 
-                //LANG_GUILD_VETERAN -> can invite, private and initiate -> personal note.
-                guild->SetRankRights(2, GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK | GR_RIGHT_INVITE | GR_RIGHT_EPNOTE);
-                guild->SetRankRights(3, GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK | GR_RIGHT_EPNOTE);
-                guild->SetRankRights(4, GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK | GR_RIGHT_EPNOTE);
+                    //LANG_GUILD_VETERAN -> can invite, private and initiate -> personal note.
+                    guild->SetRankRights(2, GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK | GR_RIGHT_INVITE | GR_RIGHT_EPNOTE);
+                    guild->SetRankRights(3, GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK | GR_RIGHT_EPNOTE);
+                    guild->SetRankRights(4, GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK | GR_RIGHT_EPNOTE);
+                }
             }
         });
 
@@ -325,7 +460,7 @@ bool PetitionTurnInAction::isUseful()
             inCity = true;
     }
 
-    return inCity && !bot->GetGuildId() && AI_VALUE2(uint32, "item count", chat->formatQItem(5863)) && AI_VALUE(uint8, "petition signs") >= sWorld.getConfig(CONFIG_UINT32_MIN_PETITION_SIGNS) && !AI_VALUE(bool, "travel target traveling");
+    return inCity && !bot->GetGuildId() && bot->HasItemCount(5863, 1) && AI_VALUE(uint8, "petition signs") >= sWorld.getConfig(CONFIG_UINT32_MIN_PETITION_SIGNS) && !AI_VALUE(bool, "travel target traveling");
 };
 
 bool BuyTabardAction::Execute(Event& event)

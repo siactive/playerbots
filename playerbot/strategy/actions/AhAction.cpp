@@ -285,14 +285,14 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                         uint32 const lvl = bot->GetLevel();
                         if (useSkillSlice)
                         {
-                            uint32 const craftSlice = spare / 4u;
-                            uint32 const levelCap = lvl < 20 ? 850u : (lvl < 40 ? 2500u : 10000u);
+                            uint32 const craftSlice = spare / 2u;
+                            uint32 const levelCap = lvl < 20 ? 1500u : (lvl < 40 ? 2500u : 10000u);
                             budget = std::max<uint32>(budget, std::min<uint32>(craftSlice, levelCap));
                         }
                         else if (useDeBootstrapSlice)
                         {
-                            uint32 const deSlice = spare / 2u;
-                            uint32 const levelCap = lvl < 20 ? 850u : (lvl < 40 ? 2500u : 10000u);
+                            uint32 const deSlice = static_cast<uint32>((static_cast<uint64>(spare) * 3u) / 4u);
+                            uint32 const levelCap = lvl < 20 ? 1800u : (lvl < 40 ? 2500u : 10000u);
                             budget = std::max<uint32>(budget, std::min<uint32>(deSlice, levelCap));
                         }
                         else if (isBagUpgrade && (lvl < 38 || AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount) == 0))
@@ -313,22 +313,35 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             return budget;
         };
 
-        uint32 checkNumAuctions = map.size();
-        if (!sPlayerbotAIConfig.botCheckAllAuctionListings)
+        bool const linearScan = sPlayerbotAIConfig.livingEconomyOverhaul &&
+            !sPlayerbotAIConfig.botCheckAllAuctionListings &&
+            map.size() <= 500;
+
+        uint32 checkNumAuctions = static_cast<uint32>(map.size());
+        if (!linearScan && !sPlayerbotAIConfig.botCheckAllAuctionListings)
         {
             checkNumAuctions = urand(50, 250);
         }
 
+        auto linearIt = std::begin(map);
         for (uint32 i = 0; i < checkNumAuctions; i++)
         {
-            auto curAuction = std::next(std::begin(map), urand(0, map.size()-1));
-
-            auction = curAuction->second;
+            if (linearScan)
+            {
+                if (linearIt == std::end(map))
+                    break;
+                auction = (linearIt++)->second;
+            }
+            else
+            {
+                auto curAuction = std::next(std::begin(map), urand(0, static_cast<uint32>(map.size() - 1)));
+                auction = curAuction->second;
+            }
 
             if (!auction)
                 continue;
 
-            if (std::find_if(auctionPowers.begin(), auctionPowers.end(), [auction](std::pair<AuctionEntry*, uint32> i){return i.first == auction;}) != auctionPowers.end())
+            if (!linearScan && std::find_if(auctionPowers.begin(), auctionPowers.end(), [auction](std::pair<AuctionEntry*, uint32> i){return i.first == auction;}) != auctionPowers.end())
                 continue;
 
             auction = auctionHouse->GetAuction(auction->Id);
@@ -385,11 +398,11 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             {
                 if (sPlayerbotAIConfig.livingEconomyOverhaul)
                 {
-                    uint32 const deCap = bot->GetLevel() < 20 ? 850u : (bot->GetLevel() < 40 ? 2000u : 5000u);
+                    uint32 const deCap = bot->GetLevel() < 20 ? 1800u : (bot->GetLevel() < 40 ? 2000u : 5000u);
                     bool const isDisenchantableGreen =
                         proto->Quality == ITEM_QUALITY_UNCOMMON &&
                         (proto->Class == ITEM_CLASS_ARMOR || proto->Class == ITEM_CLASS_WEAPON);
-                    if (!isDisenchantableGreen || totalCost > deCap || totalCost > std::max<uint32>(proto->SellPrice * 3u, 500u))
+                    if (!isDisenchantableGreen || totalCost > deCap || totalCost > std::max<uint32>(proto->SellPrice * 4u, 1000u))
                         continue;
                     power = 550u;
                 }

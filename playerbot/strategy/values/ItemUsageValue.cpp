@@ -73,6 +73,49 @@ static bool IsFirstAidSpell(uint32 spellId)
     return false;
 }
 
+static bool IsCookingSpell(uint32 spellId)
+{
+    SkillLineAbilityMapBounds bounds = sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(spellId);
+    for (SkillLineAbilityMap::const_iterator itr = bounds.first; itr != bounds.second; ++itr)
+    {
+        if (itr->second && itr->second->skillId == SKILL_COOKING)
+            return true;
+    }
+    return false;
+}
+
+static bool IsUnlimitedVendorItem(ItemPrototype const* proto)
+{
+    return proto &&
+        ItemUsageValue::IsItemSoldByAnyVendor(proto) &&
+        !ItemUsageValue::IsItemSoldByAnyVendorButHasLimitedMaxCount(proto);
+}
+
+bool ItemUsageValue::IsPureMiner(PlayerbotAI* ai)
+{
+    if (!ai)
+        return false;
+
+    return ai->HasSkill(SKILL_MINING) &&
+        !ai->HasSkill(SKILL_BLACKSMITHING) &&
+        !ai->HasSkill(SKILL_ENGINEERING)
+#ifndef MANGOSBOT_ZERO
+        && !ai->HasSkill(SKILL_JEWELCRAFTING)
+#endif
+        ;
+}
+
+bool ItemUsageValue::IsMiningSmeltSpell(uint32 spellId)
+{
+    SkillLineAbilityMapBounds bounds = sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(spellId);
+    for (SkillLineAbilityMap::const_iterator itr = bounds.first; itr != bounds.second; ++itr)
+    {
+        if (itr->second && itr->second->skillId == SKILL_MINING)
+            return true;
+    }
+    return false;
+}
+
 ItemQualifier::ItemQualifier(std::string qualifier, bool linkQualifier) : itemId(0), enchantId(0), randomPropertyId(0), gem1(0), gem2(0), gem3(0), gem4(0), proto(nullptr) {
     std::vector<std::string> numbers = Qualified::getMultiQualifiers(qualifier, ":");
 
@@ -198,7 +241,12 @@ ItemUsage ItemUsageValue::Calculate()
 #ifdef MANGOSBOT_ZERO
                             bool const skipFirstAidClothLock = sPlayerbotAIConfig.livingEconomyOverhaul &&
                                 IsVanillaCloth(itemId) && !ai->HasSkill(SKILL_TAILORING);
-                            if (!skipFirstAidClothLock && IsItemUsefulForSkill(proto) && CurrentStacks(ai, proto) < 2.0f)
+                            bool const skipPureMinerOreLock = sPlayerbotAIConfig.livingEconomyOverhaul &&
+                                IsPureMiner(ai) && IsItemUsedBySkill(proto, SKILL_MINING);
+                            bool const skipUnlimitedVendorLock = sPlayerbotAIConfig.livingEconomyOverhaul &&
+                                IsUnlimitedVendorItem(proto);
+                            if (!skipFirstAidClothLock && !skipPureMinerOreLock && !skipUnlimitedVendorLock &&
+                                IsItemUsefulForSkill(proto) && CurrentStacks(ai, proto) < 2.0f)
                                 return ItemUsage::ITEM_USAGE_KEEP;
 #else
                             if (CurrentStacks(ai, proto) < 2.0f)
@@ -240,11 +288,22 @@ ItemUsage ItemUsageValue::Calculate()
 
         if (IsItemNeededForSkill(proto))
         {
-            float stacks = CurrentStacks(ai, proto);
-            if (stacks < 1)
-                return ItemUsage::ITEM_USAGE_SKILL; //Buy more.
-            else if (stacks < 2)
-                return ItemUsage::ITEM_USAGE_KEEP; //Keep in inventory.
+            if (sPlayerbotAIConfig.livingEconomyOverhaul && proto->ItemId == 4470)
+            {
+                uint32 const heldCount = ai->GetInventoryItemsCountWithId(proto->ItemId);
+                if (heldCount < 5u)
+                    return ItemUsage::ITEM_USAGE_SKILL;
+                else if (heldCount == 5u)
+                    return ItemUsage::ITEM_USAGE_KEEP;
+            }
+            else
+            {
+                float stacks = CurrentStacks(ai, proto);
+                if (stacks < 1)
+                    return ItemUsage::ITEM_USAGE_SKILL; //Buy more.
+                else if (stacks < 2)
+                    return ItemUsage::ITEM_USAGE_KEEP; //Keep in inventory.
+            }
         }
         else
         {
@@ -276,6 +335,27 @@ ItemUsage ItemUsageValue::Calculate()
                     return ItemUsage::ITEM_USAGE_SKILL; //Buy up to 5 cloth.
                 else if (stacks < 0.5f)
                     return ItemUsage::ITEM_USAGE_KEEP; //Keep up to 10 cloth; let surplus go to AH.
+            }
+            else if (sPlayerbotAIConfig.livingEconomyOverhaul && IsUnlimitedVendorItem(proto))
+            {
+                uint32 const heldCount = ai->GetInventoryItemsCountWithId(proto->ItemId);
+                uint32 const buyStep = std::max<uint32>(1u, proto->BuyCount);
+                uint32 const maxStack = std::max<uint32>(1u, proto->GetMaxStackSize());
+
+                if (IsItemUsedBySkill(proto, SKILL_COOKING))
+                {
+                    if (heldCount < 5u && heldCount + buyStep <= maxStack)
+                        return ItemUsage::ITEM_USAGE_SKILL;
+                    else if (heldCount <= 10u && heldCount <= maxStack)
+                        return ItemUsage::ITEM_USAGE_KEEP;
+                }
+                else
+                {
+                    if (heldCount + buyStep <= maxStack)
+                        return ItemUsage::ITEM_USAGE_SKILL;
+                    else if (heldCount <= maxStack)
+                        return ItemUsage::ITEM_USAGE_KEEP;
+                }
             }
             else
             {
@@ -680,7 +760,10 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
             return sellUsage; //It costs more to AH then sell.
 
         bool const bypassTradeGoodMarkup = sPlayerbotAIConfig.professionProgressionFixes &&
-            proto->Class == ITEM_CLASS_TRADE_GOODS && count >= 3;
+            proto->Class == ITEM_CLASS_TRADE_GOODS &&
+            (sPlayerbotAIConfig.livingEconomyOverhaul
+                ? (count >= 1 && !IsItemSoldByAnyVendor(proto))
+                : (count >= 3));
         if (!bypassTradeGoodMarkup && ahPrice - depositCost - sellPrice < bot->GetMoney() / 500)
             return sellUsage; //Do not move to AH for items with less than 0.2% of bots gold markup.
 
@@ -1193,9 +1276,9 @@ bool ItemUsageValue::IsItemNeededForSkill(ItemPrototype const* proto)
     case 7005: //Skinning Knife
         return ai->HasSkill(SKILL_SKINNING);
     case 4471: //Flint and Tinder
-        return ai->HasSkill(SKILL_COOKING);
+        return ai->HasSkill(SKILL_COOKING) && !(sPlayerbotAIConfig.livingEconomyOverhaul && ai->HasCheat(BotCheatMask::item));
     case 4470: //Simple Wood
-        return ai->HasSkill(SKILL_COOKING);
+        return ai->HasSkill(SKILL_COOKING) && !(sPlayerbotAIConfig.livingEconomyOverhaul && ai->HasCheat(BotCheatMask::item));
     case 6256: //Fishing Rod
         return ai->HasSkill(SKILL_FISHING);
     }
@@ -1286,36 +1369,62 @@ bool ItemUsageValue::IsItemUsefulForSkill(ItemPrototype const* proto)
 bool ItemUsageValue::IsItemNeededForUsefullCraft(ItemPrototype const* proto, bool checkAllReagents)
 {
     std::vector<uint32> spellIds = AI_VALUE(std::vector<uint32>, "craft spells");
-    bool const limitFirstAidCloth = sPlayerbotAIConfig.livingEconomyOverhaul &&
+    bool const livingEco = sPlayerbotAIConfig.livingEconomyOverhaul;
+    bool const limitFirstAidCloth = livingEco &&
         IsVanillaCloth(proto->ItemId) && !ai->HasSkill(SKILL_TAILORING);
+    bool const skipPureMinerSmelt = livingEco && IsPureMiner(ai);
+    bool const skipCheatCampfire = livingEco && ai->HasCheat(BotCheatMask::item);
+    bool const isUnlimitedVendor = livingEco && IsUnlimitedVendorItem(proto);
 
     for (uint32 spellId : spellIds)
     {
+        if (skipCheatCampfire && spellId == 818)
+            continue;
+
+        if (skipPureMinerSmelt && IsMiningSmeltSpell(spellId))
+            continue;
+
         const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
 
         if (!pSpellInfo)
             continue;
+
+        bool const requirePartnerReagents = checkAllReagents || (isUnlimitedVendor && IsCookingSpell(spellId));
 
         bool isReagentFor = false;
         bool hasOtherReagents = true;
 
         for (uint8 i = 0; i < MAX_SPELL_REAGENTS; i++)
         {
-            if (!pSpellInfo->ReagentCount[i] || !pSpellInfo->Reagent[i])
+            if (!pSpellInfo->ReagentCount[i] || pSpellInfo->Reagent[i] <= 0)
                 continue;
 
-            if (pSpellInfo->Reagent[i] == proto->ItemId)
+            uint32 const reagentId = static_cast<uint32>(pSpellInfo->Reagent[i]);
+            if (reagentId == proto->ItemId)
             {
                 isReagentFor = true;
             }
-            else if (checkAllReagents)
+            else if (requirePartnerReagents)
             {
-                const ItemPrototype* reqProto = sObjectMgr.GetItemPrototype(pSpellInfo->Reagent[i]);
+                if (livingEco)
+                {
+                    if (ai->GetInventoryItemsCountWithId(reagentId) < pSpellInfo->ReagentCount[i])
+                        hasOtherReagents = false;
+                }
+                else
+                {
+                    const ItemPrototype* reqProto = sObjectMgr.GetItemPrototype(reagentId);
+                    if (!reqProto)
+                    {
+                        hasOtherReagents = false;
+                        continue;
+                    }
 
-                uint32 count = AI_VALUE2(uint32, "item count", reqProto->Name1);
+                    uint32 count = AI_VALUE2(uint32, "item count", reqProto->Name1);
 
-                if (count < pSpellInfo->ReagentCount[i])
-                    hasOtherReagents = false;
+                    if (count < pSpellInfo->ReagentCount[i])
+                        hasOtherReagents = false;
+                }
             }
         }
 
@@ -2567,6 +2676,9 @@ bool ItemUsageValue::IsItemUsefulForFutureCraft(ItemPrototype const* proto)
         return false;
 
     if (proto->Quality < ITEM_QUALITY_NORMAL)
+        return false;
+
+    if (sPlayerbotAIConfig.livingEconomyOverhaul && IsUnlimitedVendorItem(proto))
         return false;
 
     if (IsItemNeededForUsefullCraft(proto, false))

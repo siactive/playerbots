@@ -8,6 +8,7 @@
 #include "playerbot/strategy/values/GuildValues.h"
 #include "playerbot/strategy/values/QuestValues.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
+#include "playerbot/strategy/values/CraftValues.h"
 #ifdef GenerateBotTests
 #include "playerbot/strategy/tests/TravelProbe.h"
 #endif
@@ -146,6 +147,9 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         ai->TellDebug(ai->GetMaster(), "No target set", "debug travel");
         return false;
     }
+
+    if (futureTravelPurpose == "craft station")
+        SET_AI_VALUE2(time_t, "manual time", "last craft station visit", time(nullptr));
 
     setNewTarget(requester, &newTarget, travelTarget);
     
@@ -317,6 +321,8 @@ void ChooseTravelTargetAction::ReportTravelTarget(Player* bot, Player* requester
                 out << " to buy a tabard";
             else if (futureTravelPurpose == "petition")
                 out << " to hand in a petition";
+            else if (futureTravelPurpose == "craft station")
+                out << " to craft at a station";
             else
                 out << " to roleplay";
         }
@@ -1396,6 +1402,49 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                 return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::Vendor, entries, false);
             });
     }
+    else if (travelName == "craft station")
+    {
+        if (!sPlayerbotAIConfig.livingEconomyOverhaul)
+            return false;
+
+        bool const inCapital = WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
+        uint32 const neededFocus = CraftSpellsValue::GetNeededSpellFocus(ai, inCapital);
+        if (!neededFocus)
+        {
+            ai->TellDebug(ai->GetMaster(), "No craft station spell focus needed", "debug travel");
+            RESET_AI_VALUE2(bool, "should travel named", "craft station");
+            SET_AI_VALUE2(bool, "no active travel destinations", travelName, true);
+            return false;
+        }
+
+        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [neededFocus, partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center]()
+            {
+                PartitionedTravelList list = sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::GenericRpg);
+
+                for (auto it = list.begin(); it != list.end(); )
+                {
+                    auto& travelPoints = it->second;
+                    travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(), [neededFocus](TravelPoint point)
+                        {
+                            EntryTravelDestination* dest = dynamic_cast<EntryTravelDestination*>(std::get<TravelDestination*>(point));
+                            if (!dest || !dest->GetGoInfo())
+                                return true;
+
+                            GameObjectInfo const* goInfo = dest->GetGoInfo();
+                            if (goInfo->type == GAMEOBJECT_TYPE_SPELL_FOCUS && goInfo->spellFocus.focusId == neededFocus)
+                                return false;
+
+                            return true;
+                        }), travelPoints.end());
+
+                    if (travelPoints.empty())
+                        it = list.erase(it);
+                    else
+                        ++it;
+                }
+                return list;
+            });
+    }
     else
     {
         uint32 useFlags;
@@ -1439,6 +1488,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         travelName == "guild meeting" ? "should travel named::guild meeting" :
         travelName == "guild order" ? "should travel named::guild order" :
         travelName == "pvp vendor" ? "should travel named::pvp vendor" :
+        travelName == "craft station" ? "should travel named::craft station" :
         event.getSource());
     SET_AI_VALUE2(int, "manual int", "future travel relevance", relevance * 100);
 
@@ -1479,7 +1529,7 @@ bool RequestNamedTravelTargetAction::isUseful()
 	if (!RequestTravelTargetAction::isUseful())
 		return false;
 
-	if ((travelName == "pvp" || travelName == "pvp vendor") && bot->GetGroup())
+	if ((travelName == "pvp" || travelName == "pvp vendor" || travelName == "craft station") && bot->GetGroup())
 		return false;
 
 	bool objectivePending = NeedQuestObjectiveValue::HasIncompleteObjective(ai);
@@ -1525,6 +1575,8 @@ bool RequestNamedTravelTargetAction::isAllowed() const
         return true;
     else if (name == "pvp vendor")
         return true;
+    else if (name == "craft station")
+        return true;
     else if (name == "guild order")
         return true;
     else if (name == "mount")
@@ -1553,7 +1605,11 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
 
     ai->TellDebug(ai->GetMaster(), "Getting new destination ranges for travel quest", "debug travel");
 
-    std::vector<std::tuple<uint32, int32, float>> destinationFetches = { {(uint32)TravelDestinationPurpose::QuestGiver, 0, 400 + bot->GetLevel() * 10} };
+    bool const safeGrad = sPlayerbotAIConfig.safeTravelAndGraduation;
+    bool hasNearLevelObjective = false;
+    int32 const nearLevelFloor = static_cast<int32>(bot->GetLevel()) - 2;
+
+    std::vector<std::tuple<uint32, int32, float, bool>> destinationFetches = { {(uint32)TravelDestinationPurpose::QuestGiver, 0, 400.0f + bot->GetLevel() * 10.0f, false} };
 
     for (ObjectGuid guid : AI_VALUE(std::list<ObjectGuid>, "group members"))
     {
@@ -1584,8 +1640,15 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
             if (!questTemplate)
                 continue;
 
+            bool const isNearLevelQuest = static_cast<int32>(questTemplate->GetQuestLevel()) >= nearLevelFloor;
+            bool prioritizeTurnIn = false;
+
             if (player->CanRewardQuest(questTemplate, false))
+            {
                 flag = (uint32)TravelDestinationPurpose::QuestTaker;
+                if (safeGrad && isNearLevelQuest)
+                    prioritizeTurnIn = true;
+            }
             else
             {
                 for (uint32 objective = 0; objective < 4; objective++)
@@ -1597,12 +1660,15 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
                     if (AI_VALUE2(bool, "group or", "following party,need quest objective::" + Qualified::MultiQualify(qualifier, ","))) //Noone needs the quest objective.
                         flag = flag | (uint32)purposeFlag;
                 }
+
+                if (flag && isNearLevelQuest)
+                    hasNearLevelObjective = true;
             }
 
             if (!flag)
                 continue;
 
-            destinationFetches.push_back({ flag, questId, 1000 + (bot->GetLevel() * bot->GetLevel()) * 75 });
+            destinationFetches.push_back({ flag, questId, 1000.0f + (bot->GetLevel() * bot->GetLevel()) * 75.0f, prioritizeTurnIn });
 
             if (onlyClassQuest && destinationFetches.size() > 1) //Only do class quests if we have any.
             {
@@ -1617,15 +1683,35 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
         }
     }
 
+    if (safeGrad &&
+        bot->GetLevel() >= 10 &&
+        AI_VALUE(uint8, "free quest log slots") >= 4 &&
+        !hasNearLevelObjective)
+    {
+        std::get<2>(destinationFetches[0]) = std::max(std::get<2>(destinationFetches[0]), 3000.0f);
+    }
+
     *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, destinationFetches]()
         {
             PartitionedTravelList list;
-            for (auto [purpose, questId, range] : destinationFetches)
+            for (auto [purpose, questId, range, prioritizeZero] : destinationFetches)
             {
                 PartitionedTravelList subList = sTravelMgr.GetPartitions(center, partitions, travelInfo, purpose, { questId }, true, range);
 
                 for (auto& [partition, points] : subList)
-                    list[partition].insert(list[partition].end(), points.begin(), points.end());
+                {
+                    uint32 const targetPartition = prioritizeZero ? 0u : partition;
+                    list[targetPartition].insert(list[targetPartition].end(), points.begin(), points.end());
+                }
+            }
+
+            auto priorityIt = list.find(0u);
+            if (priorityIt != list.end() && priorityIt->second.size() > 1)
+            {
+                std::sort(priorityIt->second.begin(), priorityIt->second.end(), [](const TravelPoint& a, const TravelPoint& b)
+                    {
+                        return std::get<2>(a) < std::get<2>(b);
+                    });
             }
 
             if (list.empty())

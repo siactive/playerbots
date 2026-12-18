@@ -11,6 +11,7 @@
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/values/TravelValues.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
+#include "playerbot/strategy/values/CraftValues.h"
 #include <iomanip>
 
 using namespace ai;
@@ -143,6 +144,8 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
     bool const wantsMail = livingEco && AI_VALUE(bool, "can get mail");
     bool const wantsAh = livingEco && (AI_VALUE(bool, "can ah sell") || AI_VALUE(bool, "can ah buy"));
     bool const wantsBank = livingEco && (AI_VALUE(bool, "should bank deposit") || AI_VALUE(bool, "should bank withdraw"));
+    uint32 const neededFocus = livingEco ? CraftSpellsValue::GetNeededSpellFocus(ai, true) : 0;
+    std::set<ObjectGuid> neededFocusGos;
 
     std::unordered_map<ObjectGuid, std::string> debugTargets;
 
@@ -155,10 +158,16 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
 
         int32 travelEntry = guidP.IsGameObject() ? -(int32)guidP.GetEntry() : (int32)guidP.GetEntry();
         bool isTravelTarget = (travelEntry == travelTarget->GetEntry());
+        bool const isNeededFocusGo = neededFocus != 0 &&
+            guidP.IsGameObject() &&
+            guidP.GetGameObjectInfo() &&
+            guidP.GetGameObjectInfo()->type == GAMEOBJECT_TYPE_SPELL_FOCUS &&
+            guidP.GetGameObjectInfo()->spellFocus.focusId == neededFocus;
         bool const isNeededServiceHub = livingEco && (
             (wantsMail && guidP.isGoType(GAMEOBJECT_TYPE_MAILBOX)) ||
             (wantsAh && guidP.HasNpcFlag(UNIT_NPC_FLAG_AUCTIONEER)) ||
-            (wantsBank && guidP.HasNpcFlag(UNIT_NPC_FLAG_BANKER)));
+            (wantsBank && guidP.HasNpcFlag(UNIT_NPC_FLAG_BANKER)) ||
+            isNeededFocusGo);
 
         //Stop to save peformance.
         if (checked >= maxCheck && !isTravelTarget && !isNeededServiceHub)
@@ -258,9 +267,27 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
             }
 
             targets[guidP] = newRelevance;
+            if (isNeededFocusGo && newRelevance > 1.0f)
+                neededFocusGos.insert(guidP);
         }
 
         checked++;
+    }
+
+    if (livingEco && !neededFocusGos.empty())
+    {
+        for (auto& [tGuid, tRel] : targets)
+        {
+            if (tRel <= 1.0f || neededFocusGos.count(tGuid))
+                continue;
+
+            auto reasonIt = rgpActionReason.find(tGuid);
+            if (reasonIt != rgpActionReason.end() &&
+                (reasonIt->second == "crafting an item near" || reasonIt->second == "crafting an item at"))
+            {
+                tRel = 1.0f;
+            }
+        }
     }
 
     if (debug)
