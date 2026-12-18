@@ -2340,13 +2340,16 @@ bool PlayerbotAI::IsTeleportSpell(uint32 spellId)
 
 void PlayerbotAI::HandleTeleportAck()
 {
-    if (IsRealPlayer() && bot->IsBeingTeleportedFar())
+    bool const wasNear = bot->IsBeingTeleportedNear();
+    bool const wasFar = bot->IsBeingTeleportedFar();
+
+    if (IsRealPlayer() && wasFar)
         return;
 
     StopMoving();
 
-	if (bot->IsBeingTeleportedNear())
-	{
+    if (wasNear)
+    {
         if (!bot->GetMotionMaster()->empty())
             if (MovementGenerator* movgen = bot->GetMotionMaster()->top())
                 movgen->Interrupt(*bot);
@@ -2354,23 +2357,55 @@ void PlayerbotAI::HandleTeleportAck()
        /* WorldLocation dest = bot->GetTeleportDest();
         bot->Relocate(dest.coord_x, dest.coord_y, dest.coord_z, dest.orientation);*/
 
-		WorldPacket p = WorldPacket(MSG_MOVE_TELEPORT_ACK, 8 + 4 + 4);
+        WorldPacket p = WorldPacket(MSG_MOVE_TELEPORT_ACK, 8 + 4 + 4);
 #ifdef MANGOSBOT_TWO
         p << bot->GetObjectGuid().WriteAsPacked();
 #else
         p << bot->GetObjectGuid();
 #endif
-		p << (uint32) 0; // supposed to be flags? not used currently
-		p << (uint32) time(0); // time - not currently used
+        p << (uint32) 0; // supposed to be flags? not used currently
+        p << (uint32) time(0); // time - not currently used
         bot->GetSession()->HandleMoveTeleportAckOpcode(p);
 
         // add delay to simulate teleport delay
         SetAIInternalUpdateDelay(urand(1000, 2000));
-	}
-    else if (bot->IsBeingTeleportedFar())
+    }
+    else if (wasFar)
     {
         bot->GetSession()->HandleMoveWorldportAckOpcode();
         SetAIInternalUpdateDelay(urand(2000, 5000));
+    }
+
+    if ((wasFar || wasNear) && bot->IsInWorld() && !bot->IsTaxiFlying() && !bot->GetTransport() && !bot->IsBeingTeleportedFar())
+    {
+        bot->GetMotionMaster()->Clear(false, true);
+        bot->GetMotionMaster()->MoveIdle();
+        StopMoving();
+
+        if (wasFar && aiObjectContext)
+        {
+            if (aiObjectContext->HasValue("last movement"))
+            {
+                if (Value<LastMovement&>* lastMoveValue = aiObjectContext->GetValue<LastMovement&>("last movement"))
+                {
+                    LastMovement& lastMove = lastMoveValue->Get();
+                    lastMove.lastPath.clear();
+                    lastMove.lastMoveShort = WorldPosition();
+                    lastMove.lastAreaTrigger = 0;
+                    lastMove.nextTeleport = 0;
+                    lastMove.pendingPath.clear();
+                    lastMove.pendingFlee.clear();
+                }
+            }
+
+            if (aiObjectContext->HasValue("last area trigger"))
+            {
+                if (Value<LastMovement&>* lastAtValue = aiObjectContext->GetValue<LastMovement&>("last area trigger"))
+                {
+                    lastAtValue->Get().lastAreaTrigger = 0;
+                }
+            }
+        }
     }
 
     if (IsRealPlayer())

@@ -1483,7 +1483,7 @@ bool TravelPath::shouldMoveToNextPoint(WorldPosition startPos, std::vector<PathN
     //We are moving to a transport node.
     if (p->type == PathNodeType::NODE_TRANSPORT && p->entry)
     {
-        if (nextP->type != PathNodeType::NODE_TRANSPORT && p != beg && std::prev(p)->type != PathNodeType::NODE_TRANSPORT) //We are not using the transport. Skip it.
+        if (nextP->type != PathNodeType::NODE_TRANSPORT && nextP->point.getMapId() == startPos.getMapId() && p != beg && std::prev(p)->type != PathNodeType::NODE_TRANSPORT) //We are not using the transport. Skip it.
             return true;
 
         return false; //Teleport to exit of transport.
@@ -1495,9 +1495,14 @@ bool TravelPath::shouldMoveToNextPoint(WorldPosition startPos, std::vector<PathN
         return false;
     }
 
+    if (p->point.getMapId() != startPos.getMapId() || nextP->point.getMapId() != startPos.getMapId())
+    {
+        return false;
+    }
+
     float nextMove = p->point.distance(nextP->point);
 
-    if (p->point.getMapId() != startPos.getMapId() || ((moveDist + nextMove > maxDist || startPos.distance(nextP->point) > maxDist) && moveDist > 0))
+    if ((moveDist + nextMove > maxDist || startPos.distance(nextP->point) > maxDist) && moveDist > 0)
     {
         return false;
     }
@@ -1512,6 +1517,7 @@ std::vector<PathNodePoint>::iterator TravelPath::getNextPoint(WorldPosition star
 {
     float minDist = FLT_MAX;
     auto startP = fullPath.begin();
+    bool foundOnMap = false;
 
     if (!onTransport)
     {
@@ -1532,12 +1538,13 @@ std::vector<PathNodePoint>::iterator TravelPath::getNextPoint(WorldPosition star
             {
                 minDist = curDist;
                 startP = p;
+                foundOnMap = true;
             }
         }
     }
 
-    if (startP == fullPath.end())
-        return startP;
+    if (startP == fullPath.end() || (!onTransport && !foundOnMap && startP->point.getMapId() != startPos.getMapId()))
+        return fullPath.end();
 
     float moveDist = startP->point.distance(startPos);
 
@@ -1574,6 +1581,8 @@ bool TravelPath::UpcommingSpecialMovement(WorldPosition startPos, float maxDist,
         return false;
 
     auto startP = getNextPoint(startPos, maxDist, onTransport);
+    if (startP == fullPath.end())
+        return false;
 
     auto prevP = startP, nextP = startP;
     if (startP != fullPath.begin())
@@ -1691,9 +1700,18 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets)
     auto startP = getNextPoint(mover, 0.0f, false);
 
     if (startP == fullPath.end())
+    {
+        fullPath.clear();
         return;
+    }
 
     cutTo(*startP, false);
+
+    if (fullPath.empty() || fullPath.begin()->point.getMapId() != mover->GetMapId())
+    {
+        fullPath.clear();
+        return;
+    }
 
     AiObjectContext* context = ai->GetAiObjectContext();
     std::list<ObjectGuid> targets;
@@ -1707,6 +1725,18 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets)
 
     for (auto p = fullPath.begin(); p != fullPath.end(); p++)
     {
+        if (p->point.getMapId() != mover->GetMapId())
+        {
+            endP = prevP;
+            break;
+        }
+
+        if (p->point.sqDistance(prevP->point) > 900.0f)
+        {
+            endP = prevP;
+            break;
+        }
+
         for (auto& targetGuid : targets)
         {
             if (!targetGuid.IsCreature())
@@ -1753,10 +1783,6 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets)
             endP = p;
         else if (!p->isWalkable())
             endP = p;
-        else if (p->point.sqDistance(prevP->point) > 900.0f)
-        {           
-            endP = prevP;
-        }
 
 
         if (endP != fullPath.end())

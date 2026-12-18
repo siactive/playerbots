@@ -35,8 +35,12 @@ GuidPosition FreeMoveCenterValue::Calculate()
             return followTarget;
 
         //Move the location to a location around follow targets destination.
-        if (player && player->GetPlayerbotAI() && ai->IsSafe(player) && PAI_VALUE(WorldPosition, "last long move"))
-            loc += (PAI_VALUE(WorldPosition, "last long move") - player);
+        if (player && player->GetPlayerbotAI() && ai->IsSafe(player))
+        {
+            WorldPosition const longMove = PAI_VALUE(WorldPosition, "last long move");
+            if (longMove && longMove.getMapId() == player->GetMapId())
+                loc += (longMove - player);
+        }
 
         return loc;
     }

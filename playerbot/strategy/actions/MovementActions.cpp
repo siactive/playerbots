@@ -1545,7 +1545,9 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
             bool gotAsyncResult = false;
             if (lastMove.pendingPath.active)
             {
-                if (lastMove.pendingPath.endPos.getMapId() != endPosition.getMapId() ||
+                if (lastMove.pendingPath.startPos.getMapId() != startPosition.getMapId() ||
+                    lastMove.pendingPath.startPos.distance(startPosition) > recalcThreshold ||
+                    lastMove.pendingPath.endPos.getMapId() != endPosition.getMapId() ||
                     lastMove.pendingPath.endPos.distance(endPosition) > recalcThreshold)
                 {
                     lastMove.pendingPath.clear();
@@ -1686,6 +1688,8 @@ bool MovementAction::HandleSpecialMovement(TravelPath& path)
             const WorldPosition botPos(bot);
             if (bot->GetMapId() == currentPoint.point.getMapId() && botPos.distance(currentPoint.point) > 2.0f)
             {
+                bot->GetMotionMaster()->Clear(false, true);
+                bot->GetMotionMaster()->MoveIdle();
                 bot->GetMotionMaster()->MovePoint(0, currentPoint.point.getX(), currentPoint.point.getY(), currentPoint.point.getZ());
                 // DeadStrategy shares ACTION_PASSTROUGH relevance with WithinAreaTrigger; trigger directly once within 2D portal range even if Z differs.
                 if (bot->IsDead() && botPos.sqDistance2d(currentPoint.point) <= 4.0f)
@@ -1910,11 +1914,22 @@ void MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
 {
     MotionMaster& mm = *bot->GetMotionMaster();
 
+    std::vector<WorldPosition> path = movePath.getPointPath();
+    if (path.empty())
+        return;
+
+    WorldPosition movePosition = path.back();
+    if (movePosition.getMapId() != bot->GetMapId())
+    {
+        AI_VALUE(LastMovement&, "last movement").lastPath.clear();
+        mm.Clear(false, true);
+        mm.MoveIdle();
+        return;
+    }
+
     mm.Clear();
 
-    std::vector<WorldPosition> path = movePath.getPointPath();
-    WorldPosition movePosition = path.back();
-    float size = WorldPosition().getPathLength(path);    
+    float size = WorldPosition().getPathLength(path);
 
     ForcedMovement moveMode = masterWalking ? FORCED_MOVEMENT_WALK : FORCED_MOVEMENT_RUN;
 #ifndef MANGOSBOT_ZERO
@@ -2268,6 +2283,14 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
     }
     */
     // END DEBUG
+
+    if (movePath.empty() || movePath.getBack().getMapId() != bot->GetMapId())
+    {
+        lastMove.lastPath.clear();
+        bot->GetMotionMaster()->Clear(false, true);
+        bot->GetMotionMaster()->MoveIdle();
+        return false;
+    }
 
     DispatchMovement(movePath, generatePath, masterWalking);
 
@@ -3343,6 +3366,12 @@ void MovementAction::UpdateMovementState()
 
 bool MovementAction::Follow(Unit* target, float distance, float angle)
 {
+    if (!target)
+        return false;
+
+    if (target->GetTypeId() == TYPEID_PLAYER && static_cast<Player*>(target)->IsBeingTeleported())
+        return false;
+
     if (!ai->IsSafe(target))
         return MoveTo2(target);
 
