@@ -4,9 +4,14 @@
 #include "MovementActions.h"
 #include "BattleGround/BattleGround.h"
 #include "BattleGround/BattleGroundMgr.h"
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+#include "BattleGround/BattleGroundAV.h"
+#endif
 #include "BattleGroundTactics.h"
 #include "float.h"
+#include <algorithm>
 #include <cmath>
+#include <ctime>
 #ifdef MANGOSBOT_TWO
 #include "Entities/Vehicle.h"
 #endif
@@ -4175,6 +4180,143 @@ bool BGTactics::selectObjective(bool reset)
     return false;
 }
 
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+namespace
+{
+    // Phase 4: O(8) non-tank OOC Landmine skirting (Apply/Exec thread ONLY — zero Cell::Visit*!)
+    bool AdjustTargetForAvLandmines(Player* bot, AiObjectContext* context, BattleGround* bg, float& tx, float& ty, float& tz)
+    {
+        if (!sPlayerbotAIConfig.avEpicTactics || !bot || !context || !bg || !bot->GetMap())
+            return false;
+
+        if (bg->GetTypeId() != BATTLEGROUND_AV || bg->GetStatus() != STATUS_IN_PROGRESS)
+            return false;
+
+        if (!bot->IsAlive() || sServerFacade.IsInCombat(bot) || PlayerbotAI::IsTank(bot))
+            return false;
+
+        BattleGroundAV const* avBg = static_cast<BattleGroundAV const*>(bg);
+        if (!avBg->IsLandminesEnabled())
+            return false;
+
+        PvpTeamIndex const enemyTeamIdx = (bot->GetTeam() == ALLIANCE) ? TEAM_INDEX_HORDE : TEAM_INDEX_ALLIANCE;
+        uint8 const mineCount = avBg->GetActiveLandmineCount(enemyTeamIdx);
+        if (mineCount == 0)
+            return false;
+
+        float const bx = bot->GetPositionX();
+        float const by = bot->GetPositionY();
+        float const bz = bot->GetPositionZ();
+
+        // Skip narrow Dun Baldar Bridge choke & steep ramps/towers to prevent oscillation or cliff falls
+        if (bx >= 605.0f && bx <= 648.0f && by >= -275.0f && by <= -115.0f)
+            return false;
+
+        if (std::fabs(bz - tz) > 5.0f)
+            return false;
+
+        time_t const now = time(nullptr);
+        if (AI_VALUE2_EXISTS(time_t, "manual time", "av mine skirt", 0) > now)
+            return false;
+
+        float const segDx = tx - bx;
+        float const segDy = ty - by;
+        float const segLen = std::sqrt(segDx * segDx + segDy * segDy);
+        if (segLen < 4.0f)
+            return false;
+
+        float const dirX = segDx / segLen;
+        float const dirY = segDy / segLen;
+        float const lookAhead = std::min(segLen, 14.0f);
+
+        float closestThreatDistSq = 6.5f * 6.5f;
+        bool foundThreat = false;
+        float threatX = 0.0f;
+        float threatY = 0.0f;
+        float threatProj = 0.0f;
+
+        for (uint8 i = 0; i < mineCount; ++i)
+        {
+            float mx = 0.0f, my = 0.0f, mz = 0.0f;
+            if (!avBg->GetActiveLandminePos(enemyTeamIdx, i, mx, my, mz))
+                continue;
+
+            if (std::fabs(mz - bz) > 5.0f)
+                continue;
+
+            // Do not endlessly deflect away from a mine sitting directly on top of the final target
+            float const tdx = mx - tx;
+            float const tdy = my - ty;
+            if (tdx * tdx + tdy * tdy < 5.0f * 5.0f)
+                continue;
+
+            float const relX = mx - bx;
+            float const relY = my - by;
+            float const proj = relX * dirX + relY * dirY;
+            if (proj < 0.0f || proj > lookAhead + 6.5f)
+                continue;
+
+            float const clampedProj = std::min(proj, lookAhead);
+            float const closestX = bx + dirX * clampedProj;
+            float const closestY = by + dirY * clampedProj;
+            float const perpDx = mx - closestX;
+            float const perpDy = my - closestY;
+            float const perpDistSq = perpDx * perpDx + perpDy * perpDy;
+            if (perpDistSq < closestThreatDistSq)
+            {
+                closestThreatDistSq = perpDistSq;
+                threatX = mx;
+                threatY = my;
+                threatProj = clampedProj;
+                foundThreat = true;
+            }
+        }
+
+        if (!foundThreat)
+            return false;
+
+        // Perpendicular unit vector pointing AWAY from the threatening mine
+        float perpX = -dirY;
+        float perpY = dirX;
+        float const cross = (threatX - bx) * perpX + (threatY - by) * perpY;
+        if (cross > 0.0f)
+        {
+            perpX = -perpX;
+            perpY = -perpY;
+        }
+
+        float const anchorProj = std::min(segLen, std::max(threatProj, 4.0f));
+        float const candX = bx + dirX * anchorProj + perpX * 7.5f;
+        float const candY = by + dirY * anchorProj + perpY * 7.5f;
+
+        // Ensure candidate sidestep stays on valid, level terrain (no cliffs/pits!)
+        float const candZ = bot->GetMap()->GetHeight(candX, candY, bz + 2.0f);
+        if (std::fabs(candZ - bz) > 3.0f)
+            return false;
+
+        // Also ensure sidestep does not step directly onto another active enemy mine
+        for (uint8 i = 0; i < mineCount; ++i)
+        {
+            float mx = 0.0f, my = 0.0f, mz = 0.0f;
+            if (!avBg->GetActiveLandminePos(enemyTeamIdx, i, mx, my, mz))
+                continue;
+            if (std::fabs(mz - candZ) > 5.0f)
+                continue;
+            float const dx = candX - mx;
+            float const dy = candY - my;
+            if (dx * dx + dy * dy < 5.0f * 5.0f)
+                return false;
+        }
+
+        tx = candX;
+        ty = candY;
+        tz = candZ;
+        SET_AI_VALUE2(time_t, "manual time", "av mine skirt", now + 3);
+        return true;
+    }
+}
+#endif
+
 bool BGTactics::moveToObjective()
 {
     BattleGround *bg = bot->GetBattleGround();
@@ -4234,7 +4376,14 @@ bool BGTactics::moveToObjective()
                 selectObjectiveWp(vPaths_AV))
                 return true;
 
-            return MoveNear(bot->GetMapId(), pos.x, pos.y, pos.z, 3.0f);
+            float destX = pos.x;
+            float destY = pos.y;
+            float destZ = pos.z;
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+            if (AdjustTargetForAvLandmines(bot, context, bg, destX, destY, destZ))
+                return MoveTo(bot->GetMapId(), destX, destY, destZ);
+#endif
+            return MoveNear(bot->GetMapId(), destX, destY, destZ, 3.0f);
         }
     }
     return false;
@@ -4449,7 +4598,13 @@ bool BGTactics::moveToObjectiveWp(BattleBotPath* const& currentPath, uint32 curr
     //out << ", " << nextPoint.x << ", " << nextPoint.y << " Path Size: " << currentPath->size() << ", Dist: " << sServerFacade.GetDistance2d(bot, nextPoint.x, nextPoint.y);
     //bot->Say(out.str(), LANG_UNIVERSAL);
 
-    return MoveTo(bot->GetMapId(), nextPoint.x + frand(-2, 2), nextPoint.y + frand(-2, 2), nextPoint.z);
+    float destX = nextPoint.x + frand(-2, 2);
+    float destY = nextPoint.y + frand(-2, 2);
+    float destZ = nextPoint.z;
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+    AdjustTargetForAvLandmines(bot, context, bot->GetBattleGround(), destX, destY, destZ);
+#endif
+    return MoveTo(bot->GetMapId(), destX, destY, destZ);
 }
 
 bool BGTactics::startNewPathBegin(std::vector<BattleBotPath*> const& vPaths)

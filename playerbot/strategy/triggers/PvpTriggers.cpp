@@ -18,11 +18,11 @@ bool EnemyPlayerNear::IsActive()
         Unit* currentTarget = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
         if (currentTarget)
         {
-            // Keep Epic AV counter-squad bots focused on an active hostile Elemental Lord (Ivus / Lokholar)
+            // Keep Epic AV counter/strike-squad bots focused on an active hostile Elemental Lord (Ivus / Lokholar) or Korrak (12159)
             if (bot->InBattleGround() && sPlayerbotAIConfig.avEpicTactics && currentTarget->IsCreature())
             {
                 uint32 const entry = currentTarget->GetEntry();
-                if ((entry == 13419 || entry == 13256) &&
+                if ((entry == 13419 || entry == 13256 || entry == 12159) &&
                     sServerFacade.IsAlive(currentTarget) &&
                     !sServerFacade.IsFriendlyTo(bot, currentTarget) &&
                     sServerFacade.GetDistance2d(bot, currentTarget) <= 45.0f)

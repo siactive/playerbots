@@ -2752,6 +2752,16 @@ bool ItemUsageValue::IsAvWarChestItem(uint32 itemId)
         case 17626: // Frostwolf Muzzle
         case 17353: // Stormpike Assault Orders
         case 17442: // Frostwolf Assault Orders
+        // Phase 4 Patch 1.5 Racial Trophies & Skull of Korrak
+        case 18142: // Severed Night Elf Head
+        case 18143: // Tuft of Gnome Hair
+        case 18144: // Human Bone Chip
+        case 18145: // Tauren Hoof
+        case 18146: // Darkspear Troll Mojo
+        case 18147: // Forsaken Heart
+        case 18206: // Dwarf Spine
+        case 18207: // Orc Tooth
+        case 18148: // Skull of Korrak
             return true;
         default:
             return false;

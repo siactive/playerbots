@@ -164,6 +164,16 @@ namespace
     constexpr uint32 AV_ITEM_FROSTWOLF_MUZZLE   = 17626;
     constexpr uint32 AV_ITEM_SP_ATTACK_ORDERS   = 17353;
     constexpr uint32 AV_ITEM_FW_ATTACK_ORDERS   = 17442;
+    // Phase 4 Patch 1.5 Racial Trophies & Skull of Korrak
+    constexpr uint32 AV_ITEM_TROPHY_NE_HEAD     = 18142;
+    constexpr uint32 AV_ITEM_TROPHY_GNOME_HAIR  = 18143;
+    constexpr uint32 AV_ITEM_TROPHY_HUMAN_BONE  = 18144;
+    constexpr uint32 AV_ITEM_TROPHY_TAUREN_HOOF = 18145;
+    constexpr uint32 AV_ITEM_TROPHY_TROLL_MOJO  = 18146;
+    constexpr uint32 AV_ITEM_TROPHY_UNDEAD_HRT  = 18147;
+    constexpr uint32 AV_ITEM_SKULL_OF_KORRAK    = 18148;
+    constexpr uint32 AV_ITEM_TROPHY_DWARF_SPINE = 18206;
+    constexpr uint32 AV_ITEM_TROPHY_ORC_TOOTH   = 18207;
 
     // Phase 3 War-Machine quests & tame auras (SPELL_AURA_DUMMY 600s)
     constexpr uint32 AV_QUEST_BEGIN_ATTACK_A    = 6846;
@@ -192,6 +202,26 @@ namespace
     constexpr uint32 AV_NPC_WC_GUSE             = 13179;
     constexpr uint32 AV_NPC_WC_JEZTOR           = 13180;
     constexpr uint32 AV_NPC_WC_MULVERICK        = 13181;
+
+    // Phase 4 Patch 1.5 NPCs (Korrak, Winterax, Mine Layers/Experts, Zinfizzlex & Shredders)
+    constexpr uint32 AV_NPC_KORRAK              = 12159;
+    constexpr uint32 AV_NPC_WINTERAX_BERSERKER  = 10984;
+    constexpr uint32 AV_NPC_WINTERAX_WITCH_DOC  = 11679;
+    constexpr uint32 AV_NPC_WINTERAX_AXE_THROW  = 12156;
+    constexpr uint32 AV_NPC_WINTERAX_SHAD_HUNT  = 12157;
+    constexpr uint32 AV_NPC_WINTERAX_MYSTIC     = 13956;
+    constexpr uint32 AV_NPC_WINTERAX_WARRIOR    = 13957;
+    constexpr uint32 AV_NPC_MINE_LAYER_A        = 13356;
+    constexpr uint32 AV_NPC_MINE_LAYER_H        = 13357;
+    constexpr uint32 AV_NPC_EXPLOSIVES_EXPERT_H = 13597;
+    constexpr uint32 AV_NPC_EXPLOSIVES_EXPERT_A = 13598;
+    constexpr uint32 AV_NPC_ZINFIZZLEX          = 13377;
+    constexpr uint32 AV_NPC_NAJAK_HEXXEN        = 14185;
+    constexpr uint32 AV_NPC_RAVAK_GRIMTOTEM     = 14186;
+    constexpr uint32 AV_NPC_ATHRAMANIS          = 14187;
+    constexpr uint32 AV_NPC_DIRK_SWINDLE        = 14188;
+    constexpr uint32 AV_NPC_NOREG_STORMPIKE     = 13447;
+    constexpr uint32 AV_NPC_YAZRA_BLOODSNARL    = 13448;
 
     // Verified ClassicDB base anchors & turn-in NPC coordinates (Map 30)
     Position const AV_BASE_ANCHOR_ALLIANCE  = { 647.6f, -61.2f, 41.7f, 0.0f };
@@ -264,6 +294,18 @@ namespace
     // Verified Map 30 Field of Strife Elemental Summoning Circle fallback coordinates
     Position const AV_POS_RITUAL_ALLIANCE   = { -206.645f, -264.661f, 6.668f, 0.0f };
     Position const AV_POS_RITUAL_HORDE      = { -360.257f, -299.908f, 9.757f, 0.0f };
+
+    // Phase 4 Patch 1.5 Korrak Snowfall staging (verified BattleBotPath waypoints), Zinfizzlex & Bounty Hunter coords
+    Position const AV_POS_KORRAK_FALLBACK     = { -207.50f, -120.50f, 78.65f, 0.0f };
+    Position const AV_POS_KORRAK_STAGE_A      = { -164.039f, -186.720f, 36.931f, 0.0f };
+    Position const AV_POS_KORRAK_STAGE_H      = { -274.446f, -97.128f, 40.378f, 0.0f };
+    Position const AV_POS_ZINFIZZLEX_FALLBACK = { -154.95f, -220.11f, 16.62f, 0.0f };
+    Position const AV_POS_NAJAK_HEXXEN        = { -1271.2f, -335.6f, 62.4f, 0.0f };
+    Position const AV_POS_RAVAK_GRIMTOTEM     = { -1268.6f, -332.7f, 62.7f, 0.0f };
+    Position const AV_POS_YAZRA_BLOODSNARL    = { -1212.1f, -261.8f, 73.4f, 0.0f };
+    Position const AV_POS_ATHRAMANIS          = { 648.4f, -65.2f, 41.7f, 0.0f };
+    Position const AV_POS_DIRK_SWINDLE        = { 648.2f, -67.9f, 41.7f, 0.0f };
+    Position const AV_POS_NOREG_STORMPIKE     = { 596.7f, -83.1f, 39.0f, 0.0f };
 
     // Verified interior mine patrol waypoints (from vPath_AV_*_Mine_Entrance_to_*_Mine_Boss)
     Position const AV_IRONDEEP_PATROL_WPS[4] =
@@ -342,12 +384,120 @@ namespace
     constexpr uint32 AV_GA_PUSH_COUNT              = 6;
     constexpr float  AV_MOUNT_HUNT_ENGAGE_RANGE    = 30.0f;
 
+    // Phase 4 Patch 1.5 tuning (Korrak strike squad, Mine Layers, Shredders)
+    constexpr uint32 AV_KORRAK_STRIKE_COUNT        = 8;
+    constexpr uint32 AV_KORRAK_STRIKE_TANKS        = 1;
+    constexpr uint32 AV_KORRAK_STRIKE_HEALERS      = 2;
+    constexpr float  AV_KORRAK_STRIKE_RALLY_RANGE  = 450.0f;
+    constexpr uint32 AV_KORRAK_STAGE_MIN_ALLIES    = 5;
+    constexpr float  AV_KORRAK_ENGAGE_RANGE        = 40.0f;
+    constexpr float  AV_WINTERAX_ENGAGE_RANGE      = 30.0f;
+    constexpr float  AV_MINE_LAYER_SPEC_RANGE      = 35.0f;
+    constexpr float  AV_MINE_LAYER_OPP_RANGE       = 20.0f;
+    constexpr float  AV_SHREDDER_RUNNER_RANGE      = 400.0f;
+    constexpr float  AV_SHREDDER_ENGAGE_RANGE      = 40.0f;
+    constexpr float  AV_SHREDDER_PUSH_RALLY_RANGE  = 450.0f;
+    constexpr uint32 AV_SHREDDER_PUSH_COUNT        = 4;
+
     bool IsValidAvCoord(float x, float y, float z)
     {
         return (x != 0.0f || y != 0.0f || z != 0.0f) && MaNGOS::IsValidMapCoord(x, y, z);
     }
 
 #if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+    bool IsAvWinteraxTrollEntry(uint32 entry)
+    {
+        switch (entry)
+        {
+            case AV_NPC_WINTERAX_BERSERKER:
+            case AV_NPC_WINTERAX_WITCH_DOC:
+            case AV_NPC_WINTERAX_AXE_THROW:
+            case AV_NPC_WINTERAX_SHAD_HUNT:
+            case AV_NPC_WINTERAX_MYSTIC:
+            case AV_NPC_WINTERAX_WARRIOR:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    bool IsEnemyAvMineLayerEntry(Team myTeam, uint32 entry)
+    {
+        if (myTeam == ALLIANCE)
+            return entry == AV_NPC_MINE_LAYER_H || entry == AV_NPC_EXPLOSIVES_EXPERT_H;
+        return entry == AV_NPC_MINE_LAYER_A || entry == AV_NPC_EXPLOSIVES_EXPERT_A;
+    }
+
+    bool IsAvKorrakAlive(Player const* bot, BattleGroundAV const* avBg)
+    {
+        if (!bot || !avBg || !avBg->IsKorrakEnabled())
+            return false;
+
+        ObjectGuid const guid = avBg->GetKorrakGuid();
+        if (guid.IsEmpty())
+            return false;
+
+        if (Creature const* korrak = bot->GetMap()->GetCreature(guid))
+            return korrak->IsInWorld() && sServerFacade.IsAlive(const_cast<Creature*>(korrak));
+
+        return true;
+    }
+
+    bool GetAvKorrakLocation(Player const* bot, BattleGroundAV const* avBg, float& x, float& y, float& z)
+    {
+        x = y = z = 0.0f;
+        if (!bot || !avBg)
+            return false;
+
+        avBg->GetKorrakPos(x, y, z);
+        if (IsValidAvCoord(x, y, z))
+            return true;
+
+        ObjectGuid const guid = avBg->GetKorrakGuid();
+        if (!guid.IsEmpty())
+        {
+            if (Creature const* korrak = bot->GetMap()->GetCreature(guid))
+            {
+                if (korrak->IsInWorld() && korrak->IsAlive())
+                {
+                    x = korrak->GetPositionX();
+                    y = korrak->GetPositionY();
+                    z = korrak->GetPositionZ();
+                    return true;
+                }
+            }
+        }
+
+        x = AV_POS_KORRAK_FALLBACK.x;
+        y = AV_POS_KORRAK_FALLBACK.y;
+        z = AV_POS_KORRAK_FALLBACK.z;
+        return true;
+    }
+
+    bool GetAvZinfizzlexLocation(BattleGroundAV const* avBg, float& x, float& y, float& z)
+    {
+        x = y = z = 0.0f;
+        if (!avBg)
+            return false;
+
+        avBg->GetZinfizzlexPos(x, y, z);
+        if (IsValidAvCoord(x, y, z))
+            return true;
+
+        x = AV_POS_ZINFIZZLEX_FALLBACK.x;
+        y = AV_POS_ZINFIZZLEX_FALLBACK.y;
+        z = AV_POS_ZINFIZZLEX_FALLBACK.z;
+        return true;
+    }
+
+    bool BotCanLaunchAvShredder(Player const* bot)
+    {
+        if (!bot)
+            return false;
+        return bot->GetItemCount(AV_ITEM_ARMOR_SCRAPS) >= 20 ||
+               bot->GetItemCount(AV_ITEM_IRONDEEP_SUPPLIES) >= 10 ||
+               bot->GetItemCount(AV_ITEM_COLDTOOTH_SUPPLIES) >= 10;
+    }
     bool GetAvElementalSummonerLocation(Player const* bot, BattleGroundAV const* avBg, PvpTeamIndex teamIdx, float& x, float& y, float& z)
     {
         x = y = z = 0.0f;
@@ -1003,7 +1153,7 @@ namespace
         return false;
     }
 
-    // Pure read-only lookup for an attackable hostile enemy Elemental Boss, Summoner, or Cavalry Hide mount
+    // Pure read-only lookup for an attackable hostile Elemental Boss/Summoner, Shredder, Korrak, Winterax, Mine Layer, or Cavalry Hide mount
     Creature* FindAvElementalHostileTarget(PlayerbotAI* ai, AiObjectContext* context, Player* bot, BattleGroundAV const* avBg)
     {
         if (!ai || !context || !bot || !avBg || !sServerFacade.IsAlive(bot))
@@ -1016,7 +1166,7 @@ namespace
         PvpTeamIndex const enemyTeamIdx = (bot->GetTeam() == ALLIANCE) ? TEAM_INDEX_HORDE : TEAM_INDEX_ALLIANCE;
         AVElementalState const enemyState = avBg->GetElementalState(enemyTeamIdx);
 
-        auto validateHostile = [&](ObjectGuid const& guid) -> Creature*
+        auto validateHostile = [&](ObjectGuid const& guid, float maxRange) -> Creature*
         {
             if (guid.IsEmpty())
                 return nullptr;
@@ -1032,7 +1182,7 @@ namespace
                 !bot->CanAttack(c))
                 return nullptr;
 
-            if (!bot->IsWithinCombatDistInMap(c, AV_ELEM_ENGAGE_RANGE))
+            if (!bot->IsWithinCombatDistInMap(c, maxRange))
                 return nullptr;
 
             if (!sServerFacade.IsWithinLOSInMap(bot, c))
@@ -1043,13 +1193,95 @@ namespace
 
         if (enemyState == ELEM_SUMMONED_STAGING || enemyState == ELEM_MARCHING)
         {
-            if (Creature* enemyBoss = validateHostile(avBg->GetElementalBossGuid(enemyTeamIdx)))
+            if (Creature* enemyBoss = validateHostile(avBg->GetElementalBossGuid(enemyTeamIdx), AV_ELEM_ENGAGE_RANGE))
                 return enemyBoss;
         }
         else if (enemyState == ELEM_ESCORTING || enemyState == ELEM_RITUAL_READY)
         {
-            if (Creature* enemySummoner = validateHostile(avBg->GetElementalSummonerGuid(enemyTeamIdx)))
+            if (Creature* enemySummoner = validateHostile(avBg->GetElementalSummonerGuid(enemyTeamIdx), AV_ELEM_ENGAGE_RANGE))
                 return enemySummoner;
+        }
+
+        // Phase 4: Engage active hostile Shredder (13378/13416) within 40y
+        if (avBg->IsShreddersEnabled() && avBg->GetShredderState(enemyTeamIdx) == SHREDDER_ACTIVE)
+        {
+            if (Creature* enemyShredder = validateHostile(avBg->GetShredderGuid(enemyTeamIdx), AV_SHREDDER_ENGAGE_RANGE))
+                return enemyShredder;
+        }
+
+        // Phase 4: Engage Korrak (12159) at Snowfall within 40y
+        if (avBg->IsKorrakEnabled() && !avBg->GetKorrakGuid().IsEmpty())
+        {
+            if (Creature* korrak = validateHostile(avBg->GetKorrakGuid(), AV_KORRAK_ENGAGE_RANGE))
+                return korrak;
+        }
+
+        // Phase 4: Engage nearby hostile Mine Layers/Explosives Experts (35y Role 2-3, 20y opportunistic) & Snowfall Winterax Trolls (30y)
+        bool const checkMineLayers = avBg->IsLandminesEnabled();
+        bool checkWinterax = false;
+        if (avBg->IsKorrakEnabled())
+        {
+            float kx = 0.0f, ky = 0.0f, kz = 0.0f;
+            if (GetAvKorrakLocation(bot, avBg, kx, ky, kz) && sServerFacade.GetDistance2d(bot, kx, ky) <= 60.0f)
+                checkWinterax = true;
+        }
+
+        if (checkMineLayers || checkWinterax)
+        {
+            uint32 const bucket = bot->GetGUIDLow() % 10;
+            float const mineLayerRange = (bucket == 2 || bucket == 3) ? AV_MINE_LAYER_SPEC_RANGE : AV_MINE_LAYER_OPP_RANGE;
+            float const mineLayerRangeSq = mineLayerRange * mineLayerRange;
+            float const winteraxRangeSq = AV_WINTERAX_ENGAGE_RANGE * AV_WINTERAX_ENGAGE_RANGE;
+
+            Creature* bestMineLayer = nullptr;
+            float bestMineLayerDistSq = mineLayerRangeSq;
+            Creature* bestWinterax = nullptr;
+            float bestWinteraxDistSq = winteraxRangeSq;
+
+            auto scanPhase4Npcs = [&](std::list<ObjectGuid> const& guids)
+            {
+                for (ObjectGuid const& g : guids)
+                {
+                    if (!g.IsCreature())
+                        continue;
+                    Creature* c = bot->GetMap()->GetCreature(g);
+                    if (!c || !c->IsInWorld() || !sServerFacade.IsAlive(c))
+                        continue;
+
+                    uint32 const entry = c->GetEntry();
+                    bool const isMineLayer = checkMineLayers && IsEnemyAvMineLayerEntry(bot->GetTeam(), entry);
+                    bool const isWinterax = checkWinterax && IsAvWinteraxTrollEntry(entry);
+                    if (!isMineLayer && !isWinterax)
+                        continue;
+
+                    if (sServerFacade.IsFriendlyTo(bot, c) ||
+                        c->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_ATTACKABLE_1) ||
+                        c->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_UNTARGETABLE) ||
+                        c->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_UNINTERACTIBLE) ||
+                        !bot->CanAttack(c))
+                        continue;
+
+                    float const dSq = bot->GetDistance(c, true, DIST_CALC_NONE);
+                    if (isMineLayer && dSq < bestMineLayerDistSq && sServerFacade.IsWithinLOSInMap(bot, c))
+                    {
+                        bestMineLayerDistSq = dSq;
+                        bestMineLayer = c;
+                    }
+                    else if (isWinterax && dSq < bestWinteraxDistSq && sServerFacade.IsWithinLOSInMap(bot, c))
+                    {
+                        bestWinteraxDistSq = dSq;
+                        bestWinterax = c;
+                    }
+                }
+            };
+
+            scanPhase4Npcs(AI_VALUE(std::list<ObjectGuid>, "possible targets no los"));
+            scanPhase4Npcs(AI_VALUE(std::list<ObjectGuid>, "nearest npcs no los"));
+
+            if (bestMineLayer)
+                return bestMineLayer;
+            if (bestWinterax)
+                return bestWinterax;
         }
 
         // Phase 3: Engage nearby hostile enemy Rams (10990 for Horde) / Frostwolves (10981 for Alliance) for Hides
@@ -2289,6 +2521,231 @@ namespace
         }
         return false;
     }
+
+    // Phase 4: Pure read-only O(N) 8-bot Korrak Strike Squad (1 Tank + 2 Healers + 5 DPS, Snowfall ramp staging)
+    bool IsBotAssignedToAvKorrakStrike(Player* bot, BattleGroundAV const* avBg, WorldLocation& outLoc)
+    {
+        if (!bot || !avBg || !avBg->GetBgMap() || !sServerFacade.IsAlive(bot))
+            return false;
+
+        if (!avBg->IsKorrakEnabled() || !IsAvKorrakAlive(bot, avBg))
+            return false;
+
+        if (avBg->GetNodeOwner(BG_AV_NODES_SNOWFALL_GRAVE) != TEAM_INDEX_NEUTRAL)
+            return false;
+
+        float kx = 0.0f, ky = 0.0f, kz = 0.0f;
+        if (!GetAvKorrakLocation(bot, avBg, kx, ky, kz))
+            return false;
+
+        if (sServerFacade.GetDistance2d(bot, kx, ky) > AV_KORRAK_STRIKE_RALLY_RANGE)
+            return false;
+
+        // Exclude bucket 0 (fortress defenders), active Cavalry Tamers & active Mine Harvesters
+        uint32 const myBucket = bot->GetGUIDLow() % 10;
+        if (myBucket == 0)
+            return false;
+
+        Team const myTeam = bot->GetTeam();
+        bool const isAlliance = (myTeam == ALLIANCE);
+        PvpTeamIndex const teamIdx = GetTeamIndexByTeamId(myTeam);
+
+        std::vector<ObjectGuid> tamerGuids;
+        tamerGuids.reserve(AV_CAV_TAME_COUNT);
+        CollectAvCavalryTamerGuids(avBg, myTeam, tamerGuids);
+        if (ContainsAvGuid(tamerGuids, bot->GetObjectGuid()))
+            return false;
+
+        std::vector<ObjectGuid> harvesterGuids;
+        if (avBg->GetGroundAssaultState(teamIdx) == GA_COLLECTING &&
+            avBg->GetTeamQuestProgress(teamIdx, 5) < avBg->GetTeamQuestQuota(5))
+        {
+            uint32 const ownSupplyItem = isAlliance ? AV_ITEM_IRONDEEP_SUPPLIES : AV_ITEM_COLDTOOTH_SUPPLIES;
+            harvesterGuids.reserve(AV_MINE_HARVESTER_COUNT);
+            CollectAvMineHarvesterGuids(avBg, myTeam, ownSupplyItem, tamerGuids, harvesterGuids);
+            if (ContainsAvGuid(harvesterGuids, bot->GetObjectGuid()))
+                return false;
+        }
+
+        Position const& stagePos = isAlliance ? AV_POS_KORRAK_STAGE_A : AV_POS_KORRAK_STAGE_H;
+
+        struct KorrakCand
+        {
+            Player const* plr;
+            bool preferredRole; // buckets 2-5
+            float dist;
+            bool isTank;
+            bool isHeal;
+        };
+
+        std::vector<KorrakCand> cands;
+        cands.reserve(32);
+        uint32 alliesNearSnowfall = 0;
+
+        for (auto const& ref : avBg->GetBgMap()->GetPlayers())
+        {
+            Player const* plr = ref.getSource();
+            if (!plr || !plr->IsInWorld() || plr->GetTeam() != myTeam || !sServerFacade.IsAlive(const_cast<Player*>(plr)))
+                continue;
+
+            float const dKorrak = sServerFacade.GetDistance2d(const_cast<Player*>(plr), kx, ky);
+            float const dStage = sServerFacade.GetDistance2d(const_cast<Player*>(plr), stagePos.x, stagePos.y);
+            if (dKorrak <= 45.0f || dStage <= 45.0f)
+                ++alliesNearSnowfall;
+
+            if (dKorrak > AV_KORRAK_STRIKE_RALLY_RANGE)
+                continue;
+
+            PlayerbotAI* plrAi = plr->GetPlayerbotAI();
+            if (!plrAi || plrAi->IsRealPlayer())
+                continue;
+
+            uint32 const bucket = plr->GetGUIDLow() % 10;
+            if (bucket == 0)
+                continue;
+
+            ObjectGuid const guid = plr->GetObjectGuid();
+            if (ContainsAvGuid(tamerGuids, guid) || ContainsAvGuid(harvesterGuids, guid))
+                continue;
+
+            bool const isTank = PlayerbotAI::IsTank(const_cast<Player*>(plr));
+            bool const isHeal = !isTank && PlayerbotAI::IsHeal(const_cast<Player*>(plr));
+            cands.push_back({ plr, (bucket >= 2 && bucket <= 5), dKorrak, isTank, isHeal });
+        }
+
+        std::sort(cands.begin(), cands.end(), [](KorrakCand const& a, KorrakCand const& b)
+        {
+            if (a.preferredRole != b.preferredRole)
+                return a.preferredRole;
+            if (a.dist != b.dist)
+                return a.dist < b.dist;
+            return a.plr->GetObjectGuid() < b.plr->GetObjectGuid();
+        });
+
+        std::vector<Player const*> squad;
+        squad.reserve(AV_KORRAK_STRIKE_COUNT);
+        uint32 tanksPicked = 0;
+        uint32 healersPicked = 0;
+
+        for (KorrakCand const& c : cands)
+        {
+            if (c.isTank && tanksPicked < AV_KORRAK_STRIKE_TANKS && squad.size() < AV_KORRAK_STRIKE_COUNT)
+            {
+                squad.push_back(c.plr);
+                ++tanksPicked;
+            }
+        }
+        for (KorrakCand const& c : cands)
+        {
+            if (c.isHeal && healersPicked < AV_KORRAK_STRIKE_HEALERS && squad.size() < AV_KORRAK_STRIKE_COUNT)
+            {
+                squad.push_back(c.plr);
+                ++healersPicked;
+            }
+        }
+        for (KorrakCand const& c : cands)
+        {
+            if (squad.size() >= AV_KORRAK_STRIKE_COUNT)
+                break;
+            if (!c.isTank && !c.isHeal && std::find(squad.begin(), squad.end(), c.plr) == squad.end())
+                squad.push_back(c.plr);
+        }
+        for (KorrakCand const& c : cands)
+        {
+            if (squad.size() >= AV_KORRAK_STRIKE_COUNT)
+                break;
+            if (std::find(squad.begin(), squad.end(), c.plr) == squad.end())
+                squad.push_back(c.plr);
+        }
+
+        if (std::find(squad.begin(), squad.end(), bot) == squad.end())
+            return false;
+
+        Creature const* korrak = bot->GetMap()->GetCreature(avBg->GetKorrakGuid());
+        bool const korrakInCombat = korrak && sServerFacade.IsAlive(const_cast<Creature*>(korrak)) && sServerFacade.IsInCombat(const_cast<Creature*>(korrak));
+
+        if (!korrakInCombat && alliesNearSnowfall < AV_KORRAK_STAGE_MIN_ALLIES)
+            outLoc = WorldLocation(bot->GetMapId(), stagePos.x, stagePos.y, stagePos.z, 0.0f);
+        else
+            outLoc = WorldLocation(bot->GetMapId(), kx, ky, kz, 0.0f);
+
+        return true;
+    }
+
+    // Phase 4: Pure read-only O(N) deterministic 1-bot Zinfizzlex Shredder runner (Role 2-3 preferred, non-tamer/harvester)
+    bool IsBotAssignedAvShredderRunner(Player const* bot, BattleGroundAV const* avBg, float zx, float zy)
+    {
+        if (!bot || !avBg || !avBg->GetBgMap() || !sServerFacade.IsAlive(const_cast<Player*>(bot)))
+            return false;
+
+        Team const myTeam = bot->GetTeam();
+        PvpTeamIndex const teamIdx = GetTeamIndexByTeamId(myTeam);
+        if (!avBg->IsShreddersEnabled() || avBg->GetShredderState(teamIdx) != SHREDDER_READY)
+            return false;
+
+        if (!BotCanLaunchAvShredder(bot))
+            return false;
+
+        if (sServerFacade.GetDistance2d(const_cast<Player*>(bot), zx, zy) > AV_SHREDDER_RUNNER_RANGE)
+            return false;
+
+        std::vector<ObjectGuid> tamerGuids;
+        tamerGuids.reserve(AV_CAV_TAME_COUNT);
+        CollectAvCavalryTamerGuids(avBg, myTeam, tamerGuids);
+        if (ContainsAvGuid(tamerGuids, bot->GetObjectGuid()))
+            return false;
+
+        std::vector<ObjectGuid> harvesterGuids;
+        if (avBg->GetGroundAssaultState(teamIdx) == GA_COLLECTING &&
+            avBg->GetTeamQuestProgress(teamIdx, 5) < avBg->GetTeamQuestQuota(5))
+        {
+            uint32 const ownSupplyItem = (myTeam == ALLIANCE) ? AV_ITEM_IRONDEEP_SUPPLIES : AV_ITEM_COLDTOOTH_SUPPLIES;
+            harvesterGuids.reserve(AV_MINE_HARVESTER_COUNT);
+            CollectAvMineHarvesterGuids(avBg, myTeam, ownSupplyItem, tamerGuids, harvesterGuids);
+            if (ContainsAvGuid(harvesterGuids, bot->GetObjectGuid()))
+                return false;
+        }
+
+        struct ShredderCand
+        {
+            Player const* plr;
+            bool isSpec; // buckets 2-3
+            float dist;
+        };
+
+        std::vector<ShredderCand> cands;
+        cands.reserve(24);
+        for (auto const& ref : avBg->GetBgMap()->GetPlayers())
+        {
+            Player const* plr = ref.getSource();
+            if (!plr || !plr->IsInWorld() || plr->GetTeam() != myTeam || !sServerFacade.IsAlive(const_cast<Player*>(plr)))
+                continue;
+            PlayerbotAI* plrAi = plr->GetPlayerbotAI();
+            if (!plrAi || plrAi->IsRealPlayer() || !BotCanLaunchAvShredder(plr))
+                continue;
+            float const d = sServerFacade.GetDistance2d(const_cast<Player*>(plr), zx, zy);
+            if (d > AV_SHREDDER_RUNNER_RANGE)
+                continue;
+            ObjectGuid const guid = plr->GetObjectGuid();
+            if (ContainsAvGuid(tamerGuids, guid) || ContainsAvGuid(harvesterGuids, guid))
+                continue;
+            uint32 const bucket = plr->GetGUIDLow() % 10;
+            if (bucket == 0)
+                continue;
+            cands.push_back({ plr, (bucket == 2 || bucket == 3), d });
+        }
+
+        std::sort(cands.begin(), cands.end(), [](ShredderCand const& a, ShredderCand const& b)
+        {
+            if (a.isSpec != b.isSpec)
+                return a.isSpec;
+            if (a.dist != b.dist)
+                return a.dist < b.dist;
+            return a.plr->GetObjectGuid() < b.plr->GetObjectGuid();
+        });
+
+        return !cands.empty() && cands[0].plr == bot;
+    }
 #endif
 
     BattleGroundAV const* GetActiveAvBgConst(Player const* bot)
@@ -2512,11 +2969,13 @@ namespace
             }
         }
 
-        // Case 3 (Phase 3): Dead lootable enemy 10990 Alterac Ram (Horde) / 10981 Frostwolf (Alliance) for Cavalry Hides
+        // Case 3 (Phase 3 & 4): Dead lootable enemy 10990 Ram / 10981 Frostwolf (Hides) or Korrak 12159 (Skull of Korrak 18148)
 #if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
         PvpTeamIndex const teamIdx = GetTeamIndexByTeamId(myTeam);
-        if (avBg->GetCavalryState(teamIdx) == CAV_COLLECTING &&
-            avBg->GetTeamQuestProgress(teamIdx, 7) < avBg->GetTeamQuestQuota(7))
+        bool const wantHideLoot = avBg->GetCavalryState(teamIdx) == CAV_COLLECTING &&
+                                  avBg->GetTeamQuestProgress(teamIdx, 7) < avBg->GetTeamQuestQuota(7);
+        bool const wantKorrakLoot = avBg->IsKorrakEnabled() && !bot->HasItemCount(AV_ITEM_SKULL_OF_KORRAK, 1);
+        if (wantHideLoot || wantKorrakLoot)
         {
             uint32 const targetMountEntry = (myTeam == ALLIANCE) ? AV_NPC_FROSTWOLF : AV_NPC_ALTERAC_RAM;
             std::list<ObjectGuid> corpses = AI_VALUE(std::list<ObjectGuid>, "nearest corpses");
@@ -2525,7 +2984,12 @@ namespace
                 if (!guid.IsCreature())
                     continue;
                 Creature* c = bot->GetMap()->GetCreature(guid);
-                if (!c || c->GetEntry() != targetMountEntry || !c->IsInWorld() || c->IsAlive())
+                if (!c || !c->IsInWorld() || c->IsAlive())
+                    continue;
+                uint32 const entry = c->GetEntry();
+                bool const validTarget = (wantHideLoot && entry == targetMountEntry) ||
+                                         (wantKorrakLoot && entry == AV_NPC_KORRAK);
+                if (!validTarget)
                     continue;
                 if (!c->HasFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE))
                     continue;
@@ -2867,6 +3331,28 @@ namespace
             }
         }
 
+        // 0e. Phase 4 Zinfizzlex Autonomous Shredder Launch (SHREDDER_READY) -> option 0 consuming 20 Scraps or 10 Mine Supplies
+        if (avBg->IsShreddersEnabled() &&
+            avBg->GetShredderState(teamIdx) == SHREDDER_READY &&
+            BotCanLaunchAvShredder(bot))
+        {
+            float zx = 0.0f, zy = 0.0f, zz = 0.0f;
+            if (GetAvZinfizzlexLocation(avBg, zx, zy, zz))
+            {
+                float const distToZin = sServerFacade.GetDistance2d(bot, zx, zy);
+                if (!requireBaseProximity || distToZin <= 120.0f)
+                {
+                    if (distToZin <= 15.0f || IsBotAssignedAvShredderRunner(bot, avBg, zx, zy))
+                    {
+                        candidate.npcEntry = AV_NPC_ZINFIZZLEX;
+                        candidate.npcPos = { zx, zy, zz, 0.0f };
+                        candidate.isGossipLaunch = true;
+                        return candidate;
+                    }
+                }
+            }
+        }
+
         // 1. Armor Scraps (20x 17422) -> Murgot (13257) / Regzar (13176)
         {
             Position const& npcPos = isAlliance ? AV_POS_MURGOT : AV_POS_REGZAR;
@@ -3047,6 +3533,94 @@ namespace
                 candidate.npcPos = cavPos;
                 candidate.requiresAccept = false;
                 return candidate;
+            }
+        }
+
+        // 6. Phase 4 Base-Transit ONLY: 8 Racial Trophies (18142..18147, 18206, 18207) & Skull of Korrak (18148)
+        if (requireBaseProximity)
+        {
+            if (avBg->IsRacialTrophiesEnabled())
+            {
+                struct AvTrophyTurnIn
+                {
+                    uint32 itemId;
+                    uint32 introQuest;
+                    uint32 repeatQuest;
+                    uint32 npcEntry;
+                    Position npcPos;
+                };
+
+                static AvTrophyTurnIn const allyTrophies[4] =
+                {
+                    { AV_ITEM_TROPHY_TROLL_MOJO,  7365, 7425, AV_NPC_ATHRAMANIS,      AV_POS_ATHRAMANIS },
+                    { AV_ITEM_TROPHY_UNDEAD_HRT,  7366, 7426, AV_NPC_ATHRAMANIS,      AV_POS_ATHRAMANIS },
+                    { AV_ITEM_TROPHY_TAUREN_HOOF, 7364, 7424, AV_NPC_DIRK_SWINDLE,    AV_POS_DIRK_SWINDLE },
+                    { AV_ITEM_TROPHY_ORC_TOOTH,   7402, 7428, AV_NPC_NOREG_STORMPIKE, AV_POS_NOREG_STORMPIKE }
+                };
+                static AvTrophyTurnIn const hordeTrophies[4] =
+                {
+                    { AV_ITEM_TROPHY_NE_HEAD,     7361, 7421, AV_NPC_NAJAK_HEXXEN,     AV_POS_NAJAK_HEXXEN },
+                    { AV_ITEM_TROPHY_HUMAN_BONE,  7363, 7423, AV_NPC_NAJAK_HEXXEN,     AV_POS_NAJAK_HEXXEN },
+                    { AV_ITEM_TROPHY_GNOME_HAIR,  7362, 7422, AV_NPC_RAVAK_GRIMTOTEM,  AV_POS_RAVAK_GRIMTOTEM },
+                    { AV_ITEM_TROPHY_DWARF_SPINE, 7401, 7427, AV_NPC_YAZRA_BLOODSNARL, AV_POS_YAZRA_BLOODSNARL }
+                };
+
+                AvTrophyTurnIn const* table = isAlliance ? allyTrophies : hordeTrophies;
+                for (uint32 i = 0; i < 4; ++i)
+                {
+                    AvTrophyTurnIn const& t = table[i];
+                    if (bot->GetItemCount(t.itemId) < 1 || !isNearEnough(t.npcPos))
+                        continue;
+
+                    // Try Method=2 intro quest first (also unlocks PrevQuestId=7401/7402 for 7427/7428)
+                    if (t.introQuest && !bot->GetQuestRewardStatus(t.introQuest) && CanBotCompleteMethod2Quest(bot, t.introQuest))
+                    {
+                        candidate.npcEntry = t.npcEntry;
+                        candidate.questId = t.introQuest;
+                        candidate.itemId = t.itemId;
+                        candidate.itemCountReq = 1;
+                        candidate.npcPos = t.npcPos;
+                        candidate.requiresAccept = true;
+                        return candidate;
+                    }
+
+                    if (Quest const* repQ = sObjectMgr.GetQuestTemplate(t.repeatQuest))
+                    {
+                        if (bot->CanTakeQuest(repQ, false) && bot->CanRewardQuest(repQ, false))
+                        {
+                            candidate.npcEntry = t.npcEntry;
+                            candidate.questId = t.repeatQuest;
+                            candidate.itemId = t.itemId;
+                            candidate.itemCountReq = 1;
+                            candidate.npcPos = t.npcPos;
+                            candidate.requiresAccept = false;
+                            return candidate;
+                        }
+                    }
+                }
+            }
+
+            if (avBg->IsKorrakEnabled() && bot->GetItemCount(AV_ITEM_SKULL_OF_KORRAK) >= 1)
+            {
+                uint32 const korrakQuest = isAlliance ? 7382 : 7381;
+                uint32 const korrakNpc = isAlliance ? AV_NPC_NOREG_STORMPIKE : AV_NPC_YAZRA_BLOODSNARL;
+                Position const& korrakNpcPos = isAlliance ? AV_POS_NOREG_STORMPIKE : AV_POS_YAZRA_BLOODSNARL;
+                if (isNearEnough(korrakNpcPos))
+                {
+                    if (Quest const* repQ = sObjectMgr.GetQuestTemplate(korrakQuest))
+                    {
+                        if (bot->CanTakeQuest(repQ, false) && bot->CanRewardQuest(repQ, false))
+                        {
+                            candidate.npcEntry = korrakNpc;
+                            candidate.questId = korrakQuest;
+                            candidate.itemId = AV_ITEM_SKULL_OF_KORRAK;
+                            candidate.itemCountReq = 1;
+                            candidate.npcPos = korrakNpcPos;
+                            candidate.requiresAccept = false;
+                            return candidate;
+                        }
+                    }
+                }
             }
         }
 #else
@@ -3487,6 +4061,30 @@ bool BGTactics::SelectAvWarMachineObjective(WorldLocation& objectiveLocation)
             return true;
     }
 
+    // 7b. Phase 4 Friendly Autonomous Shredder Push (SHREDDER_ACTIVE): 4 frontline bots within 450y push behind Shredder
+    if (avBg->IsShreddersEnabled() && avBg->GetShredderState(teamIdx) == SHREDDER_ACTIVE)
+    {
+        float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+        avBg->GetShredderPos(teamIdx, sx, sy, sz);
+        if (IsBotAssignedToPushAvWave(bot, avBg, sx, sy, sz, AV_SHREDDER_PUSH_RALLY_RANGE, AV_SHREDDER_PUSH_COUNT, objectiveLocation))
+            return true;
+    }
+
+    // 7c. Phase 4 Zinfizzlex Shredder Launch Runner (SHREDDER_READY): 1 deterministic Role 2-3 bot with 20 Scraps or 10 Supplies
+    if (avBg->IsShreddersEnabled() && avBg->GetShredderState(teamIdx) == SHREDDER_READY)
+    {
+        float zx = 0.0f, zy = 0.0f, zz = 0.0f;
+        if (GetAvZinfizzlexLocation(avBg, zx, zy, zz) && IsBotAssignedAvShredderRunner(bot, avBg, zx, zy))
+        {
+            objectiveLocation = WorldLocation(mapId, zx, zy, zz, 0.0f);
+            return true;
+        }
+    }
+
+    // 7d. Phase 4 Korrak 8-Bot Strike Squad at Snowfall GY (1 Tank + 2 Healers + 5 DPS with Snowfall ramp staging)
+    if (IsBotAssignedToAvKorrakStrike(bot, avBg, objectiveLocation))
+        return true;
+
     // 8. Cavalry Mount Taming (CAV_COLLECTING && mounts < quota): 2 assigned Role 3/2 tamers
     {
         AvCavalryTameTask tameTask = EvaluateAvCavalryTameTask(ai, context, bot, avBg);
@@ -3910,12 +4508,19 @@ bool BGTactics::SelectAvObjectiveAlliance(WorldLocation& objectiveLocation)
             }
 
             // Role 3 (or Role 2 once mine & supplies are complete): Contest & hold Snowfall GY
+            // Phase 4: while Korrak lives at neutral Snowfall, non-squad bots skip solo Snowfall pushes (8-bot strike squad handles it)
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+            bool const korrakBlocksSoloSnowfall = avBg && IsAvKorrakAlive(bot, avBg) &&
+                                                  avBg->GetNodeOwner(BG_AV_NODES_SNOWFALL_GRAVE) == TEAM_INDEX_NEUTRAL;
+#else
+            bool const korrakBlocksSoloSnowfall = false;
+#endif
 #ifndef MANGOSBOT_TWO
             bool const snowfallNotOwned = !bg->IsActiveEvent(BG_AV_NODES_SNOWFALL_GRAVE, BG_AV_NODE_STATUS_ALLY_OCCUPIED);
 #else
             bool const snowfallNotOwned = !bg->IsActiveEvent(BG_AV_NODE_GY_SNOWFALL, BG_AV_NODE_STATUS_ALLY_OCCUPIED);
 #endif
-            if (snowfallNotOwned)
+            if (snowfallNotOwned && !korrakBlocksSoloSnowfall)
             {
                 if (WorldLocation snowfall; sRandomPlayerbotMgr.GetNamedLocation("AV_SNOWFALL_GRAVEYARD", snowfall))
                 {
@@ -3970,7 +4575,13 @@ bool BGTactics::SelectAvObjectiveAlliance(WorldLocation& objectiveLocation)
             bool const ibTowerEnemy = bg->IsActiveEvent(BG_AV_NODE_ICEBLOOD_TOWER, BG_AV_NODE_STATUS_HORDE_OCCUPIED);
 #endif
             // Early Snowfall / Field of Strife brawl (roles 4-5)
-            if (sfNeedsContest && (role == 4 || role == 5))
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+            bool const korrakBlocksSoloSnowfallT1 = avBg && IsAvKorrakAlive(bot, avBg) &&
+                                                    avBg->GetNodeOwner(BG_AV_NODES_SNOWFALL_GRAVE) == TEAM_INDEX_NEUTRAL;
+#else
+            bool const korrakBlocksSoloSnowfallT1 = false;
+#endif
+            if (sfNeedsContest && !korrakBlocksSoloSnowfallT1 && (role == 4 || role == 5))
             {
                 if (WorldLocation snowfall; sRandomPlayerbotMgr.GetNamedLocation("AV_SNOWFALL_GRAVEYARD", snowfall))
                 {
@@ -4445,12 +5056,18 @@ bool BGTactics::SelectAvObjectiveHorde(WorldLocation& objectiveLocation)
             }
 
             // Role 3 (or Role 2 once mine & supplies are complete): Contest & hold Snowfall GY
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+            bool const korrakBlocksSoloSnowfall = avBg && IsAvKorrakAlive(bot, avBg) &&
+                                                  avBg->GetNodeOwner(BG_AV_NODES_SNOWFALL_GRAVE) == TEAM_INDEX_NEUTRAL;
+#else
+            bool const korrakBlocksSoloSnowfall = false;
+#endif
 #ifndef MANGOSBOT_TWO
             bool const snowfallNotOwned = !bg->IsActiveEvent(BG_AV_NODES_SNOWFALL_GRAVE, BG_AV_NODE_STATUS_HORDE_OCCUPIED);
 #else
             bool const snowfallNotOwned = !bg->IsActiveEvent(BG_AV_NODE_GY_SNOWFALL, BG_AV_NODE_STATUS_HORDE_OCCUPIED);
 #endif
-            if (snowfallNotOwned)
+            if (snowfallNotOwned && !korrakBlocksSoloSnowfall)
             {
                 if (WorldLocation snowfall; sRandomPlayerbotMgr.GetNamedLocation("AV_SNOWFALL_GRAVEYARD", snowfall))
                 {
@@ -4503,7 +5120,13 @@ bool BGTactics::SelectAvObjectiveHorde(WorldLocation& objectiveLocation)
                                    bg->IsActiveEvent(BG_AV_NODE_GY_STONEHEARTH, BG_AV_NODE_STATUS_ALLY_CONTESTED);
             bool const shBunkerEnemy = bg->IsActiveEvent(BG_AV_NODE_STONEHEART_BUNKER, BG_AV_NODE_STATUS_ALLY_OCCUPIED);
 #endif
-            if (sfNeedsContest && (role == 4 || role == 5))
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+            bool const korrakBlocksSoloSnowfallT1 = avBg && IsAvKorrakAlive(bot, avBg) &&
+                                                    avBg->GetNodeOwner(BG_AV_NODES_SNOWFALL_GRAVE) == TEAM_INDEX_NEUTRAL;
+#else
+            bool const korrakBlocksSoloSnowfallT1 = false;
+#endif
+            if (sfNeedsContest && !korrakBlocksSoloSnowfallT1 && (role == 4 || role == 5))
             {
                 if (WorldLocation snowfall; sRandomPlayerbotMgr.GetNamedLocation("AV_SNOWFALL_GRAVEYARD", snowfall))
                 {
@@ -4849,6 +5472,18 @@ bool BGTactics::CheckFlagAv()
         std::vector<uint32>::const_iterator f = std::find(FlagEntries.begin(), FlagEntries.end(), go->GetEntry());
         if (f == FlagEntries.end())
             continue;
+
+#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
+        // Phase 4: Do not ninja-click Snowfall banner while Korrak (12159) is alive on the plateau
+        if (sPlayerbotAIConfig.avEpicTactics && go->GetEntry() == BG_AV_GO_GY_BANNER_SNOWFALL)
+        {
+            if (BattleGroundAV const* avBg = GetActiveAvBgConst(bot))
+            {
+                if (IsAvKorrakAlive(bot, avBg))
+                    continue;
+            }
+        }
+#endif
 
         if (!sServerFacade.isSpawned(go) || go->IsInUse() || go->GetGoState() != GO_STATE_READY)
             continue;
