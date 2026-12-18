@@ -244,6 +244,16 @@ bool PlayerbotAIConfig::Initialize()
     professionProgressionFixes = config.GetBoolDefault("AiPlayerbot.ProfessionProgressionFixes", false);
     livingEconomyOverhaul = config.GetBoolDefault("AiPlayerbot.LivingEconomyOverhaul", false);
     safeTravelAndGraduation = config.GetBoolDefault("AiPlayerbot.SafeTravelAndGraduation", false);
+    capitalDungeonLfmEnabled = config.GetBoolDefault("AiPlayerbot.CapitalDungeonLfm.Enabled", false);
+    capitalDungeonLfmMaxPerFaction = config.GetIntDefault("AiPlayerbot.CapitalDungeonLfm.MaxPerFaction", 20);
+    capitalDungeonLfmMaxPerDungeon = config.GetIntDefault("AiPlayerbot.CapitalDungeonLfm.MaxPerDungeon", 2);
+    capitalDungeonLfmRecruitTimeoutSec = config.GetIntDefault("AiPlayerbot.CapitalDungeonLfm.RecruitTimeoutSec", 240);
+    capitalDungeonLfmBroadcastMinSec = config.GetIntDefault("AiPlayerbot.CapitalDungeonLfm.BroadcastMinSec", 25);
+    capitalDungeonLfmCampaignAdSec = config.GetIntDefault("AiPlayerbot.CapitalDungeonLfm.CampaignAdSec", 90);
+    capitalDungeonLfmPlayerAskCooldown = config.GetIntDefault("AiPlayerbot.CapitalDungeonLfm.PlayerAskCooldown", 900);
+    capitalDungeonLfmPlayerDeclineCd = config.GetIntDefault("AiPlayerbot.CapitalDungeonLfm.PlayerDeclineCooldown", 1800);
+    capitalDungeonLfmOrderDurationSec = config.GetIntDefault("AiPlayerbot.CapitalDungeonLfm.OrderDurationSec", 2700);
+    capitalDungeonLfmAutoFillAfterHuman = config.GetBoolDefault("AiPlayerbot.CapitalDungeonLfm.AutoFillAfterHuman", true);
     enableMinimalMove = config.GetBoolDefault("AiPlayerbot.EnableMinimalMove", true);
     
     randomBotTeleportDistance = config.GetIntDefault("AiPlayerbot.RandomBotTeleportDistance", 1000);

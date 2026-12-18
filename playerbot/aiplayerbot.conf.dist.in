@@ -1045,6 +1045,18 @@ AiPlayerbot.RandomBotCountChangeMaxInterval = 7200
 #(0-1) enable safe low-level taxi/travel-node routing, friendly home-territory guard clamping, and Tier-2 zone graduation tuning (C++ default 0 = upstream)
 # AiPlayerbot.SafeTravelAndGraduation = 0
 
+#(0-1) enable Capital-City Dungeon LFM & Group Finding (C++ default 0 = upstream): real role-balanced 5-man recruiting in capitals (capped per faction/dungeon), LFG/Trade/General ads, polite whispers to solo players ('lfm join'/'lfm pass'/'lfm list'/'lfm stop'), auto-pass leader to joining human players, and high-priority dungeon dispatch for bot-only squads
+# AiPlayerbot.CapitalDungeonLfm.Enabled = 0
+# AiPlayerbot.CapitalDungeonLfm.MaxPerFaction = 20
+# AiPlayerbot.CapitalDungeonLfm.MaxPerDungeon = 2
+# AiPlayerbot.CapitalDungeonLfm.RecruitTimeoutSec = 240
+# AiPlayerbot.CapitalDungeonLfm.BroadcastMinSec = 25
+# AiPlayerbot.CapitalDungeonLfm.CampaignAdSec = 90
+# AiPlayerbot.CapitalDungeonLfm.PlayerAskCooldown = 900
+# AiPlayerbot.CapitalDungeonLfm.PlayerDeclineCooldown = 1800
+# AiPlayerbot.CapitalDungeonLfm.OrderDurationSec = 2700
+# AiPlayerbot.CapitalDungeonLfm.AutoFillAfterHuman = 1
+
 # How far random bots are teleported after death
 AiPlayerbot.RandomBotTeleportDistance = 100
 

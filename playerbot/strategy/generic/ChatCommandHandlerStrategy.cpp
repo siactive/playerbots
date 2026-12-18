@@ -72,6 +72,7 @@ ChatCommandHandlerStrategy::ChatCommandHandlerStrategy(PlayerbotAI* ai) : PassTr
     supported.push_back("invite");
     supported.push_back("join");
     supported.push_back("lfg");
+    supported.push_back("lfm");
     supported.push_back("spell");
     supported.push_back("rti");
     supported.push_back("order");
