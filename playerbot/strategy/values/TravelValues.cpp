@@ -750,25 +750,91 @@ bool ShouldTravelNamedValue::Calculate()
             if (trainableSpells.empty())
                 return false;
 
-            bool foundSpell = false;
-            uint32 minCost = 0;
-            for (TrainerSpell const* tSpell : trainableSpells)
+            uint32 const freeMoney = AI_VALUE2(uint32, "free money for", (uint32)budget);
+            bool const inCapital = botPos.HasAreaFlag(AREA_FLAG_CAPITAL);
+            if (inCapital)
             {
-                if (!tSpell)
-                    continue;
-
-                if (!foundSpell || tSpell->spellCost < minCost)
+                // Already in a capital (zero travel cost): train anything affordable incrementally.
+                bool foundSpell = false;
+                uint32 minCost = 0;
+                for (TrainerSpell const* tSpell : trainableSpells)
                 {
-                    minCost = tSpell->spellCost;
-                    foundSpell = true;
+                    if (!tSpell)
+                        continue;
+
+                    if (!foundSpell || tSpell->spellCost < minCost)
+                    {
+                        minCost = tSpell->spellCost;
+                        foundSpell = true;
+                    }
                 }
+
+                return foundSpell && minCost <= freeMoney;
             }
 
-            if (!foundSpell)
-                return false;
+            if (name == "trainer class")
+            {
+                // Outside capitals, batch class-spell trips: travel only when able to train
+                // at least 3 spells or clear the entire pending class-spell backlog.
+                std::vector<uint32> costs;
+                costs.reserve(trainableSpells.size());
+                uint64 totalCost = 0;
+                for (TrainerSpell const* tSpell : trainableSpells)
+                {
+                    if (!tSpell)
+                        continue;
 
-            uint32 const freeMoney = AI_VALUE2(uint32, "free money for", (uint32)budget);
-            return minCost <= freeMoney;
+                    costs.push_back(tSpell->spellCost);
+                    totalCost += tSpell->spellCost;
+                }
+
+                if (costs.empty())
+                    return false;
+
+                if (totalCost <= freeMoney)
+                    return true;
+
+                std::sort(costs.begin(), costs.end());
+                uint32 remaining = freeMoney;
+                uint32 affordableCount = 0;
+                for (uint32 cost : costs)
+                {
+                    if (cost > remaining)
+                        break;
+
+                    remaining -= cost;
+                    ++affordableCount;
+                    if (affordableCount >= 3)
+                        return true;
+                }
+
+                return false;
+            }
+
+            // Outside capitals, only pull open-world bots for trade training when an affordable
+            // Journeyman/Expert/Artisan rank-up spell unlocks a hard-capped owned profession
+            // (75/75, 150/150, 225/225). Non-capped recipes wait for natural capital visits.
+            for (TrainerSpell const* tSpell : trainableSpells)
+            {
+                if (!tSpell || tSpell->reqSkill == 0 || tSpell->spellCost > freeMoney)
+                    continue;
+
+#ifdef MANGOSBOT_ZERO
+                uint32 const learnedSpellId = tSpell->learnedSpell;
+#else
+                uint32 const learnedSpellId = !tSpell->learnedSpell.empty() ? tSpell->learnedSpell[0] : 0;
+#endif
+                if (!learnedSpellId || !SpellMgr::IsProfessionSpell(learnedSpellId))
+                    continue;
+
+                uint16 const skillId = static_cast<uint16>(tSpell->reqSkill);
+                uint16 const cur = bot->GetSkillValuePure(skillId);
+                uint16 const mx = bot->GetSkillMaxPure(skillId);
+                if (mx > 0 && cur >= mx && mx < 300)
+                    return true;
+            }
+
+            return false;
         }
 
         TrainerType trainerType = TRAINER_TYPE_CLASS;

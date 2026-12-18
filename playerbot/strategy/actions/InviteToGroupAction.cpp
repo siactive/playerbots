@@ -417,7 +417,13 @@ namespace ai
         }
 
         GrouperType const grouperType = ai->GetGrouperType();
-        int32 const maxLevelDiff = (grouperType >= GrouperType::LEADER_4) ? 4 : 3;
+        bool const tightenCapitalLevelSpread = sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
+            bot->GetLevel() >= 13 &&
+            WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
+        // Keep capital dungeon-level groups tightly clustered (+/-2 around leader) so pre-formed 5-mans fit dungeon brackets.
+        int32 const maxLevelDiff = tightenCapitalLevelSpread
+            ? 2
+            : ((grouperType >= GrouperType::LEADER_4) ? 4 : 3);
         Group* group = bot->GetGroup();
 
         std::vector<Player*> rawCandidates;
