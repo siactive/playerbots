@@ -9,6 +9,7 @@
 #include "playerbot/strategy/values/QuestValues.h"
 #include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/actions/TrainerAction.h"
+#include "playerbot/strategy/actions/BattleGroundJoinAction.h"
 #include "playerbot/strategy/actions/RpgSubActions.h"
 #include "playerbot/TravelMgr.h"
 #include "AI/ScriptDevAI/ScriptDevAIMgr.h"
@@ -579,6 +580,9 @@ bool RpgQueueBGTrigger::IsActive()
 {
     // skip bots not in continents
     if (!WorldPosition(bot).isOverworld()) // bg, raid, dungeon
+        return false;
+
+    if (BGJoinAction::IsBlockedByDungeonRun(bot))
         return false;
 
     GuidPosition guidP(getGuidP());

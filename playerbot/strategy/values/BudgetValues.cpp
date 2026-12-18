@@ -350,6 +350,29 @@ bool HasAllMoneyForValue::Calculate()
 }
 
 
+static bool HasCappedTrainableSkill(Player* bot)
+{
+    if (!bot)
+        return false;
+
+    static constexpr uint32 kTrainableSkills[] = {
+        SKILL_FIRST_AID, SKILL_BLACKSMITHING, SKILL_LEATHERWORKING,
+        SKILL_ALCHEMY, SKILL_HERBALISM, SKILL_COOKING, SKILL_MINING,
+        SKILL_TAILORING, SKILL_ENGINEERING, SKILL_ENCHANTING,
+        SKILL_FISHING, SKILL_SKINNING
+    };
+
+    for (uint32 sk : kTrainableSkills)
+    {
+        uint32 const cur = bot->GetSkillValue(sk);
+        uint32 const mx = bot->GetSkillMax(sk);
+        if (cur > 0 && cur >= mx && mx < 300)
+            return true;
+    }
+
+    return false;
+}
+
 uint32 FreeMoneyForValue::Calculate() 
 {
     uint32 money = bot->GetMoney();
@@ -362,10 +385,19 @@ uint32 FreeMoneyForValue::Calculate()
 
     if (sPlayerbotAIConfig.livingEconomyOverhaul && !getQualifier().empty() && NeedMoneyFor(stoi(getQualifier())) == NeedMoneyFor::skilltraining)
     {
-        uint32 const essentialReserve =
+        uint32 const repairAndAmmo =
             AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::repair) +
-            AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo) +
-            AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::spells);
+            AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
+
+        // When any profession is hard-capped (75/75, 150/150, 225/225), never let a cumulative
+        // class-spell backlog starve the Journeyman/Expert/Artisan rank-up.
+        if (HasCappedTrainableSkill(bot))
+            return money > repairAndAmmo ? (money - repairAndAmmo) : 0;
+
+        uint32 const spellsReserve = std::min<uint32>(
+            AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::spells),
+            money / 2u);
+        uint32 const essentialReserve = repairAndAmmo + spellsReserve;
         return money > essentialReserve ? (money - essentialReserve) : 0;
     }
 

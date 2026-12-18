@@ -144,6 +144,13 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
     bool const wantsMail = livingEco && AI_VALUE(bool, "can get mail");
     bool const wantsAh = livingEco && (AI_VALUE(bool, "can ah sell") || AI_VALUE(bool, "can ah buy"));
     bool const wantsBank = livingEco && (AI_VALUE(bool, "should bank deposit") || AI_VALUE(bool, "should bank withdraw"));
+    bool const wantsTradeTrain = livingEco && AI_VALUE2(bool, "should travel named", "trainer trade");
+    std::set<int32> tradeTrainerEntries;
+    if (wantsTradeTrain)
+    {
+        for (int32 entry : AI_VALUE2(std::vector<int32>, "available trainers", TRAINER_TYPE_TRADESKILLS))
+            tradeTrainerEntries.insert(entry);
+    }
     uint32 const neededFocus = livingEco ? CraftSpellsValue::GetNeededSpellFocus(ai, true) : 0;
     std::set<ObjectGuid> neededFocusGos;
 
@@ -163,10 +170,14 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
             guidP.GetGameObjectInfo() &&
             guidP.GetGameObjectInfo()->type == GAMEOBJECT_TYPE_SPELL_FOCUS &&
             guidP.GetGameObjectInfo()->spellFocus.focusId == neededFocus;
+        bool const isNeededTradeTrainer = wantsTradeTrain &&
+            guidP.HasNpcFlag(UNIT_NPC_FLAG_TRAINER) &&
+            tradeTrainerEntries.count(int32(guidP.GetEntry())) > 0;
         bool const isNeededServiceHub = livingEco && (
             (wantsMail && guidP.isGoType(GAMEOBJECT_TYPE_MAILBOX)) ||
             (wantsAh && guidP.HasNpcFlag(UNIT_NPC_FLAG_AUCTIONEER)) ||
             (wantsBank && guidP.HasNpcFlag(UNIT_NPC_FLAG_BANKER)) ||
+            isNeededTradeTrainer ||
             isNeededFocusGo);
 
         //Stop to save peformance.

@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "PvpTriggers.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/strategy/actions/BattleGroundJoinAction.h"
 #include "BattleGround/BattleGroundWS.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #ifndef MANGOSBOT_ZERO
@@ -246,6 +247,9 @@ bool PlayerWantsInBattlegroundTrigger::IsActive()
         return false;
 
     if (!bot->CanJoinToBattleground())
+        return false;
+
+    if (BGJoinAction::IsBlockedByDungeonRun(bot))
         return false;
 
     return true;

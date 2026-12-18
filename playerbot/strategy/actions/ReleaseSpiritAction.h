@@ -206,6 +206,7 @@ namespace ai
 
             sLog.outDetail("Repop bot #%d %s:%d <%s>", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName());
 
+            uint32 const priorDeaths = AI_VALUE(uint32, "death count");
             SET_AI_VALUE(uint32, "death count", 0);
 
             if (bot->IsDead())
@@ -215,8 +216,11 @@ namespace ai
                 bot->SaveToDB();
             }
 
-            
-            bool leaveGroup = !ai->HasRealPlayerMaster() && bot->GetGroup();
+            bool const keepDungeonGroup = sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
+                priorDeaths <= 8 &&
+                sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot);
+
+            bool leaveGroup = !ai->HasRealPlayerMaster() && bot->GetGroup() && !keepDungeonGroup;
             if (leaveGroup)
                 sLog.outDetail("Repop: Removing bot #%d %s:%d <%s> from group", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName());
 

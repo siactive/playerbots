@@ -422,7 +422,9 @@ ItemUsage ItemUsageValue::Calculate()
         }
     }
 
-    if (proto->Class == ITEM_CLASS_REAGENT && SpellsUsingItem(proto->ItemId, bot).size())
+    if (proto->Class == ITEM_CLASS_REAGENT &&
+        !(sPlayerbotAIConfig.livingEconomyOverhaul && ai->HasCheat(BotCheatMask::item)) &&
+        SpellsUsingItem(proto->ItemId, bot).size())
     {
         float stacks = CurrentStacks(ai, proto);
 

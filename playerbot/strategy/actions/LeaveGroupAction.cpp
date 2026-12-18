@@ -88,10 +88,16 @@ namespace ai
         bool const inDungeon = (bot->GetMap() && bot->GetMap()->IsDungeon()) ||
             (ai->IsSafe(groupMaster) && groupMaster->GetMap() && groupMaster->GetMap()->IsDungeon());
 
+        bool const hasActiveDungeonRun = sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
+            (sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot) ||
+             (ai->IsSafe(groupMaster) && sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(groupMaster)));
+
+        bool const inDungeonOrRun = inDungeon || hasActiveDungeonRun;
+
         if (dCount > 9)
             return true;
 
-        uint32 const deathLeaveThreshold = inDungeon ? 8 : 4;
+        uint32 const deathLeaveThreshold = inDungeonOrRun ? 8 : 4;
         if (dCount > deathLeaveThreshold && !ai->HasRealPlayerMaster())
             return true;
 
@@ -107,7 +113,7 @@ namespace ai
         if (abs(int32(groupMaster->GetLevel()) - int32(bot->GetLevel())) > 6)
             return true;
 
-        if (!inDungeon && bot->GetLevel() < DEFAULT_MAX_LEVEL &&
+        if (!inDungeonOrRun && bot->GetLevel() < DEFAULT_MAX_LEVEL &&
             MEM_AI_VALUE(uint32, "experience")->LastChangeDelay() > 15 * MINUTE &&
             MEM_AI_VALUE(uint32, "honor")->LastChangeDelay() > 15 * MINUTE)
         {

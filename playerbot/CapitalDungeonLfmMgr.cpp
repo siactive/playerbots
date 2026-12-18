@@ -1,6 +1,8 @@
 #include "playerbot/playerbot.h"
 #include "CapitalDungeonLfmMgr.h"
 
+#include "BattleGround/BattleGround.h"
+#include "BattleGround/BattleGroundMgr.h"
 #include "Chat/Channel.h"
 #include "Chat/ChannelMgr.h"
 #include "Globals/ObjectMgr.h"
@@ -10,6 +12,7 @@
 #include "playerbot/BroadcastHelper.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomPlayerbotMgr.h"
+#include "playerbot/ServerFacade.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -372,6 +375,43 @@ bool CapitalDungeonLfmMgr::BotHasIncompleteDungeonQuest(Player* bot, uint32 mapI
     return false;
 }
 
+void CapitalDungeonLfmMgr::LeaveBattlegroundQueueIfQueued(Player* member)
+{
+    if (!member || !member->IsInWorld() || member->InBattleGround() || !member->InBattleGroundQueue())
+        return;
+
+    if (!member->GetSession() || member->isRealPlayer())
+        return;
+
+    for (uint32 i = 0; i < PLAYER_MAX_BATTLEGROUND_QUEUES; ++i)
+    {
+        BattleGroundQueueTypeId queueTypeId = member->GetBattleGroundQueueTypeId(i);
+        if (queueTypeId == BATTLEGROUND_QUEUE_NONE)
+            continue;
+
+        BattleGroundTypeId bgTypeId = sServerFacade.BgTemplateId(queueTypeId);
+        WorldPacket packet(CMSG_BATTLEFIELD_PORT, 20);
+#ifdef MANGOSBOT_ZERO
+        uint32 bgMapId = GetBattleGrounMapIdByTypeId(bgTypeId);
+        packet << bgMapId << uint8(0);
+#else
+        uint8 arenaType = uint8(sServerFacade.BgArenaType(queueTypeId));
+        packet << arenaType << uint8(0) << uint32(bgTypeId) << uint16(0x1F90) << uint8(0);
+#endif
+        member->GetSession()->HandleBattlefieldPortOpcode(packet);
+    }
+
+    if (PlayerbotAI* memberAi = member->GetPlayerbotAI())
+    {
+        if (AiObjectContext* ctx = memberAi->GetAiObjectContext())
+        {
+            ctx->GetValue<uint32>("bg type")->Set(0);
+            ctx->GetValue<uint32>("bg role")->Set(0);
+            ctx->GetValue<uint32>("arena type")->Set(0);
+        }
+    }
+}
+
 void CapitalDungeonLfmMgr::RemoveOrderLocked(uint32 botGuidLow)
 {
     m_dungeonOrders.erase(botGuidLow);
@@ -402,6 +442,46 @@ bool CapitalDungeonLfmMgr::GetActiveDungeonOrder(uint32 botGuidLow, uint32& outM
     outMapId = it->second.mapId;
     outDungeonName = it->second.dungeonName;
     return true;
+}
+
+bool CapitalDungeonLfmMgr::HasActiveDungeonCommitment(Player const* bot) const
+{
+    if (!bot)
+        return false;
+
+    uint32 const guidLow = bot->GetGUIDLow();
+    Group const* grp = bot->GetGroup();
+    uint32 const groupId = grp ? grp->GetId() : 0;
+    time_t const now = time(nullptr);
+
+    std::lock_guard<std::mutex> guard(m_mutex);
+
+    auto ordIt = m_dungeonOrders.find(guidLow);
+    if (ordIt != m_dungeonOrders.end() && ordIt->second.expiresAt > now)
+        return true;
+
+    if (groupId != 0)
+    {
+        for (auto const& [memberGuid, order] : m_dungeonOrders)
+        {
+            if (order.groupId == groupId && order.expiresAt > now)
+                return true;
+        }
+    }
+
+    for (auto const& [id, camp] : m_campaigns)
+    {
+        if (camp.expiresAt <= now)
+            continue;
+
+        if (camp.leaderGuid.GetCounter() == guidLow)
+            return true;
+
+        if (groupId != 0 && camp.groupId == groupId)
+            return true;
+    }
+
+    return false;
 }
 
 uint32 CapitalDungeonLfmMgr::GetActiveCampaignCount(Team team) const
@@ -459,6 +539,7 @@ void CapitalDungeonLfmMgr::Update()
     WhisperEligibleHumansInCapitals(now);
     RecruitCapitalBots(now);
     DispatchReadySquads(now);
+    DispatchPreformedCapitalSquads(now);
 }
 
 void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
@@ -478,10 +559,29 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
     {
         std::lock_guard<std::mutex> guard(m_mutex);
 
-        // Expire old dungeon orders.
+        // Expire old or disbanded dungeon orders.
         for (auto it = m_dungeonOrders.begin(); it != m_dungeonOrders.end();)
         {
-            if (it->second.expiresAt <= now)
+            bool stale = (it->second.expiresAt <= now);
+            if (!stale)
+            {
+                Player* member = sObjectMgr.GetPlayer(ObjectGuid(HIGHGUID_PLAYER, it->first));
+                if (!member || !member->IsInWorld() || member->InBattleGround())
+                {
+                    stale = true;
+                }
+                else
+                {
+                    Group* memberGrp = member->GetGroup();
+                    if (!memberGrp || memberGrp->IsRaidGroup() || memberGrp->GetMembersCount() < 4 ||
+                        (it->second.groupId != 0 && memberGrp->GetId() != it->second.groupId))
+                    {
+                        stale = true;
+                    }
+                }
+            }
+
+            if (stale)
                 it = m_dungeonOrders.erase(it);
             else
                 ++it;
@@ -1245,67 +1345,306 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
 
 void CapitalDungeonLfmMgr::DispatchReadySquads(time_t now)
 {
-    std::lock_guard<std::mutex> guard(m_mutex);
+    std::vector<ObjectGuid> membersToDequeueBg;
 
-    for (auto it = m_campaigns.begin(); it != m_campaigns.end();)
     {
-        CapitalLfmCampaign& camp = it->second;
-        if (camp.state != CapitalLfmState::Recruiting)
+        std::lock_guard<std::mutex> guard(m_mutex);
+
+        for (auto it = m_campaigns.begin(); it != m_campaigns.end();)
         {
+            CapitalLfmCampaign& camp = it->second;
+            if (camp.state != CapitalLfmState::Recruiting)
+            {
+                ++it;
+                continue;
+            }
+
+            if (!camp.humanLeaderGuid.IsEmpty())
+            {
+                ++it;
+                continue;
+            }
+
+            Player* leader = sObjectMgr.GetPlayer(camp.leaderGuid);
+            if (!leader || !leader->IsInWorld())
+            {
+                it = m_campaigns.erase(it);
+                continue;
+            }
+
+            Group* group = leader->GetGroup();
+            GroupRoleCounts counts = InspectRoleCounts(leader, group);
+            if (counts.hasHuman)
+            {
+                ++it;
+                continue;
+            }
+
+            bool fullReady = (group && counts.members >= 5);
+            bool timeoutReady = (group && now >= camp.expiresAt && counts.members >= 4 && counts.hasTank && counts.hasHealer);
+
+            if (fullReady || timeoutReady)
+            {
+                time_t orderExpire = now + sPlayerbotAIConfig.capitalDungeonLfmOrderDurationSec;
+                CapitalDungeonOrder order{ camp.mapId, group->GetId(), camp.displayName, orderExpire };
+                m_dungeonOrders[camp.leaderGuid.GetCounter()] = order;
+                for (auto const& slot : group->GetMemberSlots())
+                {
+                    m_dungeonOrders[slot.guid.GetCounter()] = order;
+                    membersToDequeueBg.push_back(slot.guid);
+                }
+
+                camp.groupId = group->GetId();
+                camp.state = CapitalLfmState::Dispatched;
+                camp.expiresAt = orderExpire;
+
+                sLog.outDetail("CapitalDungeonLfm: Dispatched bot squad #%u <%s> (%u/5, T:%u H:%u) to %s (map %u)",
+                    camp.id, leader->GetName(), counts.members,
+                    counts.hasTank ? 1u : 0u, counts.hasHealer ? 1u : 0u,
+                    camp.displayName.c_str(), camp.mapId);
+                ++it;
+                continue;
+            }
+
+            // Timed out without reaching a viable 4-5 man squad -> close campaign cleanly.
+            if (now >= camp.expiresAt)
+            {
+                it = m_campaigns.erase(it);
+                continue;
+            }
+
             ++it;
-            continue;
         }
-
-        if (!camp.humanLeaderGuid.IsEmpty())
-        {
-            ++it;
-            continue;
-        }
-
-        Player* leader = sObjectMgr.GetPlayer(camp.leaderGuid);
-        if (!leader || !leader->IsInWorld())
-        {
-            it = m_campaigns.erase(it);
-            continue;
-        }
-
-        Group* group = leader->GetGroup();
-        GroupRoleCounts counts = InspectRoleCounts(leader, group);
-        if (counts.hasHuman)
-        {
-            ++it;
-            continue;
-        }
-
-        bool fullReady = (group && counts.members >= 5);
-        bool timeoutReady = (group && now >= camp.expiresAt && counts.members >= 4 && counts.hasTank && counts.hasHealer);
-
-        if (fullReady || timeoutReady)
-        {
-            time_t orderExpire = now + sPlayerbotAIConfig.capitalDungeonLfmOrderDurationSec;
-            CapitalDungeonOrder order{ camp.mapId, camp.displayName, orderExpire };
-            m_dungeonOrders[camp.leaderGuid.GetCounter()] = order;
-
-            camp.state = CapitalLfmState::Dispatched;
-            camp.expiresAt = orderExpire;
-
-            sLog.outDetail("CapitalDungeonLfm: Dispatched bot squad #%u <%s> (%u/5, T:%u H:%u) to %s (map %u)",
-                camp.id, leader->GetName(), counts.members,
-                counts.hasTank ? 1u : 0u, counts.hasHealer ? 1u : 0u,
-                camp.displayName.c_str(), camp.mapId);
-            ++it;
-            continue;
-        }
-
-        // Timed out without reaching a viable 4-5 man squad -> close campaign cleanly.
-        if (now >= camp.expiresAt)
-        {
-            it = m_campaigns.erase(it);
-            continue;
-        }
-
-        ++it;
     }
+
+    for (ObjectGuid const& guid : membersToDequeueBg)
+    {
+        if (Player* member = sObjectMgr.GetPlayer(guid))
+            LeaveBattlegroundQueueIfQueued(member);
+    }
+}
+
+void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
+{
+    if (!sPlayerbotAIConfig.capitalDungeonLfmDispatchFullParties)
+        return;
+
+    uint32 const maxPerDungeon = std::max<uint32>(1, sPlayerbotAIConfig.capitalDungeonLfmMaxPerDungeon);
+    uint32 const levelGrace = sPlayerbotAIConfig.capitalDungeonLfmPreformedLevelGrace;
+
+    bool allowAlliance = (now - m_lastPreformedDispatch[ALLIANCE]) >= 30;
+    bool allowHorde = (now - m_lastPreformedDispatch[HORDE]) >= 30;
+    if (!allowAlliance && !allowHorde)
+        return;
+
+    std::unordered_set<uint32> busyLeaderGuids;
+    std::unordered_set<uint32> busyGroupIds;
+    std::map<std::pair<Team, uint32>, std::unordered_set<uint32>> activeRunGroupsByDungeon;
+
+    {
+        std::lock_guard<std::mutex> guard(m_mutex);
+        for (auto const& [id, camp] : m_campaigns)
+        {
+            busyLeaderGuids.insert(camp.leaderGuid.GetCounter());
+            if (camp.groupId)
+                busyGroupIds.insert(camp.groupId);
+            if (camp.state == CapitalLfmState::Dispatched && camp.groupId)
+                activeRunGroupsByDungeon[{ camp.team, camp.mapId }].insert(camp.groupId);
+        }
+        for (auto const& [guidLow, order] : m_dungeonOrders)
+        {
+            if (order.expiresAt <= now)
+                continue;
+            busyLeaderGuids.insert(guidLow);
+            if (order.groupId)
+            {
+                busyGroupIds.insert(order.groupId);
+                if (Player* p = sObjectMgr.GetPlayer(ObjectGuid(HIGHGUID_PLAYER, guidLow)))
+                    activeRunGroupsByDungeon[{ p->GetTeam(), order.mapId }].insert(order.groupId);
+            }
+        }
+    }
+
+    std::vector<Player*> allianceLeaders;
+    std::vector<Player*> hordeLeaders;
+
+    sRandomPlayerbotMgr.ForEachPlayerbot([&](Player* bot)
+    {
+        if (!IsEligibleCapitalBotBase(bot))
+            return;
+
+        if (bot->GetLevel() < 13)
+            return;
+
+        Team const team = bot->GetTeam();
+        if (team == ALLIANCE && !allowAlliance)
+            return;
+        if (team == HORDE && !allowHorde)
+            return;
+
+        if (busyLeaderGuids.count(bot->GetGUIDLow()))
+            return;
+
+        Group* grp = bot->GetGroup();
+        if (!grp || grp->IsRaidGroup() || grp->GetMembersCount() != 5 || !grp->IsLeader(bot->GetObjectGuid()))
+            return;
+
+        if (busyGroupIds.count(grp->GetId()))
+            return;
+
+        GroupRoleCounts const counts = InspectRoleCounts(bot, grp);
+        if (counts.members != 5 || !counts.hasTank || !counts.hasHealer || counts.hasHuman)
+            return;
+
+        // Verify every member is online, alive, out of BG/combat, and has workable durability.
+        for (auto const& slot : grp->GetMemberSlots())
+        {
+            Player* m = sObjectMgr.GetPlayer(slot.guid);
+            if (!m || !m->IsInWorld() || !m->IsAlive() || m->IsDead() || m->isRealPlayer())
+                return;
+            if (m->IsBeingTeleported() || m->InBattleGround() || m->IsTaxiFlying() || m->IsInCombat())
+                return;
+            if (m->HasAura(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS) || !HasGoodDurability(m))
+                return;
+            PlayerbotAI* mAi = m->GetPlayerbotAI();
+            if (!mAi || mAi->HasRealPlayerMaster() || !mAi->AllowActivity(TRAVEL_ACTIVITY))
+                return;
+        }
+
+        if (team == ALLIANCE)
+            allianceLeaders.push_back(bot);
+        else if (team == HORDE)
+            hordeLeaders.push_back(bot);
+    });
+
+    auto dispatchOneForTeam = [&](Team team, std::vector<Player*>& candidates)
+    {
+        if (candidates.empty())
+            return;
+
+        std::mt19937 rng(static_cast<uint32>(urand(1, 0x7FFFFFFF)));
+        std::shuffle(candidates.begin(), candidates.end(), rng);
+
+        for (Player* leader : candidates)
+        {
+            Group* grp = leader->GetGroup();
+            if (!grp || grp->GetMembersCount() != 5 || !grp->IsLeader(leader->GetObjectGuid()))
+                continue;
+
+            uint32 const leaderLvl = leader->GetLevel();
+            std::vector<ClassicDungeonSpec const*> questMatches;
+            std::vector<ClassicDungeonSpec const*> zeroActive;
+            std::vector<ClassicDungeonSpec const*> underCap;
+
+            for (auto const& spec : GetDungeonCatalog())
+            {
+                if (spec.teamMask != 0 && spec.teamMask != static_cast<uint32>(team))
+                    continue;
+
+                if (leaderLvl < spec.minLevel || leaderLvl > spec.maxLevel)
+                    continue;
+
+                uint32 const curRuns = static_cast<uint32>(activeRunGroupsByDungeon[{ team, spec.mapId }].size());
+                if (curRuns >= maxPerDungeon)
+                    continue;
+
+                uint8 const minAllowed = (spec.minLevel > levelGrace)
+                    ? static_cast<uint8>(spec.minLevel - levelGrace)
+                    : 1u;
+                uint8 const maxAllowed = static_cast<uint8>(std::min<uint32>(60u, uint32(spec.maxLevel) + 4u));
+
+                bool membersEligible = true;
+                uint32 inBracketCount = 0;
+                for (auto const& slot : grp->GetMemberSlots())
+                {
+                    Player* m = sObjectMgr.GetPlayer(slot.guid);
+                    if (!m)
+                    {
+                        membersEligible = false;
+                        break;
+                    }
+                    uint32 const mLvl = m->GetLevel();
+                    if (mLvl < minAllowed || mLvl > maxAllowed)
+                    {
+                        membersEligible = false;
+                        break;
+                    }
+                    if (mLvl >= spec.minLevel && mLvl <= spec.maxLevel)
+                        ++inBracketCount;
+                }
+
+                if (!membersEligible || inBracketCount < 3)
+                    continue;
+
+                if (BotHasIncompleteDungeonQuest(leader, spec.mapId))
+                    questMatches.push_back(&spec);
+                else if (curRuns == 0)
+                    zeroActive.push_back(&spec);
+                else
+                    underCap.push_back(&spec);
+            }
+
+            ClassicDungeonSpec const* chosen = nullptr;
+            if (!questMatches.empty())
+                chosen = questMatches[urand(0, static_cast<uint32>(questMatches.size() - 1))];
+            else if (!zeroActive.empty())
+                chosen = zeroActive[urand(0, static_cast<uint32>(zeroActive.size() - 1))];
+            else if (!underCap.empty())
+                chosen = underCap[urand(0, static_cast<uint32>(underCap.size() - 1))];
+
+            if (!chosen)
+                continue;
+
+            time_t const orderExpire = now + sPlayerbotAIConfig.capitalDungeonLfmOrderDurationSec;
+            CapitalDungeonOrder order{ chosen->mapId, grp->GetId(), chosen->displayName, orderExpire };
+
+            CapitalLfmCampaign camp;
+            camp.team = team;
+            camp.leaderGuid = leader->GetObjectGuid();
+            camp.groupId = grp->GetId();
+            camp.mapId = chosen->mapId;
+            camp.meetingStoneAreaId = chosen->meetingStoneAreaId;
+            camp.minLevel = chosen->minLevel;
+            camp.maxLevel = chosen->maxLevel;
+            camp.shortName = chosen->shortName;
+            camp.displayName = chosen->displayName;
+            camp.state = CapitalLfmState::Dispatched;
+            camp.createdAt = now;
+            camp.expiresAt = orderExpire;
+            camp.lastBroadcastAt = now;
+            camp.lastBotRecruitAt = now;
+            camp.autoFillEnabled = false;
+
+            std::vector<ObjectGuid> memberGuids;
+            for (auto const& slot : grp->GetMemberSlots())
+                memberGuids.push_back(slot.guid);
+
+            {
+                std::lock_guard<std::mutex> guard(m_mutex);
+                camp.id = m_nextCampaignId++;
+                m_campaigns[camp.id] = camp;
+                for (ObjectGuid const& mGuid : memberGuids)
+                    m_dungeonOrders[mGuid.GetCounter()] = order;
+                m_lastPreformedDispatch[team] = now;
+            }
+
+            for (ObjectGuid const& mGuid : memberGuids)
+            {
+                if (Player* m = sObjectMgr.GetPlayer(mGuid))
+                    LeaveBattlegroundQueueIfQueued(m);
+            }
+
+            sLog.outDetail("CapitalDungeonLfm: Dispatched pre-formed 5/5 squad #%u (%s) <%s> (lvl %u, grp %u) to %s (map %u)",
+                camp.id, team == ALLIANCE ? "A" : "H", leader->GetName(), leaderLvl, grp->GetId(),
+                camp.displayName.c_str(), camp.mapId);
+            return;
+        }
+    };
+
+    if (allowAlliance)
+        dispatchOneForTeam(ALLIANCE, allianceLeaders);
+    if (allowHorde)
+        dispatchOneForTeam(HORDE, hordeLeaders);
 }
 
 bool CapitalDungeonLfmMgr::HandleLfmJoin(Player* bot, Player* requester)

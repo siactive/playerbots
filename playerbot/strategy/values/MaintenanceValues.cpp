@@ -4,6 +4,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/values/GuildValues.h"
+#include "playerbot/strategy/values/ItemUsageValue.h"
 
 using namespace ai;
 
@@ -46,7 +47,10 @@ bool ShouldAHSellValue::Calculate()
                     proto->Quality >= ITEM_QUALITY_UNCOMMON ||
                     proto->Class == ITEM_CLASS_RECIPE ||
                     CraftSpellsValue::IsMarketFinishedGood(proto) ||
-                    (proto->Class == ITEM_CLASS_TRADE_GOODS && item->GetCount() >= minStackCount)))
+                    (proto->Class == ITEM_CLASS_TRADE_GOODS &&
+                        (item->GetCount() >= minStackCount ||
+                         (inCapital && !ItemUsageValue::IsItemSoldByAnyVendor(proto) &&
+                          ItemUsageValue::GetFactionAHListingCount(proto, bot) < 3u)))))
                     return true;
 
                 if (ahItemCount >= minAhItems)

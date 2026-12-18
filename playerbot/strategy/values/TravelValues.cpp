@@ -742,9 +742,11 @@ bool ShouldTravelNamedValue::Calculate()
     }
     else if (name.find("trainer") == 0)
     {
-        if (name == "trainer trade" && sPlayerbotAIConfig.livingEconomyOverhaul)
+        if ((name == "trainer trade" || name == "trainer class") && sPlayerbotAIConfig.livingEconomyOverhaul)
         {
-            std::vector<TrainerSpell const*> trainableSpells = AI_VALUE2(std::vector<TrainerSpell const*>, "trainable spells", TRAINER_TYPE_TRADESKILLS);
+            TrainerType const type = (name == "trainer trade") ? TRAINER_TYPE_TRADESKILLS : TRAINER_TYPE_CLASS;
+            NeedMoneyFor const budget = (name == "trainer trade") ? NeedMoneyFor::skilltraining : NeedMoneyFor::spells;
+            std::vector<TrainerSpell const*> trainableSpells = AI_VALUE2(std::vector<TrainerSpell const*>, "trainable spells", type);
             if (trainableSpells.empty())
                 return false;
 
@@ -765,8 +767,8 @@ bool ShouldTravelNamedValue::Calculate()
             if (!foundSpell)
                 return false;
 
-            uint32 const freeSkillMoney = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::skilltraining);
-            return minCost <= freeSkillMoney;
+            uint32 const freeMoney = AI_VALUE2(uint32, "free money for", (uint32)budget);
+            return minCost <= freeMoney;
         }
 
         TrainerType trainerType = TRAINER_TYPE_CLASS;

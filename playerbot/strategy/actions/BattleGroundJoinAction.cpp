@@ -314,10 +314,31 @@ bool BGJoinAction::gatherArenaTeam(ArenaType type)
 }
 #endif
 
+bool BGJoinAction::IsBlockedByDungeonRun(Player const* player)
+{
+    if (!sPlayerbotAIConfig.capitalDungeonLfmEnabled && !sPlayerbotAIConfig.livingEconomyOverhaul)
+        return false;
+
+    if (!player || !player->IsInWorld())
+        return false;
+
+    if (player->GetMap() && player->GetMap()->IsDungeon())
+        return true;
+
+    if (sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
+        sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(player))
+        return true;
+
+    return false;
+}
+
 bool BGJoinAction::canJoinBg(Player* player, BattleGroundQueueTypeId queueTypeId, BattleGroundBracketId bracketId)
 {
     // check if bot can join this bg/bracket
     if (!player || !player->IsInWorld())
+        return false;
+
+    if (IsBlockedByDungeonRun(player))
         return false;
 
     // check Deserter debuff (prevents group-queue loops when a party member has Deserter)
@@ -584,10 +605,9 @@ bool BGJoinAction::isUseful()
     if (!bot->HasFreeBattleGroundQueueId())
         return false;
 
-    // do not try if in dungeon
-    //Map* map = bot->GetMap();
-    //if (map && map->Instanceable())
-    //    return false;
+    // do not try if in dungeon or committed to an active CapitalDungeonLfm run
+    if (IsBlockedByDungeonRun(bot))
+        return false;
 
     bgList.clear();
     ratedList.clear();
@@ -1345,6 +1365,25 @@ bool BGStatusAction::Execute(Event& event)
     }
     if (statusid == STATUS_WAIT_JOIN) //bot may join
     {
+        if (BGJoinAction::IsBlockedByDungeonRun(bot))
+        {
+            sLog.outDetail("Bot #%u %s:%d <%s>: Declining BG invite for %s %s (active dungeon run/LFM commitment)",
+                bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(),
+                isArena ? "Arena" : "BG", _bgType.c_str());
+
+            WorldPacket declinePkt(CMSG_BATTLEFIELD_PORT, 20);
+#ifdef MANGOSBOT_ZERO
+            declinePkt << mapId << uint8(0);
+#else
+            declinePkt << type << unk2 << (uint32)_bgTypeId << unk << uint8(0);
+#endif
+            bot->GetSession()->HandleBattlefieldPortOpcode(declinePkt);
+            ai->GetAiObjectContext()->GetValue<uint32>("bg type")->Set(0);
+            ai->GetAiObjectContext()->GetValue<uint32>("bg role")->Set(0);
+            ai->GetAiObjectContext()->GetValue<uint32>("arena type")->Set(0);
+            return true;
+        }
+
         sLog.outDetail("Bot #%u %s:%d <%s>: Received BG status WAIT_JOIN for %s %s", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), isArena ? "Arena" : "BG", _bgType.c_str());
 #ifndef MANGOSBOT_ZERO
         if (isArena)
