@@ -1,7 +1,20 @@
-# Playerbots
-Bot AI Core from ike3 for cmangos classic, tbc and wotlk
+# PlayerBots — High-Population Living World Fork (`siactive/playerbots`)
 
-> **Custom Fork (`siactive/playerbots`):** Adds async Detour travel/flee pathfinding (`BotAsyncTaskPool`), parallel read-only bot sense/think (`BotSenseTaskPool`), `[MapProf]`/`[AIProf]` continent profiling, real crafting mat/potion economy, symmetric World PvP raids/defense, and an LLM persona/ambient chat overhaul. Paired with [siactive/mangos-classic](https://github.com/siactive/mangos-classic) (`local-custom`). See **[CUSTOM_CHANGES.md](CUSTOM_CHANGES.md)** for full details and `aiplayerbot.conf` options.
+> **Paired fork of [`cmangos/playerbots`](https://github.com/cmangos/playerbots)** engineered to run with **[`siactive/mangos-classic`](https://github.com/siactive/mangos-classic)** (`local-custom` branch) for **2,000–2,300+ concurrent Vanilla 1.12.1 bots**. All new `aiplayerbot.conf` toggles default to upstream-compatible behavior unless enabled. See **[CUSTOM_CHANGES.md](CUSTOM_CHANGES.md)** for full details, commit log, and `aiplayerbot.conf` option tables.
+
+## Fork Highlights
+
+- **Async Pathfinding & Parallel Bot Sense (`BotAsyncTaskPool` / `BotSenseTaskPool`):** Offloads Detour `TravelNode` and `FleeManager` queries to async worker threads (`0` drops under load), splits continent AI into parallel read-only sense + serial apply with cross-bot deferral tripwires, and adds `[MapProf]` / `[AIProf]` / `[TravelPath]` profiling.
+- **Autonomous Classic Dungeon Clearing & Capital LFM (`CapitalDungeonLfm.*`):** Role-balanced (`1T/1H/3D`) capital-city dungeon recruiting (`LFG`/`Trade`/`General` ads + polite direct whispers to eligible real players with `lfm join`/`pass`/`list`/`stop` and automatic leader handoff), tank-led pack-by-pack clearing with leveling flex-tanks, kill-refreshed boss timers, dungeon corpse runs, and scripted OOC/in-combat mechanics across all 19 Classic 5-man dungeons.
+- **Epic 2005 Alterac Valley Bot AI (`AiPlayerbot.Av*`):** Tug-of-war tower/GY defense and push tactics, Ivus/Lokholar 10-bot summoning rituals & escorts, Wing Commander rescues/beacons, Cavalry & Ground Assault turn-ins, Korrak strike squads, Landmine skirting, Shredder runners, trinket recall, multi-AV scaling, and real-player `/bg` tactical nudges + Ollama AV flavor.
+- **Living Economy & Safe Leveling (`LivingEconomyOverhaul`, `ProfessionProgressionFixes`, `SafeTravelAndGraduation`):** Real consumable/reagent/tool demand (`CheatFreePotions=0`, `CheatFreeCrafting=0`), faction-linked multi-page AH pricing & scarcity depth, Anvil/Forge crafting stations, self- & recipient-enchanting, synergistic professions & 75/150/225 rank-ups, safe level-gated flight paths/taxis & Tier-2 zone graduation, opposite-faction home-zone avoidance, and elevator/transport & cross-map safety fixes.
+- **Symmetric World PvP & Local LLM Chat (`WorldPvp.*`, `LLM*`):** 5 balanced rotating contested town raid hubs, automatic town guard/civilian defense rallies, deterministic SplitMix64 bot chat personas, responder caps, typing delays, and zone-ambient `/1` General openers.
+
+---
+
+## Upstream Playerbots README
+
+Bot AI Core from ike3 for cmangos classic, tbc and wotlk
 
 This system brings the following features:
 - Populate the open world with playerbots
