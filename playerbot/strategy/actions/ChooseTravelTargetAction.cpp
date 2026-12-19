@@ -471,7 +471,9 @@ TravelPoint ChooseTravelTargetAction::PickBestTarget(Player* bot, Player* reques
 
             if (forced || (isActive[destination] = destination->IsActive(bot, info)))
             {
-                if (partition != std::prev(partitionedList.end())->first && !urand(0, 10)) //10% chance to skip to a longer partition.
+                bool const inSameDungeon = bot && bot->GetMap() && bot->GetMap()->IsDungeon() &&
+                    position && position->getMapId() == bot->GetMapId();
+                if (!inSameDungeon && partition != std::prev(partitionedList.end())->first && !urand(0, 10)) //10% chance to skip to a longer partition.
                 {
                     botAi->TellDebug(requester, "Skipping range " + PrintPartion(partition), "debug travel");
                     break;
@@ -992,7 +994,7 @@ bool RequestTravelTargetAction::isAllowed() const
             return urand(1, 100) < 90;
     }
     case TravelDestinationPurpose::Boss:
-        return urand(1, 100) < 80;
+        return AI_VALUE(bool, "in dungeon") ? true : (urand(1, 100) < 80);
     case TravelDestinationPurpose::Explore:
         return urand(1, 100) < 10;
     case TravelDestinationPurpose::GenericRpg:

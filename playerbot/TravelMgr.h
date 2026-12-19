@@ -53,6 +53,10 @@ namespace ai
 		uint8 GetGroupSize() const { return groupSize; }
 		bool IsInRaid() const { return isRaid || groupSize > 5; }
 		bool IsInGroup() const { return groupSize > 1; }
+		bool HasTank() const { return hasTank; }
+		bool HasHealer() const { return hasHealer; }
+		bool HasDungeonRoles() const { return hasTank && hasHealer; }
+		bool HasRealPlayer() const { return hasRealPlayer; }
 		uint32 GetMoney() const { return money; }
 
 		bool HasFocusQuest() const {return !focusList.empty();}
@@ -69,6 +73,8 @@ namespace ai
 		void SetProbePosition(const WorldPosition& newPosition) { position = newPosition; }
 		void SetProbeGroupSize(uint8 newSize) { groupSize = newSize; }
 		void SetProbeIsRaid(bool value) { isRaid = value; }
+		void SetProbeDungeonRoles(bool tank, bool healer) { hasTank = tank; hasHealer = healer; }
+		void SetProbeHasRealPlayer(bool value) { hasRealPlayer = value; }
 		void SetProbeMoney(uint32 newMoney) { money = newMoney; }
 		void SetProbeBoolValue(const std::string& valueName, bool value) { if (boolValues.find(valueName) != boolValues.end()) boolValues[valueName] = value; }
 		void SetProbeUint8Value(const std::string& valueName, uint8 value) { if (uint8Values.find(valueName) != uint8Values.end()) uint8Values[valueName] = value; }
@@ -83,6 +89,9 @@ namespace ai
 		uint16 skillMax[MAX_SKILL_TYPE] = { 0 };
 		uint8 groupSize = 0;
 		bool isRaid = false;
+		bool hasTank = false;
+		bool hasHealer = false;
+		bool hasRealPlayer = false;
 		uint32 money = 0;
 
 		focusQuestTravelList focusList = {};

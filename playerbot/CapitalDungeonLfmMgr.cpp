@@ -13,6 +13,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomPlayerbotMgr.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/TravelMgr.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -89,6 +90,108 @@ namespace
             return "a Healer";
         return "DPS";
     }
+
+    // WorldThread-only helper (must be called OUTSIDE m_mutex).
+    // Promotes a Tank to party leader for autonomous bot-only dungeon squads so the Tank
+    // leads corridors and pulls packs instead of a cloth caster or healer face-pulling.
+    Player* PromoteTankLeaderIfBotOnly(Group* group, Player* currentLeader, uint8 minRequiredLevel = 0)
+    {
+        if (!group || !currentLeader || !currentLeader->IsInWorld())
+            return currentLeader;
+
+        // Never alter leadership of any group containing a real player or real-player-owned bot.
+        for (auto const& slot : group->GetMemberSlots())
+        {
+            Player* m = sObjectMgr.GetPlayer(slot.guid);
+            if (!m)
+                continue;
+            if (m->isRealPlayer())
+                return currentLeader;
+            if (PlayerbotAI* mAi = m->GetPlayerbotAI())
+                if (mAi->HasRealPlayerMaster())
+                    return currentLeader;
+        }
+
+        if (PlayerbotAI::IsTank(currentLeader, false))
+            return currentLeader;
+
+        auto tankScore = [minRequiredLevel](Player const* p) -> uint32
+        {
+            uint32 score = p->GetLevel();
+            if (p->getClass() == CLASS_WARRIOR)
+                score += 300;
+            else if (p->getClass() == CLASS_DRUID)
+                score += 200;
+            else if (p->getClass() == CLASS_PALADIN)
+                score += 100;
+            if (p->GetLevel() >= minRequiredLevel)
+                score += 1000;
+            return score;
+        };
+
+        Player* bestTank = nullptr;
+        for (auto const& slot : group->GetMemberSlots())
+        {
+            Player* m = sObjectMgr.GetPlayer(slot.guid);
+            if (!m || m == currentLeader || !m->IsInWorld() || !m->IsAlive() || m->IsDead())
+                continue;
+            if (m->IsBeingTeleported() || m->InBattleGround() || m->IsTaxiFlying())
+                continue;
+            if (m->GetMapId() != currentLeader->GetMapId())
+                continue;
+            if (minRequiredLevel > 1 && m->GetLevel() + 1 < minRequiredLevel)
+                continue;
+
+            PlayerbotAI* mAi = m->GetPlayerbotAI();
+            if (!mAi || !mAi->AllowActivity(TRAVEL_ACTIVITY))
+                continue;
+            if (!PlayerbotAI::IsTank(m, false))
+                continue;
+
+            if (!bestTank || tankScore(m) > tankScore(bestTank))
+                bestTank = m;
+        }
+
+        if (!bestTank)
+            return currentLeader;
+
+        group->ChangeLeader(bestTank->GetObjectGuid());
+
+        for (auto const& slot : group->GetMemberSlots())
+        {
+            Player* m = sObjectMgr.GetPlayer(slot.guid);
+            if (!m || !m->IsInWorld())
+                continue;
+
+            PlayerbotAI* mAi = m->GetPlayerbotAI();
+            if (!mAi)
+                continue;
+
+            mAi->SetMaster(bestTank);
+            mAi->ResetStrategies();
+            if (m == bestTank)
+            {
+                mAi->ChangeStrategy("-follow,-wander,-lfg,-bg", BotState::BOT_STATE_NON_COMBAT);
+                if (AiObjectContext* ctx = mAi->GetAiObjectContext())
+                {
+                    if (TravelTarget* tt = ctx->GetValue<TravelTarget*>("travel target")->Get())
+                        sTravelMgr.SetNullTravelTarget(tt);
+                }
+            }
+            else
+            {
+                if (sRandomPlayerbotMgr.IsFreeBot(m))
+                {
+                    std::string moveStrat = mAi->GetDefaultMovementStrategy();
+                    mAi->ChangeStrategy("+" + moveStrat, BotState::BOT_STATE_NON_COMBAT);
+                }
+                mAi->ChangeStrategy("-lfg,-bg", BotState::BOT_STATE_NON_COMBAT);
+            }
+            mAi->Reset();
+        }
+
+        return bestTank;
+    }
 }
 
 const std::vector<ClassicDungeonSpec>& CapitalDungeonLfmMgr::GetDungeonCatalog()
@@ -96,7 +199,7 @@ const std::vector<ClassicDungeonSpec>& CapitalDungeonLfmMgr::GetDungeonCatalog()
     static const std::vector<ClassicDungeonSpec> catalog =
     {
 #ifdef MANGOSBOT_ZERO
-        { 389, 2437, 13, 18, HORDE,    1,          "RFC",       "Ragefire Chasm" },
+        { 389, 2437, 14, 18, HORDE,    1,          "RFC",       "Ragefire Chasm" },
         {  36, 1581, 17, 23, 0,        0,          "DM",        "Deadmines" },
         {  43,  718, 17, 24, 0,        1,          "WC",        "Wailing Caverns" },
         {  33,  209, 21, 27, 0,        0,          "SFK",       "Shadowfang Keep" },
@@ -1417,7 +1520,16 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
 
 void CapitalDungeonLfmMgr::DispatchReadySquads(time_t now)
 {
+    struct DispatchedSquadInfo
+    {
+        uint32 campId;
+        ObjectGuid leaderGuid;
+        uint8 minLevel;
+        std::string displayName;
+    };
+
     std::vector<ObjectGuid> membersToDequeueBg;
+    std::vector<DispatchedSquadInfo> dispatchedSquads;
 
     {
         std::lock_guard<std::mutex> guard(m_mutex);
@@ -1452,7 +1564,7 @@ void CapitalDungeonLfmMgr::DispatchReadySquads(time_t now)
                 continue;
             }
 
-            bool fullReady = (group && counts.members >= 5);
+            bool fullReady = (group && counts.members >= 5 && counts.hasTank && counts.hasHealer);
             bool timeoutReady = (group && now >= camp.expiresAt && counts.members >= 4 && counts.hasTank && counts.hasHealer);
 
             if (fullReady || timeoutReady)
@@ -1469,6 +1581,7 @@ void CapitalDungeonLfmMgr::DispatchReadySquads(time_t now)
                 camp.groupId = group->GetId();
                 camp.state = CapitalLfmState::Dispatched;
                 camp.expiresAt = orderExpire;
+                dispatchedSquads.push_back({ camp.id, camp.leaderGuid, camp.minLevel, camp.displayName });
 
                 sLog.outDetail("CapitalDungeonLfm: Dispatched bot squad #%u <%s> (%u/5, T:%u H:%u) to %s (map %u)",
                     camp.id, leader->GetName(), counts.members,
@@ -1493,6 +1606,31 @@ void CapitalDungeonLfmMgr::DispatchReadySquads(time_t now)
     {
         if (Player* member = sObjectMgr.GetPlayer(guid))
             LeaveBattlegroundQueueIfQueued(member);
+    }
+
+    for (auto const& info : dispatchedSquads)
+    {
+        Player* oldLeader = sObjectMgr.GetPlayer(info.leaderGuid);
+        if (!oldLeader || !oldLeader->IsInWorld())
+            continue;
+
+        Group* group = oldLeader->GetGroup();
+        if (!group)
+            continue;
+
+        Player* newLeader = PromoteTankLeaderIfBotOnly(group, oldLeader, info.minLevel);
+        if (newLeader && newLeader != oldLeader)
+        {
+            {
+                std::lock_guard<std::mutex> guard(m_mutex);
+                auto it = m_campaigns.find(info.campId);
+                if (it != m_campaigns.end())
+                    it->second.leaderGuid = newLeader->GetObjectGuid();
+            }
+
+            sLog.outDetail("CapitalDungeonLfm: Promoted tank <%s> to lead %s squad #%u (was <%s>)",
+                newLeader->GetName(), info.displayName.c_str(), info.campId, oldLeader->GetName());
+        }
     }
 }
 
@@ -1679,6 +1817,14 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
 
             if (!chosen)
                 continue;
+
+            Player* promotedLeader = PromoteTankLeaderIfBotOnly(grp, leader, chosen->minLevel);
+            if (promotedLeader && promotedLeader != leader)
+            {
+                sLog.outDetail("CapitalDungeonLfm: Promoted tank <%s> to lead pre-formed %s squad (was <%s>)",
+                    promotedLeader->GetName(), chosen->displayName, leader->GetName());
+                leader = promotedLeader;
+            }
 
             time_t const orderExpire = now + sPlayerbotAIConfig.capitalDungeonLfmOrderDurationSec;
             CapitalDungeonOrder order{ chosen->mapId, grp->GetId(), chosen->displayName, orderExpire };

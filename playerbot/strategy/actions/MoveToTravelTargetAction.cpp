@@ -39,6 +39,58 @@ bool MoveToTravelTargetAction::Execute(Event& event)
     }
 
     Group* group = bot->GetGroup();
+    if (botLocation.isDungeon() && ai->IsGroupLeader() && !bot->IsInCombat() && group)
+    {
+        bool hasLaggingFollower = false;
+        for (auto const& slot : group->GetMemberSlots())
+        {
+            Player* member = sObjectMgr.GetPlayer(slot.guid);
+            if (!member || member == bot || !member->IsInWorld() || !member->IsAlive() || member->InBattleGround())
+                continue;
+
+            if (member->GetMapId() != bot->GetMapId())
+                continue;
+
+            if (member->GetPlayerbotAI() &&
+                !(member->GetPlayerbotAI()->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) ||
+                  member->GetPlayerbotAI()->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT)))
+                continue;
+
+            if (botLocation.distance(WorldPosition(member)) > 25.0f)
+            {
+                hasLaggingFollower = true;
+                break;
+            }
+        }
+
+        if (hasLaggingFollower)
+        {
+            time_t const now = time(nullptr);
+            time_t regroupStart = AI_VALUE2_EXISTS(time_t, "manual time", "dungeon regroup wait start", 0);
+            if (regroupStart == 0 || (now - regroupStart) > 120)
+            {
+                regroupStart = now;
+                SET_AI_VALUE2(time_t, "manual time", "dungeon regroup wait start", regroupStart);
+            }
+
+            if ((now - regroupStart) < 45)
+            {
+                uint32 const pauseMs = 2000;
+                target->SetExpireIn(target->GetTimeLeft() + pauseMs);
+                SetDuration(pauseMs);
+                return true;
+            }
+        }
+        else if (AI_VALUE2_EXISTS(time_t, "manual time", "dungeon regroup wait start", 0) != 0)
+        {
+            SET_AI_VALUE2(time_t, "manual time", "dungeon regroup wait start", 0);
+        }
+    }
+    else if (AI_VALUE2_EXISTS(time_t, "manual time", "dungeon regroup wait start", 0) != 0)
+    {
+        SET_AI_VALUE2(time_t, "manual time", "dungeon regroup wait start", 0);
+    }
+
     bool const isCapitalExit = sPlayerbotAIConfig.safeTravelAndGraduation &&
         ai->IsGroupLeader() &&
         !bot->IsInCombat() &&

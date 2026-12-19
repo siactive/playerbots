@@ -30,7 +30,7 @@ float TravelActionMultiplier::GetValue(Action* action)
     }
 
     // While inside a dungeon with boss fighting enabled, try Boss before any overworld errands
-    // until Boss lookup explicitly marks "no active travel destinations" (cleared/unavailable).
+    // or non-boss group/refresh fallbacks until Boss lookup explicitly marks "no active travel destinations".
     if (!hasTarget && AI_VALUE(bool, "in dungeon") && AI_VALUE(bool, "can fight boss"))
     {
         const std::string bossPurpose = std::to_string((uint32)TravelDestinationPurpose::Boss);
@@ -38,10 +38,12 @@ float TravelActionMultiplier::GetValue(Action* action)
         {
             Qualified* qualified = dynamic_cast<Qualified*>(action);
             const bool isBossRequest = (name == "request travel target") && qualified && qualified->getQualifier() == bossPurpose;
-            if (name.find("request") == 0 && !isBossRequest)
+            if ((name.find("request") == 0 && !isBossRequest) ||
+                name == "choose group travel target" ||
+                name == "refresh travel target")
                 return 0.0f;
 
-            // Avoid spurious 60s NullTravelDestination cooldown when Boss hits its 50% random skip roll.
+            // Avoid spurious 60s NullTravelDestination cooldown before Boss lookup resolves.
             if (name == "reset travel target" &&
                 AI_VALUE(TravelTarget*, "travel target")->GetStatus() != TravelStatus::TRAVEL_STATUS_PREPARE)
             {

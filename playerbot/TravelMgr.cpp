@@ -10,6 +10,7 @@
 #include "MotionGenerators/PathFinder.h"
 #include "TravelNode.h"
 #include "PlayerbotAI.h"
+#include "AiFactory.h"
 #include "BotTests.h"
 #include "Globals/ObjectAccessor.h"
 #include "Chat/Channel.h"
@@ -42,6 +43,32 @@ PlayerTravelInfo::PlayerTravelInfo(Player* player)
     {
         groupSize = grp->GetMembersCount();
         isRaid = grp->IsRaidGroup();
+
+        for (auto const& slot : grp->GetMemberSlots())
+        {
+            Player* member = sObjectMgr.GetPlayer(slot.guid);
+            if (!member)
+                continue;
+
+            if (member->isRealPlayer())
+                hasRealPlayer = true;
+
+            if (member->GetMapId() == player->GetMapId())
+            {
+                if (PlayerbotAI::IsTank(member, false))
+                    hasTank = true;
+                if (PlayerbotAI::IsHeal(member, false))
+                    hasHealer = true;
+            }
+            else
+            {
+                BotRoles const roles = AiFactory::GetPlayerRoles(member->getClass(), AiFactory::GetPlayerSpecTab(member));
+                if (roles & BOT_ROLE_TANK)
+                    hasTank = true;
+                if (roles & BOT_ROLE_HEALER)
+                    hasHealer = true;
+            }
+        }
     }
 
     focusList = AI_VALUE(focusQuestTravelList, "focus travel target");
@@ -3260,22 +3287,51 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
         return true;
 #endif
 
-    if (info.GetBoolValue("can fight boss"))
-        botLevel += 5;
-    else if (canFightElite)
-        botLevel += 2;
-    else if (!info.GetBoolValue("can fight equal"))
+    if (position.isOverworld() || info.HasRealPlayer())
     {
-        botLevel -= (2 + info.GetUint32Value("death count"));
-    }
+        if (info.GetBoolValue("can fight boss"))
+            botLevel += 5;
+        else if (canFightElite)
+            botLevel += 2;
+        else if (!info.GetBoolValue("can fight equal"))
+        {
+            botLevel -= (2 + info.GetUint32Value("death count"));
+        }
 
-    if (botLevel < 6)
-        botLevel = 6;
+        if (botLevel < 6)
+            botLevel = 6;
+    }
 
     int32 areaLevel = position.getAreaLevel();
 
     if (areaLevel <= 0)
         return false;
+
+    if (!position.isOverworld() && !info.HasRealPlayer())
+    {
+        // Autonomous bot-only dungeon travel requires a balanced 4-5 man squad (Tank + Healer)
+        // and tight level appropriateness (no +5 boss-slack letting underleveled/tankless parties flood dungeons).
+        bool const alreadyInThisInstance = (info.GetPosition().getMapId() == position.getMapId());
+        if (!alreadyInThisInstance)
+        {
+            if (info.GetGroupSize() < 4 || !info.HasDungeonRoles())
+                return false;
+        }
+        else if (info.GetGroupSize() < 4)
+        {
+            return false;
+        }
+
+        int32 const eliteSlack = (areaLevel >= 18) ? 2 : 1;
+        int32 dungeonBotLevel = static_cast<int32>(info.GetLevel()) + (canFightElite ? eliteSlack : 0);
+        if (!canFightElite)
+            areaLevel += 10;
+
+        if (dungeonBotLevel < areaLevel)
+            return false;
+
+        return true;
+    }
 
     if (sPlayerbotAIConfig.safeTravelAndGraduation &&
         position.isOverworld() &&

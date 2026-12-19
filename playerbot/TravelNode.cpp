@@ -1754,9 +1754,10 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets)
     }
 
     AiObjectContext* context = ai->GetAiObjectContext();
+    bool const inDungeon = mover && mover->GetMap() && mover->GetMap()->IsDungeon();
     std::list<ObjectGuid> targets;
     if (!ai->IsStateActive(BotState::BOT_STATE_COMBAT) && !ai->GetBot()->IsDead() && !ignoreEnemyTargets)
-        targets = AI_VALUE_LAZY(std::list<ObjectGuid>, "possible attack targets");
+        targets = AI_VALUE_LAZY(std::list<ObjectGuid>, inDungeon ? "possible targets" : "possible attack targets");
 
     std::list<HazardPosition> hazards = AI_VALUE(std::list<HazardPosition>, "hazards");
 
@@ -1789,14 +1790,20 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets)
             if (unit->GetLevel() > mover->GetLevel() + 5)
                 continue;
 
+            if (inDungeon && fabs(unit->GetPositionZ() - p->point.getZ()) >= 8.0f)
+                continue;
+
             float range = unit->GetAttackDistance(mover);
+            if (inDungeon)
+                range = std::max(range + 6.0f, 18.0f);
+
             if (WorldPosition(unit).sqDistance(p->point) > range * range)
                 continue;
 
             if (!unit->CanAttackOnSight(mover) || !unit->IsWithinLOSInMap(mover))
                 continue;
 
-            endP = p;
+            endP = inDungeon ? prevP : p;
             break;
         }
 
@@ -1819,7 +1826,8 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets)
         if (endP != fullPath.end())
             break;
 
-        if (p->point.sqDistance(fullPath.begin()->point) > sPlayerbotAIConfig.reactDistance * sPlayerbotAIConfig.reactDistance)
+        float const maxLegDist = inDungeon ? std::min(sPlayerbotAIConfig.reactDistance, 25.0f) : sPlayerbotAIConfig.reactDistance;
+        if (p->point.sqDistance(fullPath.begin()->point) > maxLegDist * maxLegDist)
             endP = p;
         else if (!p->isWalkable())
             endP = p;

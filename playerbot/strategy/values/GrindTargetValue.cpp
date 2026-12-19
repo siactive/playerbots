@@ -284,7 +284,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
             for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
             {
                 Player* member = sObjectMgr.GetPlayer(itr->guid);
-                if (!member || !sServerFacade.IsAlive(member))
+                if (!member || !sServerFacade.IsAlive(member) || member->GetMapId() != bot->GetMapId())
                     continue;
 
                 float memberDistance = sServerFacade.GetDistance2d(member, unit);

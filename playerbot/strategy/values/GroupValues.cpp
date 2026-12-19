@@ -154,10 +154,15 @@ bool GroupReadyValue::Calculate()
 
             if (!member->IsAlive() && isFollowing)
                 return false;
+
+            if (member->GetMapId() != bot->GetMapId())
+                continue;
         }
         //We only wait for members that are in range otherwise we might be waiting for bots stuck in dead loops forever.
-        if (ai->GetGroupMaster() && sServerFacade.GetDistance2d(member, ai->GetGroupMaster()) > sPlayerbotAIConfig.sightDistance)
-            continue;        
+        float const readyRange = inDungeon ? 120.0f : sPlayerbotAIConfig.sightDistance;
+        if (Player* groupMaster = ai->GetGroupMaster())
+            if (groupMaster->GetMapId() == member->GetMapId() && sServerFacade.GetDistance2d(member, groupMaster) > readyRange)
+                continue;
 
         bool hasAttackers = AI_VALUE_LAZY(bool, "has attackers") || AI_VALUE_LAZY(bool, "has enemy player targets") || ai->GetUnit(AI_VALUE_LAZY(ObjectGuid, "dps target"));
 
