@@ -57,7 +57,7 @@ namespace
         if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsDead())
             return false;
 
-        if (bot->IsBeingTeleported() || bot->InBattleGround() || bot->InBattleGroundQueue())
+        if (bot->IsBeingTeleported() || bot->InBattleGround())
             return false;
 
         if (bot->IsTaxiFlying() || bot->IsInCombat())
@@ -91,9 +91,61 @@ namespace
         return "DPS";
     }
 
+    // In Vanilla WoW 1.12.1, leveling dungeons (< 50, RFC through Maraudon) are routinely tanked
+    // by any Warrior (Defensive Stance/Taunt/Sunder), Bear Form Druid (5487), or Righteous Fury Paladin (25780).
+    // Level 50+ endgame dungeons still require a dedicated tank spec.
+    bool CanActAsDungeonTank(Player* player, bool allowFlexTank)
+    {
+        if (!player)
+            return false;
+        if (PlayerbotAI::IsTank(player, false))
+            return true;
+        if (!allowFlexTank || player->GetLevel() >= 50)
+            return false;
+        if (player->getClass() == CLASS_WARRIOR)
+            return true;
+        if (player->getClass() == CLASS_DRUID && player->HasSpell(5487) && !PlayerbotAI::IsHeal(player, false))
+            return true;
+        if (player->getClass() == CLASS_PALADIN && player->HasSpell(25780) && !PlayerbotAI::IsHeal(player, false))
+            return true;
+        return false;
+    }
+
+    void EnableDungeonTankStrategies(Player* tank)
+    {
+        if (!tank || tank->isRealPlayer())
+            return;
+
+        PlayerbotAI* ai = tank->GetPlayerbotAI();
+        if (!ai || ai->HasRealPlayerMaster())
+            return;
+        if (ai->ContainsStrategy(STRATEGY_TYPE_TANK))
+            return;
+
+        switch (tank->getClass())
+        {
+        case CLASS_WARRIOR:
+            ai->ChangeStrategy("-arms,-fury,-dps assist,-behind,+protection,+tank assist,+pull,+pull back,+close", BotState::BOT_STATE_COMBAT);
+            ai->ChangeStrategy("-arms,-fury,+protection", BotState::BOT_STATE_REACTION);
+            break;
+        case CLASS_DRUID:
+            ai->ChangeStrategy("-dps feral,-balance,-dps assist,-behind,-flee,-ranged,-offheal,+tank feral,+tank assist,+pull,+pull back,+close", BotState::BOT_STATE_COMBAT);
+            ai->ChangeStrategy("-dps feral,-balance,+tank feral", BotState::BOT_STATE_REACTION);
+            break;
+        case CLASS_PALADIN:
+            ai->ChangeStrategy("-retribution,-holy,-dps assist,-flee,-ranged,-offheal,+protection,+tank assist,+pull,+pull back,+close", BotState::BOT_STATE_COMBAT);
+            ai->ChangeStrategy("-retribution,-holy,+protection", BotState::BOT_STATE_REACTION);
+            break;
+        default:
+            break;
+        }
+    }
+
     // WorldThread-only helper (must be called OUTSIDE m_mutex).
     // Promotes a Tank to party leader for autonomous bot-only dungeon squads so the Tank
     // leads corridors and pulls packs instead of a cloth caster or healer face-pulling.
+    // For leveling dungeons (< 50), falls back to a Warrior / Bear Druid / RF Paladin flex-tank
+    // and activates tank combat strategies when no dedicated Prot Tank is present.
     Player* PromoteTankLeaderIfBotOnly(Group* group, Player* currentLeader, uint8 minRequiredLevel = 0)
     {
         if (!group || !currentLeader || !currentLeader->IsInWorld())
@@ -115,9 +167,13 @@ namespace
         if (PlayerbotAI::IsTank(currentLeader, false))
             return currentLeader;
 
+        bool const allowFlexTank = (minRequiredLevel < 50);
+
         auto tankScore = [minRequiredLevel](Player const* p) -> uint32
         {
             uint32 score = p->GetLevel();
+            if (PlayerbotAI::IsTank(const_cast<Player*>(p), false))
+                score += 5000;
             if (p->getClass() == CLASS_WARRIOR)
                 score += 300;
             else if (p->getClass() == CLASS_DRUID)
@@ -129,7 +185,7 @@ namespace
             return score;
         };
 
-        Player* bestTank = nullptr;
+        Player* bestTank = CanActAsDungeonTank(currentLeader, allowFlexTank) ? currentLeader : nullptr;
         for (auto const& slot : group->GetMemberSlots())
         {
             Player* m = sObjectMgr.GetPlayer(slot.guid);
@@ -145,7 +201,7 @@ namespace
             PlayerbotAI* mAi = m->GetPlayerbotAI();
             if (!mAi || !mAi->AllowActivity(TRAVEL_ACTIVITY))
                 continue;
-            if (!PlayerbotAI::IsTank(m, false))
+            if (!CanActAsDungeonTank(m, allowFlexTank))
                 continue;
 
             if (!bestTank || tankScore(m) > tankScore(bestTank))
@@ -154,6 +210,12 @@ namespace
 
         if (!bestTank)
             return currentLeader;
+
+        if (bestTank == currentLeader)
+        {
+            EnableDungeonTankStrategies(currentLeader);
+            return currentLeader;
+        }
 
         group->ChangeLeader(bestTank->GetObjectGuid());
 
@@ -172,6 +234,7 @@ namespace
             if (m == bestTank)
             {
                 mAi->ChangeStrategy("-follow,-wander,-lfg,-bg", BotState::BOT_STATE_NON_COMBAT);
+                EnableDungeonTankStrategies(bestTank);
                 if (AiObjectContext* ctx = mAi->GetAiObjectContext())
                 {
                     if (TravelTarget* tt = ctx->GetValue<TravelTarget*>("travel target")->Get())
@@ -199,7 +262,7 @@ const std::vector<ClassicDungeonSpec>& CapitalDungeonLfmMgr::GetDungeonCatalog()
     static const std::vector<ClassicDungeonSpec> catalog =
     {
 #ifdef MANGOSBOT_ZERO
-        { 389, 2437, 14, 18, HORDE,    1,          "RFC",       "Ragefire Chasm" },
+        { 389, 2437, 13, 18, HORDE,    1,          "RFC",       "Ragefire Chasm" },
         {  36, 1581, 17, 23, 0,        0,          "DM",        "Deadmines" },
         {  43,  718, 17, 24, 0,        1,          "WC",        "Wailing Caverns" },
         {  33,  209, 21, 27, 0,        0,          "SFK",       "Shadowfang Keep" },
@@ -255,7 +318,7 @@ bool CapitalDungeonLfmMgr::IsPlayerInCapitalCity(Player const* player)
     return false;
 }
 
-CapitalDungeonLfmMgr::GroupRoleCounts CapitalDungeonLfmMgr::InspectRoleCounts(Player* leaderOrMember, Group* group)
+CapitalDungeonLfmMgr::GroupRoleCounts CapitalDungeonLfmMgr::InspectRoleCounts(Player* leaderOrMember, Group* group, bool allowFlexTank)
 {
     GroupRoleCounts counts;
     counts.members = 0;
@@ -267,7 +330,7 @@ CapitalDungeonLfmMgr::GroupRoleCounts CapitalDungeonLfmMgr::InspectRoleCounts(Pl
 
         counts.members = 1;
         counts.hasHuman = leaderOrMember->isRealPlayer();
-        if (PlayerbotAI::IsTank(leaderOrMember, false))
+        if (CanActAsDungeonTank(leaderOrMember, allowFlexTank))
             counts.hasTank = true;
         else if (PlayerbotAI::IsHeal(leaderOrMember, false))
             counts.hasHealer = true;
@@ -278,6 +341,7 @@ CapitalDungeonLfmMgr::GroupRoleCounts CapitalDungeonLfmMgr::InspectRoleCounts(Pl
 
     Group::MemberSlotList const& slots = group->GetMemberSlots();
     counts.members = static_cast<uint32>(slots.size());
+    bool hasFlexTankCandidate = false;
     for (auto const& slot : slots)
     {
         Player* member = sObjectMgr.GetPlayer(slot.guid);
@@ -292,7 +356,18 @@ CapitalDungeonLfmMgr::GroupRoleCounts CapitalDungeonLfmMgr::InspectRoleCounts(Pl
         else if (PlayerbotAI::IsHeal(member, false) && !counts.hasHealer)
             counts.hasHealer = true;
         else
+        {
+            if (allowFlexTank && CanActAsDungeonTank(member, true))
+                hasFlexTankCandidate = true;
             ++counts.dpsCount;
+        }
+    }
+
+    if (!counts.hasTank && hasFlexTankCandidate)
+    {
+        counts.hasTank = true;
+        if (counts.dpsCount > 0)
+            --counts.dpsCount;
     }
 
     return counts;
@@ -337,7 +412,7 @@ std::string CapitalDungeonLfmMgr::FormatNeededRoles(GroupRoleCounts const& count
     return oss.str();
 }
 
-bool CapitalDungeonLfmMgr::PlayerFitsNeededRole(Player* player, GroupRoleCounts const& counts)
+bool CapitalDungeonLfmMgr::PlayerFitsNeededRole(Player* player, GroupRoleCounts const& counts, bool allowFlexTank)
 {
     if (!player || counts.members >= 5)
         return false;
@@ -345,7 +420,7 @@ bool CapitalDungeonLfmMgr::PlayerFitsNeededRole(Player* player, GroupRoleCounts 
     uint32 slotsLeft = 5 - counts.members;
     uint32 criticalMissing = (counts.hasTank ? 0u : 1u) + (counts.hasHealer ? 0u : 1u);
 
-    bool isTank = PlayerbotAI::IsTank(player, false);
+    bool isTank = CanActAsDungeonTank(player, allowFlexTank);
     bool isHeal = PlayerbotAI::IsHeal(player, false);
 
     if (isTank && !counts.hasTank)
@@ -1169,7 +1244,7 @@ void CapitalDungeonLfmMgr::BroadcastPendingAds(time_t now)
             continue;
 
         Group* group = bot->GetGroup();
-        GroupRoleCounts counts = InspectRoleCounts(bot, group);
+        GroupRoleCounts counts = InspectRoleCounts(bot, group, ad.minLevel < 50);
         if (counts.members >= 5)
             continue;
 
@@ -1295,11 +1370,12 @@ void CapitalDungeonLfmMgr::WhisperEligibleHumansInCapitals(time_t now)
                 continue;
 
             Group* grp = bot->GetGroup();
-            GroupRoleCounts counts = InspectRoleCounts(bot, grp);
+            bool const allowFlex = (camp.minLevel < 50);
+            GroupRoleCounts counts = InspectRoleCounts(bot, grp, allowFlex);
             if (counts.members >= 5 || counts.hasHuman)
                 continue;
 
-            if (!PlayerFitsNeededRole(human, counts))
+            if (!PlayerFitsNeededRole(human, counts, allowFlex))
                 continue;
 
             // Prefer groups closer to full (3/5 or 4/5) so the player doesn't wait long.
@@ -1424,7 +1500,8 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
         }
 
         Group* group = actualInviter->GetGroup();
-        GroupRoleCounts counts = InspectRoleCounts(actualInviter, group);
+        bool const allowFlexTank = (slot.minLevel < 50);
+        GroupRoleCounts counts = InspectRoleCounts(actualInviter, group, allowFlexTank);
         if (counts.members >= slot.targetSize)
             continue;
 
@@ -1464,18 +1541,21 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
                     continue;
             }
 
-            if (!PlayerFitsNeededRole(candidate, counts))
+            if (!PlayerFitsNeededRole(candidate, counts, allowFlexTank))
                 continue;
 
-            bool isTank = PlayerbotAI::IsTank(candidate, false);
+            bool isDedicatedTank = PlayerbotAI::IsTank(candidate, false);
+            bool isFlexTank = !isDedicatedTank && CanActAsDungeonTank(candidate, allowFlexTank);
             bool isHeal = PlayerbotAI::IsHeal(candidate, false);
 
             int score = 0;
-            if (!counts.hasTank && isTank)
-                score = 100;
+            if (!counts.hasTank && isDedicatedTank)
+                score = 110;
+            else if (!counts.hasTank && isFlexTank)
+                score = 95;
             else if (!counts.hasHealer && isHeal)
                 score = 80;
-            else if (!isTank && !isHeal)
+            else if (!isDedicatedTank && !isFlexTank && !isHeal)
                 score = 60;
             else
                 score = 25;
@@ -1557,7 +1637,7 @@ void CapitalDungeonLfmMgr::DispatchReadySquads(time_t now)
             }
 
             Group* group = leader->GetGroup();
-            GroupRoleCounts counts = InspectRoleCounts(leader, group);
+            GroupRoleCounts counts = InspectRoleCounts(leader, group, camp.minLevel < 50);
             if (counts.hasHuman)
             {
                 ++it;
@@ -1702,7 +1782,7 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
         if (busyGroupIds.count(grp->GetId()))
             return;
 
-        GroupRoleCounts const counts = InspectRoleCounts(bot, grp);
+        GroupRoleCounts const counts = InspectRoleCounts(bot, grp, bot->GetLevel() < 50);
         if (counts.members != 5 || !counts.hasTank || !counts.hasHealer || counts.hasHuman)
             return;
 
@@ -1759,6 +1839,13 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
 
                 if (leaderLvl < spec.minLevel || leaderLvl > spec.maxLevel)
                     continue;
+
+                if (spec.minLevel >= 50)
+                {
+                    GroupRoleCounts const strictCounts = InspectRoleCounts(leader, grp, false);
+                    if (!strictCounts.hasTank || !strictCounts.hasHealer)
+                        continue;
+                }
 
                 uint32 const curRuns = static_cast<uint32>(activeRunGroupsByDungeon[{ team, spec.mapId }].size());
                 if (curRuns >= maxPerDungeon)
@@ -2104,7 +2191,7 @@ bool CapitalDungeonLfmMgr::HandleLfmStatus(Player* bot, Player* requester)
             if (!leader || !leader->IsInWorld())
                 continue;
 
-            GroupRoleCounts counts = InspectRoleCounts(leader, leader->GetGroup());
+            GroupRoleCounts counts = InspectRoleCounts(leader, leader->GetGroup(), camp.minLevel < 50);
             if (counts.members >= 5)
                 continue;
 

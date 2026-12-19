@@ -54,8 +54,9 @@ namespace ai
 		bool IsInRaid() const { return isRaid || groupSize > 5; }
 		bool IsInGroup() const { return groupSize > 1; }
 		bool HasTank() const { return hasTank; }
+		bool HasFlexTank() const { return hasFlexTank; }
 		bool HasHealer() const { return hasHealer; }
-		bool HasDungeonRoles() const { return hasTank && hasHealer; }
+		bool HasDungeonRoles(bool allowFlexTank = false) const { return (hasTank || (allowFlexTank && hasFlexTank)) && hasHealer; }
 		bool HasRealPlayer() const { return hasRealPlayer; }
 		uint32 GetMoney() const { return money; }
 
@@ -90,6 +91,7 @@ namespace ai
 		uint8 groupSize = 0;
 		bool isRaid = false;
 		bool hasTank = false;
+		bool hasFlexTank = false;
 		bool hasHealer = false;
 		bool hasRealPlayer = false;
 		uint32 money = 0;

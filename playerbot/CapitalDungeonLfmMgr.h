@@ -112,9 +112,9 @@ namespace ai
         static const std::vector<ClassicDungeonSpec>& GetDungeonCatalog();
         static const ClassicDungeonSpec* FindDungeonByMapId(uint32 mapId);
         static bool IsPlayerInCapitalCity(Player const* player);
-        static GroupRoleCounts InspectRoleCounts(Player* leaderOrMember, Group* group);
+        static GroupRoleCounts InspectRoleCounts(Player* leaderOrMember, Group* group, bool allowFlexTank = false);
         static std::string FormatNeededRoles(GroupRoleCounts const& counts);
-        static bool PlayerFitsNeededRole(Player* player, GroupRoleCounts const& counts);
+        static bool PlayerFitsNeededRole(Player* player, GroupRoleCounts const& counts, bool allowFlexTank = false);
         static void EnsureCapitalChannels(Player* bot);
         static bool SendGroupInvite(Player* inviter, Player* invitee);
         static bool BotHasIncompleteDungeonQuest(Player* bot, uint32 mapId);

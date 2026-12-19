@@ -55,8 +55,12 @@ bool AttackAnythingAction::isUseful()
             if (leader != bot && leader->GetPlayerbotAI() &&
                 leader->GetMapId() == bot->GetMapId() && leader->IsAlive())
             {
+                bool const botCanTank = PlayerbotAI::IsTank(bot, false) ||
+                    (bot->GetLevel() < 50 && (bot->getClass() == CLASS_WARRIOR ||
+                        (bot->getClass() == CLASS_DRUID && bot->HasSpell(5487) && !PlayerbotAI::IsHeal(bot, false)) ||
+                        (bot->getClass() == CLASS_PALADIN && bot->HasSpell(25780) && !PlayerbotAI::IsHeal(bot, false))));
                 bool const isTankPullerForNonTankLeader =
-                    PlayerbotAI::IsTank(bot, false) && !PlayerbotAI::IsTank(leader, false);
+                    botCanTank && !PlayerbotAI::IsTank(leader, false);
                 if (!isTankPullerForNonTankLeader)
                     return false;
             }

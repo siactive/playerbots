@@ -53,12 +53,16 @@ PlayerTravelInfo::PlayerTravelInfo(Player* player)
             if (member->isRealPlayer())
                 hasRealPlayer = true;
 
+            bool memberIsHealer = false;
             if (member->GetMapId() == player->GetMapId())
             {
                 if (PlayerbotAI::IsTank(member, false))
                     hasTank = true;
                 if (PlayerbotAI::IsHeal(member, false))
+                {
                     hasHealer = true;
+                    memberIsHealer = true;
+                }
             }
             else
             {
@@ -66,7 +70,18 @@ PlayerTravelInfo::PlayerTravelInfo(Player* player)
                 if (roles & BOT_ROLE_TANK)
                     hasTank = true;
                 if (roles & BOT_ROLE_HEALER)
+                {
                     hasHealer = true;
+                    memberIsHealer = true;
+                }
+            }
+
+            if (member->GetLevel() < 50)
+            {
+                if (member->getClass() == CLASS_WARRIOR ||
+                    (member->getClass() == CLASS_DRUID && member->HasSpell(5487) && !memberIsHealer) ||
+                    (member->getClass() == CLASS_PALADIN && member->HasSpell(25780) && !memberIsHealer))
+                    hasFlexTank = true;
             }
         }
     }
@@ -3309,12 +3324,14 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
 
     if (!position.isOverworld() && !info.HasRealPlayer())
     {
-        // Autonomous bot-only dungeon travel requires a balanced 4-5 man squad (Tank + Healer)
+        // Autonomous bot-only dungeon travel requires a balanced 4-5 man squad (Tank + Healer;
+        // leveling dungeons < 50 allow Warrior / Bear Druid / RF Paladin flex-tanks)
         // and tight level appropriateness (no +5 boss-slack letting underleveled/tankless parties flood dungeons).
         bool const alreadyInThisInstance = (info.GetPosition().getMapId() == position.getMapId());
         if (!alreadyInThisInstance)
         {
-            if (info.GetGroupSize() < 4 || !info.HasDungeonRoles())
+            bool const allowFlexTank = (areaLevel < 50);
+            if (info.GetGroupSize() < 4 || !info.HasDungeonRoles(allowFlexTank))
                 return false;
         }
         else if (info.GetGroupSize() < 4)
