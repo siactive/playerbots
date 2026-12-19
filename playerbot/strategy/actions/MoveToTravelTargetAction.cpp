@@ -7,6 +7,7 @@
 #include "MotionGenerators/PathFinder.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
+#include <cmath>
 #include <iomanip>
 
 using namespace ai;
@@ -250,8 +251,120 @@ bool MoveToTravelTargetAction::isUseful()
 
     WorldPosition travelPos(*travelTarget->GetPosition());
 
-    if (travelPos.isDungeon() && bot->GetGroup() && bot->GetGroup()->IsLeader(bot->GetObjectGuid()) && sTravelMgr.MapTransDistance(bot, travelPos, true) < sPlayerbotAIConfig.sightDistance && !AI_VALUE2(bool, "group and", "near leader"))
-        return false;
+    if (bot->GetGroup() && bot->GetGroup()->IsLeader(bot->GetObjectGuid()) &&
+        travelPos && travelPos.getMapEntry() && travelPos.isDungeon())
+    {
+        Group* group = bot->GetGroup();
+        time_t const now = time(nullptr);
+        bool const botInTargetDungeon = bot->GetMap() && bot->GetMap()->IsDungeon() && bot->GetMapId() == travelPos.getMapId();
+
+        if (!botInTargetDungeon)
+        {
+            if (AI_VALUE2_EXISTS(time_t, "manual time", "dungeon entry wait start", 0) != 0)
+                SET_AI_VALUE2(time_t, "manual time", "dungeon entry wait start", 0);
+
+            float const distToPortal = sTravelMgr.MapTransDistance(bot, travelPos, true);
+            if (distToPortal < 45.0f)
+            {
+                uint32 aliveEligible = 0;
+                uint32 rallied = 0;
+                for (auto const& slot : group->GetMemberSlots())
+                {
+                    Player* m = sObjectMgr.GetPlayer(slot.guid);
+                    if (!m || !m->IsInWorld() || !m->IsAlive() || m->InBattleGround())
+                        continue;
+
+                    ++aliveEligible;
+                    if (m == bot)
+                    {
+                        ++rallied;
+                        continue;
+                    }
+
+                    if (m->GetMapId() == bot->GetMapId() &&
+                        std::fabs(m->GetPositionZ() - bot->GetPositionZ()) < 25.0f)
+                    {
+                        float const dx = m->GetPositionX() - bot->GetPositionX();
+                        float const dy = m->GetPositionY() - bot->GetPositionY();
+                        if ((dx * dx + dy * dy) < (50.0f * 50.0f))
+                            ++rallied;
+                    }
+                }
+
+                if (rallied < aliveEligible)
+                {
+                    time_t rallyStart = AI_VALUE2_EXISTS(time_t, "manual time", "portal rally start", 0);
+                    if (rallyStart == 0 || (now - rallyStart) > 600)
+                    {
+                        rallyStart = now;
+                        SET_AI_VALUE2(time_t, "manual time", "portal rally start", rallyStart);
+                    }
+
+                    time_t const elapsed = now - rallyStart;
+                    if (elapsed < 120)
+                        return false;
+                    if (elapsed < 240 && rallied < 4)
+                        return false;
+                }
+                else if (AI_VALUE2_EXISTS(time_t, "manual time", "portal rally start", 0) != 0)
+                {
+                    SET_AI_VALUE2(time_t, "manual time", "portal rally start", 0);
+                }
+            }
+            else if (distToPortal > 60.0f && AI_VALUE2_EXISTS(time_t, "manual time", "portal rally start", 0) != 0)
+            {
+                SET_AI_VALUE2(time_t, "manual time", "portal rally start", 0);
+            }
+        }
+        else
+        {
+            if (AI_VALUE2_EXISTS(time_t, "manual time", "portal rally start", 0) != 0)
+                SET_AI_VALUE2(time_t, "manual time", "portal rally start", 0);
+
+            if (travelPos.distance(bot) > 40.0f)
+            {
+                bool hasOutsideAliveFollower = false;
+                for (auto const& slot : group->GetMemberSlots())
+                {
+                    Player* m = sObjectMgr.GetPlayer(slot.guid);
+                    if (!m || m == bot || m->InBattleGround())
+                        continue;
+
+                    if (m->IsBeingTeleported())
+                    {
+                        hasOutsideAliveFollower = true;
+                        break;
+                    }
+
+                    if (!m->IsInWorld() || !m->IsAlive())
+                        continue;
+
+                    if (m->GetMapId() != bot->GetMapId())
+                    {
+                        hasOutsideAliveFollower = true;
+                        break;
+                    }
+                }
+
+                if (hasOutsideAliveFollower)
+                {
+                    time_t entryWaitStart = AI_VALUE2_EXISTS(time_t, "manual time", "dungeon entry wait start", 0);
+                    if (entryWaitStart == 0)
+                    {
+                        entryWaitStart = now;
+                        SET_AI_VALUE2(time_t, "manual time", "dungeon entry wait start", entryWaitStart);
+                    }
+
+                    if ((now - entryWaitStart) < 45)
+                        return false;
+                }
+                else if (AI_VALUE2_EXISTS(time_t, "manual time", "dungeon entry wait start", 0) != 0)
+                {
+                    SET_AI_VALUE2(time_t, "manual time", "dungeon entry wait start", 0);
+                }
+            }
+        }
+    }
      
     //Should the bot still loot something?
     if (AI_VALUE(bool, "has available loot"))

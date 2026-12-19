@@ -7520,7 +7520,7 @@ ActivePiorityType PlayerbotAI::GetPriorityType()
 
     if (!WorldPosition(bot).isOverworld())
     {
-        if (!sPlayerbotAIConfig.enableMinimalMove)
+        if ((bot->GetMap() && bot->GetMap()->IsDungeon()) || !sPlayerbotAIConfig.enableMinimalMove)
             return ActivePiorityType::IN_INSTANCE;
         else
         {

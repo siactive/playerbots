@@ -139,6 +139,7 @@ bool ChooseTravelTargetAction::Execute(Event& event)
     }
     else if (AI_VALUE2(std::string, "manual string", "future travel condition") == "should travel named::dungeon lfm")
     {
+        newTarget.SetForced(true);
         newTarget.SetRelevance(std::max<uint32>(targetRelevance, 198u));
     }
     else

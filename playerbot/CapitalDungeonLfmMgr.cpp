@@ -566,7 +566,7 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
             if (!stale)
             {
                 Player* member = sObjectMgr.GetPlayer(ObjectGuid(HIGHGUID_PLAYER, it->first));
-                if (!member || !member->IsInWorld() || member->InBattleGround())
+                if (!member || (!member->IsInWorld() && !member->IsBeingTeleported()) || member->InBattleGround())
                 {
                     stale = true;
                 }
@@ -599,7 +599,7 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
         for (auto& [id, camp] : m_campaigns)
         {
             Player* leaderBot = sObjectMgr.GetPlayer(camp.leaderGuid);
-            if (!leaderBot || !leaderBot->IsInWorld() || leaderBot->InBattleGround())
+            if (!leaderBot || (!leaderBot->IsInWorld() && !leaderBot->IsBeingTeleported()) || leaderBot->InBattleGround())
             {
                 RemoveOrderLocked(camp.leaderGuid.GetCounter());
                 toErase.push_back(id);
@@ -687,13 +687,46 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
             }
             else if (camp.state == CapitalLfmState::Dispatched)
             {
-                // Release campaign slot once dispatched squad enters the dungeon, disbands, shrinks below 4, or expires.
-                if (!group || group->GetMembersCount() < 4 || !group->IsLeader(camp.leaderGuid) ||
-                    (leaderBot->GetMap() && leaderBot->GetMap()->IsDungeon()) ||
-                    now >= camp.expiresAt)
+                // Retain the Dispatched campaign through the dungeon run so MaxPerDungeon genuinely caps
+                // concurrent instances and HasActiveDungeonCommitment protects stragglers & wipe corpse-runs.
+                if (!group || group->GetMembersCount() < 4 || !group->IsLeader(camp.leaderGuid) || now >= camp.expiresAt)
                 {
-                    if (!group || group->GetMembersCount() < 4)
-                        ClearGroupOrdersLocked(group, camp.leaderGuid);
+                    ClearGroupOrdersLocked(group, camp.leaderGuid);
+                    toErase.push_back(id);
+                    continue;
+                }
+
+                uint32 inTargetDungeonCount = 0;
+                uint32 deadMemberCount = 0;
+                bool anyTeleporting = false;
+                for (auto const& slot : group->GetMemberSlots())
+                {
+                    Player* m = sObjectMgr.GetPlayer(slot.guid);
+                    if (!m)
+                        continue;
+                    if (m->IsBeingTeleported())
+                    {
+                        anyTeleporting = true;
+                        continue;
+                    }
+                    if (!m->IsInWorld())
+                        continue;
+                    if (m->GetMapId() == camp.mapId)
+                        ++inTargetDungeonCount;
+                    if (!m->IsAlive() || m->IsDead())
+                        ++deadMemberCount;
+                }
+
+                if (inTargetDungeonCount > 0 && !camp.enteredDungeon)
+                {
+                    camp.enteredDungeon = true;
+                    camp.enteredDungeonAt = now;
+                }
+
+                if (camp.enteredDungeon && inTargetDungeonCount == 0 && deadMemberCount == 0 && !anyTeleporting &&
+                    (now - camp.enteredDungeonAt) >= 90)
+                {
+                    ClearGroupOrdersLocked(group, camp.leaderGuid);
                     toErase.push_back(id);
                     continue;
                 }
@@ -795,6 +828,10 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
                 activeByTeam[camp.team]++;
                 activeByDungeon[{ camp.team, camp.mapId }]++;
             }
+            else if (camp.state == CapitalLfmState::Dispatched)
+            {
+                activeByDungeon[{ camp.team, camp.mapId }]++;
+            }
         }
     }
 
@@ -861,9 +898,13 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
         for (Player* leader : candidates)
         {
             uint32 leaderLvl = leader->GetLevel();
-            std::vector<ClassicDungeonSpec const*> zeroActive;
-            std::vector<ClassicDungeonSpec const*> questMatches;
-            std::vector<ClassicDungeonSpec const*> underCap;
+            uint32 const leaderMap = leader->GetMapId();
+            std::vector<ClassicDungeonSpec const*> sameContQuest;
+            std::vector<ClassicDungeonSpec const*> sameContZero;
+            std::vector<ClassicDungeonSpec const*> sameContUnder;
+            std::vector<ClassicDungeonSpec const*> otherContQuest;
+            std::vector<ClassicDungeonSpec const*> otherContZero;
+            std::vector<ClassicDungeonSpec const*> otherContUnder;
 
             for (auto const& spec : GetDungeonCatalog())
             {
@@ -877,21 +918,28 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
                 if (curForDungeon >= maxPerDungeon)
                     continue;
 
+                bool const sameContinent = (spec.preferredMapId == UINT32_MAX || spec.preferredMapId == leaderMap);
                 if (BotHasIncompleteDungeonQuest(leader, spec.mapId))
-                    questMatches.push_back(&spec);
+                    (sameContinent ? sameContQuest : otherContQuest).push_back(&spec);
                 else if (curForDungeon == 0)
-                    zeroActive.push_back(&spec);
+                    (sameContinent ? sameContZero : otherContZero).push_back(&spec);
                 else
-                    underCap.push_back(&spec);
+                    (sameContinent ? sameContUnder : otherContUnder).push_back(&spec);
             }
 
             ClassicDungeonSpec const* chosen = nullptr;
-            if (!questMatches.empty())
-                chosen = questMatches[urand(0, static_cast<uint32>(questMatches.size() - 1))];
-            else if (!zeroActive.empty())
-                chosen = zeroActive[urand(0, static_cast<uint32>(zeroActive.size() - 1))];
-            else if (!underCap.empty())
-                chosen = underCap[urand(0, static_cast<uint32>(underCap.size() - 1))];
+            if (!sameContQuest.empty())
+                chosen = sameContQuest[urand(0, static_cast<uint32>(sameContQuest.size() - 1))];
+            else if (!sameContZero.empty())
+                chosen = sameContZero[urand(0, static_cast<uint32>(sameContZero.size() - 1))];
+            else if (!sameContUnder.empty())
+                chosen = sameContUnder[urand(0, static_cast<uint32>(sameContUnder.size() - 1))];
+            else if (!otherContQuest.empty())
+                chosen = otherContQuest[urand(0, static_cast<uint32>(otherContQuest.size() - 1))];
+            else if (!otherContZero.empty())
+                chosen = otherContZero[urand(0, static_cast<uint32>(otherContZero.size() - 1))];
+            else if (!otherContUnder.empty())
+                chosen = otherContUnder[urand(0, static_cast<uint32>(otherContUnder.size() - 1))];
 
             if (!chosen)
                 continue;
@@ -928,6 +976,10 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
                         ++countTeam;
                         if (existing.mapId == camp.mapId)
                             ++countDungeon;
+                    }
+                    else if (existing.team == team && existing.state == CapitalLfmState::Dispatched && existing.mapId == camp.mapId)
+                    {
+                        ++countDungeon;
                     }
                 }
                 if (countTeam >= maxPerFaction || countDungeon >= maxPerDungeon)
@@ -1198,6 +1250,7 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
         uint8 minLevel;
         uint8 maxLevel;
         uint32 targetSize;
+        time_t createdAt;
     };
 
     std::vector<RecruitSlot> needRecruits;
@@ -1217,7 +1270,7 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
                 continue;
 
             uint32 targetSize = (camp.state == CapitalLfmState::Recruiting && now < camp.humanHoldUntil) ? 4u : 5u;
-            needRecruits.push_back({ camp.id, camp.team, camp.leaderGuid, camp.humanLeaderGuid, camp.state, camp.minLevel, camp.maxLevel, targetSize });
+            needRecruits.push_back({ camp.id, camp.team, camp.leaderGuid, camp.humanLeaderGuid, camp.state, camp.minLevel, camp.maxLevel, targetSize, camp.createdAt });
         }
     }
 
@@ -1273,11 +1326,14 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
             continue;
 
         auto& pool = (slot.team == ALLIANCE) ? soloAlliance : soloHorde;
-        Player* bestCandidate = nullptr;
-        int bestScore = -1;
+        Player* bestSameCont = nullptr;
+        int bestSameContScore = -1;
+        Player* bestCrossCont = nullptr;
+        int bestCrossContScore = -1;
 
         uint32 const inviterZone = actualInviter->GetZoneId();
         uint32 const inviterMap = actualInviter->GetMapId();
+        bool const allowCrossContinent = (now - slot.createdAt) >= 120;
 
         for (Player* candidate : pool)
         {
@@ -1288,6 +1344,10 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
                 continue;
 
             if (candidate->GetGroup() || candidate->GetGroupInvite())
+                continue;
+
+            bool const sameContinent = (candidate->GetMapId() == inviterMap);
+            if (!sameContinent && !allowCrossContinent)
                 continue;
 
             uint32 lvl = candidate->GetLevel();
@@ -1318,17 +1378,29 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
                 score = 25;
 
             if (candidate->GetZoneId() == inviterZone)
-                score += 25;
-            else if (candidate->GetMapId() == inviterMap)
-                score += 10;
+                score += 60;
+            else if (sameContinent)
+                score += 30;
 
-            if (!bestCandidate || score > bestScore)
+            if (sameContinent)
             {
-                bestCandidate = candidate;
-                bestScore = score;
+                if (!bestSameCont || score > bestSameContScore)
+                {
+                    bestSameCont = candidate;
+                    bestSameContScore = score;
+                }
+            }
+            else
+            {
+                if (!bestCrossCont || score > bestCrossContScore)
+                {
+                    bestCrossCont = candidate;
+                    bestCrossContScore = score;
+                }
             }
         }
 
+        Player* bestCandidate = bestSameCont ? bestSameCont : bestCrossCont;
         if (!bestCandidate)
             continue;
 
@@ -1504,6 +1576,8 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
                 return;
             if (m->IsBeingTeleported() || m->InBattleGround() || m->IsTaxiFlying() || m->IsInCombat())
                 return;
+            if (m->GetMapId() != bot->GetMapId() || !m->IsWithinDistInMap(bot, 600.0f))
+                return;
             if (m->HasAura(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS) || !HasGoodDurability(m))
                 return;
             PlayerbotAI* mAi = m->GetPlayerbotAI();
@@ -1532,9 +1606,13 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
                 continue;
 
             uint32 const leaderLvl = leader->GetLevel();
-            std::vector<ClassicDungeonSpec const*> questMatches;
-            std::vector<ClassicDungeonSpec const*> zeroActive;
-            std::vector<ClassicDungeonSpec const*> underCap;
+            uint32 const leaderMap = leader->GetMapId();
+            std::vector<ClassicDungeonSpec const*> sameContQuest;
+            std::vector<ClassicDungeonSpec const*> sameContZero;
+            std::vector<ClassicDungeonSpec const*> sameContUnder;
+            std::vector<ClassicDungeonSpec const*> otherContQuest;
+            std::vector<ClassicDungeonSpec const*> otherContZero;
+            std::vector<ClassicDungeonSpec const*> otherContUnder;
 
             for (auto const& spec : GetDungeonCatalog())
             {
@@ -1576,21 +1654,28 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
                 if (!membersEligible || inBracketCount < 3)
                     continue;
 
+                bool const sameContinent = (spec.preferredMapId == UINT32_MAX || spec.preferredMapId == leaderMap);
                 if (BotHasIncompleteDungeonQuest(leader, spec.mapId))
-                    questMatches.push_back(&spec);
+                    (sameContinent ? sameContQuest : otherContQuest).push_back(&spec);
                 else if (curRuns == 0)
-                    zeroActive.push_back(&spec);
+                    (sameContinent ? sameContZero : otherContZero).push_back(&spec);
                 else
-                    underCap.push_back(&spec);
+                    (sameContinent ? sameContUnder : otherContUnder).push_back(&spec);
             }
 
             ClassicDungeonSpec const* chosen = nullptr;
-            if (!questMatches.empty())
-                chosen = questMatches[urand(0, static_cast<uint32>(questMatches.size() - 1))];
-            else if (!zeroActive.empty())
-                chosen = zeroActive[urand(0, static_cast<uint32>(zeroActive.size() - 1))];
-            else if (!underCap.empty())
-                chosen = underCap[urand(0, static_cast<uint32>(underCap.size() - 1))];
+            if (!sameContQuest.empty())
+                chosen = sameContQuest[urand(0, static_cast<uint32>(sameContQuest.size() - 1))];
+            else if (!sameContZero.empty())
+                chosen = sameContZero[urand(0, static_cast<uint32>(sameContZero.size() - 1))];
+            else if (!sameContUnder.empty())
+                chosen = sameContUnder[urand(0, static_cast<uint32>(sameContUnder.size() - 1))];
+            else if (!otherContQuest.empty())
+                chosen = otherContQuest[urand(0, static_cast<uint32>(otherContQuest.size() - 1))];
+            else if (!otherContZero.empty())
+                chosen = otherContZero[urand(0, static_cast<uint32>(otherContZero.size() - 1))];
+            else if (!otherContUnder.empty())
+                chosen = otherContUnder[urand(0, static_cast<uint32>(otherContUnder.size() - 1))];
 
             if (!chosen)
                 continue;

@@ -96,6 +96,9 @@ bool CanFreeMoveValue::CanFreeMove(PlayerbotAI* ai, WorldPosition dest, float ra
     AiObjectContext* context = ai->GetAiObjectContext();
 
     GuidPosition center = AI_VALUE(GuidPosition, "free move center");
+    if (center.getMapId() != dest.getMapId())
+        return false;
+
     return center.distance(dest) < range;
 }
 

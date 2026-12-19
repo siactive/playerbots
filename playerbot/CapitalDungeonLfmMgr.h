@@ -56,6 +56,8 @@ namespace ai
         time_t humanHoldUntil = 0;
         uint8 channelCycle = 0;
         bool autoFillEnabled = true;
+        bool enteredDungeon = false;
+        time_t enteredDungeonAt = 0;
     };
 
     struct PendingHumanOffer

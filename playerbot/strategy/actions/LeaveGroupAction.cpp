@@ -88,12 +88,13 @@ namespace ai
         if (ai->HasRealPlayerMaster() && !sRandomPlayerbotMgr.IsRandomBot(bot))
             return false;
 
+        MapEntry const* masterMapEntry = sMapStore.LookupEntry(groupMaster->GetMapId());
         bool const inDungeon = (bot->GetMap() && bot->GetMap()->IsDungeon()) ||
-            (ai->IsSafe(groupMaster) && groupMaster->GetMap() && groupMaster->GetMap()->IsDungeon());
+            (masterMapEntry && masterMapEntry->IsDungeon());
 
         bool const hasActiveDungeonRun = sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
             (sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot) ||
-             (ai->IsSafe(groupMaster) && sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(groupMaster)));
+             sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(groupMaster));
 
         bool const inDungeonOrRun = inDungeon || hasActiveDungeonRun;
 

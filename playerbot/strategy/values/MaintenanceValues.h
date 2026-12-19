@@ -156,7 +156,13 @@ namespace ai
     {
     public:
         CanFightEliteValue(PlayerbotAI* ai) : BoolCalculatedValue(ai, "can fight elite", 2) {}
-        virtual bool Calculate() override { return bot->GetGroup() && AI_VALUE2(bool, "group and", "can fight equal") && AI_VALUE2(bool, "group and", "following party") && !AI_VALUE2(bool, "group or", "should sell,can sell"); };
+        virtual bool Calculate() override
+        {
+            const bool inDungeon = bot->IsInWorld() && bot->GetMap() && bot->GetMap()->IsDungeon();
+            return bot->GetGroup() && AI_VALUE2(bool, "group and", "can fight equal") &&
+                AI_VALUE2(bool, "group and", "following party") &&
+                (inDungeon || !AI_VALUE2(bool, "group or", "should sell,can sell"));
+        };
     };
 
     class CanFightBossValue : public BoolCalculatedValue

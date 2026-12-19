@@ -499,10 +499,12 @@ namespace ai
 		bool IsBadMmap(uint32 mapId, int x, int y) const { return std::find(badMmap.begin(), badMmap.end(), std::make_tuple(mapId, x, y)) != badMmap.end(); }
 
 		int32 GetAreaLevel(uint32 area_id);
+		int32 GetMapLevel(uint32 mapId);
 		void LoadAreaLevels();
 		std::string GetCacheCensus() const;
 	private:
 		int32 GetAreaLevelUnlocked(uint32 area_id);
+		int32 GetMapLevelUnlocked(uint32 mapId);
 		void Clear();
 		void SetMobAvoidAreaMap(uint32 mapId);
 
@@ -543,6 +545,7 @@ namespace ai
 		GatherTravelDestination fishMap;
 		std::list<AsyncGuidPosition> fishPoints;
 		std::unordered_map<uint32, int32> areaLevels;
+		std::unordered_map<uint32, int32> mapLevels;
 		mutable std::shared_mutex m_areaLevelsMutex;
 
 		std::mutex getDestinationMutex;

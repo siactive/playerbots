@@ -42,7 +42,7 @@ bool FollowAction::isUseful()
     Unit* followTarget = ai->GetUnit(AI_VALUE(ObjectGuid, "follow target"));
     Formation* formation = AI_VALUE(Formation*, "formation");
 
-    if (followTarget && followTarget->IsPlayer())
+    if (followTarget && followTarget->IsPlayer() && followTarget->GetMapId() == bot->GetMapId())
     {
         if (AI_VALUE(GuidPosition, "rpg target") && CanFreeMoveValue::CanFreeMoveTo(ai, AI_VALUE(GuidPosition, "rpg target")))
         {

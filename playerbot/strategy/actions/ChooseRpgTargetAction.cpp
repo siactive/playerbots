@@ -606,6 +606,18 @@ bool ChooseRpgTargetAction::isUseful()
     if (AI_VALUE(bool, "travel target traveling"))
         return false;
 
+    if (bot->GetGroup() && !ai->IsGroupLeader())
+    {
+        Player* leader = ai->GetGroupMaster();
+        if (leader && leader != bot && leader->GetMapId() != bot->GetMapId())
+            return false;
+
+        if (sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
+            bot->GetMap() && !bot->GetMap()->IsDungeon() &&
+            sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot))
+            return false;
+    }
+
     if (sPlayerbotAIConfig.safeTravelAndGraduation)
     {
         if (!bot->GetGroup() || ai->IsGroupLeader())
