@@ -159,6 +159,12 @@ bool SelectNewTargetAction::Execute(Event& event)
         {
             AI_VALUE(LootObjectStack*, "available loot")->Add(guid);
         }
+
+        if (bot->GetMap() && bot->GetMap()->IsDungeon() && !target->IsPlayer())
+        {
+            if (TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target"))
+                travelTarget->RefreshDungeonProgressTimer();
+        }
     }
 
     // Clear the target variables

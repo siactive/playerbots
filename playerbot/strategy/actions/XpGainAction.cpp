@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "XpGainAction.h"
 #include "playerbot/LootObjectStack.h"
+#include "playerbot/TravelMgr.h"
 #ifdef MANGOS
 #include "luaEngine.h"
 #endif
@@ -47,6 +48,12 @@ bool XpGainAction::Execute(Event& event)
     
     AI_VALUE(LootObjectStack*, "available loot")->Add(guid);
     ai->AccelerateRespawn(guid);
+
+    if (!type && bot->GetMap() && bot->GetMap()->IsDungeon())
+    {
+        if (TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target"))
+            travelTarget->RefreshDungeonProgressTimer();
+    }
 
     Creature* creature = ai->GetCreature(guid);
 

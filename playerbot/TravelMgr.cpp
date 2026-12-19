@@ -1125,6 +1125,31 @@ bool TravelTarget::IsBossOnCooldown(int32 entry) const
     return it != bossCooldowns.end() && it->second > time(nullptr);
 }
 
+void TravelTarget::RefreshDungeonProgressTimer()
+{
+    if (!bot || !bot->GetMap() || !bot->GetMap()->IsDungeon())
+        return;
+
+    if (!tDestination || !wPosition || wPosition->getMapId() != bot->GetMapId())
+        return;
+
+    if (!dynamic_cast<BossTravelDestination*>(tDestination))
+        return;
+
+    if (m_status == TravelStatus::TRAVEL_STATUS_TRAVEL)
+    {
+        constexpr uint32 kDungeonBossTravelRefreshMs = 20 * MINUTE * IN_MILLISECONDS;
+        if (GetTimeLeft() < static_cast<int32>(kDungeonBossTravelRefreshMs))
+            SetExpireIn(kDungeonBossTravelRefreshMs);
+    }
+    else if (m_status == TravelStatus::TRAVEL_STATUS_WORK)
+    {
+        constexpr uint32 kDungeonBossWorkRefreshMs = 10 * MINUTE * IN_MILLISECONDS;
+        if (GetTimeLeft() < static_cast<int32>(kDungeonBossWorkRefreshMs))
+            SetExpireIn(kDungeonBossWorkRefreshMs);
+    }
+}
+
 void TravelTarget::CopyTarget(TravelTarget* const target) {
     SetTarget(target->tDestination, target->wPosition);
     groupMember = target->groupMember;
@@ -1149,10 +1174,20 @@ void TravelTarget::SetStatus(TravelStatus status) {
     case TravelStatus::TRAVEL_STATUS_TRAVEL:
         statusTime = GetMaxTravelTime() * 2 + sPlayerbotAIConfig.maxWaitForMove;
         if (dynamic_cast<BossTravelDestination*>(tDestination) || (wPosition && !wPosition->isOverworld()))
-            statusTime = std::max<uint32>(statusTime, 10 * MINUTE * IN_MILLISECONDS);
+        {
+            uint32 const minBossTravelMs = (bot && bot->GetMap() && bot->GetMap()->IsDungeon() &&
+                wPosition && wPosition->getMapId() == bot->GetMapId())
+                ? (20 * MINUTE * IN_MILLISECONDS)
+                : (10 * MINUTE * IN_MILLISECONDS);
+            statusTime = std::max<uint32>(statusTime, minBossTravelMs);
+        }
         break;
     case TravelStatus::TRAVEL_STATUS_WORK:
         statusTime = tDestination->GetExpireDelay();
+        if (bot && bot->GetMap() && bot->GetMap()->IsDungeon() &&
+            dynamic_cast<BossTravelDestination*>(tDestination) &&
+            wPosition && wPosition->getMapId() == bot->GetMapId())
+            statusTime = std::max<uint32>(statusTime, 10 * MINUTE * IN_MILLISECONDS);
         break;
     case TravelStatus::TRAVEL_STATUS_COOLDOWN:
         statusTime = tDestination->GetCooldownDelay();

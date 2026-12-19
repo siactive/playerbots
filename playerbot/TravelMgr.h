@@ -442,6 +442,7 @@ namespace ai
 
 		void SetBossCooldown(int32 entry, uint32 durationSeconds);
 		bool IsBossOnCooldown(int32 entry) const;
+		void RefreshDungeonProgressTimer();
 	private:
 		void SetTargetOwned(TravelDestination* tDestination1, WorldPosition* wPosition1, std::shared_ptr<TemporaryTravelDestination> ownership);
 
