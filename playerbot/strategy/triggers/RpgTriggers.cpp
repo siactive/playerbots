@@ -640,8 +640,8 @@ bool RpgUseTrigger::IsActive()
     case GAMEOBJECT_TYPE_BUTTON:                        // 1
     case GAMEOBJECT_TYPE_QUESTGIVER:                    // 2
     case GAMEOBJECT_TYPE_CHEST:                         // 3
-    case GAMEOBJECT_TYPE_GENERIC:                       // 5
-    case GAMEOBJECT_TYPE_TRAP:                          // 6
+    // Exclude GAMEOBJECT_TYPE_GENERIC (5, rejected by HandleGameObjectUseOpcode) and
+    // GAMEOBJECT_TYPE_TRAP (6, script/proximity triggers, never directly right-clicked by clients).
     case GAMEOBJECT_TYPE_CHAIR:                         // 7 Sitting: Wooden bench, chairs
     case GAMEOBJECT_TYPE_SPELL_FOCUS:                   // 8
     case GAMEOBJECT_TYPE_GOOBER:                        // 10
