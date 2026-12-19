@@ -1095,6 +1095,16 @@ bool WorldPosition::loadVMap(uint32 mapId, int x, int y)
     if (x < 0 || x >= MAX_NUMBER_OF_GRIDS || y < 0 || y >= MAX_NUMBER_OF_GRIDS)
         return false;
 
+#ifndef MANGOSBOT_TWO
+    // TerrainInfo::GetAreaFlag -> GetAreaInfo -> GetGrid -> LoadMapAndVMap invokes MMapManager::loadMap(),
+    // which asserts loadedMMaps contains mapId. Initialize mmap metadata before loading a VMap tile.
+    if (!MMAP::MMapFactory::createOrGetMMapManager()->GetNavMesh(mapId))
+    {
+        if (!MMAP::MMapFactory::createOrGetMMapManager()->loadMapInstance(sWorld.GetDataPath(), mapId, 0))
+            return false;
+    }
+#endif
+
     std::string const vmapPath = sWorld.GetDataPath() + "vmaps";
     return VMAP::VMapFactory::createOrGetVMapManager()->loadMap(vmapPath.c_str(), mapId, x, y) == VMAP::VMAP_LOAD_RESULT_OK;
 }
