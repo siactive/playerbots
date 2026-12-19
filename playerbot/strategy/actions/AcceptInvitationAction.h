@@ -1,6 +1,7 @@
 #pragma once
 
 #include "playerbot/strategy/Action.h"
+#include "playerbot/TravelMgr.h"
 
 namespace ai
 {
@@ -62,6 +63,9 @@ namespace ai
 
             if (master->GetPlayerbotAI()) //Copy formation from bot master.
             {
+                if (sPlayerbotAIConfig.safeTravelAndGraduation)
+                    sTravelMgr.SetNullTravelTarget(AI_VALUE(TravelTarget*, "travel target"));
+
                 if (sPlayerbotAIConfig.inviteChat && (sRandomPlayerbotMgr.IsFreeBot(bot) || !ai->HasActivePlayerMaster()))
                 {
                     std::map<std::string, std::string> placeholders;

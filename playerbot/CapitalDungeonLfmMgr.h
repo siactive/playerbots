@@ -56,6 +56,8 @@ namespace ai
         time_t humanHoldUntil = 0;
         uint8 channelCycle = 0;
         bool autoFillEnabled = true;
+        bool enteredDungeon = false;
+        time_t enteredDungeonAt = 0;
     };
 
     struct PendingHumanOffer
@@ -68,6 +70,7 @@ namespace ai
     struct CapitalDungeonOrder
     {
         uint32 mapId = 0;
+        uint32 groupId = 0;
         std::string dungeonName;
         time_t expiresAt = 0;
     };
@@ -82,6 +85,10 @@ namespace ai
 
         // Thread-safe query for TravelValues / ChooseTravelTargetAction (safe from MapThreads & SenseThreads).
         bool GetActiveDungeonOrder(uint32 botGuidLow, uint32& outMapId, std::string& outDungeonName) const;
+
+        // Thread-safe query for BG guards & wipe-resilience checks (safe from MapThreads & WorldThread).
+        // Returns true if bot or its group holds an active non-expired CapitalDungeonOrder or active LFM campaign.
+        bool HasActiveDungeonCommitment(Player const* bot) const;
 
         // WorldThread command handlers invoked by LfmCommandAction.
         bool HandleLfmJoin(Player* bot, Player* requester);
@@ -105,12 +112,13 @@ namespace ai
         static const std::vector<ClassicDungeonSpec>& GetDungeonCatalog();
         static const ClassicDungeonSpec* FindDungeonByMapId(uint32 mapId);
         static bool IsPlayerInCapitalCity(Player const* player);
-        static GroupRoleCounts InspectRoleCounts(Player* leaderOrMember, Group* group);
+        static GroupRoleCounts InspectRoleCounts(Player* leaderOrMember, Group* group, bool allowFlexTank = false);
         static std::string FormatNeededRoles(GroupRoleCounts const& counts);
-        static bool PlayerFitsNeededRole(Player* player, GroupRoleCounts const& counts);
+        static bool PlayerFitsNeededRole(Player* player, GroupRoleCounts const& counts, bool allowFlexTank = false);
         static void EnsureCapitalChannels(Player* bot);
         static bool SendGroupInvite(Player* inviter, Player* invitee);
         static bool BotHasIncompleteDungeonQuest(Player* bot, uint32 mapId);
+        static void LeaveBattlegroundQueueIfQueued(Player* member);
 
         void ReconcileAndPassLeadership(time_t now);
         void SeedNewCampaigns(time_t now);
@@ -118,6 +126,7 @@ namespace ai
         void WhisperEligibleHumansInCapitals(time_t now);
         void RecruitCapitalBots(time_t now);
         void DispatchReadySquads(time_t now);
+        void DispatchPreformedCapitalSquads(time_t now);
         void RemoveOrderLocked(uint32 botGuidLow);
         void ClearGroupOrdersLocked(Group* group, ObjectGuid fallbackBotGuid);
 
@@ -127,6 +136,7 @@ namespace ai
         std::unordered_map<uint32, time_t> m_humanAskCooldownUntil;            // humanGuidLow -> unix ts
         std::unordered_map<uint32, CapitalDungeonOrder> m_dungeonOrders;       // botGuidLow -> order
         std::map<Team, time_t> m_lastFactionBroadcast;
+        std::map<Team, time_t> m_lastPreformedDispatch;
         time_t m_lastUpdateAt = 0;
         time_t m_lastFastReconcileAt = 0;
         uint32 m_nextCampaignId = 1;

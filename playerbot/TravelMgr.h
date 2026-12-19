@@ -53,6 +53,11 @@ namespace ai
 		uint8 GetGroupSize() const { return groupSize; }
 		bool IsInRaid() const { return isRaid || groupSize > 5; }
 		bool IsInGroup() const { return groupSize > 1; }
+		bool HasTank() const { return hasTank; }
+		bool HasFlexTank() const { return hasFlexTank; }
+		bool HasHealer() const { return hasHealer; }
+		bool HasDungeonRoles(bool allowFlexTank = false) const { return (hasTank || (allowFlexTank && hasFlexTank)) && hasHealer; }
+		bool HasRealPlayer() const { return hasRealPlayer; }
 		uint32 GetMoney() const { return money; }
 
 		bool HasFocusQuest() const {return !focusList.empty();}
@@ -69,6 +74,8 @@ namespace ai
 		void SetProbePosition(const WorldPosition& newPosition) { position = newPosition; }
 		void SetProbeGroupSize(uint8 newSize) { groupSize = newSize; }
 		void SetProbeIsRaid(bool value) { isRaid = value; }
+		void SetProbeDungeonRoles(bool tank, bool healer) { hasTank = tank; hasHealer = healer; }
+		void SetProbeHasRealPlayer(bool value) { hasRealPlayer = value; }
 		void SetProbeMoney(uint32 newMoney) { money = newMoney; }
 		void SetProbeBoolValue(const std::string& valueName, bool value) { if (boolValues.find(valueName) != boolValues.end()) boolValues[valueName] = value; }
 		void SetProbeUint8Value(const std::string& valueName, uint8 value) { if (uint8Values.find(valueName) != uint8Values.end()) uint8Values[valueName] = value; }
@@ -83,6 +90,10 @@ namespace ai
 		uint16 skillMax[MAX_SKILL_TYPE] = { 0 };
 		uint8 groupSize = 0;
 		bool isRaid = false;
+		bool hasTank = false;
+		bool hasFlexTank = false;
+		bool hasHealer = false;
+		bool hasRealPlayer = false;
 		uint32 money = 0;
 
 		focusQuestTravelList focusList = {};
@@ -431,6 +442,7 @@ namespace ai
 
 		void SetBossCooldown(int32 entry, uint32 durationSeconds);
 		bool IsBossOnCooldown(int32 entry) const;
+		void RefreshDungeonProgressTimer();
 	private:
 		void SetTargetOwned(TravelDestination* tDestination1, WorldPosition* wPosition1, std::shared_ptr<TemporaryTravelDestination> ownership);
 
@@ -499,10 +511,12 @@ namespace ai
 		bool IsBadMmap(uint32 mapId, int x, int y) const { return std::find(badMmap.begin(), badMmap.end(), std::make_tuple(mapId, x, y)) != badMmap.end(); }
 
 		int32 GetAreaLevel(uint32 area_id);
+		int32 GetMapLevel(uint32 mapId);
 		void LoadAreaLevels();
 		std::string GetCacheCensus() const;
 	private:
 		int32 GetAreaLevelUnlocked(uint32 area_id);
+		int32 GetMapLevelUnlocked(uint32 mapId);
 		void Clear();
 		void SetMobAvoidAreaMap(uint32 mapId);
 
@@ -543,6 +557,7 @@ namespace ai
 		GatherTravelDestination fishMap;
 		std::list<AsyncGuidPosition> fishPoints;
 		std::unordered_map<uint32, int32> areaLevels;
+		std::unordered_map<uint32, int32> mapLevels;
 		mutable std::shared_mutex m_areaLevelsMutex;
 
 		std::mutex getDestinationMutex;

@@ -635,9 +635,26 @@ bool CraftRandomItemAction::Execute(Event& event)
 
     if (sPlayerbotAIConfig.livingEconomyOverhaul && !spellIds.empty())
     {
+        auto starterAlchemyPriority = [](uint32 sid) -> uint8
+        {
+            if (sid == 2330 || sid == 2329) // Minor Healing Potion / Elixir of Lion's Strength (1 Silverleaf)
+                return 0;
+            if (sid == 7183) // Elixir of Minor Defense (burns 2 Silverleaf)
+                return 2;
+            return 1;
+        };
+
+        bool const lowAlchemy = bot->GetSkillValue(SKILL_ALCHEMY) > 0 && bot->GetSkillValue(SKILL_ALCHEMY) < 50;
+        auto sortKey = [&](uint32 sid) -> std::pair<uint8, uint8>
+        {
+            uint8 const tier = CraftSpellsValue::GetCraftMarketTier(sid, bot);
+            uint8 const sub = lowAlchemy ? starterAlchemyPriority(sid) : 1u;
+            return { tier, sub };
+        };
+
         std::stable_sort(spellIds.begin(), spellIds.end(), [&](uint32 a, uint32 b)
         {
-            return CraftSpellsValue::GetCraftMarketTier(a, bot) < CraftSpellsValue::GetCraftMarketTier(b, bot);
+            return sortKey(a) < sortKey(b);
         });
     }
     else if (sPlayerbotAIConfig.professionProgressionFixes && !spellIds.empty())

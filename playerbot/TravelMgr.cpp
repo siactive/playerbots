@@ -10,6 +10,7 @@
 #include "MotionGenerators/PathFinder.h"
 #include "TravelNode.h"
 #include "PlayerbotAI.h"
+#include "AiFactory.h"
 #include "BotTests.h"
 #include "Globals/ObjectAccessor.h"
 #include "Chat/Channel.h"
@@ -42,6 +43,47 @@ PlayerTravelInfo::PlayerTravelInfo(Player* player)
     {
         groupSize = grp->GetMembersCount();
         isRaid = grp->IsRaidGroup();
+
+        for (auto const& slot : grp->GetMemberSlots())
+        {
+            Player* member = sObjectMgr.GetPlayer(slot.guid);
+            if (!member)
+                continue;
+
+            if (member->isRealPlayer())
+                hasRealPlayer = true;
+
+            bool memberIsHealer = false;
+            if (member->GetMapId() == player->GetMapId())
+            {
+                if (PlayerbotAI::IsTank(member, false))
+                    hasTank = true;
+                if (PlayerbotAI::IsHeal(member, false))
+                {
+                    hasHealer = true;
+                    memberIsHealer = true;
+                }
+            }
+            else
+            {
+                BotRoles const roles = AiFactory::GetPlayerRoles(member->getClass(), AiFactory::GetPlayerSpecTab(member));
+                if (roles & BOT_ROLE_TANK)
+                    hasTank = true;
+                if (roles & BOT_ROLE_HEALER)
+                {
+                    hasHealer = true;
+                    memberIsHealer = true;
+                }
+            }
+
+            if (member->GetLevel() < 50)
+            {
+                if (member->getClass() == CLASS_WARRIOR ||
+                    (member->getClass() == CLASS_DRUID && member->HasSpell(5487) && !memberIsHealer) ||
+                    (member->getClass() == CLASS_PALADIN && member->HasSpell(25780) && !memberIsHealer))
+                    hasFlexTank = true;
+            }
+        }
     }
 
     focusList = AI_VALUE(focusQuestTravelList, "focus travel target");
@@ -851,6 +893,17 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
         }
     }
 
+    // Inside a dungeon with a 4-5 man squad, clear every uncleared boss in the current instance
+    // even if it has no direct class-matched equippable drop (e.g. Oggleflint, Bazzalan).
+    if (bot->GetMap() && bot->GetMap()->IsDungeon() &&
+        ClosestMapId(botPos) == botPos.getMapId() &&
+        bot->GetGroup() &&
+        bot->GetGroup()->GetMembersCount() >= 4 &&
+        AI_VALUE(bool, "can fight boss"))
+    {
+        return true;
+    }
+
     return false;
 }
 
@@ -1072,6 +1125,31 @@ bool TravelTarget::IsBossOnCooldown(int32 entry) const
     return it != bossCooldowns.end() && it->second > time(nullptr);
 }
 
+void TravelTarget::RefreshDungeonProgressTimer()
+{
+    if (!bot || !bot->GetMap() || !bot->GetMap()->IsDungeon())
+        return;
+
+    if (!tDestination || !wPosition || wPosition->getMapId() != bot->GetMapId())
+        return;
+
+    if (!dynamic_cast<BossTravelDestination*>(tDestination))
+        return;
+
+    if (m_status == TravelStatus::TRAVEL_STATUS_TRAVEL)
+    {
+        constexpr uint32 kDungeonBossTravelRefreshMs = 20 * MINUTE * IN_MILLISECONDS;
+        if (GetTimeLeft() < static_cast<int32>(kDungeonBossTravelRefreshMs))
+            SetExpireIn(kDungeonBossTravelRefreshMs);
+    }
+    else if (m_status == TravelStatus::TRAVEL_STATUS_WORK)
+    {
+        constexpr uint32 kDungeonBossWorkRefreshMs = 10 * MINUTE * IN_MILLISECONDS;
+        if (GetTimeLeft() < static_cast<int32>(kDungeonBossWorkRefreshMs))
+            SetExpireIn(kDungeonBossWorkRefreshMs);
+    }
+}
+
 void TravelTarget::CopyTarget(TravelTarget* const target) {
     SetTarget(target->tDestination, target->wPosition);
     groupMember = target->groupMember;
@@ -1096,10 +1174,20 @@ void TravelTarget::SetStatus(TravelStatus status) {
     case TravelStatus::TRAVEL_STATUS_TRAVEL:
         statusTime = GetMaxTravelTime() * 2 + sPlayerbotAIConfig.maxWaitForMove;
         if (dynamic_cast<BossTravelDestination*>(tDestination) || (wPosition && !wPosition->isOverworld()))
-            statusTime = std::max<uint32>(statusTime, 10 * MINUTE * IN_MILLISECONDS);
+        {
+            uint32 const minBossTravelMs = (bot && bot->GetMap() && bot->GetMap()->IsDungeon() &&
+                wPosition && wPosition->getMapId() == bot->GetMapId())
+                ? (20 * MINUTE * IN_MILLISECONDS)
+                : (10 * MINUTE * IN_MILLISECONDS);
+            statusTime = std::max<uint32>(statusTime, minBossTravelMs);
+        }
         break;
     case TravelStatus::TRAVEL_STATUS_WORK:
         statusTime = tDestination->GetExpireDelay();
+        if (bot && bot->GetMap() && bot->GetMap()->IsDungeon() &&
+            dynamic_cast<BossTravelDestination*>(tDestination) &&
+            wPosition && wPosition->getMapId() == bot->GetMapId())
+            statusTime = std::max<uint32>(statusTime, 10 * MINUTE * IN_MILLISECONDS);
         break;
     case TravelStatus::TRAVEL_STATUS_COOLDOWN:
         statusTime = tDestination->GetCooldownDelay();
@@ -1233,20 +1321,39 @@ void TravelTarget::CheckStatus()
         }
         else
         {
-            if (IsForced() && (bot->GetGroup() || bot->InBattleGround()))
+            if (IsForced())
             {
                 for (auto const& cond : travelConditions)
                 {
                     if (cond == "should travel named::pvp" || cond == "should travel named::pvp defense")
                     {
-                        forced = false;
-                        SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
-                        return;
+                        if (bot->GetGroup() || bot->InBattleGround())
+                        {
+                            forced = false;
+                            SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
+                            return;
+                        }
+                    }
+                    else if (cond == "should travel named::dungeon lfm")
+                    {
+                        bool const inDungeon = bot->GetMap() && bot->GetMap()->IsDungeon();
+                        Group* group = bot->GetGroup();
+                        bool const lostSquad = !group || !group->IsLeader(bot->GetObjectGuid()) ||
+                            group->GetMembersCount() < 4 || bot->InBattleGround() ||
+                            ai->HasRealPlayerMaster() ||
+                            !sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot);
+                        if (inDungeon || lostSquad)
+                        {
+                            forced = false;
+                            SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
+                            ai->GetAiObjectContext()->ClearValues("no active travel destinations");
+                            return;
+                        }
                     }
                 }
-            }
 
-            if (IsForced()) return; //While traveling do not go into cooldown
+                return; //While traveling do not go into cooldown
+            }
         }
     }
 
@@ -1257,6 +1364,14 @@ void TravelTarget::CheckStatus()
 
         if (destinationInactive || conditionsInactive)
         {
+            if (destinationInactive &&
+                dynamic_cast<BossTravelDestination*>(tDestination) &&
+                bot->GetMap() && bot->GetMap()->IsDungeon())
+            {
+                SetBossCooldown(tDestination->GetEntry(), 45 * MINUTE);
+                ai->GetAiObjectContext()->ClearValues("no active travel destinations");
+            }
+
             ai->TellDebug(ai->GetMaster(), "The target is cooling down because the destination was no longer active or the conditions are no longer true.", "debug travel");
             forced = false;
             SetStatus(TravelStatus::TRAVEL_STATUS_COOLDOWN);
@@ -1344,6 +1459,69 @@ int32 TravelMgr::GetAreaLevel(uint32 area_id)
     return GetAreaLevelUnlocked(area_id);
 }
 
+int32 TravelMgr::GetMapLevel(uint32 mapId)
+{
+    {
+        std::shared_lock<std::shared_mutex> readLock(m_areaLevelsMutex);
+        auto it = mapLevels.find(mapId);
+        if (it != mapLevels.end())
+            return it->second;
+    }
+
+    std::unique_lock<std::shared_mutex> writeLock(m_areaLevelsMutex);
+    return GetMapLevelUnlocked(mapId);
+}
+
+int32 TravelMgr::GetMapLevelUnlocked(uint32 mapId)
+{
+    auto it = mapLevels.find(mapId);
+    if (it != mapLevels.end())
+        return it->second;
+
+    FactionTemplateEntry const* humanFaction = sFactionTemplateStore.LookupEntry(1);
+    FactionTemplateEntry const* orcFaction = sFactionTemplateStore.LookupEntry(2);
+
+    struct MapLevelAccumulator
+    {
+        uint32 targetMapId;
+        FactionTemplateEntry const* humanFaction;
+        FactionTemplateEntry const* orcFaction;
+        int64 levelSum = 0;
+        uint32 cnt = 0;
+
+        bool operator()(CreatureDataPair const& dataPair)
+        {
+            if (dataPair.second.mapid != targetMapId)
+                return false;
+
+            CreatureInfo const* cInfo = ObjectMgr::GetCreatureTemplate(dataPair.second.id);
+            if (!cInfo || cInfo->NpcFlags != 0 || cInfo->MaxLevel <= 1)
+                return false;
+
+            if (cInfo->CreatureType == CREATURE_TYPE_CRITTER || (cInfo->ExtraFlags & CREATURE_EXTRA_FLAG_INVISIBLE))
+                return false;
+
+            FactionTemplateEntry const* factionEntry = sFactionTemplateStore.LookupEntry(cInfo->Faction);
+            ReputationRank reactionHum = PlayerbotAI::GetFactionReaction(humanFaction, factionEntry);
+            ReputationRank reactionOrc = PlayerbotAI::GetFactionReaction(orcFaction, factionEntry);
+
+            if (reactionHum > REP_NEUTRAL || reactionOrc > REP_NEUTRAL)
+                return false;
+
+            levelSum += cInfo->MaxLevel;
+            ++cnt;
+            return false;
+        }
+    };
+
+    MapLevelAccumulator worker{ mapId, humanFaction, orcFaction };
+    sObjectMgr.DoCreatureData(worker);
+
+    int32 const avgLevel = worker.cnt ? static_cast<int32>(std::max<int64>(1, worker.levelSum / worker.cnt)) : 0;
+    mapLevels[mapId] = avgLevel;
+    return avgLevel;
+}
+
 int32 TravelMgr::GetAreaLevelUnlocked(uint32 area_id)
 {
     auto lev = areaLevels.find(area_id);
@@ -1380,7 +1558,7 @@ int32 TravelMgr::GetAreaLevelUnlocked(uint32 area_id)
 
         int32 subLevel = GetAreaLevelUnlocked(subArea->ID);
 
-        if (!subLevel)
+        if (subLevel <= 0)
             continue;
 
         level += subLevel;
@@ -1390,7 +1568,7 @@ int32 TravelMgr::GetAreaLevelUnlocked(uint32 area_id)
 
     if (cnt)
     {
-        areaLevels[area_id] = std::max(uint32(1), level / cnt);
+        areaLevels[area_id] = std::max<int32>(1, level / static_cast<int32>(cnt));
         return areaLevels[area_id];
     }
 
@@ -1400,6 +1578,9 @@ int32 TravelMgr::GetAreaLevelUnlocked(uint32 area_id)
 
     for (auto& creaturePair : WorldPosition().getCreaturesNear())
     {
+        if (creaturePair->second.mapid != area->mapid)
+            continue;
+
         if (WorldPosition(creaturePair).GetArea() != area)
             continue;
 
@@ -1422,8 +1603,22 @@ int32 TravelMgr::GetAreaLevelUnlocked(uint32 area_id)
 
     if (cnt)
     {
-        areaLevels[area_id] = std::max(uint32(1),level / cnt);
+        areaLevels[area_id] = std::max<int32>(1, level / static_cast<int32>(cnt));
         return areaLevels[area_id];
+    }
+
+    // For dungeon/raid areas with no WMO-matched spawns, fall back to the map's hostile spawn average.
+    if (MapEntry const* mapEntry = sMapStore.LookupEntry(area->mapid))
+    {
+        if (mapEntry->IsDungeon() || mapEntry->IsRaid())
+        {
+            int32 const mapLevel = GetMapLevelUnlocked(area->mapid);
+            if (mapLevel > 0)
+            {
+                areaLevels[area_id] = mapLevel;
+                return mapLevel;
+            }
+        }
     }
 
     //Use parent zone value.
@@ -1471,7 +1666,28 @@ void TravelMgr::LoadAreaLevels()
             sLog.outString(">> Loaded " SIZEFMTD " area levels.", areaLevels.size());
         }
 
+        // Self-heal stale <= 0 dungeon/raid rows before computing missing areas so parent/sub-area recursion never sees -1.
+        std::vector<uint32> staleDungeonAreas;
+        for (uint32 i = 0; i < sAreaStore.GetNumRows(); ++i)
+        {
+            AreaTableEntry const* area = sAreaStore.LookupEntry(i);
+            if (!area)
+                continue;
+
+            MapEntry const* mapEntry = sMapStore.LookupEntry(area->mapid);
+            if (!mapEntry || (!mapEntry->IsDungeon() && !mapEntry->IsRaid()))
+                continue;
+
+            auto it = areaLevels.find(area->ID);
+            if (it != areaLevels.end() && it->second <= 0)
+                staleDungeonAreas.push_back(area->ID);
+        }
+
+        for (uint32 staleId : staleDungeonAreas)
+            areaLevels.erase(staleId);
+
         BarGoLink bar(sAreaStore.GetNumRows());
+        uint32 repairedCount = 0;
         WorldDatabase.BeginTransaction();
         for (uint32 i = 0; i < sAreaStore.GetNumRows(); ++i)    // areaflag numbered from 0
         {
@@ -1486,7 +1702,18 @@ void TravelMgr::LoadAreaLevels()
                 }
             }
         }
+        for (uint32 staleId : staleDungeonAreas)
+        {
+            int32 const level = sTravelMgr.GetAreaLevel(staleId);
+            if (level > 0)
+            {
+                WorldDatabase.PExecute("REPLACE INTO `ai_playerbot_zone_level` (`id`, `level`) VALUES ('%u', '%d')", staleId, level);
+                ++repairedCount;
+            }
+        }
         WorldDatabase.CommitTransaction();
+        if (repairedCount > 0)
+            sLog.outString(">> Repaired %u dungeon/raid area levels.", repairedCount);
         if(areaLevels.size() > loadedAreas.size())
             sLog.outString(">> Generated " SIZEFMTD " areas.", areaLevels.size()- loadedAreas.size());
     }
@@ -3110,22 +3337,53 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
         return true;
 #endif
 
-    if (info.GetBoolValue("can fight boss"))
-        botLevel += 5;
-    else if (canFightElite)
-        botLevel += 2;
-    else if (!info.GetBoolValue("can fight equal"))
+    if (position.isOverworld() || info.HasRealPlayer())
     {
-        botLevel -= (2 + info.GetUint32Value("death count"));
-    }
+        if (info.GetBoolValue("can fight boss"))
+            botLevel += 5;
+        else if (canFightElite)
+            botLevel += 2;
+        else if (!info.GetBoolValue("can fight equal"))
+        {
+            botLevel -= (2 + info.GetUint32Value("death count"));
+        }
 
-    if (botLevel < 6)
-        botLevel = 6;
+        if (botLevel < 6)
+            botLevel = 6;
+    }
 
     int32 areaLevel = position.getAreaLevel();
 
     if (areaLevel <= 0)
         return false;
+
+    if (!position.isOverworld() && !info.HasRealPlayer())
+    {
+        // Autonomous bot-only dungeon travel requires a balanced 4-5 man squad (Tank + Healer;
+        // leveling dungeons < 50 allow Warrior / Bear Druid / RF Paladin flex-tanks)
+        // and tight level appropriateness (no +5 boss-slack letting underleveled/tankless parties flood dungeons).
+        bool const alreadyInThisInstance = (info.GetPosition().getMapId() == position.getMapId());
+        if (!alreadyInThisInstance)
+        {
+            bool const allowFlexTank = (areaLevel < 50);
+            if (info.GetGroupSize() < 4 || !info.HasDungeonRoles(allowFlexTank))
+                return false;
+        }
+        else if (info.GetGroupSize() < 4)
+        {
+            return false;
+        }
+
+        int32 const eliteSlack = (areaLevel >= 18) ? 2 : 1;
+        int32 dungeonBotLevel = static_cast<int32>(info.GetLevel()) + (canFightElite ? eliteSlack : 0);
+        if (!canFightElite)
+            areaLevel += 10;
+
+        if (dungeonBotLevel < areaLevel)
+            return false;
+
+        return true;
+    }
 
     if (sPlayerbotAIConfig.safeTravelAndGraduation &&
         position.isOverworld() &&
@@ -3355,7 +3613,7 @@ float TravelMgr::MapTransDistance(const WorldPosition& start, const WorldPositio
 
     for (auto& [portal, sqDistanceFromStartToPortal] : portals)
     {
-        float sqDist = sqDistanceFromStartToPortal + portal.sqDistance2d(end);
+        float sqDist = toMap ? sqDistanceFromStartToPortal : (sqDistanceFromStartToPortal + portal.sqDistance2d(end));
         if (sqDist < minsqDist)
             minsqDist = sqDist;
     }

@@ -30,7 +30,7 @@ float TravelActionMultiplier::GetValue(Action* action)
     }
 
     // While inside a dungeon with boss fighting enabled, try Boss before any overworld errands
-    // until Boss lookup explicitly marks "no active travel destinations" (cleared/unavailable).
+    // or non-boss group/refresh fallbacks until Boss lookup explicitly marks "no active travel destinations".
     if (!hasTarget && AI_VALUE(bool, "in dungeon") && AI_VALUE(bool, "can fight boss"))
     {
         const std::string bossPurpose = std::to_string((uint32)TravelDestinationPurpose::Boss);
@@ -38,10 +38,12 @@ float TravelActionMultiplier::GetValue(Action* action)
         {
             Qualified* qualified = dynamic_cast<Qualified*>(action);
             const bool isBossRequest = (name == "request travel target") && qualified && qualified->getQualifier() == bossPurpose;
-            if (name.find("request") == 0 && !isBossRequest)
+            if ((name.find("request") == 0 && !isBossRequest) ||
+                name == "choose group travel target" ||
+                name == "refresh travel target")
                 return 0.0f;
 
-            // Avoid spurious 60s NullTravelDestination cooldown when Boss hits its 50% random skip roll.
+            // Avoid spurious 60s NullTravelDestination cooldown before Boss lookup resolves.
             if (name == "reset travel target" &&
                 AI_VALUE(TravelTarget*, "travel target")->GetStatus() != TravelStatus::TRAVEL_STATUS_PREPARE)
             {
@@ -117,11 +119,11 @@ void TravelStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         {"val::should travel named::guild meeting","request named travel target::guild meeting", 6.96f},      //100%
         {"val::should travel named::reagent vendor","request named travel target::reagent vendor", 6.955f},   //100%
         {"val::should travel named::guild order","request named travel target::guild order", 6.95f},          //100%
-        {"val::should travel named::dungeon lfm","request named travel target::dungeon lfm", 6.88f},          //100% (Capital-City LFM squad dispatch)
+        {"val::should travel named::dungeon lfm","request named travel target::dungeon lfm", 6.958f},          //100% (Capital-City LFM squad dispatch)
         {"val::and::{has strategy::rpg quest,should get money}", "request quest travel target", 6.78f},       // 90%
         {"val::not::travel target active","refresh travel target", 6.7f},                                     // 90%
         {"val::not::travel target active","choose group travel target", 6.65f},                               // 50%
-        {"val::should travel named::trainer trade","request named travel target::trainer trade", sPlayerbotAIConfig.livingEconomyOverhaul ? 6.76f : 6.51f},      // 25%
+        {"val::should travel named::trainer trade","request named travel target::trainer trade", sPlayerbotAIConfig.livingEconomyOverhaul ? 6.80f : 6.51f},      // 25%
         {"val::should travel named::craft station","request named travel target::craft station", 6.75f},
         {"val::has strategy::rpg quest", "request quest travel target", 6.3f}                                 // 95%
     };

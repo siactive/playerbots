@@ -607,8 +607,15 @@ int32 WorldPosition::getAreaLevel() const
     if (mapid == 609)
         return 1;
 
-    if(GetArea())
-        return sTravelMgr.GetAreaLevel(GetArea()->ID);
+    if (AreaTableEntry const* area = GetArea())
+    {
+        int32 const areaLevel = sTravelMgr.GetAreaLevel(area->ID);
+        if (areaLevel > 0 || isOverworld())
+            return areaLevel;
+    }
+
+    if (!isOverworld())
+        return sTravelMgr.GetMapLevel(mapid);
 
     return 0;
 }
@@ -720,7 +727,11 @@ bool WorldPosition::isOnTransport(GenericTransport* transport)
     deck.SetTranpotHeightToFloor(transport->GetEntry());
 
     const float floorToDeck = mapHit.getZ() - deck.getZ();
-    const bool sameFloorAsDeck = std::abs(floorToDeck) < 2.0f && sqDistance2d(trans) < 625.0f;
+    GameObjectInfo const* transInfo = sGOStorage.LookupEntry<GameObjectInfo>(transport->GetEntry());
+    const float maxDeckRadiusSq = (transInfo && transInfo->type == GAMEOBJECT_TYPE_TRANSPORT && transInfo->displayId != 3831)
+        ? 36.0f   // Narrow elevator cars / doors (~5-6y radius); exclude surrounding Undercity hallway floor
+        : 625.0f; // Ships, zeppelins, and Deeprun Tram cars
+    const bool sameFloorAsDeck = std::abs(floorToDeck) < 2.0f && sqDistance2d(trans) < maxDeckRadiusSq;
 
     if (!staticResult)
         return true;
@@ -1078,7 +1089,24 @@ bool WorldPosition::loadVMap(uint32 mapId, int x, int y)
     if (isVmapLoaded(mapId, x, y))
         return true;
 
-    return VMAP::VMapFactory::createOrGetVMapManager()->loadMap(sWorld.GetDataPath().c_str(), mapId, x, y);
+    if (ai::IsInParallelBotSense() || !sMapStore.LookupEntry(mapId))
+        return false;
+
+    if (x < 0 || x >= MAX_NUMBER_OF_GRIDS || y < 0 || y >= MAX_NUMBER_OF_GRIDS)
+        return false;
+
+#ifndef MANGOSBOT_TWO
+    // TerrainInfo::GetAreaFlag -> GetAreaInfo -> GetGrid -> LoadMapAndVMap invokes MMapManager::loadMap(),
+    // which asserts loadedMMaps contains mapId. Initialize mmap metadata before loading a VMap tile.
+    if (!MMAP::MMapFactory::createOrGetMMapManager()->GetNavMesh(mapId))
+    {
+        if (!MMAP::MMapFactory::createOrGetMMapManager()->loadMapInstance(sWorld.GetDataPath(), mapId, 0))
+            return false;
+    }
+#endif
+
+    std::string const vmapPath = sWorld.GetDataPath() + "vmaps";
+    return VMAP::VMapFactory::createOrGetVMapManager()->loadMap(vmapPath.c_str(), mapId, x, y) == VMAP::VMAP_LOAD_RESULT_OK;
 }
 
 std::vector<WorldPosition> WorldPosition::fromPointsArray(const std::vector<G3D::Vector3>& path) const

@@ -245,6 +245,44 @@ bool MoveToRpgTargetAction::isUseful()
     if (AI_VALUE(bool, "travel target traveling"))
         return false;
 
+    if (bot->GetGroup() && !ai->IsGroupLeader())
+    {
+        Player* leader = ai->GetGroupMaster();
+        if (leader && leader != bot && leader->GetMapId() != bot->GetMapId())
+            return false;
+
+        if (sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
+            bot->GetMap() && !bot->GetMap()->IsDungeon() &&
+            sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot))
+            return false;
+    }
+
+    if (sPlayerbotAIConfig.safeTravelAndGraduation)
+    {
+        if (!bot->GetGroup() || ai->IsGroupLeader())
+        {
+            if (AI_VALUE(bool, "travel target ready"))
+                return false;
+
+            if (TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target"))
+                if (travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_READY || travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL)
+                    return false;
+        }
+        else
+        {
+            Player* leader = ai->GetGroupMaster();
+            if (leader && leader != bot && ai->IsSafe(leader) && leader->GetPlayerbotAI() && leader->GetPlayerbotAI()->GetAiObjectContext())
+            {
+                if (auto* leaderTargetVal = leader->GetPlayerbotAI()->GetAiObjectContext()->GetValue<TravelTarget*>("travel target"))
+                {
+                    TravelTarget* leaderTarget = leaderTargetVal->Get();
+                    if (leaderTarget && (leaderTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_READY || leaderTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL))
+                        return false;
+                }
+            }
+        }
+    }
+
     if (AI_VALUE2(float, "distance", "rpg target") < INTERACTION_DISTANCE)
         return false;
 

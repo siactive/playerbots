@@ -272,28 +272,61 @@ bool NeedTravelPurposeValue::Calculate()
     };
 
     const bool inDungeon = bot->IsInWorld() && bot->GetMap() && bot->GetMap()->IsDungeon();
+    const bool groupedCapitalLeader = sPlayerbotAIConfig.safeTravelAndGraduation &&
+        bot->GetGroup() && ai->IsGroupLeader() &&
+        WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
+
+    auto isGroupCapitalErrandOnCooldown = [&](TravelDestinationPurpose errandPurpose, char const* cooldownKey) -> bool
+    {
+        if (!groupedCapitalLeader)
+            return false;
+
+        if (TravelTarget* curTarget = AI_VALUE(TravelTarget*, "travel target"))
+        {
+            if (!curTarget->IsActive() &&
+                curTarget->GetDestination() &&
+                curTarget->GetDestination()->GetPurpose() == errandPurpose &&
+                curTarget->GetPosition() &&
+                curTarget->GetPosition()->HasAreaFlag(AREA_FLAG_CAPITAL))
+            {
+                return true;
+            }
+        }
+
+        time_t const lastErrand = AI_VALUE2_EXISTS(time_t, "manual time", cooldownKey, 0);
+        return lastErrand && (time(nullptr) - lastErrand) < 300;
+    };
 
     SkillType skill;
 
     switch (purpose)
     {
     case TravelDestinationPurpose::Repair:
-        if (AI_VALUE2(bool, "group or", "should repair,can repair,following party"))
-            return true;
-        if (AI_VALUE2(bool, "has strategy", "free") && AI_VALUE(bool, "should repair") && AI_VALUE(bool, "can repair"))
-            return true;
+        if (!isGroupCapitalErrandOnCooldown(TravelDestinationPurpose::Repair, "last group capital repair"))
+        {
+            if (AI_VALUE2(bool, "group or", sPlayerbotAIConfig.safeTravelAndGraduation ? "should repair,can repair,following party,near leader" : "should repair,can repair,following party"))
+                return true;
+            if (AI_VALUE2(bool, "has strategy", "free") && AI_VALUE(bool, "should repair") && AI_VALUE(bool, "can repair"))
+                return true;
+        }
         break;
     case TravelDestinationPurpose::Vendor:
-        if (AI_VALUE2(bool, "group or", "should sell,can sell,following party"))
-            return true;
-        if (AI_VALUE2(bool, "has strategy", "free") && AI_VALUE(bool, "should sell") && AI_VALUE(bool, "can sell"))
-            return true;
+        if (!isGroupCapitalErrandOnCooldown(TravelDestinationPurpose::Vendor, "last group capital vendor"))
+        {
+            if (AI_VALUE2(bool, "group or", sPlayerbotAIConfig.safeTravelAndGraduation ? "should sell,can sell,following party,near leader" : "should sell,can sell,following party"))
+                return true;
+            if (AI_VALUE2(bool, "has strategy", "free") && AI_VALUE(bool, "should sell") && AI_VALUE(bool, "can sell"))
+                return true;
+        }
         break;
     case TravelDestinationPurpose::AH:
-        if (AI_VALUE2(bool, "group or", "should ah sell,can ah sell,following party"))
-            return true;
-        if (AI_VALUE2(bool, "has strategy", "free") && AI_VALUE(bool, "should ah sell") && AI_VALUE(bool, "can ah sell"))
-            return true;
+        if (!isGroupCapitalErrandOnCooldown(TravelDestinationPurpose::AH, "last group capital ah"))
+        {
+            if (AI_VALUE2(bool, "group or", sPlayerbotAIConfig.safeTravelAndGraduation ? "should ah sell,can ah sell,following party,near leader" : "should ah sell,can ah sell,following party"))
+                return true;
+            if (AI_VALUE2(bool, "has strategy", "free") && AI_VALUE(bool, "should ah sell") && AI_VALUE(bool, "can ah sell"))
+                return true;
+        }
         if (sPlayerbotAIConfig.livingEconomyOverhaul &&
             AI_VALUE2(bool, "has strategy", "free") &&
             WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&
@@ -549,6 +582,9 @@ bool ShouldTravelNamedValue::Calculate()
 
     if (name == "city")
     {
+        if (sPlayerbotAIConfig.safeTravelAndGraduation && bot->GetGroup())
+            return false;
+
         if (bot->GetLevel() <= 5)
             return false;
 
@@ -742,31 +778,99 @@ bool ShouldTravelNamedValue::Calculate()
     }
     else if (name.find("trainer") == 0)
     {
-        if (name == "trainer trade" && sPlayerbotAIConfig.livingEconomyOverhaul)
+        if ((name == "trainer trade" || name == "trainer class") && sPlayerbotAIConfig.livingEconomyOverhaul)
         {
-            std::vector<TrainerSpell const*> trainableSpells = AI_VALUE2(std::vector<TrainerSpell const*>, "trainable spells", TRAINER_TYPE_TRADESKILLS);
+            TrainerType const type = (name == "trainer trade") ? TRAINER_TYPE_TRADESKILLS : TRAINER_TYPE_CLASS;
+            NeedMoneyFor const budget = (name == "trainer trade") ? NeedMoneyFor::skilltraining : NeedMoneyFor::spells;
+            std::vector<TrainerSpell const*> trainableSpells = AI_VALUE2(std::vector<TrainerSpell const*>, "trainable spells", type);
             if (trainableSpells.empty())
                 return false;
 
-            bool foundSpell = false;
-            uint32 minCost = 0;
-            for (TrainerSpell const* tSpell : trainableSpells)
+            uint32 const freeMoney = AI_VALUE2(uint32, "free money for", (uint32)budget);
+            bool const inCapital = botPos.HasAreaFlag(AREA_FLAG_CAPITAL);
+            if (inCapital)
             {
-                if (!tSpell)
-                    continue;
-
-                if (!foundSpell || tSpell->spellCost < minCost)
+                // Already in a capital (zero travel cost): train anything affordable incrementally.
+                bool foundSpell = false;
+                uint32 minCost = 0;
+                for (TrainerSpell const* tSpell : trainableSpells)
                 {
-                    minCost = tSpell->spellCost;
-                    foundSpell = true;
+                    if (!tSpell)
+                        continue;
+
+                    if (!foundSpell || tSpell->spellCost < minCost)
+                    {
+                        minCost = tSpell->spellCost;
+                        foundSpell = true;
+                    }
                 }
+
+                return foundSpell && minCost <= freeMoney;
             }
 
-            if (!foundSpell)
-                return false;
+            if (name == "trainer class")
+            {
+                // Outside capitals, batch class-spell trips: travel only when able to train
+                // at least 3 spells or clear the entire pending class-spell backlog.
+                std::vector<uint32> costs;
+                costs.reserve(trainableSpells.size());
+                uint64 totalCost = 0;
+                for (TrainerSpell const* tSpell : trainableSpells)
+                {
+                    if (!tSpell)
+                        continue;
 
-            uint32 const freeSkillMoney = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::skilltraining);
-            return minCost <= freeSkillMoney;
+                    costs.push_back(tSpell->spellCost);
+                    totalCost += tSpell->spellCost;
+                }
+
+                if (costs.empty())
+                    return false;
+
+                if (totalCost <= freeMoney)
+                    return true;
+
+                std::sort(costs.begin(), costs.end());
+                uint32 remaining = freeMoney;
+                uint32 affordableCount = 0;
+                for (uint32 cost : costs)
+                {
+                    if (cost > remaining)
+                        break;
+
+                    remaining -= cost;
+                    ++affordableCount;
+                    if (affordableCount >= 3)
+                        return true;
+                }
+
+                return false;
+            }
+
+            // Outside capitals, only pull open-world bots for trade training when an affordable
+            // Journeyman/Expert/Artisan rank-up spell unlocks a hard-capped owned profession
+            // (75/75, 150/150, 225/225). Non-capped recipes wait for natural capital visits.
+            for (TrainerSpell const* tSpell : trainableSpells)
+            {
+                if (!tSpell || tSpell->reqSkill == 0 || tSpell->spellCost > freeMoney)
+                    continue;
+
+#ifdef MANGOSBOT_ZERO
+                uint32 const learnedSpellId = tSpell->learnedSpell;
+#else
+                uint32 const learnedSpellId = !tSpell->learnedSpell.empty() ? tSpell->learnedSpell[0] : 0;
+#endif
+                if (!learnedSpellId || !SpellMgr::IsProfessionSpell(learnedSpellId))
+                    continue;
+
+                uint16 const skillId = static_cast<uint16>(tSpell->reqSkill);
+                uint16 const cur = bot->GetSkillValuePure(skillId);
+                uint16 const mx = bot->GetSkillMaxPure(skillId);
+                if (mx > 0 && cur >= mx && mx < 300)
+                    return true;
+            }
+
+            return false;
         }
 
         TrainerType trainerType = TRAINER_TYPE_CLASS;

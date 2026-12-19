@@ -60,6 +60,21 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
     TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
     focusQuestTravelList focusList = AI_VALUE(focusQuestTravelList, "focus travel target");
 
+    int32 leaderTravelEntry = 0;
+    if (sPlayerbotAIConfig.safeTravelAndGraduation && bot->GetGroup() && !ai->IsGroupLeader())
+    {
+        Player* leader = ai->GetGroupMaster();
+        if (leader && leader != bot && ai->IsSafe(leader) && leader->GetPlayerbotAI() && leader->GetPlayerbotAI()->GetAiObjectContext())
+        {
+            if (auto* leaderTargetVal = leader->GetPlayerbotAI()->GetAiObjectContext()->GetValue<TravelTarget*>("travel target"))
+            {
+                if (TravelTarget* leaderTarget = leaderTargetVal->Get())
+                    if (leaderTarget->IsActive())
+                        leaderTravelEntry = leaderTarget->GetEntry();
+            }
+        }
+    }
+
     GuidPosition masterRpgTarget;
     if (requester && ai->IsSafe(requester) && requester->GetPlayerbotAI())
     {
@@ -144,6 +159,13 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
     bool const wantsMail = livingEco && AI_VALUE(bool, "can get mail");
     bool const wantsAh = livingEco && (AI_VALUE(bool, "can ah sell") || AI_VALUE(bool, "can ah buy"));
     bool const wantsBank = livingEco && (AI_VALUE(bool, "should bank deposit") || AI_VALUE(bool, "should bank withdraw"));
+    bool const wantsTradeTrain = livingEco && AI_VALUE2(bool, "should travel named", "trainer trade");
+    std::set<int32> tradeTrainerEntries;
+    if (wantsTradeTrain)
+    {
+        for (int32 entry : AI_VALUE2(std::vector<int32>, "available trainers", TRAINER_TYPE_TRADESKILLS))
+            tradeTrainerEntries.insert(entry);
+    }
     uint32 const neededFocus = livingEco ? CraftSpellsValue::GetNeededSpellFocus(ai, true) : 0;
     std::set<ObjectGuid> neededFocusGos;
 
@@ -158,19 +180,25 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
 
         int32 travelEntry = guidP.IsGameObject() ? -(int32)guidP.GetEntry() : (int32)guidP.GetEntry();
         bool isTravelTarget = (travelEntry == travelTarget->GetEntry());
+        bool const isLeaderTravelTarget = (leaderTravelEntry != 0 && travelEntry == leaderTravelEntry);
+        bool const isEffectiveTravelTarget = isTravelTarget || isLeaderTravelTarget;
         bool const isNeededFocusGo = neededFocus != 0 &&
             guidP.IsGameObject() &&
             guidP.GetGameObjectInfo() &&
             guidP.GetGameObjectInfo()->type == GAMEOBJECT_TYPE_SPELL_FOCUS &&
             guidP.GetGameObjectInfo()->spellFocus.focusId == neededFocus;
+        bool const isNeededTradeTrainer = wantsTradeTrain &&
+            guidP.HasNpcFlag(UNIT_NPC_FLAG_TRAINER) &&
+            tradeTrainerEntries.count(int32(guidP.GetEntry())) > 0;
         bool const isNeededServiceHub = livingEco && (
             (wantsMail && guidP.isGoType(GAMEOBJECT_TYPE_MAILBOX)) ||
             (wantsAh && guidP.HasNpcFlag(UNIT_NPC_FLAG_AUCTIONEER)) ||
             (wantsBank && guidP.HasNpcFlag(UNIT_NPC_FLAG_BANKER)) ||
+            isNeededTradeTrainer ||
             isNeededFocusGo);
 
         //Stop to save peformance.
-        if (checked >= maxCheck && !isTravelTarget && !isNeededServiceHub)
+        if (checked >= maxCheck && !isEffectiveTravelTarget && !isNeededServiceHub)
             continue;
 
         //Check if we are allowed to move to this position. This is based on movement strategies follow, free, guard, stay. Bots are limited to finding targets near the center of those movement strategies.
@@ -221,7 +249,7 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
         }
 
         //Limit the amount of bots that can rpg with 1 target. Only if the calculation doesn't involve checking 200+ players.
-        bool const bypassCrowdCap = isNeededServiceHub || (livingEco && isTravelTarget);
+        bool const bypassCrowdCap = isNeededServiceHub || ((livingEco || sPlayerbotAIConfig.safeTravelAndGraduation) && isEffectiveTravelTarget);
         if (!bypassCrowdCap && possiblePlayers.size() < 200 && HasSameTarget(guidP, urand(5, 15), possiblePlayers))
         {
             sametarget++;
@@ -232,7 +260,7 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
         float relevance = getMaxRelevance(guidP);
 
         bool travelHasQuest = false;
-        if (isTravelTarget && guidP.GetEntry())
+        if (isEffectiveTravelTarget && guidP.GetEntry())
         {
             int32 qEntry = guidP.IsGameObject() ? -(int32)guidP.GetEntry() : (int32)guidP.GetEntry();
             travelHasQuest = AI_VALUE2(bool, "can accept quest npc", qEntry)
@@ -241,7 +269,7 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
         }
 
         //If this rpg target is our travel target increase the relevance by 50% to make it more likely to be picked.
-        if (isTravelTarget)
+        if (isEffectiveTravelTarget)
         {
             if (focusList.empty() && !travelHasQuest)
                 relevance *= 1.5f;
@@ -257,7 +285,7 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
             //Scale relevance based on distance
             hasGoodRelevance = true;
 
-            bool skipDistanceScaling = isTravelTarget && (!focusList.empty() || travelHasQuest);
+            bool skipDistanceScaling = isEffectiveTravelTarget && (!focusList.empty() || travelHasQuest);
             if (!skipDistanceScaling)
             {
                 newRelevance = newRelevance / (1 + sqrt(guidP.sqDistance(bot)) / 30);
@@ -577,6 +605,44 @@ bool ChooseRpgTargetAction::isUseful()
 
     if (AI_VALUE(bool, "travel target traveling"))
         return false;
+
+    if (bot->GetGroup() && !ai->IsGroupLeader())
+    {
+        Player* leader = ai->GetGroupMaster();
+        if (leader && leader != bot && leader->GetMapId() != bot->GetMapId())
+            return false;
+
+        if (sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
+            bot->GetMap() && !bot->GetMap()->IsDungeon() &&
+            sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot))
+            return false;
+    }
+
+    if (sPlayerbotAIConfig.safeTravelAndGraduation)
+    {
+        if (!bot->GetGroup() || ai->IsGroupLeader())
+        {
+            if (AI_VALUE(bool, "travel target ready"))
+                return false;
+
+            if (TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target"))
+                if (travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_READY || travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL)
+                    return false;
+        }
+        else
+        {
+            Player* leader = ai->GetGroupMaster();
+            if (leader && leader != bot && ai->IsSafe(leader) && leader->GetPlayerbotAI() && leader->GetPlayerbotAI()->GetAiObjectContext())
+            {
+                if (auto* leaderTargetVal = leader->GetPlayerbotAI()->GetAiObjectContext()->GetValue<TravelTarget*>("travel target"))
+                {
+                    TravelTarget* leaderTarget = leaderTargetVal->Get();
+                    if (leaderTarget && (leaderTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_READY || leaderTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL))
+                        return false;
+                }
+            }
+        }
+    }
 
     if (AI_VALUE(std::list<ObjectGuid>, "possible rpg targets").empty() &&
         AI_VALUE(std::list<ObjectGuid>, "nearest friendly players").empty())

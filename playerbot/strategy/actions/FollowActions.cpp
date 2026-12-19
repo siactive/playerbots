@@ -42,7 +42,7 @@ bool FollowAction::isUseful()
     Unit* followTarget = ai->GetUnit(AI_VALUE(ObjectGuid, "follow target"));
     Formation* formation = AI_VALUE(Formation*, "formation");
 
-    if (followTarget && followTarget->IsPlayer())
+    if (followTarget && followTarget->IsPlayer() && followTarget->GetMapId() == bot->GetMapId())
     {
         if (AI_VALUE(GuidPosition, "rpg target") && CanFreeMoveValue::CanFreeMoveTo(ai, AI_VALUE(GuidPosition, "rpg target")))
         {
@@ -81,7 +81,8 @@ bool FollowAction::isUseful()
         distance = use3d ? sServerFacade.GetDistance(bot, loc.coord_x, loc.coord_y, loc.coord_z) : sServerFacade.GetDistance2d(bot, loc.coord_x, loc.coord_y);
     }
 
-    if (inDungeon && fabs(bot->GetPositionZ() - targetZ) > 8.0f)
+    if ((inDungeon && fabs(bot->GetPositionZ() - targetZ) > 8.0f) ||
+        fabs(bot->GetPositionZ() - targetZ) > 25.0f)
     {
         return true;
     }

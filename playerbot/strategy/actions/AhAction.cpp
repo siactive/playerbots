@@ -392,6 +392,14 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                         continue;
                 }
                 power = 500;
+                if (sPlayerbotAIConfig.livingEconomyOverhaul && proto->Class != ITEM_CLASS_RECIPE)
+                {
+                    uint32 const held = bot->GetItemCount(proto->ItemId, false);
+                    if (held == 0)
+                        power = 1000;
+                    else if (proto->Class == ITEM_CLASS_TRADE_GOODS && held >= 10)
+                        continue;
+                }
                 break;
             }
             case ItemUsage::ITEM_USAGE_DISENCHANT:

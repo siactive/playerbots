@@ -3,6 +3,7 @@
 #include "playerbot/LootObjectStack.h"
 #include "ChooseTravelTargetAction.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/TravelValues.h"
 #include "playerbot/strategy/values/SharedValueContext.h"
 #include "playerbot/strategy/values/GuildValues.h"
@@ -138,6 +139,7 @@ bool ChooseTravelTargetAction::Execute(Event& event)
     }
     else if (AI_VALUE2(std::string, "manual string", "future travel condition") == "should travel named::dungeon lfm")
     {
+        newTarget.SetForced(true);
         newTarget.SetRelevance(std::max<uint32>(targetRelevance, 198u));
     }
     else
@@ -194,6 +196,31 @@ void ChooseTravelTargetAction::setNewTarget(Player* requester, TravelTarget* new
         }
 
         context->GetValue<std::set<ObjectGuid>&>("ignore rpg target")->Set(ignoreList);
+    }
+
+    // Record completed/replaced grouped capital Repair/Vendor/AH stops so NeedTravelPurposeValue
+    // does not immediately ping-pong across multi-NPC capital rings (e.g. Undercity's 8 Auctioneers).
+    if (sPlayerbotAIConfig.safeTravelAndGraduation &&
+        ai->IsGroupLeader() &&
+        oldTarget && oldTarget != newTarget &&
+        oldTarget->GetDestination() &&
+        oldTarget->GetPosition() &&
+        oldTarget->GetPosition()->HasAreaFlag(AREA_FLAG_CAPITAL))
+    {
+        switch (oldTarget->GetDestination()->GetPurpose())
+        {
+            case TravelDestinationPurpose::AH:
+                SET_AI_VALUE2(time_t, "manual time", "last group capital ah", time(nullptr));
+                break;
+            case TravelDestinationPurpose::Vendor:
+                SET_AI_VALUE2(time_t, "manual time", "last group capital vendor", time(nullptr));
+                break;
+            case TravelDestinationPurpose::Repair:
+                SET_AI_VALUE2(time_t, "manual time", "last group capital repair", time(nullptr));
+                break;
+            default:
+                break;
+        }
     }
 
     //Actually apply the new target to the travel target used by the bot.
@@ -444,7 +471,9 @@ TravelPoint ChooseTravelTargetAction::PickBestTarget(Player* bot, Player* reques
 
             if (forced || (isActive[destination] = destination->IsActive(bot, info)))
             {
-                if (partition != std::prev(partitionedList.end())->first && !urand(0, 10)) //10% chance to skip to a longer partition.
+                bool const inSameDungeon = bot && bot->GetMap() && bot->GetMap()->IsDungeon() &&
+                    position && position->getMapId() == bot->GetMapId();
+                if (!inSameDungeon && partition != std::prev(partitionedList.end())->first && !urand(0, 10)) //10% chance to skip to a longer partition.
                 {
                     botAi->TellDebug(requester, "Skipping range " + PrintPartion(partition), "debug travel");
                     break;
@@ -606,7 +635,14 @@ bool ChooseGroupTravelTargetAction::Execute(Event& event)
         if (!player->GetPlayerbotAI()->GetAiObjectContext())
             continue;
 
+        if (sPlayerbotAIConfig.safeTravelAndGraduation &&
+            sServerFacade.GetDistance2d(bot, player) > sPlayerbotAIConfig.reactDistance * 2.0f)
+            continue;
+
         TravelTarget* groupTarget = PAI_VALUE(TravelTarget*, "travel target");
+
+        if (!groupTarget || !groupTarget->GetDestination())
+            continue;
 
         if (groupTarget->IsGroupCopy())
             continue;
@@ -616,6 +652,53 @@ bool ChooseGroupTravelTargetAction::Execute(Event& event)
 
         if (groupTarget->IsForced())
             continue;
+
+        if (sPlayerbotAIConfig.safeTravelAndGraduation)
+        {
+            TravelDestination* dest = groupTarget->GetDestination();
+            WorldPosition* pos = groupTarget->GetPosition();
+            if (pos && pos->HasAreaFlag(AREA_FLAG_CAPITAL))
+            {
+                bool skipPersonalCapitalErrand = false;
+                if (dest)
+                {
+                    switch (dest->GetPurpose())
+                    {
+                    case TravelDestinationPurpose::AH:
+                    case TravelDestinationPurpose::Vendor:
+                    case TravelDestinationPurpose::Repair:
+                    case TravelDestinationPurpose::Mail:
+                    case TravelDestinationPurpose::Bank:
+                    case TravelDestinationPurpose::Trainer:
+                    case TravelDestinationPurpose::GenericRpg:
+                    case TravelDestinationPurpose::None:
+                        skipPersonalCapitalErrand = true;
+                        break;
+                    default:
+                        break;
+                    }
+                }
+
+                if (!skipPersonalCapitalErrand)
+                {
+                    for (std::string const& cond : groupTarget->GetConditions())
+                    {
+                        if (cond == "should travel named::city" ||
+                            cond.rfind("should travel named::trainer", 0) == 0 ||
+                            cond == "should travel named::craft station" ||
+                            cond == "should travel named::reagent vendor" ||
+                            cond == "should travel named::mount")
+                        {
+                            skipPersonalCapitalErrand = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (skipPersonalCapitalErrand)
+                    continue;
+            }
+        }
 
         if (!groupTarget->GetDestination()->IsActive(player, PlayerTravelInfo(player)) || !groupTarget->IsConditionsActive())
         {
@@ -695,6 +778,15 @@ bool RefreshTravelTargetAction::Execute(Event& event)
 
     if (!oldDestination) //Does this target have a destination?
         return false;
+
+    if (sPlayerbotAIConfig.safeTravelAndGraduation &&
+        WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&
+        (dynamic_cast<RpgTravelDestination*>(oldDestination) != nullptr ||
+         dynamic_cast<QuestRelationTravelDestination*>(oldDestination) != nullptr))
+    {
+        ai->TellDebug(requester, "Skipping capital service/quest travel refresh.", "debug travel");
+        return false;
+    }
 
     if (!target->IsDestinationActive()) //Is the destination still valid?
     {
@@ -902,7 +994,7 @@ bool RequestTravelTargetAction::isAllowed() const
             return urand(1, 100) < 90;
     }
     case TravelDestinationPurpose::Boss:
-        return urand(1, 100) < 80;
+        return AI_VALUE(bool, "in dungeon") ? true : (urand(1, 100) < 80);
     case TravelDestinationPurpose::Explore:
         return urand(1, 100) < 10;
     case TravelDestinationPurpose::GenericRpg:
@@ -1751,6 +1843,14 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
         !hasNearLevelObjective)
     {
         std::get<2>(destinationFetches[0]) = std::max(std::get<2>(destinationFetches[0]), 3000.0f);
+    }
+    else if (safeGrad &&
+        bot->GetGroup() &&
+        WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&
+        hasNearLevelObjective &&
+        destinationFetches.size() > 1)
+    {
+        destinationFetches.erase(destinationFetches.begin());
     }
 
     *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, destinationFetches]()

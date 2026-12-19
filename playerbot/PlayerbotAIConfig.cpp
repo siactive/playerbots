@@ -254,6 +254,8 @@ bool PlayerbotAIConfig::Initialize()
     capitalDungeonLfmPlayerDeclineCd = config.GetIntDefault("AiPlayerbot.CapitalDungeonLfm.PlayerDeclineCooldown", 1800);
     capitalDungeonLfmOrderDurationSec = config.GetIntDefault("AiPlayerbot.CapitalDungeonLfm.OrderDurationSec", 2700);
     capitalDungeonLfmAutoFillAfterHuman = config.GetBoolDefault("AiPlayerbot.CapitalDungeonLfm.AutoFillAfterHuman", true);
+    capitalDungeonLfmDispatchFullParties = config.GetBoolDefault("AiPlayerbot.CapitalDungeonLfm.DispatchFullParties", false);
+    capitalDungeonLfmPreformedLevelGrace = config.GetIntDefault("AiPlayerbot.CapitalDungeonLfm.PreformedLevelGrace", 0);
     enableMinimalMove = config.GetBoolDefault("AiPlayerbot.EnableMinimalMove", true);
     
     randomBotTeleportDistance = config.GetIntDefault("AiPlayerbot.RandomBotTeleportDistance", 1000);

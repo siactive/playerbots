@@ -35,8 +35,12 @@ GuidPosition FreeMoveCenterValue::Calculate()
             return followTarget;
 
         //Move the location to a location around follow targets destination.
-        if (player && player->GetPlayerbotAI() && ai->IsSafe(player) && PAI_VALUE(WorldPosition, "last long move"))
-            loc += (PAI_VALUE(WorldPosition, "last long move") - player);
+        if (player && player->GetPlayerbotAI() && ai->IsSafe(player))
+        {
+            WorldPosition const longMove = PAI_VALUE(WorldPosition, "last long move");
+            if (longMove && longMove.getMapId() == player->GetMapId())
+                loc += (longMove - player);
+        }
 
         return loc;
     }
@@ -67,7 +71,10 @@ float FreeMoveRangeValue::Calculate()
 
    if (ai->HasStrategy("wander", ai->GetState()))
    {
-       return ai->GetRange("wandermax");
+       float range = ai->GetRange("wandermax");
+       if (bot->GetMap() && bot->GetMap()->IsDungeon())
+           range = std::min(range, 18.0f);
+       return range;
    }
    if (ai->HasStrategy("follow", ai->GetState()))
    {
@@ -92,6 +99,9 @@ bool CanFreeMoveValue::CanFreeMove(PlayerbotAI* ai, WorldPosition dest, float ra
     AiObjectContext* context = ai->GetAiObjectContext();
 
     GuidPosition center = AI_VALUE(GuidPosition, "free move center");
+    if (center.getMapId() != dest.getMapId())
+        return false;
+
     return center.distance(dest) < range;
 }
 
@@ -121,7 +131,16 @@ bool CanFreeMoveValue::Calculate()
     if (qualifier.empty())
         range = AI_VALUE(float, "free move range");
     else
+    {
         range = ai->GetRange(qualifier);
+        if (bot->GetMap() && bot->GetMap()->IsDungeon())
+        {
+            if (qualifier == "wandermax")
+                range = std::min(range, 18.0f);
+            else if (qualifier == "wandermin")
+                range = std::min(range, 8.0f);
+        }
+    }
 
     return CanFreeMove(ai, bot, range);
 }

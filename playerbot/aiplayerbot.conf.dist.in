@@ -1057,6 +1057,8 @@ AiPlayerbot.RandomBotCountChangeMaxInterval = 7200
 # AiPlayerbot.CapitalDungeonLfm.PlayerDeclineCooldown = 1800
 # AiPlayerbot.CapitalDungeonLfm.OrderDurationSec = 2700
 # AiPlayerbot.CapitalDungeonLfm.AutoFillAfterHuman = 1
+# AiPlayerbot.CapitalDungeonLfm.DispatchFullParties = 0
+# AiPlayerbot.CapitalDungeonLfm.PreformedLevelGrace = 0
 
 # How far random bots are teleported after death
 AiPlayerbot.RandomBotTeleportDistance = 100

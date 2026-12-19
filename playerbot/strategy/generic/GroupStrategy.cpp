@@ -15,7 +15,7 @@ void GroupStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
         NextAction::array(0, new NextAction("invite guild", 4.0f), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "seldom",
+        sPlayerbotAIConfig.safeTravelAndGraduation ? "random" : "seldom",
         NextAction::array(0, new NextAction("leave far away", 4.0f), NULL)));
 
     triggers.push_back(new TriggerNode(
@@ -30,7 +30,7 @@ void GroupStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
 void GroupStrategy::InitDeadTriggers(std::list<TriggerNode*>& triggers)
 {
     triggers.push_back(new TriggerNode(
-        "seldom",
+        sPlayerbotAIConfig.safeTravelAndGraduation ? "random" : "seldom",
         NextAction::array(0, new NextAction("leave far away", 4.0f), NULL)));
 
     triggers.push_back(new TriggerNode(

@@ -47,6 +47,20 @@ bool IsNearLeaderValue::Calculate()
     if (groupMaster == bot)
         return true;
 
+    if (sPlayerbotAIConfig.safeTravelAndGraduation)
+    {
+        if (bot->GetMapId() != groupMaster->GetMapId())
+            return false;
+
+        if (std::fabs(bot->GetPositionZ() - groupMaster->GetPositionZ()) >= 25.0f)
+            return false;
+
+        float const maxDist = WorldPosition(groupMaster).HasAreaFlag(AREA_FLAG_CAPITAL)
+            ? 50.0f
+            : sPlayerbotAIConfig.reactDistance;
+        return sServerFacade.GetDistance2d(bot, groupMaster) < maxDist;
+    }
+
     return sServerFacade.GetDistance2d(bot, ai->GetGroupMaster()) < sPlayerbotAIConfig.reactDistance;
 }
 
@@ -140,10 +154,15 @@ bool GroupReadyValue::Calculate()
 
             if (!member->IsAlive() && isFollowing)
                 return false;
+
+            if (member->GetMapId() != bot->GetMapId())
+                continue;
         }
         //We only wait for members that are in range otherwise we might be waiting for bots stuck in dead loops forever.
-        if (ai->GetGroupMaster() && sServerFacade.GetDistance2d(member, ai->GetGroupMaster()) > sPlayerbotAIConfig.sightDistance)
-            continue;        
+        float const readyRange = inDungeon ? 120.0f : sPlayerbotAIConfig.sightDistance;
+        if (Player* groupMaster = ai->GetGroupMaster())
+            if (groupMaster->GetMapId() == member->GetMapId() && sServerFacade.GetDistance2d(member, groupMaster) > readyRange)
+                continue;
 
         bool hasAttackers = AI_VALUE_LAZY(bool, "has attackers") || AI_VALUE_LAZY(bool, "has enemy player targets") || ai->GetUnit(AI_VALUE_LAZY(ObjectGuid, "dps target"));
 

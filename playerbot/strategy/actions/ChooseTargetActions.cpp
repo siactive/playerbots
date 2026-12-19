@@ -46,6 +46,37 @@ bool AttackAnythingAction::isUseful()
     if (ai->ContainsStrategy(STRATEGY_TYPE_HEAL) && !ai->HasStrategy("offdps", BotState::BOT_STATE_COMBAT))
         return false;
 
+    bool const inDungeon = bot->GetMap() && bot->GetMap()->IsDungeon();
+    if (inDungeon && bot->GetGroup())
+    {
+        // Prevent non-tank followers from ninja-pulling OOC dungeon packs ahead of the bot leader.
+        if (Player* leader = ai->GetGroupMaster())
+        {
+            if (leader != bot && leader->GetPlayerbotAI() &&
+                leader->GetMapId() == bot->GetMapId() && leader->IsAlive())
+            {
+                bool const botCanTank = PlayerbotAI::IsTank(bot, false) ||
+                    (bot->GetLevel() < 50 && (bot->getClass() == CLASS_WARRIOR ||
+                        (bot->getClass() == CLASS_DRUID && bot->HasSpell(5487) && !PlayerbotAI::IsHeal(bot, false)) ||
+                        (bot->getClass() == CLASS_PALADIN && bot->HasSpell(25780) && !PlayerbotAI::IsHeal(bot, false))));
+                bool const isTankPullerForNonTankLeader =
+                    botCanTank && !PlayerbotAI::IsTank(leader, false);
+                if (!isTankPullerForNonTankLeader)
+                    return false;
+            }
+        }
+
+        // Wait for party recovery (healer mana, res, health) before pulling a fresh dungeon pack.
+        if (!AI_VALUE(bool, "group ready"))
+            return false;
+
+        // Actively pull hostile packs blocking our corridor toward the boss even while travelTarget is > 60y away.
+        if (!target->IsPlayer() && target->CanAttackOnSight(bot) &&
+            fabs(bot->GetPositionZ() - target->GetPositionZ()) < 8.0f &&
+            sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, target), 28.0f))
+            return true;
+    }
+
     if(!target->IsPlayer() && bot->isInFront(target,target->GetAttackDistance(bot)*1.5f, M_PI_F*0.5f) && target->CanAttackOnSight(bot) && target->GetLevel() < bot->GetLevel() + 3.0) //Attack before being attacked.
         return true;
 
@@ -127,6 +158,12 @@ bool SelectNewTargetAction::Execute(Event& event)
         if (guid)
         {
             AI_VALUE(LootObjectStack*, "available loot")->Add(guid);
+        }
+
+        if (bot->GetMap() && bot->GetMap()->IsDungeon() && !target->IsPlayer())
+        {
+            if (TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target"))
+                travelTarget->RefreshDungeonProgressTimer();
         }
     }
 

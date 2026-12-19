@@ -208,6 +208,7 @@ std::vector<int32> AvailableTrainersValue::Calculate()
 {
     std::vector<TrainerSpell const*> trainableSpells = AI_VALUE2(std::vector<TrainerSpell const*>, "trainable spells", getQualifier());;
     std::vector<int32> retTrainers;
+    std::vector<int32> cappedSkillTrainers;
 
     int8 qualifierType = getQualifier().empty() ? -1 : stoi(getQualifier());
 
@@ -220,9 +221,11 @@ std::vector<int32> AvailableTrainersValue::Calculate()
 
         const bool filterAffordableTradeskills =
             (trainerType == TRAINER_TYPE_TRADESKILLS && sPlayerbotAIConfig.livingEconomyOverhaul);
-        const uint32 freeSkillMoney = filterAffordableTradeskills
+        const bool filterAffordableClass =
+            (trainerType == TRAINER_TYPE_CLASS && sPlayerbotAIConfig.livingEconomyOverhaul);
+        const uint32 freeMoney = filterAffordableTradeskills
             ? AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::skilltraining)
-            : 0;
+            : (filterAffordableClass ? AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::spells) : 0);
 
         for (auto& [requirement, trainerSpellList] : spellReqList)
         {
@@ -236,17 +239,29 @@ std::vector<int32> AvailableTrainersValue::Calculate()
                 if (std::find(trainableSpells.begin(), trainableSpells.end(), trainerSpell) == trainableSpells.end())
                     continue;
 
-                if (filterAffordableTradeskills && trainerSpell->spellCost > freeSkillMoney)
+                if ((filterAffordableTradeskills || filterAffordableClass) && trainerSpell->spellCost > freeMoney)
                     continue;
+
+                bool const isCappedSkillRankUp = filterAffordableTradeskills &&
+                    trainerSpell->reqSkill > 0 &&
+                    bot->GetSkillValue(trainerSpell->reqSkill) >= bot->GetSkillMax(trainerSpell->reqSkill) &&
+                    bot->GetSkillMax(trainerSpell->reqSkill) < 300;
 
                 for (auto& trainer : trainers)
                 {
-                    if(std::find(retTrainers.begin(), retTrainers.end(), trainer) == retTrainers.end())
+                    if (isCappedSkillRankUp &&
+                        std::find(cappedSkillTrainers.begin(), cappedSkillTrainers.end(), trainer) == cappedSkillTrainers.end())
+                        cappedSkillTrainers.push_back(trainer);
+
+                    if (std::find(retTrainers.begin(), retTrainers.end(), trainer) == retTrainers.end())
                         retTrainers.push_back(trainer);
                 }
             }
         }
     }
+
+    if (!cappedSkillTrainers.empty())
+        return cappedSkillTrainers;
 
     return retTrainers;
 }

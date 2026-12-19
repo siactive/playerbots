@@ -163,6 +163,8 @@ public:
     uint32 capitalDungeonLfmPlayerDeclineCd = 1800;
     uint32 capitalDungeonLfmOrderDurationSec = 2700;
     bool capitalDungeonLfmAutoFillAfterHuman = true;
+    bool capitalDungeonLfmDispatchFullParties = false;
+    uint32 capitalDungeonLfmPreformedLevelGrace = 0;
     bool enableMinimalMove;
     uint32 randomBotTeleportDistance;
     bool randomBotTeleportNearPlayer;
