@@ -197,6 +197,31 @@ void ChooseTravelTargetAction::setNewTarget(Player* requester, TravelTarget* new
         context->GetValue<std::set<ObjectGuid>&>("ignore rpg target")->Set(ignoreList);
     }
 
+    // Record completed/replaced grouped capital Repair/Vendor/AH stops so NeedTravelPurposeValue
+    // does not immediately ping-pong across multi-NPC capital rings (e.g. Undercity's 8 Auctioneers).
+    if (sPlayerbotAIConfig.safeTravelAndGraduation &&
+        ai->IsGroupLeader() &&
+        oldTarget && oldTarget != newTarget &&
+        oldTarget->GetDestination() &&
+        oldTarget->GetPosition() &&
+        oldTarget->GetPosition()->HasAreaFlag(AREA_FLAG_CAPITAL))
+    {
+        switch (oldTarget->GetDestination()->GetPurpose())
+        {
+            case TravelDestinationPurpose::AH:
+                SET_AI_VALUE2(time_t, "manual time", "last group capital ah", time(nullptr));
+                break;
+            case TravelDestinationPurpose::Vendor:
+                SET_AI_VALUE2(time_t, "manual time", "last group capital vendor", time(nullptr));
+                break;
+            case TravelDestinationPurpose::Repair:
+                SET_AI_VALUE2(time_t, "manual time", "last group capital repair", time(nullptr));
+                break;
+            default:
+                break;
+        }
+    }
+
     //Actually apply the new target to the travel target used by the bot.
     oldTarget->CopyTarget(newTarget);
 

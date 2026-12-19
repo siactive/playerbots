@@ -47,6 +47,20 @@ bool IsNearLeaderValue::Calculate()
     if (groupMaster == bot)
         return true;
 
+    if (sPlayerbotAIConfig.safeTravelAndGraduation)
+    {
+        if (bot->GetMapId() != groupMaster->GetMapId())
+            return false;
+
+        if (std::fabs(bot->GetPositionZ() - groupMaster->GetPositionZ()) >= 25.0f)
+            return false;
+
+        float const maxDist = WorldPosition(groupMaster).HasAreaFlag(AREA_FLAG_CAPITAL)
+            ? 50.0f
+            : sPlayerbotAIConfig.reactDistance;
+        return sServerFacade.GetDistance2d(bot, groupMaster) < maxDist;
+    }
+
     return sServerFacade.GetDistance2d(bot, ai->GetGroupMaster()) < sPlayerbotAIConfig.reactDistance;
 }
 

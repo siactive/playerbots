@@ -720,7 +720,11 @@ bool WorldPosition::isOnTransport(GenericTransport* transport)
     deck.SetTranpotHeightToFloor(transport->GetEntry());
 
     const float floorToDeck = mapHit.getZ() - deck.getZ();
-    const bool sameFloorAsDeck = std::abs(floorToDeck) < 2.0f && sqDistance2d(trans) < 625.0f;
+    GameObjectInfo const* transInfo = sGOStorage.LookupEntry<GameObjectInfo>(transport->GetEntry());
+    const float maxDeckRadiusSq = (transInfo && transInfo->type == GAMEOBJECT_TYPE_TRANSPORT && transInfo->displayId != 3831)
+        ? 36.0f   // Narrow elevator cars / doors (~5-6y radius); exclude surrounding Undercity hallway floor
+        : 625.0f; // Ships, zeppelins, and Deeprun Tram cars
+    const bool sameFloorAsDeck = std::abs(floorToDeck) < 2.0f && sqDistance2d(trans) < maxDeckRadiusSq;
 
     if (!staticResult)
         return true;

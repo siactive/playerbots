@@ -548,7 +548,7 @@ bool MovementAction::MoveOnTransport(PlayerbotAI* ai, GenericTransport* transpor
 
     std::vector<WorldPosition> path;
 
-    WorldPosition transPos = botPos.RandomPointOnTrans(transport, 20.0f, doTeleport ? nullptr : bot, path);
+    WorldPosition transPos = botPos.RandomPointOnTrans(transport, IsElevator(transport) ? 3.0f : 20.0f, doTeleport ? nullptr : bot, path);
 
     if (!transPos)
     {
@@ -1015,15 +1015,12 @@ bool MovementAction::UseTransport(PlayerbotAI* ai, uint32 entry, WorldPosition d
     const bool tracing = TransportTrace::instance().Enabled(1);
     const std::string diag = tracing ? TransportDiag(ai, entry, dockPosition, caller) : std::string();
 
-    // Mesa elevators move vertically while their X/Y position remains
-    // effectively unchanged. Use 3D distance so upper and lower stops
-    // are not treated as the same dock position.
+    // Elevators move vertically while their X/Y position remains effectively
+    // unchanged. Use 3D distance for all elevators (Mesa Elevator, Undervator,
+    // Vator, Scaffold Cars, etc.) so upper and lower stops are distinct.
     auto dockDistanceSq = [&dockPosition](GenericTransport* trans) -> float
     {
-        GameObjectInfo const* info =
-            sGOStorage.LookupEntry<GameObjectInfo>(trans->GetEntry());
-
-        if (info && info->displayId == 360) // Elevatorcar.m2
+        if (IsElevator(trans))
             return dockPosition.sqDistance(WorldPosition(trans));
 
         return dockPosition.sqDistance2d(WorldPosition(trans));
@@ -1333,6 +1330,26 @@ bool MovementAction::MinimalMove(PlayerbotAI* ai)
    //Transport handling: If not on transport wait for transport and teleport on it when it's near (and cut to last transport point). If on transport wait until it is near exit and teleport to exit.
     if (nextStep != path.end() && nextStep->type == PathNodeType::NODE_TRANSPORT)
     {
+        if (TransportMode(ai) == 2)
+        {
+            size_t exitIdx = static_cast<size_t>(nextStep - path.begin()) + 1;
+            while (exitIdx < path.size() && path[exitIdx].type == PathNodeType::NODE_TRANSPORT)
+                ++exitIdx;
+
+            const WorldPosition exitPos = (exitIdx < path.size()) ? path[exitIdx].point : path.back().point;
+            TransportTrace::instance().Event(bot, nullptr, "exit", "board_tp", "minimal_mode2_bypass", nextStep->point, exitPos);
+
+            if (PlayerbotAI::TeleportSafe(bot, exitPos))
+            {
+                if (exitIdx < path.size())
+                    lastMove.lastPath.cutTo(exitIdx, false);
+                else
+                    lastMove.lastPath.clear();
+                return true;
+            }
+            return false;
+        }
+
         auto exitStep = std::next(nextStep);
 
         WorldPosition exitPos = (exitStep != path.end()) ? exitStep->point : nextStep->point;
@@ -1368,9 +1385,11 @@ bool MovementAction::MinimalMove(PlayerbotAI* ai)
         //Ready to exit
         lastMove.lastPath.cutTo(*nextStep, true); //Removing boarding point.
 
-        nextStep = path.begin();
-
-        PlayerbotAI::TeleportSafe(bot, nextStep->point);
+        if (!path.empty())
+        {
+            nextStep = path.begin();
+            PlayerbotAI::TeleportSafe(bot, nextStep->point);
+        }
 
         return true;
     }
@@ -1529,6 +1548,8 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
     if (startPosition.getMapId() != endPosition.getMapId())
         needsLongPath = true;
     else if (totalDistance > sPlayerbotAIConfig.sightDistance)
+        needsLongPath = true;
+    else if (startPosition.isOverworld() && fabs(startPosition.getZ() - endPosition.getZ()) > 35.0f)
         needsLongPath = true;
 #ifdef MANGOSBOT_TWO
     else if (startPosition.getMapId() == 609 && fabs(startPosition.getZ() - endPosition.getZ()) > 20.0f)
@@ -1705,8 +1726,20 @@ bool MovementAction::HandleSpecialMovement(TravelPath& path)
             return PlayerbotAI::TeleportSafe(bot, nextPoint.point.getMapId(), nextPoint.point.getX(), nextPoint.point.getY(), nextPoint.point.getZ(), nextPoint.point.getO(), 0) ? true : false;
     }
 
-    //We are getting 'on' transport.
-    if (!bot->GetTransport() && nextPoint.type == PathNodeType::NODE_TRANSPORT)
+    if (currentPoint.type == PathNodeType::NODE_TRANSPORT && TransportMode(ai) == 2) //Instant teleport case
+    {
+        TransportTrace::instance().Event(bot, nullptr, "exit", "board_tp", "mode2_dock_bypass", currentPoint.point, nextPoint.point);
+        if (PlayerbotAI::TeleportSafe(bot, nextPoint.point.getMapId(), nextPoint.point.getX(), nextPoint.point.getY(), nextPoint.point.getZ(), nextPoint.point.getO(), 0))
+        {
+            path.cutTo(1, false);
+            AI_VALUE(LastMovement&, "last movement").setPath(path);
+            return true;
+        }
+        return false;
+    }
+
+    //We are getting 'on' transport (Modes 0 & 1 only).
+    if (TransportMode(ai) < 2 && !bot->GetTransport() && nextPoint.type == PathNodeType::NODE_TRANSPORT)
     {
         // The path is cut as the bot progresses, so the first ride with an entry is
         // the one being boarded now; earlier legs are already gone.
@@ -1742,12 +1775,6 @@ bool MovementAction::HandleSpecialMovement(TravelPath& path)
 
         WaitForReach(1000.0f);
         return true;
-    }
-
-    if (currentPoint.type == PathNodeType::NODE_TRANSPORT && TransportMode(ai) == 2) //Instant teleport case
-    {
-        TransportTrace::instance().Event(bot, nullptr, "exit", "board_tp", "mode2_dock_bypass", currentPoint.point, nextPoint.point);
-        return PlayerbotAI::TeleportSafe(bot, nextPoint.point.getMapId(), nextPoint.point.getX(), nextPoint.point.getY(), nextPoint.point.getZ(), nextPoint.point.getO(), 0);
     }
     
     if (currentPoint.type == PathNodeType::NODE_TRANSPORT)
@@ -3802,12 +3829,29 @@ float MovementAction::MoveDelay(float distance)
 bool MovementAction::FollowOnTransport(Unit* target)
 {
     bool const onDifferentTransports = bot->m_movementInfo.t_guid != target->m_movementInfo.t_guid;
-    if (onDifferentTransports && sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, target), sPlayerbotAIConfig.sightDistance))
+    if (onDifferentTransports &&
+        bot->GetMapId() == target->GetMapId() &&
+        std::fabs(bot->GetPositionZ() - target->GetPositionZ()) < 25.0f &&
+        sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, target), sPlayerbotAIConfig.sightDistance))
     {
+        GenericTransport* pMyTransport = bot->GetTransport();
+        GenericTransport* pHisTransport = target->GetTransport();
+
+        // In Mode 2 (dock-to-dock teleport bypass), autonomous bots must not copy a stray
+        // elevator/door attachment from another bot leader (prevents party-wide paralysis).
+        // Real-player-led bots still board any transport with their human master.
+        bool const skipHisElevator = pHisTransport &&
+            pHisTransport->GetGoType() == GAMEOBJECT_TYPE_TRANSPORT &&
+            !ai->HasRealPlayerMaster() &&
+            TransportMode(ai) == 2;
+
+        if (!pMyTransport && skipHisElevator)
+            return false;
+
         ai->StopMoving();
         bool sendHeartbeat = false;
 
-        if (GenericTransport* pMyTransport = bot->GetTransport())
+        if (pMyTransport)
         {
             sendHeartbeat = true;
             pMyTransport->RemovePassenger(bot);
@@ -3817,7 +3861,7 @@ bool MovementAction::FollowOnTransport(Unit* target)
                 bot->Relocate(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
         }
 
-        if (GenericTransport* pHisTransport = target->GetTransport())
+        if (pHisTransport && !skipHisElevator)
         {
             sendHeartbeat = true;
             if (bot->IsInWorld() && bot->GetMap() && MaNGOS::IsValidMapCoord(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()))

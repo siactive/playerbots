@@ -272,28 +272,61 @@ bool NeedTravelPurposeValue::Calculate()
     };
 
     const bool inDungeon = bot->IsInWorld() && bot->GetMap() && bot->GetMap()->IsDungeon();
+    const bool groupedCapitalLeader = sPlayerbotAIConfig.safeTravelAndGraduation &&
+        bot->GetGroup() && ai->IsGroupLeader() &&
+        WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
+
+    auto isGroupCapitalErrandOnCooldown = [&](TravelDestinationPurpose errandPurpose, char const* cooldownKey) -> bool
+    {
+        if (!groupedCapitalLeader)
+            return false;
+
+        if (TravelTarget* curTarget = AI_VALUE(TravelTarget*, "travel target"))
+        {
+            if (!curTarget->IsActive() &&
+                curTarget->GetDestination() &&
+                curTarget->GetDestination()->GetPurpose() == errandPurpose &&
+                curTarget->GetPosition() &&
+                curTarget->GetPosition()->HasAreaFlag(AREA_FLAG_CAPITAL))
+            {
+                return true;
+            }
+        }
+
+        time_t const lastErrand = AI_VALUE2_EXISTS(time_t, "manual time", cooldownKey, 0);
+        return lastErrand && (time(nullptr) - lastErrand) < 300;
+    };
 
     SkillType skill;
 
     switch (purpose)
     {
     case TravelDestinationPurpose::Repair:
-        if (AI_VALUE2(bool, "group or", sPlayerbotAIConfig.safeTravelAndGraduation ? "should repair,can repair,following party,near leader" : "should repair,can repair,following party"))
-            return true;
-        if (AI_VALUE2(bool, "has strategy", "free") && AI_VALUE(bool, "should repair") && AI_VALUE(bool, "can repair"))
-            return true;
+        if (!isGroupCapitalErrandOnCooldown(TravelDestinationPurpose::Repair, "last group capital repair"))
+        {
+            if (AI_VALUE2(bool, "group or", sPlayerbotAIConfig.safeTravelAndGraduation ? "should repair,can repair,following party,near leader" : "should repair,can repair,following party"))
+                return true;
+            if (AI_VALUE2(bool, "has strategy", "free") && AI_VALUE(bool, "should repair") && AI_VALUE(bool, "can repair"))
+                return true;
+        }
         break;
     case TravelDestinationPurpose::Vendor:
-        if (AI_VALUE2(bool, "group or", sPlayerbotAIConfig.safeTravelAndGraduation ? "should sell,can sell,following party,near leader" : "should sell,can sell,following party"))
-            return true;
-        if (AI_VALUE2(bool, "has strategy", "free") && AI_VALUE(bool, "should sell") && AI_VALUE(bool, "can sell"))
-            return true;
+        if (!isGroupCapitalErrandOnCooldown(TravelDestinationPurpose::Vendor, "last group capital vendor"))
+        {
+            if (AI_VALUE2(bool, "group or", sPlayerbotAIConfig.safeTravelAndGraduation ? "should sell,can sell,following party,near leader" : "should sell,can sell,following party"))
+                return true;
+            if (AI_VALUE2(bool, "has strategy", "free") && AI_VALUE(bool, "should sell") && AI_VALUE(bool, "can sell"))
+                return true;
+        }
         break;
     case TravelDestinationPurpose::AH:
-        if (AI_VALUE2(bool, "group or", sPlayerbotAIConfig.safeTravelAndGraduation ? "should ah sell,can ah sell,following party,near leader" : "should ah sell,can ah sell,following party"))
-            return true;
-        if (AI_VALUE2(bool, "has strategy", "free") && AI_VALUE(bool, "should ah sell") && AI_VALUE(bool, "can ah sell"))
-            return true;
+        if (!isGroupCapitalErrandOnCooldown(TravelDestinationPurpose::AH, "last group capital ah"))
+        {
+            if (AI_VALUE2(bool, "group or", sPlayerbotAIConfig.safeTravelAndGraduation ? "should ah sell,can ah sell,following party,near leader" : "should ah sell,can ah sell,following party"))
+                return true;
+            if (AI_VALUE2(bool, "has strategy", "free") && AI_VALUE(bool, "should ah sell") && AI_VALUE(bool, "can ah sell"))
+                return true;
+        }
         if (sPlayerbotAIConfig.livingEconomyOverhaul &&
             AI_VALUE2(bool, "has strategy", "free") &&
             WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&

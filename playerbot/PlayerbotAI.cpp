@@ -790,6 +790,24 @@ void PlayerbotAI::RunPreEngineMaintenance(uint32 elapsed, bool minimal)
             MANGOS_ASSERT(botPos.fDist(bot) < 500.0f);
         }
     }
+    else if (!HasRealPlayerMaster() && !bot->IsBeingTeleported() && bot->GetTransport() &&
+             bot->GetMapId() == bot->GetTransport()->GetMapId() &&
+             ai::TransportMode(this) == 2 && !MovementAction::IsRiding(this))
+    {
+        GenericTransport* transport = bot->GetTransport();
+        TerrainInfo const* terrain = bot->GetMap() ? bot->GetMap()->GetTerrain() : nullptr;
+        float const floorZ = terrain
+            ? terrain->GetHeightStatic(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() + 2.0f, true, 12.0f)
+            : INVALID_HEIGHT;
+
+        if (floorZ > INVALID_HEIGHT && std::fabs(floorZ - bot->GetPositionZ()) < 8.0f)
+        {
+            ai::TransportTrace::instance().Event(bot, transport, "ride", "eject_guard", "mode2_stray_passenger");
+            transport->RemovePassenger(bot);
+            PlayerbotAI::TeleportSafe(bot, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), floorZ + 0.5f, bot->GetOrientation(), 0);
+            bot->StopMoving();
+        }
+    }
     else if (!HasRealPlayerMaster() && !bot->IsBeingTeleported() && bot->GetTransport() && bot->GetMapId() == bot->GetTransport()->GetMapId() && !WorldPosition(bot).isOnTransport(bot->GetTransport()) && !isMovingToTransport)
     {
         GenericTransport* transport = bot->GetTransport();

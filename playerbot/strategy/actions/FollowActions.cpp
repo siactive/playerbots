@@ -81,7 +81,8 @@ bool FollowAction::isUseful()
         distance = use3d ? sServerFacade.GetDistance(bot, loc.coord_x, loc.coord_y, loc.coord_z) : sServerFacade.GetDistance2d(bot, loc.coord_x, loc.coord_y);
     }
 
-    if (inDungeon && fabs(bot->GetPositionZ() - targetZ) > 8.0f)
+    if ((inDungeon && fabs(bot->GetPositionZ() - targetZ) > 8.0f) ||
+        fabs(bot->GetPositionZ() - targetZ) > 25.0f)
     {
         return true;
     }

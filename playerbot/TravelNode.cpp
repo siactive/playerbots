@@ -1675,20 +1675,60 @@ bool TravelPath::UpcommingSpecialMovement(WorldPosition startPos, float maxDist,
     }
         
     //Teleport to end of transport.
-    if (TransportMode(ai) == 2 && nextP->type == PathNodeType::NODE_TRANSPORT)
+    if (TransportMode(ai) == 2 && (startP->type == PathNodeType::NODE_TRANSPORT || nextP->type == PathNodeType::NODE_TRANSPORT))
     {
-        if (prevP->point.sqDistance2d(startPos) > INTERACTION_DISTANCE * INTERACTION_DISTANCE) //Can we teleport or do we need to walk first?
-            return false; //Walk to startP (last non transport point)
+        size_t firstTransportIdx = (startP->type == PathNodeType::NODE_TRANSPORT)
+            ? static_cast<size_t>(startP - fullPath.begin())
+            : static_cast<size_t>(nextP - fullPath.begin());
 
-        for (auto p = startP + 1; p != fullPath.end(); p++) //Move along the transport path to the end of the boat ride. 
+        // Walk back across leading entry-0 dock connectors (e.g., Undervatorentryentry -> Undervatorentry -> Undervator)
+        // so boarding arrival matches where ClipPath stops (!isWalkable()).
+        while (firstTransportIdx > 0 && fullPath[firstTransportIdx - 1].type == PathNodeType::NODE_TRANSPORT)
+            --firstTransportIdx;
+
+        const size_t boardAnchorIdx = firstTransportIdx > 0 ? firstTransportIdx - 1 : 0;
+
+        // First ride point (entry != 0) within this contiguous transport block.
+        size_t rideStartIdx = firstTransportIdx;
+        while (rideStartIdx + 1 < fullPath.size() &&
+               fullPath[rideStartIdx].type == PathNodeType::NODE_TRANSPORT &&
+               !fullPath[rideStartIdx].entry &&
+               fullPath[rideStartIdx + 1].type == PathNodeType::NODE_TRANSPORT)
         {
-            if (p->type != PathNodeType::NODE_TRANSPORT)
-            {
-                cutTo(*prevP, false); //PrevP = where transport will stop, p = dock where we teleport to
-                return true;
-            }
+            ++rideStartIdx;
+        }
 
-            prevP = p;
+        // Require 3D proximity to the entry anchor or leading dock-connector lobby (never triggers from wrong floor).
+        const float maxBoardDistSq = INTERACTION_DISTANCE * INTERACTION_DISTANCE;
+        bool atBoardZone = false;
+        for (size_t i = boardAnchorIdx; i <= rideStartIdx && i < fullPath.size(); ++i)
+        {
+            if (fullPath[i].point.getMapId() == startPos.getMapId() &&
+                fullPath[i].point.sqDistance(startPos) <= maxBoardDistSq)
+            {
+                atBoardZone = true;
+                break;
+            }
+        }
+
+        if (!atBoardZone)
+            return false; // Walk to boardAnchorIdx / firstTransportIdx first.
+
+        // Advance past the entire contiguous NODE_TRANSPORT run (including trailing entry-0 exit connectors).
+        size_t exitIdx = firstTransportIdx + 1;
+        while (exitIdx < fullPath.size() && fullPath[exitIdx].type == PathNodeType::NODE_TRANSPORT)
+            ++exitIdx;
+
+        if (exitIdx < fullPath.size())
+        {
+            cutTo(exitIdx - 1, false); // front() = last NODE_TRANSPORT, [1] = first post-transport walkable point
+            return true;
+        }
+
+        if (fullPath.size() >= 2)
+        {
+            cutTo(fullPath.size() - 2, false); // Destination is at the far transport dock
+            return true;
         }
     }    
 
@@ -1920,7 +1960,14 @@ TravelPath TravelNodeRoute::buildPathSnapshot(std::vector<WorldPosition> pathToS
             }
             else if (nodePath->getPathType() == TravelNodePathType::transport)
             {
-                travelPath.addPath(nodePath->getPath(), PathNodeType::NODE_TRANSPORT, nodePath->getPathObject());
+                std::vector<WorldPosition> transPath = nodePath->getPath();
+                if (transPath.size() >= 2)
+                    travelPath.addPath(transPath, PathNodeType::NODE_TRANSPORT, nodePath->getPathObject());
+                else
+                {
+                    travelPath.addPoint(*prevNode->getPosition(), PathNodeType::NODE_TRANSPORT, nodePath->getPathObject());
+                    travelPath.addPoint(*node->getPosition(), PathNodeType::NODE_TRANSPORT, nodePath->getPathObject());
+                }
             }
             else if (nodePath->getPathType() == TravelNodePathType::flightPath)
             {
@@ -2014,9 +2061,14 @@ TravelPath TravelNodeRoute::buildPath(std::vector<WorldPosition> pathToStart, st
             }
             else if (nodePath->getPathType() == TravelNodePathType::transport) //Move onto transport
             {
-                travelPath.addPath(nodePath->getPath(), PathNodeType::NODE_TRANSPORT, nodePath->getPathObject());
-                //travelPath.addPoint(*prevNode->getPosition(), PathNodeType::NODE_TRANSPORT, nodePath->getPathObject()); //Departure point
-                //travelPath.addPoint(*node->getPosition(), PathNodeType::NODE_TRANSPORT, nodePath->getPathObject());     //Arrival point        
+                std::vector<WorldPosition> transPath = nodePath->getPath();
+                if (transPath.size() >= 2)
+                    travelPath.addPath(transPath, PathNodeType::NODE_TRANSPORT, nodePath->getPathObject());
+                else
+                {
+                    travelPath.addPoint(*prevNode->getPosition(), PathNodeType::NODE_TRANSPORT, nodePath->getPathObject());
+                    travelPath.addPoint(*node->getPosition(), PathNodeType::NODE_TRANSPORT, nodePath->getPathObject());
+                }
             }
             else if (nodePath->getPathType() == TravelNodePathType::flightPath) //Use the flightpath
             {
@@ -4971,6 +5023,73 @@ void TravelNodeMap::loadNodeStore()
                 path.setPath(newPath);
             }
         }
+
+        // Normalize empty and corrupt-endpoint GAMEOBJECT_TYPE_TRANSPORT (type 11: elevators, lifts, doors, trams)
+        // links in-memory so one-way missing/corrupt DB rows (e.g., Undervator 1626->1625, 1627->1628, 1629->1630,
+        // Thunder Bluff Mesa Elevators, Deeprun Tram returns) never vanish during route construction.
+        // Leaves GAMEOBJECT_TYPE_MO_TRANSPORT (boats/zeppelins) and entry-0 dock connectors untouched.
+        uint32 normalizedTransports = 0;
+        for (auto& node : getNodes())
+        {
+            for (auto& [endNode, path] : *node->getPaths())
+            {
+                if (path.getPathType() != TravelNodePathType::transport || !path.getPathObject())
+                    continue;
+
+                if (node->getMapId() != endNode->getMapId())
+                    continue;
+
+                GameObjectInfo const* goInfo = sGOStorage.LookupEntry<GameObjectInfo>((uint32)path.getPathObject());
+                if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_TRANSPORT)
+                    continue;
+
+                const std::vector<WorldPosition> curPath = path.getPath();
+                const WorldPosition startPt = *node->getPosition();
+                const WorldPosition endPt = *endNode->getPosition();
+
+                if (curPath.size() < 2)
+                {
+                    std::vector<WorldPosition> fixedPath;
+                    if (endNode->hasPathTo(node))
+                    {
+                        TravelNodePath* revPath = endNode->getPathTo(node);
+                        if (revPath && revPath->getPathType() == TravelNodePathType::transport &&
+                            revPath->getPathObject() == path.getPathObject())
+                        {
+                            const std::vector<WorldPosition> revPts = revPath->getPath();
+                            if (revPts.size() >= 2 &&
+                                revPts.front().getMapId() == endPt.getMapId() &&
+                                revPts.back().getMapId() == startPt.getMapId() &&
+                                revPts.front().distance(endPt) <= 10.0f &&
+                                revPts.back().distance(startPt) <= 10.0f)
+                            {
+                                fixedPath = revPts;
+                                std::reverse(fixedPath.begin(), fixedPath.end());
+                            }
+                        }
+                    }
+
+                    if (fixedPath.size() < 2)
+                        fixedPath = { startPt, endPt };
+
+                    path.setPath(fixedPath);
+                    path.setComplete(true);
+                    ++normalizedTransports;
+                }
+                else if (curPath.front().getMapId() != startPt.getMapId() ||
+                         curPath.back().getMapId() != endPt.getMapId() ||
+                         curPath.front().distance(startPt) > 5.0f ||
+                         curPath.back().distance(endPt) > 5.0f)
+                {
+                    path.setPath({ startPt, endPt });
+                    path.setComplete(true);
+                    ++normalizedTransports;
+                }
+            }
+        }
+
+        if (normalizedTransports)
+            sLog.outString(">> Normalized %u empty/corrupt elevator/transport travel paths.", normalizedTransports);
 
         //Hotfix taxipaths not starting at nodes. No longer needed if using db data after (todo date when refreshing next nodes)
         for (auto& node : getNodes())
