@@ -56,7 +56,18 @@ namespace ai
 	MELEE_DEBUFF_ACTION_R(CastJudgementOfJusticeAction, "judgement of justice", 10.0f);
 
 	SPELL_ACTION(CastHolyShockAction, "holy shock");
-	HEAL_PARTY_ACTION(CastHolyShockOnPartyAction, "holy shock");
+	class CastHolyShockOnPartyAction : public HealPartyMemberAction
+	{
+	public:
+		CastHolyShockOnPartyAction(PlayerbotAI* ai) : HealPartyMemberAction(ai, "holy shock", 20, HealingManaEfficiency::LOW) {}
+#ifdef MANGOSBOT_ZERO
+		bool isUseful() override
+		{
+			Unit* target = GetTarget();
+			return target && bot->IsWithinDistInMap(target, 20.0f) && HealPartyMemberAction::isUseful();
+		}
+#endif
+	};
 
 	// consecration
 	SPELL_ACTION(CastConsecrationAction, "consecration");

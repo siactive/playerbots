@@ -87,6 +87,23 @@ float HealerAutoSaveManaMultiplier::GetValue(Action* action)
     float estAmount = healingAction->estAmount;
     float lossAmount = 100 - health;
 
+    if (sPlayerbotAIConfig.smartHealerDownranking)
+    {
+        // With target-aware downranking active, never hard-block needed heals based on max-rank estimates.
+        // Only deprioritize expensive low-efficiency heals (Flash Heal / LHW / Regrowth / Holy Shock) on non-critical targets.
+        if (isTank)
+        {
+            if (health >= sPlayerbotAIConfig.lowHealth && manaEfficiency <= HealingManaEfficiency::LOW)
+                return 0.5f;
+        }
+        else
+        {
+            if (health >= sPlayerbotAIConfig.mediumHealth && manaEfficiency <= HealingManaEfficiency::LOW)
+                return 0.5f;
+        }
+        return 1.0f;
+    }
+
     if (isTank)
     {
         estAmount /= 1.5f;

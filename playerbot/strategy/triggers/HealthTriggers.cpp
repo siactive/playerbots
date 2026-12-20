@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "HealthTriggers.h"
+#include "playerbot/strategy/values/SpellIdValue.h"
 
 using namespace ai;
 
@@ -68,17 +69,33 @@ bool HealTargetFullHealthTrigger::IsActive()
     if (currentSpell && (currentSpell->getState() == SPELL_STATE_CASTING) && (currentSpell->GetCastedTime() > 0U))
     {
         // Interrupt pre casted heals if target is not injured.
-        if (PlayerbotAI::IsHealSpell(currentSpell->m_spellInfo))
+        if (PlayerbotAI::IsHealSpell(currentSpell->m_spellInfo) && !bot->HasAura(14751)) // never cancel free Inner Focus
         {
             std::string status = "fullhp";
             if (Unit* pTarget = currentSpell->m_targets.getUnitTarget())
             {
+                bool isTank = pTarget->IsPlayer() && PlayerbotAI::IsTank((Player*)pTarget);
+                uint32 directHeal = 0;
+                uint32 estHeal = sPlayerbotAIConfig.smartHealerDownranking
+                    ? EstimateSpellHealAmount(bot, pTarget, currentSpell->m_spellInfo, &directHeal)
+                    : currentSpell->GetDamage();
+                if (!directHeal)
+                    directHeal = estHeal;
+
+                float incDmg = 0.0f;
+                if (sPlayerbotAIConfig.smartHealerDownranking && pTarget->IsInCombat())
+                    incDmg = EstimateIncomingDamagePerSec(pTarget) * (float(currentSpell->GetCastedTime()) / 1000.0f);
+
                 bool hpFull = pTarget->GetHealth() == pTarget->GetMaxHealth();
-                if (!hpFull && (pTarget->GetHealthPercent() > 90.f))
+                if (hpFull && sPlayerbotAIConfig.smartHealerDownranking && isTank && pTarget->IsInCombat() &&
+                    directHeal > 0 && incDmg >= float(directHeal) * 0.45f)
                 {
-                    uint32 healValue = currentSpell->GetDamage();
-                    uint32 needHeal = pTarget->GetMaxHealth() - pTarget->GetHealth();
-                    if (healValue > needHeal && float((needHeal * 100.0f) / healValue) < 50.0f)
+                    hpFull = false; // keep landing pre-heal on actively tanking target taking real DPS
+                }
+                else if (!hpFull && (pTarget->GetHealthPercent() > 90.f))
+                {
+                    float needHeal = float(pTarget->GetMaxHealth() - pTarget->GetHealth()) + incDmg;
+                    if (directHeal > 0 && float(directHeal) > needHeal && (needHeal * 100.0f / float(directHeal)) < 45.0f)
                     {
                         status = "almost fullhp";
                         hpFull = true;

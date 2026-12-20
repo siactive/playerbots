@@ -127,6 +127,7 @@ public:
         aoeRadius, rpgDistance, targetPosRecalcDistance, farDistance, healDistance, aggroDistance, proximityDistance, maxFreeMoveDistance, freeMoveDelay, walkDistance;
     uint32 criticalHealth, lowHealth, mediumHealth, almostFullHealth;
     uint32 saveManaThreshold;
+    bool smartHealerDownranking;
     uint32 lowMana, mediumMana;
 
     uint32 openGoSpell;

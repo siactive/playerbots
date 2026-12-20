@@ -64,27 +64,19 @@ void RestorationShamanStrategy::InitCombatTriggers(std::list<TriggerNode*> &trig
 
     triggers.push_back(new TriggerNode(
         "critical health",
-        NextAction::array(0, new NextAction("healing wave", ACTION_CRITICAL_HEAL + 1), NULL)));
+        NextAction::array(0, new NextAction("lesser healing wave", ACTION_CRITICAL_HEAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member critical health",
-        NextAction::array(0, new NextAction("healing wave on party", ACTION_CRITICAL_HEAL + 1), NULL)));
+        NextAction::array(0, new NextAction("lesser healing wave on party", ACTION_CRITICAL_HEAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "low health",
-#ifdef MANGOSBOT_ZERO
-        NextAction::array(0, new NextAction("lesser healing wave", ACTION_CRITICAL_HEAL), NULL)));
-#else
-        NextAction::array(0, new NextAction("riptide", ACTION_CRITICAL_HEAL), NULL)));
-#endif
+        NextAction::array(0, new NextAction("healing wave", ACTION_MEDIUM_HEAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member low health",
-#ifdef MANGOSBOT_ZERO
-        NextAction::array(0, new NextAction("lesser healing wave on party", ACTION_CRITICAL_HEAL), NULL)));
-#else
-        NextAction::array(0, new NextAction("riptide on party", ACTION_CRITICAL_HEAL), NULL)));
-#endif
+        NextAction::array(0, new NextAction("healing wave on party", ACTION_MEDIUM_HEAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "medium aoe heal",
@@ -100,11 +92,11 @@ void RestorationShamanStrategy::InitCombatTriggers(std::list<TriggerNode*> &trig
 
     triggers.push_back(new TriggerNode(
         "almost full health",
-        NextAction::array(0, new NextAction("lesser healing wave", ACTION_LIGHT_HEAL), NULL)));
+        NextAction::array(0, new NextAction("healing wave", ACTION_LIGHT_HEAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member almost full health",
-        NextAction::array(0, new NextAction("lesser healing wave on party", ACTION_LIGHT_HEAL), NULL)));
+        NextAction::array(0, new NextAction("healing wave on party", ACTION_LIGHT_HEAL), NULL)));
 }
 
 void RestorationShamanStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -121,19 +113,11 @@ void RestorationShamanStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& t
 
     triggers.push_back(new TriggerNode(
         "low health",
-#ifdef MANGOSBOT_ZERO
-        NextAction::array(0, new NextAction("lesser healing wave", ACTION_CRITICAL_HEAL), NULL)));
-#else
-        NextAction::array(0, new NextAction("riptide", ACTION_CRITICAL_HEAL), NULL)));
-#endif
+        NextAction::array(0, new NextAction("healing wave", ACTION_CRITICAL_HEAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member low health",
-#ifdef MANGOSBOT_ZERO
-        NextAction::array(0, new NextAction("lesser healing wave on party", ACTION_CRITICAL_HEAL), NULL)));
-#else
-        NextAction::array(0, new NextAction("riptide on party", ACTION_CRITICAL_HEAL), NULL)));
-#endif
+        NextAction::array(0, new NextAction("healing wave on party", ACTION_CRITICAL_HEAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "medium health",
@@ -145,11 +129,11 @@ void RestorationShamanStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& t
 
     triggers.push_back(new TriggerNode(
         "almost full health",
-        NextAction::array(0, new NextAction("lesser healing wave", ACTION_NORMAL), NULL)));
+        NextAction::array(0, new NextAction("healing wave", ACTION_NORMAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member almost full health",
-        NextAction::array(0, new NextAction("lesser healing wave on party", ACTION_NORMAL), NULL)));
+        NextAction::array(0, new NextAction("healing wave on party", ACTION_NORMAL), NULL)));
 }
 
 void RestorationShamanStrategy::InitReactionTriggers(std::list<TriggerNode*>& triggers)

@@ -10,24 +10,30 @@ namespace ai
     {
     public:
         CastLesserHealingWaveAction(PlayerbotAI* ai) : CastHealingSpellAction(ai, "lesser healing wave", 25, HealingManaEfficiency::LOW) {}
+#ifdef MANGOSBOT_ZERO
+        bool isUseful() override { return !bot->HasAura(16188) && CastHealingSpellAction::isUseful(); } // save Nature's Swiftness for Healing Wave
+#endif
     };
 
     class CastLesserHealingWaveOnPartyAction : public HealPartyMemberAction
     {
     public:
         CastLesserHealingWaveOnPartyAction(PlayerbotAI* ai) : HealPartyMemberAction(ai, "lesser healing wave", 25, HealingManaEfficiency::LOW) {}
+#ifdef MANGOSBOT_ZERO
+        bool isUseful() override { return !bot->HasAura(16188) && HealPartyMemberAction::isUseful(); } // save Nature's Swiftness for Healing Wave
+#endif
     };
 
     class CastHealingWaveAction : public CastHealingSpellAction 
     {
     public:
-        CastHealingWaveAction(PlayerbotAI* ai) : CastHealingSpellAction(ai, "healing wave", 50, HealingManaEfficiency::MEDIUM) {}
+        CastHealingWaveAction(PlayerbotAI* ai) : CastHealingSpellAction(ai, "healing wave", 50, HealingManaEfficiency::HIGH) {}
     };
 
     class CastHealingWaveOnPartyAction : public HealPartyMemberAction
     {
     public:
-        CastHealingWaveOnPartyAction(PlayerbotAI* ai) : HealPartyMemberAction(ai, "healing wave", 50, HealingManaEfficiency::MEDIUM) {}
+        CastHealingWaveOnPartyAction(PlayerbotAI* ai) : HealPartyMemberAction(ai, "healing wave", 50, HealingManaEfficiency::HIGH) {}
     };
 
     class CastChainHealAction : public CastAoeHealSpellAction 

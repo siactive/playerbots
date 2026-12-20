@@ -3,6 +3,7 @@
 #include "Maps/BotSenseState.h"
 #include "GenericActions.h"
 #include "UseItemAction.h"
+#include "playerbot/strategy/values/SpellIdValue.h"
 
 using namespace ai;
 
@@ -308,9 +309,102 @@ bool CastEnchantItemAction::isPossible()
     return GetSpellID() && AI_VALUE2(Item*, "item for spell", GetSpellID());
 }
 
+bool CastHealingSpellAction::isUseful()
+{
+    Unit* target = GetTarget();
+    if (!target)
+        return false;
+
+    // do not heal if they will not receive healing due to debuff
+    if (target->GetMaxNegativeAuraModifier(SPELL_AURA_MOD_HEALING_PCT) <= -100)
+        return false;
+
+    if (sPlayerbotAIConfig.smartHealerDownranking && !IsAoeHeal() && target->GetHealth() >= target->GetMaxHealth())
+    {
+        std::string lowerName = GetSpellName();
+        strToLower(lowerName);
+        if (lowerName != "power word: shield")
+        {
+            bool isTank = target->IsPlayer() && PlayerbotAI::IsTank((Player*)target);
+            bool allowPreheal = isTank && target->IsInCombat() && ai->HasStrategy("preheal", BotState::BOT_STATE_COMBAT);
+            if (!allowPreheal)
+                return false;
+        }
+    }
+
+    return CastAuraSpellAction::isUseful();
+}
+
+bool CastHealingSpellAction::isPossible()
+{
+    if (!sPlayerbotAIConfig.smartHealerDownranking)
+        return CastAuraSpellAction::isPossible();
+
+    Unit* spellTarget = GetTarget();
+    if (!spellTarget)
+        return false;
+
+    uint32 bestSpellId = SelectBestHealSpellId(ai, bot, spellTarget, GetSpellName(), IsAoeHeal());
+    if (!bestSpellId)
+        return false;
+
+    bool canReach = false;
+    if (spellTarget == bot)
+    {
+        canReach = true;
+    }
+    else
+    {
+        float dist = bot->GetDistance(spellTarget, true, ai->IsRanged(bot) ? DIST_CALC_COMBAT_REACH : DIST_CALC_COMBAT_REACH_WITH_MELEE);
+        const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(bestSpellId);
+        if (!pSpellInfo)
+            return false;
+
+        canReach = dist <= (range + sPlayerbotAIConfig.contactDistance);
+        if (range != ATTACK_DISTANCE && pSpellInfo->rangeIndex != SPELL_RANGE_IDX_COMBAT && pSpellInfo->rangeIndex != SPELL_RANGE_IDX_SELF_ONLY && pSpellInfo->rangeIndex != SPELL_RANGE_IDX_ANYWHERE)
+        {
+            float max_range, min_range;
+            if (ai->GetSpellRange(GetSpellName(), &max_range, &min_range))
+            {
+                canReach = dist < max_range && dist >= min_range;
+            }
+        }
+    }
+
+    if (!canReach)
+        return false;
+
+    return ai->CanCastSpell(bestSpellId, spellTarget, 0, true, nullptr, true);
+}
+
+bool CastHealingSpellAction::Execute(Event& event)
+{
+    if (!sPlayerbotAIConfig.smartHealerDownranking)
+        return CastAuraSpellAction::Execute(event);
+
+    Unit* target = GetTarget();
+    if (!target)
+        return false;
+
+    uint32 bestSpellId = SelectBestHealSpellId(ai, bot, target, GetSpellName(), IsAoeHeal());
+    if (!bestSpellId)
+        return false;
+
+    uint32 spellDuration = sPlayerbotAIConfig.globalCoolDown;
+    bool executed = ai->CastSpell(bestSpellId, target, nullptr, false, &spellDuration);
+    if (executed)
+    {
+        ai->GetAiObjectContext()->GetValue<time_t>("last spell cast time", GetSpellName())->Set(time(0));
+        if (ai->HasCheat(BotCheatMask::attackspeed))
+            spellDuration = 1;
+        SetDuration(spellDuration);
+    }
+    return executed;
+}
+
 bool CastAoeHealSpellAction::isUseful()
 {
-    return CastSpellAction::isUseful();
+    return CastHealingSpellAction::isUseful();
 }
 
 bool HealHotPartyMemberAction::isUseful()

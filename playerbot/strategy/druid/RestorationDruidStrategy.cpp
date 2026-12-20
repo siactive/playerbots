@@ -90,25 +90,25 @@ void RestorationDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigg
 
     triggers.push_back(new TriggerNode(
         "critical health",
-        NextAction::array(0, new NextAction("regrowth", ACTION_CRITICAL_HEAL + 1),
-                             new NextAction("healing touch", ACTION_CRITICAL_HEAL),
-                             new NextAction("swiftmend", ACTION_CRITICAL_HEAL - 1), NULL)));
+        NextAction::array(0, new NextAction("swiftmend", ACTION_CRITICAL_HEAL + 2),
+                             new NextAction("regrowth", ACTION_CRITICAL_HEAL + 1),
+                             new NextAction("healing touch", ACTION_CRITICAL_HEAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member critical health",
-        NextAction::array(0, new NextAction("regrowth on party", ACTION_CRITICAL_HEAL + 1),
-                             new NextAction("healing touch on party", ACTION_CRITICAL_HEAL),
-                             new NextAction("swiftmend on party", ACTION_CRITICAL_HEAL - 1), NULL)));
+        NextAction::array(0, new NextAction("swiftmend on party", ACTION_CRITICAL_HEAL + 2),
+                             new NextAction("regrowth on party", ACTION_CRITICAL_HEAL + 1),
+                             new NextAction("healing touch on party", ACTION_CRITICAL_HEAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "low health",
-        NextAction::array(0, new NextAction("regrowth", ACTION_MEDIUM_HEAL),
-                             new NextAction("healing touch", ACTION_MEDIUM_HEAL - 1), NULL)));
+        NextAction::array(0, new NextAction("healing touch", ACTION_MEDIUM_HEAL),
+                             new NextAction("regrowth", ACTION_MEDIUM_HEAL - 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member low health",
-        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL),
-                             new NextAction("healing touch on party", ACTION_MEDIUM_HEAL - 1), NULL)));
+        NextAction::array(0, new NextAction("healing touch on party", ACTION_MEDIUM_HEAL),
+                             new NextAction("regrowth on party", ACTION_MEDIUM_HEAL - 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "medium aoe heal",
@@ -116,11 +116,11 @@ void RestorationDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigg
 
     triggers.push_back(new TriggerNode(
         "medium health",
-        NextAction::array(0, new NextAction("regrowth", ACTION_MEDIUM_HEAL + 1), NULL)));
+        NextAction::array(0, new NextAction("healing touch", ACTION_MEDIUM_HEAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member medium health",
-        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL), NULL)));
+        NextAction::array(0, new NextAction("healing touch on party", ACTION_MEDIUM_HEAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "almost full health",
@@ -141,25 +141,21 @@ void RestorationDruidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& tr
 
     triggers.push_back(new TriggerNode(
         "critical health",
-        NextAction::array(0, new NextAction("regrowth", ACTION_CRITICAL_HEAL + 1),
-                             new NextAction("healing touch", ACTION_CRITICAL_HEAL),
-                             new NextAction("swiftmend", ACTION_CRITICAL_HEAL - 1), NULL)));
+        NextAction::array(0, new NextAction("healing touch", ACTION_CRITICAL_HEAL + 1),
+                             new NextAction("swiftmend", ACTION_CRITICAL_HEAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member critical health",
-        NextAction::array(0, new NextAction("regrowth on party", ACTION_CRITICAL_HEAL + 1),
-                             new NextAction("healing touch on party", ACTION_CRITICAL_HEAL),
-                             new NextAction("swiftmend on party", ACTION_CRITICAL_HEAL - 1), NULL)));
+        NextAction::array(0, new NextAction("healing touch on party", ACTION_CRITICAL_HEAL + 1),
+                             new NextAction("swiftmend on party", ACTION_CRITICAL_HEAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "low health",
-        NextAction::array(0, new NextAction("regrowth", ACTION_MEDIUM_HEAL),
-                             new NextAction("healing touch", ACTION_MEDIUM_HEAL - 1), NULL)));
+        NextAction::array(0, new NextAction("healing touch", ACTION_MEDIUM_HEAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member low health",
-        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL),
-                             new NextAction("healing touch on party", ACTION_MEDIUM_HEAL - 1), NULL)));
+        NextAction::array(0, new NextAction("healing touch on party", ACTION_MEDIUM_HEAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "medium aoe heal",
@@ -167,11 +163,11 @@ void RestorationDruidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& tr
 
     triggers.push_back(new TriggerNode(
         "medium health",
-        NextAction::array(0, new NextAction("regrowth", ACTION_MEDIUM_HEAL + 1), NULL)));
+        NextAction::array(0, new NextAction("healing touch", ACTION_MEDIUM_HEAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member medium health",
-        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL), NULL)));
+        NextAction::array(0, new NextAction("healing touch on party", ACTION_MEDIUM_HEAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "almost full health",

@@ -191,8 +191,10 @@ ObjectGuid PartyMemberToHeal::Calculate()
             if (ai->HasStrategy("preheal", BotState::BOT_STATE_COMBAT))
                 incomingDamage = getIncomingdamage(player);
 
-            uint8 health = (((player->GetHealth() - incomingDamage) * 100.0f) / player->GetMaxHealth());
-            if (isTank || (health < sPlayerbotAIConfig.almostFullHealth && !IsTargetOfSpellCast(player, predicate)))
+            uint32 effHealth = player->GetHealth() > incomingDamage ? (player->GetHealth() - incomingDamage) : 0;
+            uint8 health = uint8((effHealth * 100.0f) / std::max(1u, player->GetMaxHealth()));
+            if (health < sPlayerbotAIConfig.almostFullHealth &&
+                (isTank || !IsTargetOfSpellCast(player, predicate) || health < sPlayerbotAIConfig.criticalHealth))
             { 
                 needHeals.push_back(player);
             }
@@ -201,8 +203,8 @@ ObjectGuid PartyMemberToHeal::Calculate()
             // Pets go through the same range and line of sight check as their owners.
             if (pet && CanHealPet(pet) && Check(pet))
             {
-                health = pet->GetHealthPercent();
-                if (health < sPlayerbotAIConfig.almostFullHealth || !IsTargetOfSpellCast(player, predicate))
+                uint8 petHealth = pet->GetHealthPercent();
+                if (petHealth < sPlayerbotAIConfig.almostFullHealth && (!IsTargetOfSpellCast(player, predicate) || petHealth < sPlayerbotAIConfig.criticalHealth))
                 {
                     needHeals.push_back(pet);
                 }

@@ -244,6 +244,21 @@ namespace ai
     {
     public:
         NaturesSwiftnessTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "nature's swiftness") {}
+        bool IsActive() override
+        {
+            if (!BuffTrigger::IsActive())
+                return false;
+#ifdef MANGOSBOT_ZERO
+            if (ai->ContainsStrategy(STRATEGY_TYPE_HEAL))
+            {
+                uint8 selfHp = AI_VALUE2(uint8, "health", "self target");
+                Unit* partyTarget = ai->GetUnit(AI_VALUE(ObjectGuid, "party member to heal"));
+                uint8 partyHp = partyTarget ? uint8(partyTarget->GetHealthPercent()) : 100;
+                return selfHp < sPlayerbotAIConfig.criticalHealth || partyHp < sPlayerbotAIConfig.criticalHealth;
+            }
+#endif
+            return true;
+        }
     };
 
     class EnrageTrigger : public BuffTrigger

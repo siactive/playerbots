@@ -3362,10 +3362,10 @@ void PlayerbotAI::SpellInterrupted(uint32 spellid)
         return;
 
     time_t now = time(0);
-    if (now <= lastSpell.time)
+    if (now < lastSpell.time)
         return;
 
-    uint32 castTimeSpent = 1000 * (now - lastSpell.time);
+    uint32 castTimeSpent = uint32(1000 * (now - lastSpell.time));
     uint32 globalCooldown = CalculateGlobalCooldown(lastSpell.id);
     if (castTimeSpent < globalCooldown)
         SetAIInternalUpdateDelay(globalCooldown - castTimeSpent);

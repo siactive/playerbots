@@ -24,7 +24,10 @@ namespace ai
 	class CastRegrowthAction : public CastHealingSpellAction 
 	{
 	public:
-		CastRegrowthAction(PlayerbotAI* ai) : CastHealingSpellAction(ai, "regrowth", 35, HealingManaEfficiency::HIGH) {}
+		CastRegrowthAction(PlayerbotAI* ai) : CastHealingSpellAction(ai, "regrowth", 35, HealingManaEfficiency::LOW) {}
+#ifdef MANGOSBOT_ZERO
+        bool isUseful() override { return !bot->HasAura(17116) && CastHealingSpellAction::isUseful(); } // save Nature's Swiftness for Healing Touch
+#endif
 	};
 
     class CastSwiftmendAction : public CastHealingSpellAction 
@@ -40,19 +43,22 @@ namespace ai
     class CastHealingTouchAction : public CastHealingSpellAction 
 	{
     public:
-        CastHealingTouchAction(PlayerbotAI* ai) : CastHealingSpellAction(ai, "healing touch", 50, HealingManaEfficiency::MEDIUM) {}
+        CastHealingTouchAction(PlayerbotAI* ai) : CastHealingSpellAction(ai, "healing touch", 50, HealingManaEfficiency::HIGH) {}
     };
 
-    class CastRejuvenationOnPartyAction : public HealPartyMemberAction
+    class CastRejuvenationOnPartyAction : public HealHotPartyMemberAction
     {
     public:
-        CastRejuvenationOnPartyAction(PlayerbotAI* ai) : HealPartyMemberAction(ai, "rejuvenation", 15, HealingManaEfficiency::VERY_HIGH) {}
+        CastRejuvenationOnPartyAction(PlayerbotAI* ai) : HealHotPartyMemberAction(ai, "rejuvenation", 15, HealingManaEfficiency::VERY_HIGH) {}
     };
 
-    class CastRegrowthOnPartyAction : public HealPartyMemberAction
+    class CastRegrowthOnPartyAction : public HealHotPartyMemberAction
     {
     public:
-        CastRegrowthOnPartyAction(PlayerbotAI* ai) : HealPartyMemberAction(ai, "regrowth", 35, HealingManaEfficiency::HIGH) {}
+        CastRegrowthOnPartyAction(PlayerbotAI* ai) : HealHotPartyMemberAction(ai, "regrowth", 35, HealingManaEfficiency::LOW) {}
+#ifdef MANGOSBOT_ZERO
+        bool isUseful() override { return !bot->HasAura(17116) && HealHotPartyMemberAction::isUseful(); } // save Nature's Swiftness for Healing Touch
+#endif
     };
 
     class CastSwiftmendOnPartyAction : public HealPartyMemberAction
@@ -68,7 +74,7 @@ namespace ai
     class CastHealingTouchOnPartyAction : public HealPartyMemberAction
     {
     public:
-        CastHealingTouchOnPartyAction(PlayerbotAI* ai) : HealPartyMemberAction(ai, "healing touch", 50, HealingManaEfficiency::MEDIUM) {}
+        CastHealingTouchOnPartyAction(PlayerbotAI* ai) : HealPartyMemberAction(ai, "healing touch", 50, HealingManaEfficiency::HIGH) {}
     };
 
 	class CastReviveAction : public ResurrectPartyMemberAction

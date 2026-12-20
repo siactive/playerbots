@@ -1511,6 +1511,11 @@ void AiFactory::AddDefaultReactionStrategies(Player* player, PlayerbotAI* const 
         }
     }
 
+    if (sPlayerbotAIConfig.smartHealerDownranking && (GetPlayerRoles(player->getClass(), tab) & BOT_ROLE_HEALER))
+    {
+        reactionEngine->addStrategy("heal interrupt");
+    }
+
     if (facade->IsRealPlayer() || sRandomPlayerbotMgr.IsFreeBot(player))
     {
         reactionEngine->ChangeStrategy(sPlayerbotAIConfig.randomBotReactStrategies);

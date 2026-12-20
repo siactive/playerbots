@@ -222,14 +222,10 @@ namespace ai
         virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_AOE; }
         virtual std::string GetTargetName() override { return "self target"; }
         virtual std::string GetReachActionName() override { return "reach party member to heal"; }
-        virtual bool isUseful() override 
-        {
-            // do not heal if they will not receive healing due to debuff
-            Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, GetTargetName()));
-            if (target && target->GetMaxNegativeAuraModifier(SPELL_AURA_MOD_HEALING_PCT) <= -100)
-                return false;
-            return CastAuraSpellAction::isUseful();
-        }
+        virtual bool IsAoeHeal() const { return false; }
+        virtual bool isUseful() override;
+        virtual bool isPossible() override;
+        virtual bool Execute(Event& event) override;
     };
 
     class CastAoeHealSpellAction : public CastHealingSpellAction
@@ -237,6 +233,7 @@ namespace ai
     public:
     	CastAoeHealSpellAction(PlayerbotAI* ai, std::string spell, uint8 estAmount = 15.0f, HealingManaEfficiency manaEfficiency = HealingManaEfficiency::MEDIUM) : CastHealingSpellAction(ai, spell, estAmount, manaEfficiency) {}
 		virtual std::string GetTargetName() override { return "party member to heal"; }
+        virtual bool IsAoeHeal() const override { return true; }
         virtual bool isUseful() override;
     };
 

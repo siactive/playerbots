@@ -51,10 +51,10 @@ namespace ai
     // holy
     HEAL_ACTION_E(CastLesserHealAction, "lesser heal", 20, HealingManaEfficiency::HIGH);
     HEAL_PARTY_ACTION_E(CastLesserHealOnPartyAction, "lesser heal", 20, HealingManaEfficiency::HIGH);
-    HEAL_ACTION_E(CastHealAction, "heal", 40, HealingManaEfficiency::MEDIUM);
-    HEAL_PARTY_ACTION_E(CastHealOnPartyAction, "heal", 40, HealingManaEfficiency::MEDIUM);
-    HEAL_ACTION_E(CastGreaterHealAction, "greater heal", 55, HealingManaEfficiency::MEDIUM);
-    HEAL_PARTY_ACTION_E(CastGreaterHealOnPartyAction, "greater heal", 55, HealingManaEfficiency::MEDIUM);
+    HEAL_ACTION_E(CastHealAction, "heal", 40, HealingManaEfficiency::HIGH);
+    HEAL_PARTY_ACTION_E(CastHealOnPartyAction, "heal", 40, HealingManaEfficiency::HIGH);
+    HEAL_ACTION_E(CastGreaterHealAction, "greater heal", 55, HealingManaEfficiency::HIGH);
+    HEAL_PARTY_ACTION_E(CastGreaterHealOnPartyAction, "greater heal", 55, HealingManaEfficiency::HIGH);
     HEAL_ACTION_E(CastFlashHealAction, "flash heal", 30, HealingManaEfficiency::LOW);
     HEAL_PARTY_ACTION_E(CastFlashHealOnPartyAction, "flash heal", 30, HealingManaEfficiency::LOW);
     HEAL_ACTION_E(CastRenewAction, "renew", 15, HealingManaEfficiency::VERY_HIGH);

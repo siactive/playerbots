@@ -160,6 +160,7 @@ bool PlayerbotAIConfig::Initialize()
     lowHealth = config.GetIntDefault("AiPlayerbot.LowHealth", 50);
     mediumHealth = config.GetIntDefault("AiPlayerbot.MediumHealth", 70);
     saveManaThreshold = std::clamp(config.GetIntDefault("AiPlayerbot.SaveManaThreshold", 60), 0, 100);
+    smartHealerDownranking = config.GetBoolDefault("AiPlayerbot.SmartHealerDownranking", false);
     almostFullHealth = config.GetIntDefault("AiPlayerbot.AlmostFullHealth", 90);
     lowMana = config.GetIntDefault("AiPlayerbot.LowMana", 15);
     mediumMana = config.GetIntDefault("AiPlayerbot.MediumMana", 40);
