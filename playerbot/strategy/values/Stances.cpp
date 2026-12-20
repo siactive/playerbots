@@ -70,7 +70,12 @@ namespace ai
                 return target->GetOrientation();
 #endif
 
-            if (ai->HasStrategy("behind", BotState::BOT_STATE_COMBAT))
+            if (ai->HasStrategy("behind", BotState::BOT_STATE_COMBAT)
+#ifdef MANGOSBOT_ZERO
+                // Tank AI refinement: tanks never circle behind their own target, even with a stale "behind" strategy
+                && !ai->IsTank(bot)
+#endif
+                )
             {
                 Unit* target = GetTarget();
                 Group* group = bot->GetGroup();
@@ -154,6 +159,12 @@ namespace ai
         virtual float GetAngle() override
         {
             Unit* target = GetTarget();
+#ifdef MANGOSBOT_ZERO
+            // Tank AI refinement: mirror NearStance - a tank (or whoever holds aggro) faces its target instead of
+            // circling behind it, so mobs don't spin onto the melee DPS.
+            if (ai->IsTank(bot) || (target->GetVictim() && target->GetVictim()->GetObjectGuid() == bot->GetObjectGuid()))
+                return target->GetOrientation();
+#endif
             Group* group = bot->GetGroup();
             int index = 0, count = 0;
             if (group)

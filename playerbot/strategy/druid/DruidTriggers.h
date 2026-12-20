@@ -105,7 +105,35 @@ namespace ai
     {
     public:
         DemoralizingRoarTrigger(PlayerbotAI* ai) : DebuffTrigger(ai, "demoralizing roar") {}
-        virtual bool IsActive() override { return DebuffTrigger::IsActive() && !ai->HasAura("demoralizing shout", GetTarget()); }
+        virtual bool IsActive() override
+        {
+            if (!DebuffTrigger::IsActive() || ai->HasAura("demoralizing shout", GetTarget()))
+                return false;
+
+#ifdef MANGOSBOT_ZERO
+            // Tank AI refinement: bears only roar once aggro is locked or on packs, so it never delays the first Maul
+            if (ai->IsTank(bot))
+            {
+                if (AI_VALUE2(bool, "has aggro", "current target"))
+                    return true;
+
+                Trigger* aoe = ai->GetAiObjectContext()->GetTrigger("melee light aoe");
+                return aoe && aoe->IsActive();
+            }
+#endif
+            return true;
+        }
+    };
+
+    // Tank AI refinement: Maul (next-swing, 1.75x threat) as soon as 15 rage is available
+    class MaulRageTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        MaulRageTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "maul") {}
+        virtual bool IsActive() override
+        {
+            return AI_VALUE2(uint8, "rage", "self target") >= 15 && SpellCanBeCastedTrigger::IsActive();
+        }
     };
 
     class BashInterruptSpellTrigger : public InterruptSpellTrigger

@@ -5,6 +5,16 @@
 
 using namespace ai;
 
+#ifdef MANGOSBOT_ZERO
+// Tank AI refinement: when a bot becomes a tank (e.g. "co +protection" on a former DPS warrior), drop any stale
+// melee-DPS "behind" positioning so it doesn't try to circle behind the mob it is tanking.
+static void StripBehindForTank(PlayerbotAI* ai, Player* bot)
+{
+    if (ai && bot && PlayerbotAI::IsTank(bot) && ai->HasStrategy("behind", BotState::BOT_STATE_COMBAT))
+        ai->ChangeStrategy("-behind", BotState::BOT_STATE_COMBAT);
+}
+#endif
+
 bool ChangeCombatStrategyAction::Execute(Event& event)
 {
     Player* requester = event.getOwner() ? event.getOwner() : GetMaster();
@@ -48,6 +58,9 @@ bool ChangeCombatStrategyAction::Execute(Event& event)
                 ai->ChangeStrategy("-tank,-heal,-offheal,-dps assist,-passive", BotState::BOT_STATE_COMBAT);
 
             ai->ChangeStrategy(order, BotState::BOT_STATE_COMBAT);
+#ifdef MANGOSBOT_ZERO
+            StripBehindForTank(ai, bot);
+#endif
             const size_t nameStart = order.find_first_not_of('+');
             ai->TellPlayerNoFacing(requester, "Combat order set: " + order.substr(nameStart == std::string::npos ? 0 : nameStart));
         }
@@ -69,6 +82,9 @@ bool ChangeCombatStrategyAction::Execute(Event& event)
     }
 
     ai->ChangeStrategy(text, BotState::BOT_STATE_COMBAT);
+#ifdef MANGOSBOT_ZERO
+    StripBehindForTank(ai, bot);
+#endif
 
     if (!sPlayerbotAIConfig.bExplicitDbStoreSave)
     {

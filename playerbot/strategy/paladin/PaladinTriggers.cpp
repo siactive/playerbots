@@ -284,6 +284,11 @@ bool ConsecrationTrigger::IsActive()
 #ifdef MANGOSBOT_TWO
         return true;
 #else
+#ifdef MANGOSBOT_ZERO
+        // Tank AI refinement: Prot Paladins rely on Consecration for AoE threat, keep it up until 20% mana
+        if (ai->IsTank(bot))
+            return AI_VALUE2(uint8, "mana", "self target") > 20;
+#endif
         return AI_VALUE2(uint8, "mana", "self target") > sPlayerbotAIConfig.mediumMana;
 #endif
     }

@@ -62,17 +62,18 @@ void TankFeralDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigger
         "lose aggro",
         NextAction::array(0, new NextAction("growl", ACTION_PASSTROUGH), NULL)));
 
+    // Tank AI refinement (Classic): Faerie Fire (Feral)(24) > Maul @ 15+ rage(23) > gated Demoralizing Roar(22)
     triggers.push_back(new TriggerNode(
         "faerie fire (feral)",
-        NextAction::array(0, new NextAction("faerie fire (feral)", ACTION_HIGH), NULL)));
+        NextAction::array(0, new NextAction("faerie fire (feral)", ACTION_HIGH + 4), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "maul rage available",
+        NextAction::array(0, new NextAction("maul", ACTION_HIGH + 3), NULL)));
 
     triggers.push_back(new TriggerNode(
         "demoralizing roar",
         NextAction::array(0, new NextAction("demoralizing roar", ACTION_HIGH + 2), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "medium rage available",
-        NextAction::array(0, new NextAction("mangle (bear)", ACTION_NORMAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "enemy too close for melee",
@@ -203,18 +204,18 @@ void TankFeralDruidAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
 {
     DruidAoeStrategy::InitCombatTriggers(triggers);
 
+    // Tank AI refinement (Classic): Challenging Roar only on real multi-mob peels; Swipe only as an excess-rage dump
     triggers.push_back(new TriggerNode(
-        "melee medium aoe",
+        "melee medium aoe and lose aggro",
         NextAction::array(0, new NextAction("challenging roar", ACTION_HIGH + 3), NULL)));
 
     triggers.push_back(new TriggerNode(
         "melee medium aoe",
-        NextAction::array(0, new NextAction("demoralizing roar", ACTION_HIGH + 2),
-                             new NextAction("swipe (bear)", ACTION_HIGH + 1), NULL)));
+        NextAction::array(0, new NextAction("demoralizing roar", ACTION_HIGH + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "melee light aoe",
-        NextAction::array(0, new NextAction("swipe (bear)", ACTION_HIGH), NULL)));
+        "melee light aoe and medium rage",
+        NextAction::array(0, new NextAction("swipe (bear)", ACTION_HIGH + 1), NULL)));
 }
 
 void TankFeralDruidAoeStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -268,7 +269,7 @@ void TankFeralDruidBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
 
     triggers.push_back(new TriggerNode(
         "enrage",
-        NextAction::array(0, new NextAction("enrage", ACTION_HIGH), NULL)));
+        NextAction::array(0, new NextAction("enrage", ACTION_HIGH + 4), NULL)));
 }
 
 void TankFeralDruidBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

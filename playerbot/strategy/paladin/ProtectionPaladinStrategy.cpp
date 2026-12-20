@@ -69,29 +69,31 @@ void ProtectionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "protect party member",
         NextAction::array(0, new NextAction("blessing of protection on party", ACTION_CRITICAL_HEAL), NULL)));
 
+    // Tank AI refinement (Classic): Holy Shield(23) > Seal of Righteousness(22) > Judgement(21) > Exorcism(19).
+    // Seal of Wisdom only when genuinely OOM (< low mana); it outranks SoR so the two seals never ping-pong.
     triggers.push_back(new TriggerNode(
         "holy shield",
         NextAction::array(0, new NextAction("holy shield", ACTION_HIGH + 3), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "medium mana",
-        NextAction::array(0, new NextAction("seal of wisdom", ACTION_HIGH + 1), NULL)));
+        "low mana",
+        NextAction::array(0, new NextAction("seal of wisdom", static_cast<float>(ACTION_HIGH) + 2.5f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "exorcism",
-        NextAction::array(0, new NextAction("exorcism", ACTION_NORMAL + 3), NULL)));
+        NextAction::array(0, new NextAction("exorcism", ACTION_HIGH - 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "seal",
 #ifdef MANGOSBOT_ZERO
-        NextAction::array(0, new NextAction("seal of righteousness", ACTION_NORMAL + 2), NULL)));
+        NextAction::array(0, new NextAction("seal of righteousness", ACTION_HIGH + 2), NULL)));
 #else
-        NextAction::array(0, new NextAction("seal of vengeance", ACTION_NORMAL + 2), NULL)));
+        NextAction::array(0, new NextAction("seal of vengeance", ACTION_HIGH + 2), NULL)));
 #endif
 
     triggers.push_back(new TriggerNode(
         "judgement",
-        NextAction::array(0, new NextAction("judgement", ACTION_NORMAL + 1), NULL)));
+        NextAction::array(0, new NextAction("judgement", ACTION_HIGH + 1), NULL)));
 }
 
 void ProtectionPaladinStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -255,9 +257,10 @@ void ProtectionPaladinBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& 
 {
     PaladinBuffStrategy::InitCombatTriggers(triggers);
 
+    // Tank AI refinement: Righteous Fury at stance tier (matches Warrior Defensive Stance) so no Holy threat is cast without it
     triggers.push_back(new TriggerNode(
         "righteous fury",
-        NextAction::array(0, new NextAction("righteous fury", ACTION_HIGH + 2), NULL)));
+        NextAction::array(0, new NextAction("righteous fury", ACTION_MOVE), NULL)));
 }
 
 void ProtectionPaladinBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

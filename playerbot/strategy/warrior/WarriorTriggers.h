@@ -6,12 +6,12 @@ namespace ai
     BUFF_TRIGGER(BattleStanceTrigger, "battle stance");
     BUFF_TRIGGER(DefensiveStanceTrigger, "defensive stance");
     BUFF_TRIGGER(BerserkerStanceTrigger, "berserker stance");
-    BUFF_TRIGGER(ShieldBlockTrigger, "shield block");
+    BUFF_TRIGGER_A(ShieldBlockTrigger, "shield block");
     BUFF_TRIGGER_A(CommandingShoutTrigger, "commanding shout");
     DEBUFF_TRIGGER(RendDebuffTrigger, "rend");
     DEBUFF_TRIGGER(DisarmDebuffTrigger, "disarm");
     DEBUFF_TRIGGER_A(SunderArmorDebuffTrigger, "sunder armor");
-    DEBUFF_TRIGGER(DemoralizingShoutDebuffTrigger, "demoralizing shout");
+    DEBUFF_TRIGGER_A(DemoralizingShoutDebuffTrigger, "demoralizing shout");
     DEBUFF_TRIGGER(MortalStrikeDebuffTrigger, "mortal strike");
     DEBUFF_ENEMY_TRIGGER(RendDebuffOnAttackerTrigger, "rend");
     CAN_CAST_TRIGGER(DevastateAvailableTrigger, "devastate");
@@ -134,6 +134,12 @@ namespace ai
 #ifdef MANGOSBOT_TWO
             return SpellCanBeCastedTrigger::IsActive();
 #else
+#ifdef MANGOSBOT_ZERO
+            // Tank AI refinement: for tanks Heroic Strike is strictly an excess-rage dump (>= 45 rage) so it
+            // never starves Sunder Armor / Revenge or eats the white-swing rage generation.
+            if (ai->IsTank(bot))
+                return AI_VALUE2(uint8, "rage", "self target") >= 45 && SpellCanBeCastedTrigger::IsActive();
+#endif
             bool hasTalents = bot->HasSpell(12294) || bot->HasSpell(21551) || bot->HasSpell(21552) || bot->HasSpell(21553) || bot->HasSpell(25248) || bot->HasSpell(30330) || bot->HasSpell(23881) || bot->HasSpell(23892) || bot->HasSpell(23893) || bot->HasSpell(23894) || bot->HasSpell(25251) || bot->HasSpell(30335);
             if ((hasTalents && AI_VALUE2(uint8, "rage", "self target") > 60) || (!hasTalents && AI_VALUE2(uint8, "rage", "self target") >= 15))
             {

@@ -90,9 +90,11 @@ void ProtectionWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         //"taunt on snare target",
         //NextAction::array(0, new NextAction("heroic throw on snare target", ACTION_MOVE), NULL)));
 
+    // Tank AI refinement (Classic): Revenge(26) > Shield Slam/BT/MS(25) > gated Shield Block/Demo Shout(25)
+    // > Sunder Armor(24) > Bloodrage(23, buff strategy) > Battle Shout/Heroic Strike @ 45+ rage(21)
     triggers.push_back(new TriggerNode(
         "demoralizing shout",
-        NextAction::array(0, new NextAction("demoralizing shout", ACTION_HIGH + 6), NULL)));
+        NextAction::array(0, new NextAction("demoralizing shout", ACTION_HIGH + 5), NULL)));
 
     triggers.push_back(new TriggerNode(
         "shield block",
@@ -100,23 +102,23 @@ void ProtectionWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
 
     triggers.push_back(new TriggerNode(
         "sunder armor",
-        NextAction::array(0, new NextAction("devastate", ACTION_HIGH + 2), NULL)));
+        NextAction::array(0, new NextAction("sunder armor", ACTION_HIGH + 4), NULL)));
 
     triggers.push_back(new TriggerNode(
         "revenge",
-        NextAction::array(0, new NextAction("revenge", ACTION_HIGH + 3), NULL)));
+        NextAction::array(0, new NextAction("revenge", ACTION_HIGH + 6), NULL)));
 
     triggers.push_back(new TriggerNode(
         "light rage available",
-        NextAction::array(0, new NextAction("shield slam", ACTION_HIGH + 4), NULL)));
+        NextAction::array(0, new NextAction("shield slam", ACTION_HIGH + 5), NULL)));
 
     triggers.push_back(new TriggerNode(
         "bloodthirst",
-        NextAction::array(0, new NextAction("bloodthirst", ACTION_HIGH + 4), NULL)));
+        NextAction::array(0, new NextAction("bloodthirst", ACTION_HIGH + 5), NULL)));
 
     triggers.push_back(new TriggerNode(
         "mortal strike",
-        NextAction::array(0, new NextAction("mortal strike", ACTION_HIGH + 4), NULL)));
+        NextAction::array(0, new NextAction("mortal strike", ACTION_HIGH + 5), NULL)));
 
     triggers.push_back(new TriggerNode(
         "heroic strike",
@@ -232,15 +234,24 @@ void ProtectionWarriorRaidStrategy::InitDeadTriggers(std::list<TriggerNode*>& tr
 
 void ProtectionWarriorAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-    WarriorAoeStrategy::InitCombatTriggers(triggers);
+    // Tank AI refinement (Classic): skip WarriorAoeStrategy (Battle-Stance-only Thunder Clap, no-floor Cleave)
+    AoeStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "melee medium aoe",
-        NextAction::array(0, new NextAction("challenging shout", ACTION_HIGH + 1), NULL)));
+        "melee medium aoe and lose aggro",
+        NextAction::array(0, new NextAction("challenging shout", ACTION_HIGH + 3), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "melee light aoe and medium rage",
+        NextAction::array(0, new NextAction("cleave", ACTION_HIGH + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
         "melee medium aoe",
         NextAction::array(0, new NextAction("battle shout taunt", ACTION_HIGH), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "melee light aoe",
+        NextAction::array(0, new NextAction("oil of immolation", ACTION_HIGH), NULL)));
 }
 
 void ProtectionWarriorAoeStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -292,6 +303,11 @@ void ProtectionWarriorBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& 
         "defensive stance",
         NextAction::array(0, new NextAction("defensive stance", ACTION_MOVE), NULL)));
 
+    // Tank AI refinement: Bloodrage early (rage < 20, hp >= 70%) to accelerate the opening Sunders
+    triggers.push_back(new TriggerNode(
+        "bloodrage",
+        NextAction::array(0, new NextAction("bloodrage", ACTION_HIGH + 3), NULL)));
+
     triggers.push_back(new TriggerNode(
         "feared",
         NextAction::array(0, new NextAction("berserker rage fear", ACTION_INTERRUPT), NULL)));
@@ -299,7 +315,16 @@ void ProtectionWarriorBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& 
 
 void ProtectionWarriorBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-    WarriorBuffStrategy::InitNonCombatTriggers(triggers);
+    // Tank AI refinement: skip WarriorBuffStrategy's out-of-combat Battle Stance so Prot stays in Defensive Stance
+    BuffStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "defensive stance",
+        NextAction::array(0, new NextAction("defensive stance", ACTION_NORMAL), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "often",
+        NextAction::array(0, new NextAction("apply stone", ACTION_NORMAL), NULL)));
 }
 
 void ProtectionWarriorBuffPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

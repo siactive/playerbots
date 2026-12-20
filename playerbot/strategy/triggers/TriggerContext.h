@@ -106,6 +106,9 @@ namespace ai
             creators["melee medium aoe"] = [](PlayerbotAI* ai) { return new MeleeMediumAoeTrigger(ai); };
             creators["melee high aoe"] = [](PlayerbotAI* ai) { return new MeleeHighAoeTrigger(ai); };
             creators["melee very high aoe"] = [](PlayerbotAI* ai) { return new MeleeVeryHighAoeTrigger(ai); };
+            // Tank AI refinement: shared tank AoE gates (excess-rage AoE dumps / AoE taunts only on real peels)
+            creators["melee light aoe and medium rage"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "melee light aoe", "medium rage available"); };
+            creators["melee medium aoe and lose aggro"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "melee medium aoe", "lose aggro"); };
 
             creators["has area debuff"] = [](PlayerbotAI* ai) { return new HasAreaDebuffTrigger(ai); };
             creators["has aura"] = [](PlayerbotAI* ai) { return new HasAuraTrigger(ai); };
