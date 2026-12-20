@@ -33,6 +33,7 @@ namespace ai
         uint32 preferredMapId; // overworld continent preference (0 = EK, 1 = Kalimdor, UINT32_MAX = none)
         const char* shortName;
         const char* displayName;
+        uint32 hostZoneId;     // overworld AreaTable zone containing the dungeon entrance
     };
 
     struct CapitalLfmCampaign

@@ -52,7 +52,8 @@ namespace
         return (totalCur * 100u / totalMax) > 20u;
     }
 
-    bool IsEligibleCapitalBotBase(Player* bot)
+    // Same-continent overworld LFM eligibility (capital cities AND leveling zones on Eastern Kingdoms / Kalimdor).
+    bool IsEligibleOverworldLfmBotBase(Player* bot)
     {
         if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsDead())
             return false;
@@ -73,7 +74,11 @@ namespace
         if (!ai->AllowActivity(TRAVEL_ACTIVITY))
             return false;
 
-        if (!ai->IsInCapitalCity())
+        Map const* map = bot->GetMap();
+        if (!map || map->IsDungeon() || map->IsBattleGround())
+            return false;
+
+        if (bot->GetMapId() != 0 && bot->GetMapId() != 1) // Eastern Kingdoms / Kalimdor only
             return false;
 
         if (!HasGoodDurability(bot))
@@ -81,6 +86,16 @@ namespace
 
         return true;
     }
+
+    // Capital-only variant (kept for capital-specific callers; overworld recruiting uses IsEligibleOverworldLfmBotBase).
+    [[maybe_unused]] bool IsEligibleCapitalBotBase(Player* bot)
+    {
+        return IsEligibleOverworldLfmBotBase(bot) && bot->GetPlayerbotAI()->IsInCapitalCity();
+    }
+
+    // Recruiting radii (yards, same continent) for proximity-aware LFM recruiting.
+    constexpr float LFM_NEAR_RADIUS = 3200.0f; // Stormwind <-> Elwynn <-> Westfall, Orgrimmar <-> Durotar <-> N. Barrens
+    constexpr float LFM_WIDE_RADIUS = 5500.0f; // + Loch Modan / Ironforge / S. Barrens / Silverpine
 
     std::string FormatClassRoleHint(Player* player)
     {
@@ -262,25 +277,25 @@ const std::vector<ClassicDungeonSpec>& CapitalDungeonLfmMgr::GetDungeonCatalog()
     static const std::vector<ClassicDungeonSpec> catalog =
     {
 #ifdef MANGOSBOT_ZERO
-        { 389, 2437, 13, 18, HORDE,    1,          "RFC",       "Ragefire Chasm" },
-        {  36, 1581, 17, 23, 0,        0,          "DM",        "Deadmines" },
-        {  43,  718, 17, 24, 0,        1,          "WC",        "Wailing Caverns" },
-        {  33,  209, 21, 27, 0,        0,          "SFK",       "Shadowfang Keep" },
-        {  34,  717, 22, 28, ALLIANCE, 0,          "Stockade",  "The Stockade" },
-        {  48,  719, 22, 28, 0,        1,          "BFD",       "Blackfathom Deeps" },
-        {  90,  133, 27, 34, 0,        0,          "Gnomer",    "Gnomeregan" },
-        {  47,  491, 28, 34, 0,        1,          "RFK",       "Razorfen Kraul" },
-        { 189,  796, 30, 42, 0,        0,          "SM",        "Scarlet Monastery" },
-        { 129,  722, 36, 43, 0,        1,          "RFD",       "Razorfen Downs" },
-        {  70, 1337, 39, 46, 0,        0,          "Uldaman",   "Uldaman" },
-        { 209,  976, 43, 50, 0,        1,          "ZF",        "Zul'Farrak" },
-        { 349, 2100, 45, 53, 0,        1,          "Mara",      "Maraudon" },
-        { 109, 1417, 49, 56, 0,        0,          "ST",        "Sunken Temple" },
-        { 230, 1584, 52, 60, 0,        0,          "BRD",       "Blackrock Depths" },
-        { 229, 1583, 55, 60, 0,        0,          "LBRS",      "Lower Blackrock Spire" },
-        { 429, 2557, 56, 60, 0,        1,          "Dire Maul", "Dire Maul" },
-        { 289, 2057, 57, 60, 0,        0,          "Scholo",    "Scholomance" },
-        { 329, 2017, 57, 60, 0,        0,          "Strat",     "Stratholme" },
+        { 389, 2437, 13, 18, HORDE,    1,          "RFC",       "Ragefire Chasm",        1637 }, // Orgrimmar
+        {  36, 1581, 17, 23, 0,        0,          "DM",        "Deadmines",               40 }, // Westfall
+        {  43,  718, 17, 24, 0,        1,          "WC",        "Wailing Caverns",         17 }, // The Barrens
+        {  33,  209, 21, 27, 0,        0,          "SFK",       "Shadowfang Keep",        130 }, // Silverpine Forest
+        {  34,  717, 22, 28, ALLIANCE, 0,          "Stockade",  "The Stockade",          1519 }, // Stormwind City
+        {  48,  719, 22, 28, 0,        1,          "BFD",       "Blackfathom Deeps",      331 }, // Ashenvale
+        {  90,  133, 27, 34, 0,        0,          "Gnomer",    "Gnomeregan",               1 }, // Dun Morogh
+        {  47,  491, 28, 34, 0,        1,          "RFK",       "Razorfen Kraul",          17 }, // The Barrens
+        { 189,  796, 30, 42, 0,        0,          "SM",        "Scarlet Monastery",       85 }, // Tirisfal Glades
+        { 129,  722, 36, 43, 0,        1,          "RFD",       "Razorfen Downs",          17 }, // The Barrens
+        {  70, 1337, 39, 46, 0,        0,          "Uldaman",   "Uldaman",                  3 }, // Badlands
+        { 209,  976, 43, 50, 0,        1,          "ZF",        "Zul'Farrak",             440 }, // Tanaris
+        { 349, 2100, 45, 53, 0,        1,          "Mara",      "Maraudon",               405 }, // Desolace
+        { 109, 1417, 49, 56, 0,        0,          "ST",        "Sunken Temple",            8 }, // Swamp of Sorrows
+        { 230, 1584, 52, 60, 0,        0,          "BRD",       "Blackrock Depths",        46 }, // Burning Steppes
+        { 229, 1583, 55, 60, 0,        0,          "LBRS",      "Lower Blackrock Spire",   46 }, // Burning Steppes
+        { 429, 2557, 56, 60, 0,        1,          "Dire Maul", "Dire Maul",              357 }, // Feralas
+        { 289, 2057, 57, 60, 0,        0,          "Scholo",    "Scholomance",             28 }, // Western Plaguelands
+        { 329, 2017, 57, 60, 0,        0,          "Strat",     "Stratholme",             139 }, // Eastern Plaguelands
 #endif
     };
     return catalog;
@@ -476,6 +491,9 @@ void CapitalDungeonLfmMgr::EnsureCapitalChannels(Player* bot)
                 break;
 
             case ChatChannelId::TRADE:
+                // Trade is a capital-only channel; overworld recruiters use LFG + zone General instead.
+                if (!IsPlayerInCapitalCity(bot))
+                    continue;
                 std::snprintf(buf, sizeof(buf), entry->pattern[locale], cityName.c_str());
 #ifdef MANGOSBOT_ZERO
                 ch = cMgr->GetJoinChannel(buf);
@@ -1020,10 +1038,12 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
 
     std::vector<Player*> allianceLeaders;
     std::vector<Player*> hordeLeaders;
+    std::unordered_set<uint32> capitalLeaderGuids;
 
     sRandomPlayerbotMgr.ForEachPlayerbot([&](Player* bot)
     {
-        if (!IsEligibleCapitalBotBase(bot))
+        // Capital AND same-continent overworld bots (like real /4 LookingForGroup); capital leaders are preferred below.
+        if (!IsEligibleOverworldLfmBotBase(bot))
             return;
 
         if (bot->GetLevel() < 13)
@@ -1061,6 +1081,9 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
             allianceLeaders.push_back(bot);
         else if (team == HORDE)
             hordeLeaders.push_back(bot);
+
+        if (ai->IsInCapitalCity())
+            capitalLeaderGuids.insert(bot->GetGUIDLow());
     });
 
     auto seedForTeam = [&](Team team, std::vector<Player*>& candidates)
@@ -1072,11 +1095,38 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
         std::mt19937 rng(static_cast<uint32>(urand(1, 0x7FFFFFFF)));
         std::shuffle(candidates.begin(), candidates.end(), rng);
 
-        // Seed at most 1 new campaign per faction per 5s tick so rollouts stagger naturally.
-        for (Player* leader : candidates)
+        // Priority tiers: 0 = capital city (authentic Trade/LFG city ads), 1 = overworld bot standing in the host
+        // zone of a dungeon matching its level, 2 = any other same-continent overworld bot.
+        auto leaderTier = [&](Player* p) -> uint32
         {
+            if (capitalLeaderGuids.count(p->GetGUIDLow()))
+                return 0;
+            uint32 const zone = p->GetZoneId();
+            uint32 const lvl = p->GetLevel();
+            for (auto const& spec : GetDungeonCatalog())
+            {
+                if (spec.hostZoneId == zone && spec.preferredMapId == p->GetMapId() &&
+                    lvl >= spec.minLevel && lvl <= spec.maxLevel &&
+                    (spec.teamMask == 0 || spec.teamMask == static_cast<uint32>(team)))
+                    return 1;
+            }
+            return 2;
+        };
+
+        std::vector<std::pair<uint32, Player*>> tiered;
+        tiered.reserve(candidates.size());
+        for (Player* p : candidates)
+            tiered.emplace_back(leaderTier(p), p);
+        std::stable_sort(tiered.begin(), tiered.end(),
+            [](auto const& a, auto const& b) { return a.first < b.first; });
+
+        // Seed at most 1 new campaign per faction per 5s tick so rollouts stagger naturally.
+        for (auto const& [tier, leader] : tiered)
+        {
+            bool const leaderInCapital = (tier == 0);
             uint32 leaderLvl = leader->GetLevel();
             uint32 const leaderMap = leader->GetMapId();
+            uint32 const leaderZone = leader->GetZoneId();
             std::vector<ClassicDungeonSpec const*> sameContQuest;
             std::vector<ClassicDungeonSpec const*> sameContZero;
             std::vector<ClassicDungeonSpec const*> sameContUnder;
@@ -1097,7 +1147,19 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
                     continue;
 
                 bool const sameContinent = (spec.preferredMapId == UINT32_MAX || spec.preferredMapId == leaderMap);
-                if (BotHasIncompleteDungeonQuest(leader, spec.mapId))
+                bool const hasQuest = BotHasIncompleteDungeonQuest(leader, spec.mapId);
+
+                // Overworld leaders only seed dungeons on their current continent, and only when standing in the
+                // dungeon's host zone, holding a quest for it, or when nobody is running it yet (e.g. DM, WC).
+                if (!leaderInCapital)
+                {
+                    if (spec.preferredMapId != leaderMap)
+                        continue;
+                    if (leaderZone != spec.hostZoneId && !hasQuest && curForDungeon != 0)
+                        continue;
+                }
+
+                if (hasQuest)
                     (sameContinent ? sameContQuest : otherContQuest).push_back(&spec);
                 else if (curForDungeon == 0)
                     (sameContinent ? sameContZero : otherContZero).push_back(&spec);
@@ -1167,8 +1229,9 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
                 m_campaigns[camp.id] = camp;
             }
 
-            sLog.outDetail("CapitalDungeonLfm: Seeded campaign #%u (%s) <%s> (lvl %u) for %s (%u-%u)",
+            sLog.outDetail("CapitalDungeonLfm: Seeded campaign #%u (%s) <%s> (lvl %u, %s zone %u) for %s (%u-%u)",
                 camp.id, team == ALLIANCE ? "A" : "H", leader->GetName(), leaderLvl,
+                leaderInCapital ? "capital" : "overworld", leaderZone,
                 camp.displayName.c_str(), camp.minLevel, camp.maxLevel);
             return;
         }
@@ -1240,7 +1303,12 @@ void CapitalDungeonLfmMgr::BroadcastPendingAds(time_t now)
             continue;
 
         PlayerbotAI* ai = bot->GetPlayerbotAI();
-        if (!ai || !ai->IsInCapitalCity())
+        if (!ai)
+            continue;
+
+        // Overworld recruiters (e.g. Westfall/Barrens) advertise in /4 LookingForGroup and /1 General - <Zone>.
+        bool const inCapital = ai->IsInCapitalCity();
+        if (!inCapital && (!bot->GetMap() || bot->GetMap()->IsDungeon() || bot->GetMap()->IsBattleGround()))
             continue;
 
         Group* group = bot->GetGroup();
@@ -1275,7 +1343,23 @@ void CapitalDungeonLfmMgr::BroadcastPendingAds(time_t now)
         EnsureCapitalChannels(bot);
 
         bool sent = false;
-        switch (ad.channelCycle)
+        if (!inCapital)
+        {
+            // No Trade chat outside capitals: alternate LFG <-> zone General.
+            if (ad.channelCycle % 2 == 0)
+            {
+                sent = ai->SayToLFG(msg.str());
+                if (!sent)
+                    sent = ai->SayToGeneral(msg.str());
+            }
+            else
+            {
+                sent = ai->SayToGeneral(msg.str());
+                if (!sent)
+                    sent = ai->SayToLFG(msg.str());
+            }
+        }
+        else switch (ad.channelCycle)
         {
             case 0:
                 sent = ai->SayToLFG(msg.str());
@@ -1430,6 +1514,8 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
         uint8 maxLevel;
         uint32 targetSize;
         time_t createdAt;
+        uint32 mapId;
+        uint32 hostZoneId;
     };
 
     std::vector<RecruitSlot> needRecruits;
@@ -1449,20 +1535,22 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
                 continue;
 
             uint32 targetSize = (camp.state == CapitalLfmState::Recruiting && now < camp.humanHoldUntil) ? 4u : 5u;
-            needRecruits.push_back({ camp.id, camp.team, camp.leaderGuid, camp.humanLeaderGuid, camp.state, camp.minLevel, camp.maxLevel, targetSize, camp.createdAt });
+            ClassicDungeonSpec const* spec = FindDungeonByMapId(camp.mapId);
+            needRecruits.push_back({ camp.id, camp.team, camp.leaderGuid, camp.humanLeaderGuid, camp.state, camp.minLevel, camp.maxLevel, targetSize, camp.createdAt,
+                camp.mapId, spec ? spec->hostZoneId : 0u });
         }
     }
 
     if (needRecruits.empty())
         return;
 
-    // Collect solo eligible capital-city bots once per pass.
+    // Collect solo eligible bots once per pass: capital cities AND same-continent overworld leveling zones.
     std::vector<Player*> soloAlliance;
     std::vector<Player*> soloHorde;
 
     sRandomPlayerbotMgr.ForEachPlayerbot([&](Player* bot)
     {
-        if (!IsEligibleCapitalBotBase(bot))
+        if (!IsEligibleOverworldLfmBotBase(bot))
             return;
 
         if (bot->GetGroup() || bot->GetGroupInvite())
@@ -1473,6 +1561,10 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
 
         PlayerbotAI* ai = bot->GetPlayerbotAI();
         if (!ai || ai->GetGrouperType() == GrouperType::SOLO)
+            return;
+
+        // Never poach a bot already committed to another campaign / dungeon order (called outside m_mutex).
+        if (HasActiveDungeonCommitment(bot))
             return;
 
         if (bot->GetTeam() == ALLIANCE)
@@ -1513,7 +1605,11 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
 
         uint32 const inviterZone = actualInviter->GetZoneId();
         uint32 const inviterMap = actualInviter->GetMapId();
-        bool const allowCrossContinent = (now - slot.createdAt) >= 120;
+        bool const inviterInCapital = IsPlayerInCapitalCity(actualInviter);
+        time_t const campaignAge = now - slot.createdAt;
+        // Radius ramp: 0-60s near (<=3200y), 60-150s wide (<=5500y), >=150s any same-continent candidate.
+        float const sameContRadius = (campaignAge >= 150) ? -1.0f : (campaignAge >= 60 ? LFM_WIDE_RADIUS : LFM_NEAR_RADIUS);
+        bool const allowCrossContinentAge = campaignAge >= 150;
 
         for (Player* candidate : pool)
         {
@@ -1526,13 +1622,31 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
             if (candidate->GetGroup() || candidate->GetGroupInvite())
                 continue;
 
-            bool const sameContinent = (candidate->GetMapId() == inviterMap);
-            if (!sameContinent && !allowCrossContinent)
-                continue;
-
             uint32 lvl = candidate->GetLevel();
             if (lvl < slot.minLevel || lvl > slot.maxLevel)
                 continue;
+
+            bool const sameContinent = (candidate->GetMapId() == inviterMap);
+            bool const candInCapital = IsPlayerInCapitalCity(candidate);
+            uint32 const candZone = candidate->GetZoneId();
+            float const distToInviter = sameContinent ? candidate->GetDistance(actualInviter, false) : 99999.0f;
+
+            if (sameContinent)
+            {
+                bool const nearby = (slot.hostZoneId && candZone == slot.hostZoneId) || candZone == inviterZone ||
+                    candInCapital || distToInviter <= LFM_NEAR_RADIUS;
+                if (!nearby && sameContRadius > 0.0f && distToInviter > sameContRadius)
+                    continue;
+            }
+            else
+            {
+                // Cross-continent fallback only late, and only for higher-level runs or capital <-> capital
+                // (boat/zeppelin access) - never pull a lvl 18 Darkshore bot into Westfall Deadmines.
+                if (!allowCrossContinentAge)
+                    continue;
+                if (slot.minLevel < 35 && !(inviterInCapital && candInCapital))
+                    continue;
+            }
 
             if (slot.state == CapitalLfmState::HumanLeading)
             {
@@ -1560,10 +1674,14 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
             else
                 score = 25;
 
-            if (candidate->GetZoneId() == inviterZone)
+            if (slot.hostZoneId && candZone == slot.hostZoneId)
+                score += 80; // already right outside the dungeon
+            else if (candZone == inviterZone)
                 score += 60;
+            else if (sameContinent && (distToInviter <= LFM_NEAR_RADIUS || candInCapital))
+                score += 45;
             else if (sameContinent)
-                score += 30;
+                score += 15;
 
             if (sameContinent)
             {
@@ -1757,10 +1875,12 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
 
     std::vector<Player*> allianceLeaders;
     std::vector<Player*> hordeLeaders;
+    std::unordered_set<uint32> capitalLeaderGuids;
 
     sRandomPlayerbotMgr.ForEachPlayerbot([&](Player* bot)
     {
-        if (!IsEligibleCapitalBotBase(bot))
+        // Capital AND same-continent overworld bots (like real /4 LookingForGroup); capital leaders are preferred below.
+        if (!IsEligibleOverworldLfmBotBase(bot))
             return;
 
         if (bot->GetLevel() < 13)
@@ -1807,6 +1927,9 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
             allianceLeaders.push_back(bot);
         else if (team == HORDE)
             hordeLeaders.push_back(bot);
+
+        if (bot->GetPlayerbotAI()->IsInCapitalCity())
+            capitalLeaderGuids.insert(bot->GetGUIDLow());
     });
 
     auto dispatchOneForTeam = [&](Team team, std::vector<Player*>& candidates)
@@ -1817,14 +1940,40 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
         std::mt19937 rng(static_cast<uint32>(urand(1, 0x7FFFFFFF)));
         std::shuffle(candidates.begin(), candidates.end(), rng);
 
-        for (Player* leader : candidates)
+        // Leader priority: 0 = overworld party already standing in the host zone of a level-matching same-continent
+        // dungeon (e.g. 5/5 in Westfall -> DM, 5/5 in Barrens -> WC), 1 = capital party, 2 = other overworld party.
+        auto leaderTier = [&](Player* p) -> uint32
+        {
+            uint32 const zone = p->GetZoneId();
+            uint32 const lvl = p->GetLevel();
+            for (auto const& spec : GetDungeonCatalog())
+            {
+                if (spec.hostZoneId == zone && spec.preferredMapId == p->GetMapId() &&
+                    lvl >= spec.minLevel && lvl <= spec.maxLevel &&
+                    (spec.teamMask == 0 || spec.teamMask == static_cast<uint32>(team)))
+                    return 0;
+            }
+            return capitalLeaderGuids.count(p->GetGUIDLow()) ? 1u : 2u;
+        };
+
+        std::vector<std::pair<uint32, Player*>> tiered;
+        tiered.reserve(candidates.size());
+        for (Player* p : candidates)
+            tiered.emplace_back(leaderTier(p), p);
+        std::stable_sort(tiered.begin(), tiered.end(),
+            [](auto const& a, auto const& b) { return a.first < b.first; });
+
+        for (auto [tier, leader] : tiered)
         {
             Group* grp = leader->GetGroup();
             if (!grp || grp->GetMembersCount() != 5 || !grp->IsLeader(leader->GetObjectGuid()))
                 continue;
 
+            bool const leaderInCapital = capitalLeaderGuids.count(leader->GetGUIDLow()) != 0;
             uint32 const leaderLvl = leader->GetLevel();
             uint32 const leaderMap = leader->GetMapId();
+            uint32 const leaderZone = leader->GetZoneId();
+            std::vector<ClassicDungeonSpec const*> sameContHost;
             std::vector<ClassicDungeonSpec const*> sameContQuest;
             std::vector<ClassicDungeonSpec const*> sameContZero;
             std::vector<ClassicDungeonSpec const*> sameContUnder;
@@ -1879,8 +2028,14 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
                 if (!membersEligible || inBracketCount < 3)
                     continue;
 
+                // Overworld parties are never dispatched across the ocean.
+                if (!leaderInCapital && spec.preferredMapId != leaderMap)
+                    continue;
+
                 bool const sameContinent = (spec.preferredMapId == UINT32_MAX || spec.preferredMapId == leaderMap);
-                if (BotHasIncompleteDungeonQuest(leader, spec.mapId))
+                if (!leaderInCapital && leaderZone == spec.hostZoneId)
+                    sameContHost.push_back(&spec);
+                else if (BotHasIncompleteDungeonQuest(leader, spec.mapId))
                     (sameContinent ? sameContQuest : otherContQuest).push_back(&spec);
                 else if (curRuns == 0)
                     (sameContinent ? sameContZero : otherContZero).push_back(&spec);
@@ -1889,7 +2044,9 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
             }
 
             ClassicDungeonSpec const* chosen = nullptr;
-            if (!sameContQuest.empty())
+            if (!sameContHost.empty())
+                chosen = sameContHost[urand(0, static_cast<uint32>(sameContHost.size() - 1))];
+            else if (!sameContQuest.empty())
                 chosen = sameContQuest[urand(0, static_cast<uint32>(sameContQuest.size() - 1))];
             else if (!sameContZero.empty())
                 chosen = sameContZero[urand(0, static_cast<uint32>(sameContZero.size() - 1))];
@@ -1952,8 +2109,9 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
                     LeaveBattlegroundQueueIfQueued(m);
             }
 
-            sLog.outDetail("CapitalDungeonLfm: Dispatched pre-formed 5/5 squad #%u (%s) <%s> (lvl %u, grp %u) to %s (map %u)",
+            sLog.outDetail("CapitalDungeonLfm: Dispatched pre-formed 5/5 squad #%u (%s) <%s> (lvl %u, grp %u, %s zone %u) to %s (map %u)",
                 camp.id, team == ALLIANCE ? "A" : "H", leader->GetName(), leaderLvl, grp->GetId(),
+                leaderInCapital ? "capital" : "overworld", leaderZone,
                 camp.displayName.c_str(), camp.mapId);
             return;
         }
