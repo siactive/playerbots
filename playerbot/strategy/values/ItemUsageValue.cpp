@@ -902,17 +902,32 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
 
     bool shouldEquip = false;
 
+#ifdef MANGOSBOT_ZERO
+    // Weapon equip fix: auto-equip never puts a Fishing Pole into a combat slot (FishAction equips poles directly
+    // while actively fishing). Keep poles in the bags of bots that can fish.
+    if (itemProto->Class == ITEM_CLASS_WEAPON && itemProto->SubClass == ITEM_SUBCLASS_WEAPON_FISHING_POLE)
+        return ai->HasSkill(SKILL_FISHING) ? ItemUsage::ITEM_USAGE_KEEP : ItemUsage::ITEM_USAGE_NONE;
+#endif
+
     uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot);
 
     auto isAllowedForSpec = [&](ItemPrototype const* proto) -> bool {
         if (proto->Class == ITEM_CLASS_WEAPON)
+#ifdef MANGOSBOT_ZERO
+            return sRandomItemMgr.ShouldEquipWeaponForPlayer(bot, specId, proto);
+#else
             return sRandomItemMgr.ShouldEquipWeaponForSpec(bot->getClass(), specId, proto);
+#endif
 
         if (proto->Class == ITEM_CLASS_ARMOR)
         {
             if (proto->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD ||
                 (proto->SubClass == ITEM_SUBCLASS_ARMOR_MISC && proto->InventoryType == INVTYPE_HOLDABLE))
+#ifdef MANGOSBOT_ZERO
+                return sRandomItemMgr.ShouldEquipWeaponForPlayer(bot, specId, proto);
+#else
                 return sRandomItemMgr.ShouldEquipWeaponForSpec(bot->getClass(), specId, proto);
+#endif
 
             switch (proto->InventoryType)
             {
@@ -946,13 +961,21 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     Item* oldItem = bot->GetItemByPos(dest);
     uint8 slot = dest & 255;
 
+#ifdef MANGOSBOT_ZERO
+    // Weapon equip fix: a Fishing Pole in the main hand counts as an empty slot for any real weapon.
+    if (oldItem && oldItem->GetProto()->Class == ITEM_CLASS_WEAPON && oldItem->GetProto()->SubClass == ITEM_SUBCLASS_WEAPON_FISHING_POLE)
+        oldItem = nullptr;
+#endif
+
     ai->TellDebug(ai->GetMaster(), "Checking equip: " + chat->formatItem(itemProto) + " to " + chat->formatSlot(slot) + " vs " + (oldItem ? chat->formatItem(oldItem->GetProto()) : "empty"), "debug equip");
 
+#ifndef MANGOSBOT_ZERO
     if (itemProto->Class == ITEM_CLASS_WEAPON && !newAllowedForSpec)
     {
         if (oldItem)
             return ItemUsage::ITEM_USAGE_NONE;
     }
+#endif
 
 
     //No item equiped
@@ -998,6 +1021,37 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     uint32 oldStatWeight = sRandomItemMgr.ItemStatWeight(bot, oldItem);
     bool oldAllowedForSpec = isAllowedForSpec(oldItemProto);
 
+#ifdef MANGOSBOT_ZERO
+    // Weapon equip fix: an off-spec weapon may replace junk / off-spec / badly outleveled gear (as BAD_EQUIP, so loot
+    // rolls still respect RollBadItemsWithPlayer), but never a real spec weapon of similar level.
+    if (itemProto->Class == ITEM_CLASS_WEAPON && !newAllowedForSpec)
+    {
+        if (itemProto->ItemId == oldItemProto->ItemId)
+            return ItemUsage::ITEM_USAGE_NONE;
+
+        bool offSpecBetter;
+        if (oldStatWeight)
+            offSpecBetter = statWeight > oldStatWeight;
+        else if (itemProto->ItemLevel != oldItemProto->ItemLevel)
+            offSpecBetter = itemProto->ItemLevel > oldItemProto->ItemLevel;
+        else
+            offSpecBetter = itemProto->Quality > oldItemProto->Quality;
+
+        // Spec-allowed shields / holdables are never replaced by off-spec weapons; spec weapons only when outleveled by 10+.
+        bool oldIsRealSpecGear = oldAllowedForSpec &&
+            (oldItemProto->Class != ITEM_CLASS_WEAPON || itemProto->ItemLevel <= oldItemProto->ItemLevel + 10);
+
+        if (!offSpecBetter || oldIsRealSpecGear)
+            return ItemUsage::ITEM_USAGE_NONE;
+
+        Item* newItem = CurrentItem(itemProto, bot);
+        if (newItem && newItem->GetUInt32Value(ITEM_FIELD_DURABILITY) == 0 && newItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY) > 0)
+            return ItemUsage::ITEM_USAGE_NONE;
+
+        return ItemUsage::ITEM_USAGE_BAD_EQUIP;
+    }
+#endif
+
     if (!newAllowedForSpec)
     {
         shouldEquip = false;
@@ -1034,6 +1088,17 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         isBetter = true;
 
     // Allow lvl 40+ Plate wearers (Warrior, Prot/Ret Paladin) to upgrade non-Plate armor into Plate.
+#ifdef MANGOSBOT_ZERO
+    // Weapon equip fix: finally found a spec-preferred weapon while holding an off-spec one - switch as long as it is
+    // level-appropriate (within 5 item levels), so a lvl 19 doesn't trade an iLvl 19 1H for a lvl 1 white 2H.
+    if (itemProto->Class == ITEM_CLASS_WEAPON && newAllowedForSpec && !oldAllowedForSpec &&
+        oldItemProto->Class == ITEM_CLASS_WEAPON && itemProto->ItemLevel + 5 >= oldItemProto->ItemLevel &&
+        (statWeight || !oldStatWeight))
+    {
+        shouldEquip = true;
+        isBetter = true;
+    }
+#endif
     bool isPlateWearer = bot->GetLevel() >= 40 &&
         (bot->getClass() == CLASS_WARRIOR ||
          (bot->getClass() == CLASS_PALADIN && sRandomItemMgr.GetPlayerSpecName(bot) != "holy"));

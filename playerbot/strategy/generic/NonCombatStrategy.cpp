@@ -23,6 +23,13 @@ void NonCombatStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         "at dark portal outland",
         NextAction::array(0, new NextAction("move from dark portal", 1.0f), NULL)));
 
+#ifdef MANGOSBOT_ZERO
+    // Weapon equip fix: swap a leftover Fishing Pole back to a real weapon even after the fish strategy is gone.
+    triggers.push_back(new TriggerNode(
+        "val::done fishing",
+        NextAction::array(0, new NextAction("equip upgrades", 6.0f), NULL)));
+#endif
+
     /*
     triggers.push_back(new TriggerNode(
         "vehicle near",

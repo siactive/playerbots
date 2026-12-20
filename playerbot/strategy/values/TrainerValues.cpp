@@ -206,9 +206,43 @@ std::string TrainableSpellsValue::Format()
 
 std::vector<int32> AvailableTrainersValue::Calculate()
 {
+#ifdef MANGOSBOT_ZERO
+    // True when the trainer spell grants a weapon skill (Weapon Master proficiencies).
+    auto TeachesWeaponSkill = [](TrainerSpell const* tSpell) -> bool
+    {
+        if (!tSpell)
+            return false;
+
+        uint32 learnedSpellId = tSpell->learnedSpell ? tSpell->learnedSpell : tSpell->spell;
+        if (SpellEntry const* teachInfo = sServerFacade.LookupSpellInfo(tSpell->spell))
+        {
+            for (int j = 0; j < MAX_EFFECT_INDEX; ++j)
+            {
+                if (teachInfo->Effect[j] == SPELL_EFFECT_LEARN_SPELL && teachInfo->EffectTriggerSpell[j])
+                {
+                    learnedSpellId = teachInfo->EffectTriggerSpell[j];
+                    break;
+                }
+            }
+        }
+
+        SkillLineAbilityMapBounds bounds = sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(learnedSpellId);
+        for (auto itr = bounds.first; itr != bounds.second; ++itr)
+        {
+            SkillLineEntry const* sl = sSkillLineStore.LookupEntry(itr->second->skillId);
+            if (sl && sl->categoryId == SKILL_CATEGORY_WEAPON)
+                return true;
+        }
+        return false;
+    };
+#endif
+
     std::vector<TrainerSpell const*> trainableSpells = AI_VALUE2(std::vector<TrainerSpell const*>, "trainable spells", getQualifier());;
     std::vector<int32> retTrainers;
     std::vector<int32> cappedSkillTrainers;
+#ifdef MANGOSBOT_ZERO
+    std::vector<int32> weaponSkillTrainers;
+#endif
 
     int8 qualifierType = getQualifier().empty() ? -1 : stoi(getQualifier());
 
@@ -253,6 +287,12 @@ std::vector<int32> AvailableTrainersValue::Calculate()
                         std::find(cappedSkillTrainers.begin(), cappedSkillTrainers.end(), trainer) == cappedSkillTrainers.end())
                         cappedSkillTrainers.push_back(trainer);
 
+#ifdef MANGOSBOT_ZERO
+                    if (filterAffordableTradeskills && TeachesWeaponSkill(trainerSpell) &&
+                        std::find(weaponSkillTrainers.begin(), weaponSkillTrainers.end(), trainer) == weaponSkillTrainers.end())
+                        weaponSkillTrainers.push_back(trainer);
+#endif
+
                     if (std::find(retTrainers.begin(), retTrainers.end(), trainer) == retTrainers.end())
                         retTrainers.push_back(trainer);
                 }
@@ -261,7 +301,15 @@ std::vector<int32> AvailableTrainersValue::Calculate()
     }
 
     if (!cappedSkillTrainers.empty())
+    {
+#ifdef MANGOSBOT_ZERO
+        // Weapon equip fix: capped profession trainers must not hide Weapon Masters with affordable, unlearned weapon skills.
+        for (int32 trainer : weaponSkillTrainers)
+            if (std::find(cappedSkillTrainers.begin(), cappedSkillTrainers.end(), trainer) == cappedSkillTrainers.end())
+                cappedSkillTrainers.push_back(trainer);
+#endif
         return cappedSkillTrainers;
+    }
 
     return retTrainers;
 }

@@ -182,6 +182,8 @@ class RandomItemMgr
         bool ShouldEquipArmorForSpec(uint8 playerclass, uint8 spec, ItemPrototype const* proto);
         bool CanEquipWeapon(uint8 clazz, ItemPrototype const* proto);
         bool ShouldEquipWeaponForSpec(uint8 playerclass, uint8 spec, ItemPrototype const* proto);
+        // Skill- and level-aware variant (Classic leveling fallbacks); falls back to ShouldEquipWeaponForSpec.
+        bool ShouldEquipWeaponForPlayer(Player* player, uint8 spec, ItemPrototype const* proto);
         bool CheckItemSpec(uint8 spec, ItemSpecType itSpec);
         float GetItemRarity(uint32 itemId);
         uint32 GetQuestIdForItem(uint32 itemId);

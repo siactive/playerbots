@@ -522,13 +522,24 @@ bool EquipUpgradesAction::Execute(Event& event)
 
     Item* oldMainhand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
     Item* oldOffhand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
+#ifdef MANGOSBOT_ZERO
+    // Weapon equip fix: remember the old weapons by guid (UAF-safe) so we can roll back if nothing replaces them.
+    const ObjectGuid oldMainhandGuid = oldMainhand ? oldMainhand->GetObjectGuid() : ObjectGuid();
+    const ObjectGuid oldOffhandGuid = oldOffhand ? oldOffhand->GetObjectGuid() : ObjectGuid();
+#endif
         
     if (oldMainhand)
         UnequipAction::UnequipItem(ai, bot, oldMainhand, true);
     if (oldOffhand)
         UnequipAction::UnequipItem(ai, bot, oldOffhand, true);
 
+#ifdef MANGOSBOT_ZERO
+    // Weapon equip fix: flush ALL cached item usage. Entries younger than 10s were computed against the weapons we
+    // just unequipped and would otherwise make every bag weapon look useless, leaving the bot bare-handed.
+    context->ClearValues("item usage");
+#else
     context->ClearExpiredValues("item usage", 10); //Clear old item usage.
+#endif
 
     std::list<Item*> items;
 
@@ -570,6 +581,30 @@ bool EquipUpgradesAction::Execute(Event& event)
                 EnchantItem(item); 
         }
     }
+
+#ifdef MANGOSBOT_ZERO
+    // Weapon equip fix: safety rollback - never walk away bare-handed if no replacement was equipped.
+    // Fishing poles are never restored into a combat slot (FishAction equips them on demand).
+    if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND) && !oldMainhandGuid.IsEmpty())
+    {
+        Item* restoreMh = bot->GetItemByGuid(oldMainhandGuid);
+        if (restoreMh && !restoreMh->IsEquipped() &&
+            !(restoreMh->GetProto()->Class == ITEM_CLASS_WEAPON && restoreMh->GetProto()->SubClass == ITEM_SUBCLASS_WEAPON_FISHING_POLE))
+        {
+            EquipItem(ai, GetMaster(), restoreMh, true);
+            sLog.outDetail("Bot #%d <%s> restored previous main hand %d (no replacement found)", bot->GetGUIDLow(), bot->GetName(), restoreMh->GetProto()->ItemId);
+        }
+    }
+
+    Item* curMh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+    if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND) && !oldOffhandGuid.IsEmpty() &&
+        !(curMh && curMh->GetProto()->InventoryType == INVTYPE_2HWEAPON))
+    {
+        Item* restoreOh = bot->GetItemByGuid(oldOffhandGuid);
+        if (restoreOh && !restoreOh->IsEquipped())
+            EquipItem(ai, GetMaster(), restoreOh, true);
+    }
+#endif
 
     // Check if main-hand has higher top-end damage than off-hand
     if (didEquip && bot->CanDualWield())

@@ -790,6 +790,63 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(uint8 playerclass, uint8 spec, Item
     return false;
 }
 
+bool RandomItemMgr::ShouldEquipWeaponForPlayer(Player* player, uint8 spec, ItemPrototype const* proto)
+{
+    if (!player || !proto)
+        return false;
+
+    if (ShouldEquipWeaponForSpec(player->getClass(), spec, proto))
+        return true;
+
+#ifdef MANGOSBOT_ZERO
+    // Weapon equip fix: Classic leveling fallbacks so bots aren't locked onto starter gear while waiting for a
+    // spec-ideal weapon they can't use yet (no 2H skill, no Dual Wield before 20, Enhancement 2H talent at 20, etc.).
+    auto scaleIt = m_weightScales.find(spec);
+    if (scaleIt == m_weightScales.end() || !scaleIt->second.info.id)
+        return false;
+
+    const std::string& specName = scaleIt->second.info.name;
+    const uint32 sub = proto->SubClass;
+    const bool isWeapon = proto->Class == ITEM_CLASS_WEAPON;
+    const bool isShield = proto->Class == ITEM_CLASS_ARMOR && sub == ITEM_SUBCLASS_ARMOR_SHIELD;
+    const bool isHoldable = proto->Class == ITEM_CLASS_ARMOR && sub == ITEM_SUBCLASS_ARMOR_MISC && proto->InventoryType == INVTYPE_HOLDABLE;
+    const bool is1H = isWeapon && (proto->InventoryType == INVTYPE_WEAPON ||
+        proto->InventoryType == INVTYPE_WEAPONMAINHAND || proto->InventoryType == INVTYPE_WEAPONOFFHAND);
+    const bool is2H = isWeapon && proto->InventoryType == INVTYPE_2HWEAPON;
+    auto oneOf = [sub](std::initializer_list<uint32> list) { return std::find(list.begin(), list.end(), sub) != list.end(); };
+    const bool has2HSkill = player->HasSkill(SKILL_2H_SWORDS) || player->HasSkill(SKILL_2H_AXES) ||
+        player->HasSkill(SKILL_2H_MACES) || player->HasSkill(SKILL_POLEARMS);
+
+    switch (player->getClass())
+    {
+    case CLASS_WARRIOR:
+        if (specName == "arms" && !has2HSkill)
+            return (is1H && oneOf({ ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_FIST })) || isShield;
+        if (specName == "fury" && !player->CanDualWield())
+            return (is2H && oneOf({ ITEM_SUBCLASS_WEAPON_SWORD2, ITEM_SUBCLASS_WEAPON_AXE2, ITEM_SUBCLASS_WEAPON_MACE2, ITEM_SUBCLASS_WEAPON_POLEARM })) || isShield;
+        break;
+    case CLASS_PALADIN:
+        if (specName == "retrib" && !has2HSkill)
+            return (is1H && oneOf({ ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE })) || isShield;
+        break;
+    case CLASS_SHAMAN:
+        if (specName == "enhance" && !player->HasSkill(SKILL_2H_AXES) && !player->HasSkill(SKILL_2H_MACES))
+            return (is1H && oneOf({ ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_FIST })) ||
+                (is2H && sub == ITEM_SUBCLASS_WEAPON_STAFF) || isShield || isHoldable;
+        break;
+    case CLASS_ROGUE:
+        if (player->GetLevel() < 40 ||
+            (specName == "combat" && !player->HasSkill(SKILL_SWORDS) && !player->HasSkill(SKILL_MACES)))
+            return is1H && oneOf({ ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST });
+        break;
+    default:
+        break;
+    }
+#endif
+
+    return false;
+}
+
 bool RandomItemMgr::CanEquipWeapon(uint8 clazz, ItemPrototype const* proto)
 {
     switch (clazz)
@@ -2136,11 +2193,22 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
 #endif
 
     // limit speed for tank weapons
+#ifdef MANGOSBOT_ZERO
+    // Weapon equip fix: the strict fast-tank-weapon cutoff only matters at endgame; while leveling allow 1H up to 2.8s.
+    const uint32 tankMaxDelayWar = proto->ItemLevel >= 55 ? 2300 : 2800;
+    const uint32 tankMaxDelayPal = proto->ItemLevel >= 55 ? 2400 : 2800;
+    if (!isWhitelist && spec == 3 && proto->IsWeapon() && proto->Delay > tankMaxDelayWar)
+        return 0;
+
+    if (!isWhitelist && spec == 5 && proto->IsWeapon() && proto->Delay > tankMaxDelayPal)
+        return 0;
+#else
     if (!isWhitelist && spec == 3 && proto->IsWeapon() && proto->Delay > 2300)
         return 0;
 
     if (!isWhitelist && spec == 5 && proto->IsWeapon() && proto->Delay > 2400)
         return 0;
+#endif
 
     // check for caster item
     if (isCasterItem || hasInt || spellHeal || spellPower || isSpellDamageItem || isHealingItem)
@@ -2673,6 +2741,36 @@ std::vector<uint32> RandomItemMgr::GetQuestIdsForItem(uint32 itemId)
 std::string RandomItemMgr::GetPlayerSpecName(Player* player)
 {
     std::string specName;
+#ifdef MANGOSBOT_ZERO
+    // Weapon equip fix: role-aware spec - a bot running tank/heal combat strategies gears for that role even if its
+    // talents say otherwise (e.g. an Arms-talented warrior tanking dungeons with +protection).
+    if (PlayerbotAI* botAi = player->GetPlayerbotAI())
+    {
+        switch (player->getClass())
+        {
+        case CLASS_WARRIOR:
+            if (botAi->ContainsStrategy(STRATEGY_TYPE_TANK))
+                return "prot";
+            break;
+        case CLASS_PALADIN:
+            if (botAi->ContainsStrategy(STRATEGY_TYPE_TANK))
+                return "prot";
+            if (botAi->ContainsStrategy(STRATEGY_TYPE_HEAL))
+                return "holy";
+            break;
+        case CLASS_DRUID:
+            if (botAi->ContainsStrategy(STRATEGY_TYPE_TANK))
+                return "feraltank";
+            if (botAi->HasStrategy("dps feral", BotState::BOT_STATE_COMBAT))
+                return "feraldps";
+            if (botAi->ContainsStrategy(STRATEGY_TYPE_HEAL))
+                return "resto";
+            break;
+        default:
+            break;
+        }
+    }
+#endif
     int tab = AiFactory::GetPlayerSpecTab(player);
     switch (player->getClass())
     {

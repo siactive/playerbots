@@ -19,6 +19,13 @@ void CombatStrategy::InitCombatTriggers(std::list<TriggerNode*> &triggers)
         "movement loop stuck",
         NextAction::array(0, new NextAction("release stuck movement", 101.0f), NULL)));
 
+#ifdef MANGOSBOT_ZERO
+    // Weapon equip fix: never fight with a Fishing Pole - swap to a real weapon as soon as combat starts.
+    triggers.push_back(new TriggerNode(
+        "val::done fishing",
+        NextAction::array(0, new NextAction("equip upgrades", 85.0f), NULL)));
+#endif
+
     triggers.push_back(new TriggerNode(
         "mounted",
         NextAction::array(0, new NextAction("check mount state", 88.0f), NULL)));
