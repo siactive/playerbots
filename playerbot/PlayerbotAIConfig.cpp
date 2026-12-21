@@ -202,6 +202,7 @@ bool PlayerbotAIConfig::Initialize()
 
     allowGuildBots = config.GetBoolDefault("AiPlayerbot.AllowGuildBots", true);
     allowMultiAccountAltBots = config.GetBoolDefault("AiPlayerbot.AllowMultiAccountAltBots", true);
+    allowNonGuildMasterLoot = config.GetBoolDefault("AiPlayerbot.AllowNonGuildMasterLoot", false);
 
     randomBotMapsAsString = config.GetStringDefault("AiPlayerbot.RandomBotMaps", "0,1,530,571");
     LoadList<std::vector<uint32> >(randomBotMapsAsString, randomBotMaps);

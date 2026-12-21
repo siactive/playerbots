@@ -7,6 +7,9 @@ using namespace ai;
 
 bool SecurityCheckAction::isUseful()
 {
+    if (sPlayerbotAIConfig.allowNonGuildMasterLoot)
+        return false;
+
     return sRandomPlayerbotMgr.IsRandomBot(bot) && ai->GetMaster() && ai->GetMaster()->GetSession()->GetSecurity() < SEC_GAMEMASTER && !ai->GetMaster()->GetPlayerbotAI();
 }
 

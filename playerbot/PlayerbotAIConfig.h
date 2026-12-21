@@ -119,6 +119,7 @@ public:
     bool enabled;
     bool allowGuildBots;
     bool allowMultiAccountAltBots;
+    bool allowNonGuildMasterLoot = false;
     uint32 globalCoolDown, reactDelay, maxWaitForMove, expireActionTime, dispelAuraDuration, passiveDelay, repeatDelay, choreTravelBudget,
         errorDelay, rpgDelay, sitDelay, returnDelay, lootDelay;
     float sightDistance, spellDistance, reactDistance, grindDistance, lootDistance, lootDistanceMax, groupMemberLootDistance, groupMemberLootDistanceWithActiveMaster,
