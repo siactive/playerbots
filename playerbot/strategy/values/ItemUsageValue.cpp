@@ -978,6 +978,19 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
 #endif
 
 
+#ifdef MANGOSBOT_ZERO
+    // Warriors need any usable ranged/thrown weapon for pulling even when white vendor items have 0 statWeight.
+    if (!oldItem && bot->getClass() == CLASS_WARRIOR && newAllowedForSpec &&
+        itemProto->Class == ITEM_CLASS_WEAPON && itemProto->Quality >= ITEM_QUALITY_NORMAL &&
+        (itemProto->SubClass == ITEM_SUBCLASS_WEAPON_THROWN ||
+         itemProto->SubClass == ITEM_SUBCLASS_WEAPON_BOW ||
+         itemProto->SubClass == ITEM_SUBCLASS_WEAPON_CROSSBOW ||
+         itemProto->SubClass == ITEM_SUBCLASS_WEAPON_GUN))
+    {
+        shouldEquip = true;
+    }
+#endif
+
     //No item equiped
     if (!oldItem)
     {
@@ -1027,6 +1040,11 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     if (itemProto->Class == ITEM_CLASS_WEAPON && !newAllowedForSpec)
     {
         if (itemProto->ItemId == oldItemProto->ItemId)
+            return ItemUsage::ITEM_USAGE_NONE;
+
+        if (itemProto->SubClass == ITEM_SUBCLASS_WEAPON_THROWN &&
+            oldItemProto->IsRangedWeapon() &&
+            oldItemProto->SubClass != ITEM_SUBCLASS_WEAPON_THROWN)
             return ItemUsage::ITEM_USAGE_NONE;
 
         bool offSpecBetter;

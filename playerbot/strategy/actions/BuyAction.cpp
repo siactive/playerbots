@@ -10,6 +10,21 @@
 
 using namespace ai;
 
+static bool IsWarriorStarterPullWeapon(Player* bot, ItemPrototype const* proto, uint32 price)
+{
+    if (!bot || !proto || bot->getClass() != CLASS_WARRIOR)
+        return false;
+    if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
+        return false;
+    if (proto->Class != ITEM_CLASS_WEAPON || proto->Quality < ITEM_QUALITY_NORMAL)
+        return false;
+    if (proto->SubClass == ITEM_SUBCLASS_WEAPON_THROWN)
+        return true;
+    return (proto->SubClass == ITEM_SUBCLASS_WEAPON_BOW ||
+            proto->SubClass == ITEM_SUBCLASS_WEAPON_CROSSBOW ||
+            proto->SubClass == ITEM_SUBCLASS_WEAPON_GUN) && price <= 2500;
+}
+
 bool BuyAction::Execute(Event& event)
 {
     Player* requester = event.getOwner() ? event.getOwner() : GetMaster();
@@ -104,7 +119,14 @@ bool BuyAction::Execute(Event& event)
                     bool usageAllowed = true;
                     switch (usage)
                     {
-                        case ItemUsage::ITEM_USAGE_EQUIP: moneyKey = MountValue::GetMountSpell(proto->ItemId) ? (uint32)NeedMoneyFor::mount : (uint32)NeedMoneyFor::gear; break;
+                        case ItemUsage::ITEM_USAGE_EQUIP:
+                            if (MountValue::GetMountSpell(proto->ItemId))
+                                moneyKey = (uint32)NeedMoneyFor::mount;
+                            else if (IsWarriorStarterPullWeapon(bot, proto, price))
+                                moneyKey = (uint32)NeedMoneyFor::ammo;
+                            else
+                                moneyKey = (uint32)NeedMoneyFor::gear;
+                            break;
                         case ItemUsage::ITEM_USAGE_USE: moneyKey = (uint32)NeedMoneyFor::consumables; break;
                         case ItemUsage::ITEM_USAGE_SKILL: moneyKey = (uint32)NeedMoneyFor::tradeskill; break;
                         case ItemUsage::ITEM_USAGE_AMMO: moneyKey = (uint32)NeedMoneyFor::ammo; break;

@@ -820,6 +820,12 @@ bool RandomItemMgr::ShouldEquipWeaponForPlayer(Player* player, uint8 spec, ItemP
     switch (player->getClass())
     {
     case CLASS_WARRIOR:
+        if (isWeapon && sub == ITEM_SUBCLASS_WEAPON_THROWN)
+        {
+            Item* equippedRanged = player->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+            if (!equippedRanged || equippedRanged->GetProto()->SubClass == ITEM_SUBCLASS_WEAPON_THROWN)
+                return true;
+        }
         if (specName == "arms" && !has2HSkill)
             return (is1H && oneOf({ ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_FIST })) || isShield;
         if (specName == "fury" && !player->CanDualWield())
@@ -2197,7 +2203,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
     // Weapon equip fix: the strict fast-tank-weapon cutoff only matters at endgame; while leveling allow 1H up to 2.8s.
     const uint32 tankMaxDelayWar = proto->ItemLevel >= 55 ? 2300 : 2800;
     const uint32 tankMaxDelayPal = proto->ItemLevel >= 55 ? 2400 : 2800;
-    if (!isWhitelist && spec == 3 && proto->IsWeapon() && proto->Delay > tankMaxDelayWar)
+    if (!isWhitelist && spec == 3 && proto->IsWeapon() && !proto->IsRangedWeapon() && proto->Delay > tankMaxDelayWar)
         return 0;
 
     if (!isWhitelist && spec == 5 && proto->IsWeapon() && proto->Delay > tankMaxDelayPal)

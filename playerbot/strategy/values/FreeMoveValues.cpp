@@ -73,7 +73,7 @@ float FreeMoveRangeValue::Calculate()
    {
        float range = ai->GetRange("wandermax");
        if (bot->GetMap() && bot->GetMap()->IsDungeon())
-           range = std::min(range, 18.0f);
+           range = std::min(range, 9.0f);
        return range;
    }
    if (ai->HasStrategy("follow", ai->GetState()))
@@ -136,9 +136,9 @@ bool CanFreeMoveValue::Calculate()
         if (bot->GetMap() && bot->GetMap()->IsDungeon())
         {
             if (qualifier == "wandermax")
-                range = std::min(range, 18.0f);
+                range = std::min(range, 9.0f);
             else if (qualifier == "wandermin")
-                range = std::min(range, 8.0f);
+                range = std::min(range, 5.0f);
         }
     }
 

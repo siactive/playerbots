@@ -131,7 +131,12 @@ uint32 MoneyNeededForValue::Calculate()
         moneyWanted = AI_VALUE(uint32, "max repair cost");
         break;
     case NeedMoneyFor::ammo:
-        moneyWanted = (bot->getClass() == CLASS_HUNTER) ? (level * level * level) / 10 : 0; //Or level^3 (1s @ lvl10, 30s @ lvl30, 2g @ lvl60, 5g @ lvl80): Todo replace (should be best ammo buyable x 8 stacks cost)
+        if (bot->getClass() == CLASS_HUNTER)
+            moneyWanted = (level * level * level) / 10; //Or level^3 (1s @ lvl10, 30s @ lvl30, 2g @ lvl60, 5g @ lvl80): Todo replace (should be best ammo buyable x 8 stacks cost)
+        else if (bot->getClass() == CLASS_WARRIOR)
+            moneyWanted = (level * level * level) / 40; // Small reserve for pulling thrown weapons / arrows / bullets (~25c @ lvl10, ~6.75s @ lvl30, ~54s @ lvl60)
+        else
+            moneyWanted = 0;
         break;
     case NeedMoneyFor::spells:
         moneyWanted = AI_VALUE2(uint32, "train cost", TRAINER_TYPE_CLASS);

@@ -304,7 +304,10 @@ namespace ai
             if (ai->HasStrategy("stay", ai->GetState()))
                 return false;
 
-			return sServerFacade.IsDistanceGreaterThan(AI_VALUE2(float, "distance", "current target"), (distance + sPlayerbotAIConfig.contactDistance));
+			if (!sServerFacade.IsDistanceGreaterThan(AI_VALUE2(float, "distance", "current target"), (distance + sPlayerbotAIConfig.contactDistance)))
+                return false;
+
+            return !IsDungeonSafetyBlocked(GetTarget());
 		}
 
     protected:

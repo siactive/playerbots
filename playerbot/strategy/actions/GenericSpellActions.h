@@ -31,12 +31,22 @@ namespace ai
 
         virtual NextAction** getPrerequisites() override;
 
+        enum class DungeonSpellSafetyGuard : uint8
+        {
+            NONE = 0,
+            FEAR = 1,
+            GAP_CLOSER = 2
+        };
+
+        bool IsDungeonSafetyBlocked(Unit* spellTarget);
+
     protected:
 		float range;
 
     private:
         std::string spellName;
         uint32 spellId;
+        DungeonSpellSafetyGuard dungeonSafetyGuard = DungeonSpellSafetyGuard::NONE;
     };
 
     class CastPetSpellAction : public CastSpellAction

@@ -13,6 +13,21 @@
 
 using namespace ai;
 
+static bool IsWarriorStarterPullWeapon(Player* bot, ItemPrototype const* proto, uint32 price)
+{
+    if (!bot || !proto || bot->getClass() != CLASS_WARRIOR)
+        return false;
+    if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
+        return false;
+    if (proto->Class != ITEM_CLASS_WEAPON || proto->Quality < ITEM_QUALITY_NORMAL)
+        return false;
+    if (proto->SubClass == ITEM_SUBCLASS_WEAPON_THROWN)
+        return true;
+    return (proto->SubClass == ITEM_SUBCLASS_WEAPON_BOW ||
+            proto->SubClass == ITEM_SUBCLASS_WEAPON_CROSSBOW ||
+            proto->SubClass == ITEM_SUBCLASS_WEAPON_GUN) && price <= 2500;
+}
+
 VendorMap* VendorMapValue::Calculate()
 {
     VendorMap* vendorpMap = new VendorMap;
@@ -145,6 +160,9 @@ bool VendorHasUsefulItemValue::HasUsefulEquipUpgrade(PlayerbotAI* ai, uint32 ven
 
     uint32 const freeGearMoney = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::gear);
     uint32 const freeMountMoney = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::mount);
+    uint32 const freeAmmoMoney = (bot->getClass() == CLASS_WARRIOR && !bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
+        ? AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::ammo)
+        : 0u;
     FactionTemplateEntry const* vendorFaction = sFactionTemplateStore.LookupEntry(cInfo->Faction);
     float const priceDiscount = vendorFaction ? bot->GetReputationPriceDiscount(vendorFaction) : 1.0f;
 
@@ -174,7 +192,9 @@ bool VendorHasUsefulItemValue::HasUsefulEquipUpgrade(PlayerbotAI* ai, uint32 ven
                 continue;
 
             uint32 const price = static_cast<uint32>(std::floor(proto->BuyPrice * priceDiscount));
-            uint32 const budgetMoney = isMount ? freeMountMoney : freeGearMoney;
+            uint32 const budgetMoney = isMount
+                ? freeMountMoney
+                : (IsWarriorStarterPullWeapon(bot, proto, price) ? freeAmmoMoney : freeGearMoney);
             if (price > budgetMoney)
                 continue;
 
@@ -260,9 +280,14 @@ bool VendorHasUsefulItemValue::Calculate()
             ItemUsage usage = AI_VALUE2_LAZY(ItemUsage, "item usage", vendorItem->item);
 
             auto moneyIt = freeMoney.find(usage);
-            uint32 const budgetMoney = (usage == ItemUsage::ITEM_USAGE_EQUIP && MountValue::GetMountSpell(proto->ItemId) != 0)
-                ? freeMountMoney
-                : (moneyIt != freeMoney.end() ? moneyIt->second : 0);
+            uint32 budgetMoney = moneyIt != freeMoney.end() ? moneyIt->second : 0;
+            if (usage == ItemUsage::ITEM_USAGE_EQUIP)
+            {
+                if (MountValue::GetMountSpell(proto->ItemId) != 0)
+                    budgetMoney = freeMountMoney;
+                else if (IsWarriorStarterPullWeapon(bot, proto, price))
+                    budgetMoney = freeMoney[ItemUsage::ITEM_USAGE_AMMO];
+            }
             if (moneyIt == freeMoney.end() || price > budgetMoney)
                 continue;
 

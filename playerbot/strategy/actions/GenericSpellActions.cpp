@@ -4,6 +4,7 @@
 #include "GenericActions.h"
 #include "UseItemAction.h"
 #include "playerbot/strategy/values/SpellIdValue.h"
+#include <cmath>
 
 using namespace ai;
 
@@ -158,6 +159,9 @@ bool CastSpellAction::isUseful()
     if (!spellTarget->IsInWorld() || spellTarget->GetMapId() != bot->GetMapId())
         return false;
 
+    if (IsDungeonSafetyBlocked(spellTarget))
+        return false;
+
     const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
     if (pSpellInfo)
     {
@@ -231,6 +235,32 @@ void CastSpellAction::SetSpellName(const std::string& name, std::string spellIDC
     if (force || spellName != name)
     {
         spellName = name;
+
+        std::string lowerName = spellName;
+        strToLower(lowerName);
+        if (lowerName == "psychic scream" ||
+            lowerName == "intimidating shout" ||
+            lowerName == "howl of terror" ||
+            lowerName == "fear" ||
+            lowerName == "scare beast" ||
+            lowerName == "turn undead" ||
+            (lowerName == "death coil" && bot->getClass() == CLASS_WARLOCK))
+        {
+            dungeonSafetyGuard = DungeonSpellSafetyGuard::FEAR;
+        }
+        else if (lowerName == "charge" ||
+            lowerName == "intercept" ||
+            lowerName == "feral charge" ||
+            lowerName == "feral charge - bear" ||
+            lowerName == "feral charge - cat")
+        {
+            dungeonSafetyGuard = DungeonSpellSafetyGuard::GAP_CLOSER;
+        }
+        else
+        {
+            dungeonSafetyGuard = DungeonSpellSafetyGuard::NONE;
+        }
+
         spellId = ai->GetAiObjectContext()->GetValue<uint32>(spellIDContextName, name)->Get();
 
         float spellRange;
@@ -239,6 +269,70 @@ void CastSpellAction::SetSpellName(const std::string& name, std::string spellIDC
             range = spellRange;
         }
     }
+}
+
+bool CastSpellAction::IsDungeonSafetyBlocked(Unit* spellTarget)
+{
+    if (dungeonSafetyGuard == DungeonSpellSafetyGuard::NONE)
+        return false;
+
+    Map const* map = bot->GetMap();
+    if (!map || !map->IsDungeon() || bot->InBattleGround())
+        return false;
+
+    constexpr float FEAR_SAFETY_RADIUS = 30.0f;
+    constexpr float GAP_CLOSER_SAFETY_RADIUS = 16.0f;
+    constexpr float MAX_FLOOR_DELTA_Z = 8.0f;
+
+    if (dungeonSafetyGuard == DungeonSpellSafetyGuard::GAP_CLOSER && !spellTarget)
+        return false;
+
+    ObjectGuid const ignoreGuid = (spellTarget && spellTarget != bot) ? spellTarget->GetObjectGuid() : ObjectGuid();
+    std::list<ObjectGuid> const targets = AI_VALUE(std::list<ObjectGuid>, "possible targets no los");
+    for (ObjectGuid const& guid : targets)
+    {
+        if (!guid.IsCreature() || guid == ignoreGuid)
+            continue;
+
+        Creature* unit = ai->GetCreature(guid);
+        if (!unit || !unit->IsInWorld() || unit->GetMapId() != bot->GetMapId() || !unit->IsAlive())
+            continue;
+
+        if (unit->IsCritter() || unit->IsTotem())
+            continue;
+
+        if (unit->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PLAYER | UNIT_FLAG_SPAWNING))
+            continue;
+
+        if (!sServerFacade.IsHostileTo(unit, bot))
+            continue;
+
+        bool const aggroedOnParty = unit->IsInCombat() &&
+            (unit->getThreatManager().getThreat(bot) > 0.0f ||
+             (unit->GetVictim() && unit->GetVictim()->IsControlledByPlayer()));
+        if (aggroedOnParty)
+            continue;
+
+        if (dungeonSafetyGuard == DungeonSpellSafetyGuard::GAP_CLOSER)
+        {
+            if (std::fabs(unit->GetPositionZ() - spellTarget->GetPositionZ()) <= MAX_FLOOR_DELTA_Z &&
+                sServerFacade.GetDistance2d(spellTarget, unit) <= GAP_CLOSER_SAFETY_RADIUS)
+                return true;
+        }
+        else // DungeonSpellSafetyGuard::FEAR
+        {
+            if (std::fabs(unit->GetPositionZ() - bot->GetPositionZ()) <= MAX_FLOOR_DELTA_Z &&
+                sServerFacade.GetDistance2d(bot, unit) <= FEAR_SAFETY_RADIUS)
+                return true;
+
+            if (spellTarget && spellTarget != bot &&
+                std::fabs(unit->GetPositionZ() - spellTarget->GetPositionZ()) <= MAX_FLOOR_DELTA_Z &&
+                sServerFacade.GetDistance2d(spellTarget, unit) <= FEAR_SAFETY_RADIUS)
+                return true;
+        }
+    }
+
+    return false;
 }
 
 Unit* CastSpellAction::GetTarget()
