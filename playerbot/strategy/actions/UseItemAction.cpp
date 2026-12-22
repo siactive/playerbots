@@ -1407,9 +1407,63 @@ bool UseRandomRecipeAction::Execute(Event& event)
     std::list<Item*> recipes = AI_VALUE2(std::list<Item*>, "inventory items", "recipe"); 
 
     std::string recipeName = "";
+    Pet* activePet = bot->GetPet();
     for (auto& recipe : recipes)
     {
-        if (bot->HasSpell(ItemUsageValue::GetRecipeSpell(recipe->GetProto())))
+        ItemPrototype const* proto = recipe->GetProto();
+        uint32 const recipeSpell = ItemUsageValue::GetRecipeSpell(proto);
+        if (bot->HasSpell(recipeSpell))
+            continue;
+
+        // Skip warlock demon Grimoires that don't match the currently summoned demon (or are already known by it)
+        bool skipForPet = false;
+        if (proto->Spells[0].SpellId)
+        {
+            SpellEntry const* useSpell = sSpellTemplate.LookupEntry<SpellEntry>(proto->Spells[0].SpellId);
+            if (useSpell &&
+                (useSpell->Effect[0] == SPELL_EFFECT_LEARN_PET_SPELL ||
+                 (useSpell->Effect[0] == SPELL_EFFECT_LEARN_SPELL && useSpell->EffectImplicitTargetA[0] == TARGET_UNIT_CASTER_PET)))
+            {
+                if (!activePet || !activePet->IsAlive() || (recipeSpell && activePet->HasSpell(recipeSpell)))
+                {
+                    skipForPet = true;
+                }
+                else if (recipeSpell)
+                {
+                    bool hasDemonSkillLine = false;
+                    bool matchesDemonFamily = false;
+                    CreatureInfo const* cInfo = activePet->GetCreatureInfo();
+                    SkillLineAbilityMapBounds bounds = sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(recipeSpell);
+                    for (SkillLineAbilityMap::const_iterator itr = bounds.first; itr != bounds.second; ++itr)
+                    {
+                        switch (itr->second->skillId)
+                        {
+                            case SKILL_PET_IMP:
+                                hasDemonSkillLine = true;
+                                if (cInfo && cInfo->Family == CREATURE_FAMILY_IMP) matchesDemonFamily = true;
+                                break;
+                            case SKILL_PET_FELHUNTER:
+                                hasDemonSkillLine = true;
+                                if (cInfo && cInfo->Family == CREATURE_FAMILY_FELHUNTER) matchesDemonFamily = true;
+                                break;
+                            case SKILL_PET_VOIDWALKER:
+                                hasDemonSkillLine = true;
+                                if (cInfo && cInfo->Family == CREATURE_FAMILY_VOIDWALKER) matchesDemonFamily = true;
+                                break;
+                            case SKILL_PET_SUCCUBUS:
+                                hasDemonSkillLine = true;
+                                if (cInfo && cInfo->Family == CREATURE_FAMILY_SUCCUBUS) matchesDemonFamily = true;
+                                break;
+                            default:
+                                break;
+                        }
+                    }
+                    if (hasDemonSkillLine && !matchesDemonFamily)
+                        skipForPet = true;
+                }
+            }
+        }
+        if (skipForPet)
             continue;
 
         recipeName = chat->formatItem(recipe);

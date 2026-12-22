@@ -277,25 +277,25 @@ const std::vector<ClassicDungeonSpec>& CapitalDungeonLfmMgr::GetDungeonCatalog()
     static const std::vector<ClassicDungeonSpec> catalog =
     {
 #ifdef MANGOSBOT_ZERO
-        { 389, 2437, 13, 18, HORDE,    1,          "RFC",       "Ragefire Chasm",        1637 }, // Orgrimmar
-        {  36, 1581, 17, 23, 0,        0,          "DM",        "Deadmines",               40 }, // Westfall
-        {  43,  718, 17, 24, 0,        1,          "WC",        "Wailing Caverns",         17 }, // The Barrens
-        {  33,  209, 21, 27, 0,        0,          "SFK",       "Shadowfang Keep",        130 }, // Silverpine Forest
-        {  34,  717, 22, 28, ALLIANCE, 0,          "Stockade",  "The Stockade",          1519 }, // Stormwind City
-        {  48,  719, 22, 28, 0,        1,          "BFD",       "Blackfathom Deeps",      331 }, // Ashenvale
-        {  90,  133, 27, 34, 0,        0,          "Gnomer",    "Gnomeregan",               1 }, // Dun Morogh
-        {  47,  491, 28, 34, 0,        1,          "RFK",       "Razorfen Kraul",          17 }, // The Barrens
-        { 189,  796, 30, 42, 0,        0,          "SM",        "Scarlet Monastery",       85 }, // Tirisfal Glades
-        { 129,  722, 36, 43, 0,        1,          "RFD",       "Razorfen Downs",          17 }, // The Barrens
-        {  70, 1337, 39, 46, 0,        0,          "Uldaman",   "Uldaman",                  3 }, // Badlands
-        { 209,  976, 43, 50, 0,        1,          "ZF",        "Zul'Farrak",             440 }, // Tanaris
-        { 349, 2100, 45, 53, 0,        1,          "Mara",      "Maraudon",               405 }, // Desolace
-        { 109, 1417, 49, 56, 0,        0,          "ST",        "Sunken Temple",            8 }, // Swamp of Sorrows
-        { 230, 1584, 52, 60, 0,        0,          "BRD",       "Blackrock Depths",        46 }, // Burning Steppes
-        { 229, 1583, 55, 60, 0,        0,          "LBRS",      "Lower Blackrock Spire",   46 }, // Burning Steppes
+        { 389, 2437, 15, 20, HORDE,    1,          "RFC",       "Ragefire Chasm",        1637 }, // Orgrimmar
+        {  36, 1581, 19, 25, 0,        0,          "DM",        "Deadmines",               40 }, // Westfall
+        {  43,  718, 19, 26, 0,        1,          "WC",        "Wailing Caverns",         17 }, // The Barrens
+        {  33,  209, 23, 29, 0,        0,          "SFK",       "Shadowfang Keep",        130 }, // Silverpine Forest
+        {  34,  717, 24, 30, ALLIANCE, 0,          "Stockade",  "The Stockade",          1519 }, // Stormwind City
+        {  48,  719, 24, 30, 0,        1,          "BFD",       "Blackfathom Deeps",      331 }, // Ashenvale
+        {  90,  133, 29, 36, 0,        0,          "Gnomer",    "Gnomeregan",               1 }, // Dun Morogh
+        {  47,  491, 30, 36, 0,        1,          "RFK",       "Razorfen Kraul",          17 }, // The Barrens
+        { 189,  796, 32, 44, 0,        0,          "SM",        "Scarlet Monastery",       85 }, // Tirisfal Glades
+        { 129,  722, 38, 45, 0,        1,          "RFD",       "Razorfen Downs",          17 }, // The Barrens
+        {  70, 1337, 41, 48, 0,        0,          "Uldaman",   "Uldaman",                  3 }, // Badlands
+        { 209,  976, 45, 52, 0,        1,          "ZF",        "Zul'Farrak",             440 }, // Tanaris
+        { 349, 2100, 47, 55, 0,        1,          "Mara",      "Maraudon",               405 }, // Desolace
+        { 109, 1417, 51, 58, 0,        0,          "ST",        "Sunken Temple",            8 }, // Swamp of Sorrows
+        { 230, 1584, 54, 60, 0,        0,          "BRD",       "Blackrock Depths",        46 }, // Burning Steppes
+        { 229, 1583, 57, 60, 0,        0,          "LBRS",      "Lower Blackrock Spire",   46 }, // Burning Steppes
         { 429, 2557, 56, 60, 0,        1,          "Dire Maul", "Dire Maul",              357 }, // Feralas
-        { 289, 2057, 57, 60, 0,        0,          "Scholo",    "Scholomance",             28 }, // Western Plaguelands
-        { 329, 2017, 57, 60, 0,        0,          "Strat",     "Stratholme",             139 }, // Eastern Plaguelands
+        { 289, 2057, 58, 60, 0,        0,          "Scholo",    "Scholomance",             28 }, // Western Plaguelands
+        { 329, 2017, 58, 60, 0,        0,          "Strat",     "Stratholme",             139 }, // Eastern Plaguelands
 #endif
     };
     return catalog;

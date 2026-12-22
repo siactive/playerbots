@@ -367,6 +367,19 @@ bool NeedTravelPurposeValue::Calculate()
             return true;
         }
 
+        // Under LivingEconomyOverhaul, let solo primary gatherers (Mining/Herbalism/Skinning)
+        // continue gathering past level*5 up to their trained cap (e.g. Journeyman 150) at a
+        // moderated 30% travel roll (see RequestTravelTargetAction::isAllowed), keeping Fishing
+        // on the level*5 cap so bots still prioritize leveling.
+        if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+            purpose != TravelDestinationPurpose::GatherFishing &&
+            bot->GetSkillValue(skill) > 0 &&
+            bot->GetSkillValue(skill) < bot->GetSkillMax(skill) &&
+            !bot->GetGroup() && AI_VALUE(uint8, "bag space") < 80)
+        {
+            return true;
+        }
+
         if (bot->GetSkillValue(skill) >= 300 && !bot->GetGroup() && AI_VALUE(uint8, "bag space") < 80)
         {
             return true;

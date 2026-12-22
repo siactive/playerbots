@@ -988,6 +988,14 @@ bool RequestTravelTargetAction::isAllowed() const
         if (gatherSkill != SKILL_NONE && bot->GetSkillValue(gatherSkill) >= 300)
             return urand(1, 100) < 30;
 
+        // Above level*5 (past catch-up band), moderate primary gather trips to 30% so bots
+        // still spend ~70% of travel cycles questing/leveling while feeding the AH economy.
+        if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+            gatherSkill != SKILL_NONE &&
+            gatherSkill != SKILL_FISHING &&
+            bot->GetSkillValue(gatherSkill) >= bot->GetSkillMaxForLevel(bot))
+            return urand(1, 100) < 30;
+
         if (bot->GetGroup())
             return urand(1, 100) < 50;
         else

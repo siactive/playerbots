@@ -3374,7 +3374,7 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
             return false;
         }
 
-        int32 const eliteSlack = (areaLevel >= 18) ? 2 : 1;
+        int32 const eliteSlack = 0;
         int32 dungeonBotLevel = static_cast<int32>(info.GetLevel()) + (canFightElite ? eliteSlack : 0);
         if (!canFightElite)
             areaLevel += 10;

@@ -13,6 +13,7 @@ namespace ai
     public:
         virtual bool Execute(Event& event) override;
         virtual bool isUsefulWhenStunned() override { return true; }
+        static void LearnWeaponSkills(Player* bot, std::ostringstream* out = nullptr);
 
     private: 
         void LearnSpells(std::ostringstream* out);

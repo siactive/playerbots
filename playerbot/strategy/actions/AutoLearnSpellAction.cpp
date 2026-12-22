@@ -45,6 +45,9 @@ void AutoLearnSpellAction::LearnSpells(std::ostringstream* out)
 #ifdef MANGOSBOT_ZERO
     if (sPlayerbotAIConfig.autoLearnDroppedSpells)
         LearnDroppedSpells(out);
+
+    if (sPlayerbotAIConfig.autoLearnWeaponSkills)
+        LearnWeaponSkills(bot, out);
 #endif
 
     if (!ai->HasActivePlayerMaster()) //Hunter spells for pets.
@@ -306,6 +309,71 @@ std::string formatSpell(SpellEntry const* sInfo)
     else
         out << "|cffffffff|Hspell:" << sInfo->Id << "|h[" << sInfo->SpellName[LOCALE_enUS] << " " << rank << "]|h|r" << " (" << sInfo->Id << ")";
     return out.str();
+}
+
+void AutoLearnSpellAction::LearnWeaponSkills(Player* bot, std::ostringstream* out)
+{
+#ifdef MANGOSBOT_ZERO
+    if (!bot || !bot->GetPlayerbotAI() || bot->GetPlayerbotAI()->IsRealPlayer())
+        return;
+
+    // Exact Classic Weapon Master proficiencies from SkillRaceClassInfo.dbc.
+    // Shaman 2H Axes/Maces are intentionally omitted because they are Enhancement talents in Vanilla.
+    std::vector<uint32> weaponSpells;
+    switch (bot->getClass())
+    {
+        case CLASS_WARRIOR:
+            weaponSpells = { 201, 202, 196, 197, 198, 199, 1180, 227, 15590, 264, 5011, 266, 2567 };
+            if (bot->GetLevel() >= 20)
+                weaponSpells.push_back(200); // Polearms
+            break;
+        case CLASS_PALADIN:
+            weaponSpells = { 201, 202, 196, 197, 198, 199 };
+            if (bot->GetLevel() >= 20)
+                weaponSpells.push_back(200); // Polearms
+            break;
+        case CLASS_HUNTER:
+            weaponSpells = { 201, 202, 196, 197, 1180, 227, 15590, 264, 5011, 266, 2567 };
+            if (bot->GetLevel() >= 20)
+                weaponSpells.push_back(200); // Polearms
+            break;
+        case CLASS_ROGUE:
+            weaponSpells = { 201, 198, 1180, 15590, 264, 5011, 266, 2567 };
+            break;
+        case CLASS_PRIEST:
+            weaponSpells = { 198, 1180, 227 };
+            break;
+        case CLASS_SHAMAN:
+            weaponSpells = { 196, 198, 1180, 227, 15590 };
+            break;
+        case CLASS_MAGE:
+        case CLASS_WARLOCK:
+            weaponSpells = { 201, 1180, 227 };
+            break;
+        case CLASS_DRUID:
+            weaponSpells = { 198, 199, 1180, 227, 15590 };
+            break;
+        default:
+            return;
+    }
+
+    for (uint32 spellId : weaponSpells)
+    {
+        if (bot->HasSpell(spellId))
+            continue;
+
+        // Grants proficiency and creates the skill line at 1 / (level * 5) so bots skill up organically.
+        bot->learnSpell(spellId, false);
+        if (out && bot->HasSpell(spellId))
+        {
+            if (SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(spellId))
+                *out << formatSpell(spellInfo) << ", ";
+        }
+    }
+#else
+    (void)bot;
+    (void)out;
+#endif
 }
 
 bool AutoLearnSpellAction::LearnSpell(uint32 spellId, std::ostringstream* out)

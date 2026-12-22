@@ -10,6 +10,7 @@
 #include "Chat/ChannelMgr.h"
 #include "Social/SocialMgr.h"
 #include "Accounts/AccountMgr.h"
+#include "strategy/actions/AutoLearnSpellAction.h"
 #include "strategy/actions/ChangeTalentsAction.h"
 #include "strategy/actions/InviteToGroupAction.h"
 #include "AiFactory.h"
@@ -446,6 +447,9 @@ void PlayerbotHolder::OnBotLogin(Player * const bot)
 	    OnBotLoginInternal(bot);
 
     playerBots[bot->GetGUIDLow()] = bot;
+
+    if (sPlayerbotAIConfig.autoLearnWeaponSkills && !ai->IsRealPlayer())
+        AutoLearnSpellAction::LearnWeaponSkills(bot);
 
     Player* master = ai->GetMaster();
     if (!master && sPlayerbotAIConfig.IsFreeAltBot(bot))
