@@ -209,6 +209,21 @@ namespace ai
         }
     };
 
+    SNARE_ACTION(CastConcussiveShotOnSnareTargetAction, "concussive shot");
+
+    class CastWingClipOnSnareTargetAction : public CastSnareSpellAction
+    {
+    public:
+        CastWingClipOnSnareTargetAction(PlayerbotAI* ai) : CastSnareSpellAction(ai, "wing clip") {}
+
+        virtual std::string GetReachActionName() override { return ""; }
+        virtual bool isUseful() override
+        {
+            Unit* target = GetTarget();
+            return target && bot->CanReachWithMeleeAttack(target) && CastSnareSpellAction::isUseful();
+        }
+    };
+
     class CastRaptorStrikeAction : public CastMeleeSpellAction
     {
     public:

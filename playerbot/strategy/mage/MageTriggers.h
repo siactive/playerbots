@@ -5,6 +5,7 @@ namespace ai
 {
     DEFLECT_TRIGGER(FireWardTrigger, "fire ward");
     DEFLECT_TRIGGER(FrostWardTrigger, "frost ward");
+    SNARE_TRIGGER(FrostboltSnareTrigger, "frostbolt");
 
     class BlinkTrigger : public Trigger
     {

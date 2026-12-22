@@ -33,7 +33,10 @@ namespace ai
 
     class AttackAnythingAction : public AttackAction
     {
-    private:   
+    private:
+        time_t patrolHoldStart = 0;
+        time_t patrolHoldCooldownUntil = 0;
+        ObjectGuid patrolHoldTargetGuid;
     public:
         AttackAnythingAction(PlayerbotAI* ai) : AttackAction(ai, "attack anything") {}
         std::string GetTargetName() override { return "grind target"; }

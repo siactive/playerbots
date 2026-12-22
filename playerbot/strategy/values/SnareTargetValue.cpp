@@ -4,8 +4,19 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "MotionGenerators/TargetedMovementGenerator.h"
+#include <cmath>
 
 using namespace ai;
+
+static bool IsUnitFleeing(Unit const* unit)
+{
+    if (!unit)
+        return false;
+    if (unit->hasUnitState(UNIT_STAT_FLEEING))
+        return true;
+    MovementGeneratorType const mt = unit->GetMotionMaster()->GetCurrentMovementGeneratorType();
+    return mt == FLEEING_MOTION_TYPE || mt == TIMED_FLEEING_MOTION_TYPE;
+}
 
 ObjectGuid SnareTargetValue::Calculate()
 {
@@ -21,14 +32,56 @@ ObjectGuid SnareTargetValue::Calculate()
 
     std::list<ObjectGuid> attackers = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
     PlayerbotAI* ai = bot->GetPlayerbotAI();
-    Unit* target = ai->GetUnit(ai->GetAiObjectContext()->GetValue<ObjectGuid>("current target")->Get());
+    bool const inDungeon = bot->GetMap() && bot->GetMap()->IsDungeon() && !bot->InBattleGround();
+    bool const isMeleeSnare = (spell == "hamstring" || spell == "wing clip" || spell == "concussion blow");
+    float const maxSpellRange = ai->GetRange("spell");
+
+    Unit* bestFleeing = nullptr;
+    Unit* bestLowHpHumanoid = nullptr;
+    Unit* fallbackTarget = nullptr;
+
     for (std::list<ObjectGuid>::iterator i = attackers.begin(); i != attackers.end(); ++i)
     {
         Unit* unit = ai->GetUnit(*i);
-        if (!unit)
+        if (!unit || !sServerFacade.IsAlive(unit) || unit->GetMapId() != bot->GetMapId())
             continue;
 
-        if (sServerFacade.GetDistance2d(bot, unit) > ai->GetRange("spell"))
+        float const dist = sServerFacade.GetDistance2d(bot, unit);
+        if (dist > maxSpellRange)
+            continue;
+
+        bool const alreadyControlled = unit->HasAuraType(SPELL_AURA_MOD_ROOT) ||
+            unit->HasAuraType(SPELL_AURA_MOD_STUN) ||
+            unit->HasAuraType(SPELL_AURA_MOD_DECREASE_SPEED) ||
+            unit->HasBreakableByDamageCrowdControlAura();
+
+        if (!alreadyControlled && IsUnitFleeing(unit))
+        {
+            if (!inDungeon || !isMeleeSnare ||
+                (dist <= 15.0f && std::fabs(unit->GetPositionZ() - bot->GetPositionZ()) <= 8.0f))
+            {
+                if (!bestFleeing || unit->GetHealth() < bestFleeing->GetHealth())
+                    bestFleeing = unit;
+                continue;
+            }
+        }
+
+        if (inDungeon && !alreadyControlled && unit->GetHealthPercent() <= 30.0f &&
+            std::fabs(unit->GetPositionZ() - bot->GetPositionZ()) <= 8.0f &&
+            (!isMeleeSnare || dist <= 10.0f))
+        {
+            Creature* creature = dynamic_cast<Creature*>(unit);
+            if (creature && creature->GetCreatureInfo() &&
+                creature->GetCreatureInfo()->CreatureType == CREATURE_TYPE_HUMANOID &&
+                creature->GetCreatureInfo()->Rank < CREATURE_ELITE_WORLDBOSS)
+            {
+                if (!bestLowHpHumanoid || unit->GetHealth() < bestLowHpHumanoid->GetHealth())
+                    bestLowHpHumanoid = unit;
+                continue;
+            }
+        }
+
+        if (fallbackTarget)
             continue;
 
         // case real player or bot not moving
@@ -47,15 +100,18 @@ ObjectGuid SnareTargetValue::Calculate()
                     shouldSnare = false;
 
                 if (victim && shouldSnare)
-                    return unit ? unit->GetObjectGuid() : ObjectGuid();
+                    fallbackTarget = unit;
             }
         }
+
+        if (fallbackTarget)
+            continue;
 
         Unit* chaseTarget;
         switch (unit->GetMotionMaster()->GetCurrentMovementGeneratorType())
         {
         case FLEEING_MOTION_TYPE:
-            return unit ? unit->GetObjectGuid() : ObjectGuid();
+            break;
         case CHASE_MOTION_TYPE:
             chaseTarget = sServerFacade.GetChaseTarget(unit);
             if (!chaseTarget) continue;
@@ -75,9 +131,14 @@ ObjectGuid SnareTargetValue::Calculate()
                 shouldSnare = false;
 
             if (chaseTargetPlayer && shouldSnare && !ai->IsTank(chaseTargetPlayer))
-                return unit ? unit->GetObjectGuid() : ObjectGuid();
+                fallbackTarget = unit;
+            break;
         }
     }
 
-    return ObjectGuid();
+    if (bestFleeing)
+        return bestFleeing->GetObjectGuid();
+    if (bestLowHpHumanoid)
+        return bestLowHpHumanoid->GetObjectGuid();
+    return fallbackTarget ? fallbackTarget->GetObjectGuid() : ObjectGuid();
 }

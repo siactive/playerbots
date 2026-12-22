@@ -78,6 +78,8 @@ namespace ai
 		CastFrostboltAction(PlayerbotAI* ai) : CastSpellAction(ai, "frostbolt") {}
 	};
 
+    SNARE_ACTION(CastFrostboltOnSnareTargetAction, "frostbolt");
+
 	class CastBlizzardAction : public CastSpellAction
 	{
 	public:

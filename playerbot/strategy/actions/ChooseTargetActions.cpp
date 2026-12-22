@@ -5,6 +5,17 @@
 #include "playerbot/TravelMgr.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
+#include <cmath>
+
+static bool IsPatrollingCreature(Creature const* creature)
+{
+    if (!creature)
+        return false;
+    MovementGeneratorType const cur = creature->GetMotionMaster()->GetCurrentMovementGeneratorType();
+    MovementGeneratorType const def = creature->GetDefaultMovementType();
+    return cur == WAYPOINT_MOTION_TYPE || cur == PATH_MOTION_TYPE ||
+           def == WAYPOINT_MOTION_TYPE || def == PATH_MOTION_TYPE;
+}
 
 bool DpsAssistAction::isUseful()
 {
@@ -69,6 +80,68 @@ bool AttackAnythingAction::isUseful()
         // Wait for party recovery (healer mana, res, health) before pulling a fresh dungeon pack.
         if (!AI_VALUE(bool, "group ready"))
             return false;
+
+        // Briefly hold pulling a static pack if an unaggroed patrol is passing within 20y (capped at 4s w/ 15s cooldown).
+        if (!bot->InBattleGround() && !bot->IsInCombat() && !target->IsInCombat())
+        {
+            Creature const* targetCreature = dynamic_cast<Creature const*>(target);
+            if (targetCreature && !IsPatrollingCreature(targetCreature) &&
+                sServerFacade.GetDistance2d(bot, target) > 12.0f)
+            {
+                bool patrolNear = false;
+                std::list<ObjectGuid> const allNoLos = AI_VALUE(std::list<ObjectGuid>, "possible targets no los");
+                for (ObjectGuid const& pGuid : allNoLos)
+                {
+                    if (!pGuid.IsCreature() || pGuid == target->GetObjectGuid())
+                        continue;
+                    Creature* c = ai->GetCreature(pGuid);
+                    if (!c || !c->IsInWorld() || c->GetMapId() != bot->GetMapId() || !c->IsAlive())
+                        continue;
+                    if (c->IsCritter() || c->IsTotem())
+                        continue;
+                    if (c->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PLAYER | UNIT_FLAG_SPAWNING))
+                        continue;
+                    if (!sServerFacade.IsHostileTo(c, bot))
+                        continue;
+                    bool const aggroedOnParty = c->IsInCombat() &&
+                        (c->getThreatManager().getThreat(bot) > 0.0f ||
+                         (c->GetVictim() && c->GetVictim()->IsControlledByPlayer()));
+                    if (aggroedOnParty || !IsPatrollingCreature(c))
+                        continue;
+                    if (std::fabs(c->GetPositionZ() - target->GetPositionZ()) <= 8.0f &&
+                        sServerFacade.GetDistance2d(target, c) <= 20.0f)
+                    {
+                        patrolNear = true;
+                        break;
+                    }
+                }
+
+                if (!patrolNear)
+                {
+                    patrolHoldStart = 0;
+                    patrolHoldTargetGuid.Clear();
+                }
+                else
+                {
+                    time_t const now = time(nullptr);
+                    if (now >= patrolHoldCooldownUntil)
+                    {
+                        if (patrolHoldStart == 0 || patrolHoldTargetGuid != target->GetObjectGuid())
+                        {
+                            patrolHoldStart = now;
+                            patrolHoldTargetGuid = target->GetObjectGuid();
+                            return false;
+                        }
+                        if (now - patrolHoldStart < 4)
+                            return false;
+
+                        patrolHoldStart = 0;
+                        patrolHoldTargetGuid.Clear();
+                        patrolHoldCooldownUntil = now + 15;
+                    }
+                }
+            }
+        }
 
         // Actively pull hostile packs blocking our corridor toward the boss even while travelTarget is > 60y away.
         if (!target->IsPlayer() && target->CanAttackOnSight(bot) &&

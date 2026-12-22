@@ -400,6 +400,10 @@ void MageCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "polymorph",
         NextAction::array(0, new NextAction("polymorph",  ACTION_INTERRUPT + 1), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "frostbolt on snare target",
+        NextAction::array(0, new NextAction("frostbolt on snare target", ACTION_HIGH + 1), NULL)));
 }
 
 void MageCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -815,6 +819,10 @@ void MageCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "polymorph",
         NextAction::array(0, new NextAction("polymorph",  ACTION_INTERRUPT + 1), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "frostbolt on snare target",
+        NextAction::array(0, new NextAction("frostbolt on snare target", ACTION_HIGH + 1), NULL)));
 }
 
 void MageCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1242,6 +1250,10 @@ void MageCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "polymorph",
         NextAction::array(0, new NextAction("polymorph",  ACTION_INTERRUPT + 1), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "frostbolt on snare target",
+        NextAction::array(0, new NextAction("frostbolt on snare target", ACTION_HIGH + 1), NULL)));
 }
 
 void MageCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

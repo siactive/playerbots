@@ -220,6 +220,7 @@ namespace ai
                 creators["viper sting on attacker"] = [](PlayerbotAI* ai) { return new ViperStingOnAttackerTrigger(ai); };
                 creators["pet not happy"] = [](PlayerbotAI* ai) { return new HunterPetNotHappy(ai); };
                 creators["concussive shot on snare target"] = [](PlayerbotAI* ai) { return new ConsussiveShotSnareTrigger(ai); };
+                creators["wing clip on snare target"] = [](PlayerbotAI* ai) { return new WingClipSnareTrigger(ai); };
                 creators["scare beast"] = [](PlayerbotAI* ai) { return new ScareBeastTrigger(ai); };
                 creators["low ammo"] = [](PlayerbotAI* ai) { return new HunterLowAmmoTrigger(ai); };
                 creators["no ammo"] = [](PlayerbotAI* ai) { return new HunterNoAmmoTrigger(ai); };
@@ -260,6 +261,7 @@ namespace ai
                 creators["arcane shot"] = [](PlayerbotAI* ai) { return new CastArcaneShotAction(ai); };
                 creators["tranquilizing shot"] = [](PlayerbotAI* ai) { return new CastTranquilizingShotAction(ai); };
                 creators["concussive shot"] = [](PlayerbotAI* ai) { return new CastConcussiveShotAction(ai); };
+                creators["concussive shot on snare target"] = [](PlayerbotAI* ai) { return new CastConcussiveShotOnSnareTargetAction(ai); };
                 creators["distracting shot"] = [](PlayerbotAI* ai) { return new CastDistractingShotAction(ai); };
                 creators["multi-shot"] = [](PlayerbotAI* ai) { return new CastMultiShotAction(ai); };
                 creators["volley"] = [](PlayerbotAI* ai) { return new CastVolleyAction(ai); };
@@ -291,6 +293,7 @@ namespace ai
                 creators["trueshot aura"] = [](PlayerbotAI* ai) { return new CastTrueshotAuraAction(ai); };
                 creators["feign death"] = [](PlayerbotAI* ai) { return new CastFeignDeathAction(ai); };
                 creators["wing clip"] = [](PlayerbotAI* ai) { return new CastWingClipAction(ai); };
+                creators["wing clip on snare target"] = [](PlayerbotAI* ai) { return new CastWingClipOnSnareTargetAction(ai); };
                 creators["raptor strike"] = [](PlayerbotAI* ai) { return new CastRaptorStrikeAction(ai); };
                 creators["feed pet"] = [](PlayerbotAI* ai) { return new FeedPetAction(ai); };
                 creators["bestial wrath"] = [](PlayerbotAI* ai) { return new CastBestialWrathAction(ai); };

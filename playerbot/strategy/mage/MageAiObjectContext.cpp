@@ -174,6 +174,7 @@ namespace ai
                 creators["arcane blast"] = [](PlayerbotAI* ai) { return new ArcaneBlastTrigger(ai); };
                 creators["arcane blast full"] = [](PlayerbotAI* ai) { return new ArcaneBlastFullTrigger(ai); };
                 creators["counterspell on enemy healer"] = [](PlayerbotAI* ai) { return new CounterspellEnemyHealerTrigger(ai); };
+                creators["frostbolt on snare target"] = [](PlayerbotAI* ai) { return new FrostboltSnareTrigger(ai); };
                 creators["arcane power"] = [](PlayerbotAI* ai) { return new ArcanePowerTrigger(ai); };
                 creators["presence of mind"] = [](PlayerbotAI* ai) { return new PresenceOfMindTrigger(ai); };
                 creators["presence of mind aura"] = [](PlayerbotAI* ai) { return new PresenceOfMindAuraTrigger(ai); };
@@ -209,6 +210,7 @@ namespace ai
                 creators["arcane power"] = [](PlayerbotAI* ai) { return new CastArcanePowerAction(ai); };
                 creators["presence of mind"] = [](PlayerbotAI* ai) { return new CastPresenceOfMindAction(ai); };
                 creators["frostbolt"] = [](PlayerbotAI* ai) { return new CastFrostboltAction(ai); };
+                creators["frostbolt on snare target"] = [](PlayerbotAI* ai) { return new CastFrostboltOnSnareTargetAction(ai); };
                 creators["blizzard"] = [](PlayerbotAI* ai) { return new CastBlizzardAction(ai); };
                 creators["frost nova"] = [](PlayerbotAI* ai) { return new CastFrostNovaAction(ai); };
                 creators["arcane intellect"] = [](PlayerbotAI* ai) { return new CastArcaneIntellectAction(ai); };

@@ -10,8 +10,29 @@
 #include "playerbot/strategy/actions/ChooseTargetActions.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
 #include "Tools/Formulas.h"
+#include "MotionGenerators/MotionMaster.h"
+#include <cmath>
 
 using namespace ai;
+
+static bool IsPatrollingCreature(Creature const* creature)
+{
+    if (!creature)
+        return false;
+    MovementGeneratorType const cur = creature->GetMotionMaster()->GetCurrentMovementGeneratorType();
+    MovementGeneratorType const def = creature->GetDefaultMovementType();
+    return cur == WAYPOINT_MOTION_TYPE || cur == PATH_MOTION_TYPE ||
+           def == WAYPOINT_MOTION_TYPE || def == PATH_MOTION_TYPE;
+}
+
+struct DungeonHostileInfo
+{
+    ObjectGuid guid;
+    float x;
+    float y;
+    float z;
+    bool isPatrol;
+};
 
 ObjectGuid GrindTargetValue::Calculate()
 {
@@ -73,6 +94,34 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
     TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
     bool isGrindTravelDest = travelTarget && travelTarget->GetDestination() && typeid(*travelTarget->GetDestination()) == typeid(GrindTravelDestination);
     const bool inDungeon = bot->GetMap() && bot->GetMap()->IsDungeon();
+    const bool inDungeonPve = inDungeon && !bot->InBattleGround();
+
+    std::vector<DungeonHostileInfo> dungeonHostiles;
+    if (inDungeonPve)
+    {
+        std::list<ObjectGuid> const allNoLos = AI_VALUE(std::list<ObjectGuid>, "possible targets no los");
+        dungeonHostiles.reserve(allNoLos.size());
+        for (ObjectGuid const& hGuid : allNoLos)
+        {
+            if (!hGuid.IsCreature())
+                continue;
+            Creature* c = ai->GetCreature(hGuid);
+            if (!c || !c->IsInWorld() || c->GetMapId() != bot->GetMapId() || !c->IsAlive())
+                continue;
+            if (c->IsCritter() || c->IsTotem())
+                continue;
+            if (c->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PLAYER | UNIT_FLAG_SPAWNING))
+                continue;
+            if (!sServerFacade.IsHostileTo(c, bot))
+                continue;
+            bool const aggroedOnParty = c->IsInCombat() &&
+                (c->getThreatManager().getThreat(bot) > 0.0f ||
+                 (c->GetVictim() && c->GetVictim()->IsControlledByPlayer()));
+            if (aggroedOnParty)
+                continue;
+            dungeonHostiles.push_back({ hGuid, c->GetPositionX(), c->GetPositionY(), c->GetPositionZ(), IsPatrollingCreature(c) });
+        }
+    }
 
     struct MemberInfo {
         Player* player;
@@ -278,6 +327,41 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
             newdistance += GetTargetingPlayerCount(unit) * 5;
         }
 
+        float dungeonScoreAdjust = 0.0f;
+        if (inDungeonPve)
+        {
+            bool const unitIsPatrol = IsPatrollingCreature(creature);
+            float const ux = unit->GetPositionX();
+            float const uy = unit->GetPositionY();
+            float const uz = unit->GetPositionZ();
+            int neighbors14 = 0;
+            bool patrolNearStatic = false;
+            bool staticNearPatrol = false;
+
+            for (DungeonHostileInfo const& h : dungeonHostiles)
+            {
+                if (h.guid == unit->GetObjectGuid() || std::fabs(h.z - uz) > 8.0f)
+                    continue;
+                float const dx = h.x - ux;
+                float const dy = h.y - uy;
+                float const distSq = dx * dx + dy * dy;
+                if (distSq <= 196.0f)
+                    ++neighbors14;
+                if (!unitIsPatrol && h.isPatrol && distSq <= 400.0f)
+                    patrolNearStatic = true;
+                if (unitIsPatrol && !h.isPatrol && distSq <= 256.0f)
+                    staticNearPatrol = true;
+            }
+
+            dungeonScoreAdjust += 8.0f * static_cast<float>(neighbors14);
+            if (unitIsPatrol && !staticNearPatrol && neighbors14 <= 1 && newdistance <= 35.0f)
+                dungeonScoreAdjust -= 12.0f;
+            if (!unitIsPatrol && patrolNearStatic)
+                dungeonScoreAdjust += 15.0f;
+            if (std::fabs(bot->GetPositionZ() - uz) > 8.0f)
+                dungeonScoreAdjust += 25.0f;
+        }
+
         if (group)
         {
             Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
@@ -290,6 +374,8 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
                 float memberDistance = sServerFacade.GetDistance2d(member, unit);
                 if (needForQuest)
                     memberDistance *= 0.5f;
+                if (inDungeonPve)
+                    memberDistance = std::max(0.1f, memberDistance + dungeonScoreAdjust);
 
                 if (!result || memberDistance < distance)
                 {
@@ -300,6 +386,9 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         }
         else
         {
+            if (inDungeonPve)
+                newdistance = std::max(0.1f, newdistance + dungeonScoreAdjust);
+
             if (!result || (newdistance < distance && urand(0, abs(distance - newdistance)) > sPlayerbotAIConfig.sightDistance * 0.1))
             {
                 distance = newdistance;

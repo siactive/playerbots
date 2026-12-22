@@ -188,6 +188,7 @@ namespace ai
     };
 
     SNARE_TRIGGER(ScatterShotSnareTrigger, "scatter shot");
+    SNARE_TRIGGER(WingClipSnareTrigger, "wing clip");
 
     class ScareBeastTrigger : public HasCcTargetTrigger
     {

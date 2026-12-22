@@ -369,6 +369,14 @@ void HunterCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "scare beast",
         NextAction::array(0, new NextAction("scare beast on cc", ACTION_HIGH + 2), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "concussive shot on snare target",
+        NextAction::array(0, new NextAction("concussive shot on snare target", ACTION_HIGH + 2), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "wing clip on snare target",
+        NextAction::array(0, new NextAction("wing clip on snare target", ACTION_HIGH + 2), NULL)));
 }
 
 void HunterCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -850,6 +858,14 @@ void HunterCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("scare beast on cc", ACTION_HIGH + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
+        "concussive shot on snare target",
+        NextAction::array(0, new NextAction("concussive shot on snare target", ACTION_HIGH + 2), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "wing clip on snare target",
+        NextAction::array(0, new NextAction("wing clip on snare target", ACTION_HIGH + 2), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "enemy fifteen yards",
         NextAction::array(0, new NextAction("concussive shot", ACTION_HIGH + 1), NULL)));
 }
@@ -1317,6 +1333,14 @@ void HunterCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "scare beast",
         NextAction::array(0, new NextAction("scare beast on cc", ACTION_HIGH + 2), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "concussive shot on snare target",
+        NextAction::array(0, new NextAction("concussive shot on snare target", ACTION_HIGH + 2), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "wing clip on snare target",
+        NextAction::array(0, new NextAction("wing clip on snare target", ACTION_HIGH + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
         "enemy fifteen yards",
