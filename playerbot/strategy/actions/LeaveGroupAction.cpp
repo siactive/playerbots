@@ -53,7 +53,7 @@ namespace ai
         if (bot->InBattleGround())
             return false;
 
-        if (bot->InBattleGroundQueue())
+        if (!sPlayerbotAIConfig.safeTravelAndGraduation && bot->InBattleGroundQueue())
             return false;
 
         if (!bot->GetGroup())
@@ -117,9 +117,23 @@ namespace ai
         if (abs(int32(groupMaster->GetLevel()) - int32(bot->GetLevel())) > 6)
             return true;
 
+        if (sPlayerbotAIConfig.safeTravelAndGraduation && !inDungeonOrRun && !ai->HasRealPlayerMaster())
+        {
+            if (!ai->IsGroupLeader() && !AI_VALUE(bool, "near leader"))
+            {
+                if (auto* nearLeaderVal = MEM_AI_VALUE(bool, "near leader"))
+                {
+                    uint32 const sepSec = nearLeaderVal->LastChangeDelay();
+                    if ((bot->GetMapId() != groupMaster->GetMapId() && sepSec > 60) || sepSec > 120)
+                        return true;
+                }
+            }
+        }
+
+        uint32 const idleXpLimit = sPlayerbotAIConfig.safeTravelAndGraduation ? (8 * MINUTE) : (15 * MINUTE);
         if (!inDungeonOrRun && bot->GetLevel() < DEFAULT_MAX_LEVEL &&
-            MEM_AI_VALUE(uint32, "experience")->LastChangeDelay() > 15 * MINUTE &&
-            MEM_AI_VALUE(uint32, "honor")->LastChangeDelay() > 15 * MINUTE)
+            MEM_AI_VALUE(uint32, "experience")->LastChangeDelay() > idleXpLimit &&
+            MEM_AI_VALUE(uint32, "honor")->LastChangeDelay() > idleXpLimit)
         {
             bool hasDungeonOrBossTravelTarget = false;
             if (ai->IsSafe(groupMaster))

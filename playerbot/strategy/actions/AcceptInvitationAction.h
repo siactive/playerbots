@@ -2,6 +2,7 @@
 
 #include "playerbot/strategy/Action.h"
 #include "playerbot/TravelMgr.h"
+#include "BattleGround/BattleGroundMgr.h"
 
 namespace ai
 {
@@ -55,7 +56,39 @@ namespace ai
             ai->ResetStrategies();
             
             ai->ChangeStrategy("-lfg,-bg", BotState::BOT_STATE_NON_COMBAT);
+
+            if (!bot->InBattleGround() && bot->InBattleGroundQueue())
+            {
+                for (uint32 i = 0; i < PLAYER_MAX_BATTLEGROUND_QUEUES; ++i)
+                {
+                    BattleGroundQueueTypeId queueTypeId = bot->GetBattleGroundQueueTypeId(i);
+                    if (queueTypeId == BATTLEGROUND_QUEUE_NONE)
+                        continue;
+
+                    BattleGroundTypeId bgTypeId = sServerFacade.BgTemplateId(queueTypeId);
+                    BattleGround* bg = sBattleGroundMgr.GetBattleGroundTemplate(bgTypeId);
+                    if (!bg)
+                        continue;
+
+                    WorldPacket leavePkt(CMSG_BATTLEFIELD_PORT, 20);
+#ifdef MANGOSBOT_ZERO
+                    leavePkt << uint32(bg->GetMapId()) << uint8(0);
+#else
+                    uint8 type = 0;
+                    uint8 unk2 = 0;
+                    uint16 unk = 0x1F90;
+                    leavePkt << type << unk2 << uint32(bgTypeId) << unk << uint8(0);
+#endif
+                    bot->GetSession()->HandleBattlefieldPortOpcode(leavePkt);
+                }
+
+                ai->GetAiObjectContext()->GetValue<uint32>("bg type")->Set(0);
+                ai->GetAiObjectContext()->GetValue<uint32>("bg role")->Set(0);
+                ai->GetAiObjectContext()->GetValue<uint32>("arena type")->Set(0);
+            }
+
             ai->Reset();
+            RESET_AI_VALUE(bool, "near leader");
 
             sPlayerbotAIConfig.logEvent(ai, "AcceptInvitationAction", grp->GetLeaderName(), std::to_string(grp->GetMembersCount()));
 

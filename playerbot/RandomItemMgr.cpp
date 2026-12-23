@@ -13,6 +13,7 @@
 
 #include "Entities/ItemEnchantmentMgr.h"
 
+#include <cmath>
 #include "strategy/values/SharedValueContext.h"
 
 char * strstri (const char* str1, const char* str2);
@@ -1764,25 +1765,27 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
     defenseStats += CalculateSingleStatWeight(playerclass, spec, "armor", proto->Armor);
 
     // check weapon dps
-    if (proto->IsWeapon())
+    if (proto->IsWeapon() && proto->Delay > 0)
     {
-        WeaponAttackType attType = BASE_ATTACK;
-
-        uint32 dps = 0;
+        float totalDps = 0.0f;
 
         for (int i = 0; i < MAX_ITEM_PROTO_DAMAGES; i++)
         {
             if (proto->Damage[i].DamageMax == 0)
                 break;
 
-            dps = (proto->Damage[i].DamageMin + proto->Damage[i].DamageMax) / (float)(proto->Delay / 1000.0f) / 2;
-            if (dps)
-            {
-                if (proto->IsRangedWeapon())
-                    statWeight += CalculateSingleStatWeight(playerclass, spec, "rgddps", dps);
-                else
-                    statWeight += CalculateSingleStatWeight(playerclass, spec, "mledps", dps);
-            }
+            totalDps += (proto->Damage[i].DamageMin + proto->Damage[i].DamageMax) / (proto->Delay / 1000.0f) / 2.0f;
+        }
+
+        if (totalDps > 0.0f)
+        {
+            std::string const dpsKey = proto->IsRangedWeapon() ? "rgddps" : "mledps";
+            uint32 const weightFor10 = CalculateSingleStatWeight(playerclass, spec, dpsKey, 10);
+            if (weightFor10 > 0)
+                statWeight += static_cast<uint32>(std::lround(totalDps * (weightFor10 / 10.0f)));
+            else if (proto->SubClass == ITEM_SUBCLASS_WEAPON_WAND &&
+                     (playerclass == CLASS_PRIEST || playerclass == CLASS_MAGE || playerclass == CLASS_WARLOCK))
+                statWeight += static_cast<uint32>(std::lround(totalDps * 3.0f));
         }
     }
 

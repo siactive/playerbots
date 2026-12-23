@@ -28,6 +28,96 @@ static bool IsWarriorStarterPullWeapon(Player* bot, ItemPrototype const* proto, 
             proto->SubClass == ITEM_SUBCLASS_WEAPON_GUN) && price <= 2500;
 }
 
+static float CalcItemProtoDps(ItemPrototype const* proto)
+{
+    if (!proto || proto->Delay == 0)
+        return 0.0f;
+
+    float totalDps = 0.0f;
+    for (int i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
+    {
+        if (proto->Damage[i].DamageMax == 0)
+            break;
+
+        totalDps += (proto->Damage[i].DamageMin + proto->Damage[i].DamageMax) / (proto->Delay / 1000.0f) / 2.0f;
+    }
+    return totalDps;
+}
+
+uint32 VendorHasUsefulItemValue::GetSpecialEquipVendorBudget(PlayerbotAI* ai, ItemPrototype const* proto, uint32 price, uint32 freeGearMoney, uint32 freeMountMoney, uint32 freeAmmoMoney)
+{
+    if (!ai || !proto)
+        return freeGearMoney;
+
+    if (MountValue::GetMountSpell(proto->ItemId) != 0)
+        return freeMountMoney;
+
+    Player* bot = ai->GetBot();
+    if (!bot)
+        return freeGearMoney;
+
+    if (IsWarriorStarterPullWeapon(bot, proto, price))
+        return freeAmmoMoney;
+
+    uint32 budget = freeGearMoney;
+
+    bool const isHunterRanged = (bot->getClass() == CLASS_HUNTER &&
+        (proto->SubClass == ITEM_SUBCLASS_WEAPON_BOW ||
+         proto->SubClass == ITEM_SUBCLASS_WEAPON_GUN ||
+         proto->SubClass == ITEM_SUBCLASS_WEAPON_CROSSBOW));
+    bool const isCasterWand = ((bot->getClass() == CLASS_PRIEST ||
+        bot->getClass() == CLASS_MAGE ||
+        bot->getClass() == CLASS_WARLOCK) &&
+        proto->SubClass == ITEM_SUBCLASS_WEAPON_WAND);
+
+    if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+        !ai->HasCheat(BotCheatMask::gold) &&
+        (isHunterRanged || isCasterWand) &&
+        proto->Class == ITEM_CLASS_WEAPON &&
+        proto->Quality >= ITEM_QUALITY_NORMAL &&
+        proto->RequiredLevel <= bot->GetLevel() &&
+        bot->CanUseItem(proto) == EQUIP_ERR_OK)
+    {
+        AiObjectContext* context = ai->GetAiObjectContext();
+        Item* eqItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+        ItemPrototype const* eqProto = eqItem ? eqItem->GetProto() : nullptr;
+
+        float const newDps = CalcItemProtoDps(proto);
+        float const oldDps = CalcItemProtoDps(eqProto);
+        bool const majorUpgrade = !eqProto ||
+            eqProto->Quality == ITEM_QUALITY_POOR ||
+            (proto->ItemLevel >= eqProto->ItemLevel + 4 && newDps >= oldDps * 1.25f);
+
+        if (majorUpgrade && context)
+        {
+            uint32 const lvl = bot->GetLevel();
+            bool const mountGuardOk = (lvl < 38 ||
+                AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount) == 0 ||
+                !eqProto ||
+                eqProto->Quality == ITEM_QUALITY_POOR ||
+                proto->ItemLevel >= eqProto->ItemLevel + 10);
+
+            if (mountGuardOk)
+            {
+                uint32 const rawMoney = bot->GetMoney();
+                uint32 const repairNeed = AI_VALUE(uint32, "max repair cost");
+                uint32 const ammoNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
+                uint32 const spellNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::spells);
+                uint32 const reserve = repairNeed + ammoNeed + std::min<uint32>(spellNeed, rawMoney / 3u);
+                if (rawMoney > reserve)
+                {
+                    uint32 const spare = rawMoney - reserve;
+                    uint32 const slice = (spare * 60u) / 100u;
+                    uint32 const cap = lvl < 16 ? 2000u : (lvl < 20 ? 4500u : (lvl < 29 ? 8500u : (lvl < 38 ? 20000u : 30000u)));
+                    budget = std::max<uint32>(budget, std::min<uint32>(slice, cap));
+                }
+            }
+        }
+    }
+
+    return budget;
+}
+
 VendorMap* VendorMapValue::Calculate()
 {
     VendorMap* vendorpMap = new VendorMap;
@@ -192,9 +282,7 @@ bool VendorHasUsefulItemValue::HasUsefulEquipUpgrade(PlayerbotAI* ai, uint32 ven
                 continue;
 
             uint32 const price = static_cast<uint32>(std::floor(proto->BuyPrice * priceDiscount));
-            uint32 const budgetMoney = isMount
-                ? freeMountMoney
-                : (IsWarriorStarterPullWeapon(bot, proto, price) ? freeAmmoMoney : freeGearMoney);
+            uint32 const budgetMoney = GetSpecialEquipVendorBudget(ai, proto, price, freeGearMoney, freeMountMoney, freeAmmoMoney);
             if (price > budgetMoney)
                 continue;
 
@@ -282,12 +370,7 @@ bool VendorHasUsefulItemValue::Calculate()
             auto moneyIt = freeMoney.find(usage);
             uint32 budgetMoney = moneyIt != freeMoney.end() ? moneyIt->second : 0;
             if (usage == ItemUsage::ITEM_USAGE_EQUIP)
-            {
-                if (MountValue::GetMountSpell(proto->ItemId) != 0)
-                    budgetMoney = freeMountMoney;
-                else if (IsWarriorStarterPullWeapon(bot, proto, price))
-                    budgetMoney = freeMoney[ItemUsage::ITEM_USAGE_AMMO];
-            }
+                budgetMoney = GetSpecialEquipVendorBudget(ai, proto, price, freeMoney[ItemUsage::ITEM_USAGE_EQUIP], freeMountMoney, freeMoney[ItemUsage::ITEM_USAGE_AMMO]);
             if (moneyIt == freeMoney.end() || price > budgetMoney)
                 continue;
 

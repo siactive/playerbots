@@ -10,6 +10,7 @@
 #include "playerbot/strategy/values/QuestValues.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
 #include "playerbot/strategy/values/CraftValues.h"
+#include "playerbot/strategy/values/ItemUsageValue.h"
 #ifdef GenerateBotTests
 #include "playerbot/strategy/tests/TravelProbe.h"
 #endif
@@ -17,6 +18,14 @@
 #include <iomanip>
 
 using namespace ai;
+
+static bool IsSoloPureNodeGatherer(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !bot || bot->GetGroup())
+        return false;
+    return ItemUsageValue::IsPureMiner(ai) ||
+        (ai->HasSkill(SKILL_HERBALISM) && !ai->HasSkill(SKILL_ALCHEMY));
+}
 
 inline std::string GetTravelPurposeName(std::string purpose)
 {
@@ -851,6 +860,25 @@ bool RefreshTravelTargetAction::isUseful()
     if (urand(1, 100) <= 10)
         return false;
 
+    if (sPlayerbotAIConfig.safeTravelAndGraduation)
+    {
+        TravelTarget* target = AI_VALUE(TravelTarget*, "travel target");
+        TravelDestination* dest = target ? target->GetDestination() : nullptr;
+        if (dest)
+        {
+            TravelDestinationPurpose const purpose = dest->GetPurpose();
+            uint32 const maxGatherRetries = (sPlayerbotAIConfig.livingEconomyOverhaul &&
+                (purpose == TravelDestinationPurpose::GatherMining || purpose == TravelDestinationPurpose::GatherHerbalism) &&
+                IsSoloPureNodeGatherer(ai, bot)) ? 5u : 3u;
+            if ((purpose == TravelDestinationPurpose::GatherMining ||
+                 purpose == TravelDestinationPurpose::GatherHerbalism ||
+                 purpose == TravelDestinationPurpose::GatherSkinning ||
+                 purpose == TravelDestinationPurpose::GatherFishing) &&
+                target->GetRetryCount(false) >= maxGatherRetries)
+                return false;
+        }
+    }
+
     if (!AI_VALUE(TravelTarget*, "travel target")->GetDestination()->IsActive(bot, PlayerTravelInfo(bot)))
         return false;
 
@@ -995,6 +1023,23 @@ bool RequestTravelTargetAction::isAllowed() const
             gatherSkill != SKILL_FISHING &&
             bot->GetSkillValue(gatherSkill) >= bot->GetSkillMaxForLevel(bot))
             return urand(1, 100) < 30;
+
+        if (sPlayerbotAIConfig.safeTravelAndGraduation)
+        {
+            if (bot->GetGroup())
+            {
+                if (actionPurpose == TravelDestinationPurpose::GatherMining ||
+                    actionPurpose == TravelDestinationPurpose::GatherHerbalism ||
+                    actionPurpose == TravelDestinationPurpose::GatherFishing)
+                    return false;
+                if (actionPurpose == TravelDestinationPurpose::GatherSkinning)
+                    return urand(1, 100) <= 20;
+            }
+            else if (actionPurpose == TravelDestinationPurpose::GatherFishing)
+            {
+                return urand(1, 100) <= 20;
+            }
+        }
 
         if (bot->GetGroup())
             return urand(1, 100) < 50;
@@ -1808,7 +1853,7 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
             if (player->CanRewardQuest(questTemplate, false))
             {
                 flag = (uint32)TravelDestinationPurpose::QuestTaker;
-                if (safeGrad && isNearLevelQuest)
+                if (safeGrad && static_cast<int32>(questTemplate->GetQuestLevel()) >= static_cast<int32>(bot->GetLevel()) - 6)
                     prioritizeTurnIn = true;
             }
             else
@@ -1907,6 +1952,41 @@ bool RequestQuestTravelTargetAction::isAllowed() const
 #endif
     if (AI_VALUE(bool, "has focus travel target"))
         return true;
+
+    if (sPlayerbotAIConfig.safeTravelAndGraduation)
+    {
+        for (auto const& [questId, questStatus] : bot->getQuestStatusMap())
+        {
+            if (questStatus.m_rewarded)
+                continue;
+            Quest const* questTemplate = sObjectMgr.GetQuestTemplate(questId);
+            if (questTemplate && bot->CanRewardQuest(questTemplate, false))
+                return true;
+        }
+
+        if (!bot->GetGroup() && AI_VALUE(uint8, "bag space") < 80)
+        {
+            if (sPlayerbotAIConfig.livingEconomyOverhaul && IsSoloPureNodeGatherer(ai, bot))
+            {
+                SkillType const nodeSkills[] = { SKILL_MINING, SKILL_HERBALISM };
+                for (SkillType sk : nodeSkills)
+                {
+                    uint16 const val = bot->GetSkillValue(sk);
+                    if (val > 0 && val < bot->GetSkillMax(sk))
+                        return urand(1, 100) <= 60;
+                }
+            }
+
+            SkillType const gatherSkills[] = { SKILL_MINING, SKILL_HERBALISM, SKILL_SKINNING };
+            uint16 const skillMax = bot->GetSkillMaxForLevel(bot);
+            for (SkillType sk : gatherSkills)
+            {
+                uint16 const val = bot->GetSkillValue(sk);
+                if (val > 0 && val < skillMax)
+                    return urand(1, 100) <= 75;
+            }
+        }
+    }
 
     if (AI_VALUE(bool, "should get money"))
         return urand(1, 100) < 90;

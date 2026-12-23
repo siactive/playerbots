@@ -598,6 +598,11 @@ bool ShouldTravelNamedValue::Calculate()
         if (sPlayerbotAIConfig.safeTravelAndGraduation && bot->GetGroup())
             return false;
 
+        if (sPlayerbotAIConfig.safeTravelAndGraduation &&
+            bot->GetLevel() < DEFAULT_MAX_LEVEL &&
+            NeedQuestObjectiveValue::HasIncompleteObjective(ai))
+            return false;
+
         if (bot->GetLevel() <= 5)
             return false;
 

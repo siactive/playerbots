@@ -50,7 +50,7 @@ bool ShouldAHSellValue::Calculate()
                     (proto->Class == ITEM_CLASS_TRADE_GOODS &&
                         (item->GetCount() >= minStackCount ||
                          (inCapital && !ItemUsageValue::IsItemSoldByAnyVendor(proto) &&
-                          ItemUsageValue::GetFactionAHListingCount(proto, bot) < 3u)))))
+                          ItemUsageValue::GetFactionAHListingCount(proto, bot) < 15u)))))
                     return true;
 
                 if (ahItemCount >= minAhItems)
@@ -62,6 +62,34 @@ bool ShouldAHSellValue::Calculate()
             if (!inCapital && bagsFull && ahItemCount >= 1 &&
                 !AI_VALUE(bool, "can sell") && AI_VALUE(uint8, "bag space") >= 95)
                 return true;
+        }
+
+        if (!inCapital && !bagsFull && !bot->GetGroup())
+        {
+            time_t const lastRawTrip = AI_VALUE2_EXISTS(time_t, "manual time", "last openworld rawmat ah trip", 0);
+            if (!lastRawTrip || (time(nullptr) - lastRawTrip) >= 2700)
+            {
+                uint32 rawMatTotal = 0;
+                for (auto& item : items)
+                {
+                    if (!item)
+                        continue;
+
+                    ItemPrototype const* proto = item->GetProto();
+                    if (!proto || proto->Class != ITEM_CLASS_TRADE_GOODS || ItemUsageValue::IsItemSoldByAnyVendor(proto))
+                        continue;
+
+                    ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", ItemQualifier(item).GetQualifier());
+                    if (usage != ItemUsage::ITEM_USAGE_AH)
+                        continue;
+
+                    uint32 const cnt = item->GetCount();
+                    rawMatTotal += cnt;
+                    if (rawMatTotal >= 12u ||
+                        (cnt >= 8u && ItemUsageValue::GetFactionAHListingCount(proto, bot) < 15u))
+                        return true;
+                }
+            }
         }
     }
 

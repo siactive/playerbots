@@ -381,12 +381,18 @@ void MailProcessor::RemoveMail(Player* bot, uint32 id, ObjectGuid mailbox)
 
 ObjectGuid MailProcessor::FindMailbox(PlayerbotAI* ai)
 {
+    Player* bot = ai->GetBot();
+    if (!bot || !bot->IsInWorld() || bot->IsTaxiFlying() || bot->hasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL))
+        return ObjectGuid();
+
     std::list<ObjectGuid> gos = *ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid> >("nearest game objects no los");
     ObjectGuid mailbox;
     for (std::list<ObjectGuid>::iterator i = gos.begin(); i != gos.end(); ++i)
     {
         GameObject* go = ai->GetGameObject(*i);
-        if (go && go->GetGoType() == GAMEOBJECT_TYPE_MAILBOX)
+        if (go && go->GetGoType() == GAMEOBJECT_TYPE_MAILBOX &&
+            go->IsSpawned() &&
+            go->IsWithinDistInMap(bot, go->GetInteractionDistance()))
         {
             mailbox = go->GetObjectGuid();
             break;

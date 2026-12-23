@@ -367,6 +367,13 @@ namespace ai
         if (bot->GetLevel() < 58 && grouperType > GrouperType::LEADER_5)
             maxMembers = 5;
 
+        bool const capOverworldGroup = sPlayerbotAIConfig.safeTravelAndGraduation &&
+            !WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&
+            !(bot->GetMap() && bot->GetMap()->IsDungeon()) &&
+            !sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot);
+        if (capOverworldGroup)
+            maxMembers = std::min<uint32>(maxMembers, 3u);
+
         uint32 const currentMembers = group ? group->GetMembersCount() : 1;
         uint32 const slotsRemaining = (maxMembers > currentMembers) ? (maxMembers - currentMembers) : 0;
 
@@ -613,6 +620,13 @@ namespace ai
             if (bot->GetLevel() < 58 && grouperType > GrouperType::LEADER_5)
                 maxMembers = 5;
 
+            bool const capOverworldGroup = sPlayerbotAIConfig.safeTravelAndGraduation &&
+                !WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&
+                !(bot->GetMap() && bot->GetMap()->IsDungeon()) &&
+                !sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot);
+            if (capOverworldGroup)
+                maxMembers = std::min<uint32>(maxMembers, 3u);
+
             if (memberCount >= maxMembers)
                 return false;
         }
@@ -665,16 +679,28 @@ namespace ai
             if (player->IsBeingTeleported())
                 continue;
 
-            if (player->GetMapId() != bot->GetMapId() && player->GetLevel() < 30)
-                continue;
+            if (sPlayerbotAIConfig.safeTravelAndGraduation)
+            {
+                if (player->GetMapId() != bot->GetMapId())
+                    continue;
+
+                float const maxGuildInviteDist = WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) ? 100.0f : 300.0f;
+                if (WorldPosition(player).distance(bot) > maxGuildInviteDist)
+                    continue;
+            }
+            else
+            {
+                if (player->GetMapId() != bot->GetMapId() && player->GetLevel() < 30)
+                    continue;
 
 #ifdef MANGOSBOT_TWO
-            if (player->GetMapId() == 609 && player->GetMapId() != bot->GetMapId())
-                continue;
+                if (player->GetMapId() == 609 && player->GetMapId() != bot->GetMapId())
+                    continue;
 #endif
 
-            if (WorldPosition(player).distance(bot) > 1000 && player->GetLevel() < 15)
-                continue;
+                if (WorldPosition(player).distance(bot) > 1000 && player->GetLevel() < 15)
+                    continue;
+            }
 
             PlayerbotAI* playerAi = player->GetPlayerbotAI();
 

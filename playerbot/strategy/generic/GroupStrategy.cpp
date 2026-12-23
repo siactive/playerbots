@@ -14,13 +14,15 @@ void GroupStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
         "random",
         NextAction::array(0, new NextAction("invite guild", 4.0f), NULL)));
 
+    float const leaveRelevance = sPlayerbotAIConfig.safeTravelAndGraduation ? (ACTION_HIGH + 5.0f) : 4.0f;
+
     triggers.push_back(new TriggerNode(
         sPlayerbotAIConfig.safeTravelAndGraduation ? "random" : "seldom",
-        NextAction::array(0, new NextAction("leave far away", 4.0f), NULL)));
+        NextAction::array(0, new NextAction("leave far away", leaveRelevance), NULL)));
 
     triggers.push_back(new TriggerNode(
         "leader is afk",
-        NextAction::array(0, new NextAction("leave far away", 4.0f), NULL)));
+        NextAction::array(0, new NextAction("leave far away", leaveRelevance), NULL)));
 
     /*triggers.push_back(new TriggerNode(
         "seldom",
@@ -29,11 +31,13 @@ void GroupStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
 
 void GroupStrategy::InitDeadTriggers(std::list<TriggerNode*>& triggers)
 {
+    float const leaveRelevance = sPlayerbotAIConfig.safeTravelAndGraduation ? (ACTION_HIGH + 5.0f) : 4.0f;
+
     triggers.push_back(new TriggerNode(
         sPlayerbotAIConfig.safeTravelAndGraduation ? "random" : "seldom",
-        NextAction::array(0, new NextAction("leave far away", 4.0f), NULL)));
+        NextAction::array(0, new NextAction("leave far away", leaveRelevance), NULL)));
 
     triggers.push_back(new TriggerNode(
         "leader is afk",
-        NextAction::array(0, new NextAction("leave far away", 4.0f), NULL)));
+        NextAction::array(0, new NextAction("leave far away", leaveRelevance), NULL)));
 }

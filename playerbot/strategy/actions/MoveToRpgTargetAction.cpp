@@ -145,7 +145,7 @@ bool MoveToRpgTargetAction::Execute(Event& event)
             angle = wo->GetAngle(bot); //Current approuch angle.
 
         if (guidP.sqDistance2d(bot) < INTERACTION_DISTANCE * INTERACTION_DISTANCE)
-            distance = sqrt(guidP.sqDistance2d(bot)); //Stay at this distance.
+            distance = std::min(1.0f, sqrt(guidP.sqDistance2d(bot)) / INTERACTION_DISTANCE); //Stay at this distance.
         else if(unit || !urand(0, 5)) //Stay futher away from npc's and sometimes gameobjects (for large hitbox objects).
             distance = frand(0.5, 1);
         else
@@ -153,6 +153,15 @@ bool MoveToRpgTargetAction::Execute(Event& event)
     }
     else
         angle = 2 * M_PI * urand(0, 100) / 100.0; //A circle around the target.
+
+    if (guidP.IsGameObject())
+    {
+        if (GameObject* go = ai->GetGameObject(guidP))
+        {
+            if (go->GetGoType() == GAMEOBJECT_TYPE_MAILBOX)
+                distance = frand(0.15f, 0.45f);
+        }
+    }
 
     x += cos(angle) * INTERACTION_DISTANCE * distance;
     y += sin(angle) * INTERACTION_DISTANCE * distance;
@@ -283,7 +292,14 @@ bool MoveToRpgTargetAction::isUseful()
         }
     }
 
-    if (AI_VALUE2(float, "distance", "rpg target") < INTERACTION_DISTANCE)
+    GuidPosition rpgTarget = AI_VALUE(GuidPosition, "rpg target");
+    GameObject* rpgGo = rpgTarget.IsGameObject() ? ai->GetGameObject(rpgTarget) : nullptr;
+    if (rpgGo && rpgGo->GetGoType() == GAMEOBJECT_TYPE_MAILBOX)
+    {
+        if (rpgGo->IsSpawned() && rpgGo->IsWithinDistInMap(bot, rpgGo->GetInteractionDistance()))
+            return false;
+    }
+    else if (AI_VALUE2(float, "distance", "rpg target") < INTERACTION_DISTANCE)
         return false;
 
     if (!AI_VALUE(bool, "can move around"))

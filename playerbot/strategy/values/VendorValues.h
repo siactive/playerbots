@@ -59,6 +59,7 @@ namespace ai
 
         static bool CanBotBuyVendorItem(Player* bot, CreatureInfo const* cInfo, VendorItem const* vendorItem, ItemPrototype const* proto);
         static bool HasUsefulEquipUpgrade(PlayerbotAI* ai, uint32 vendorEntry);
+        static uint32 GetSpecialEquipVendorBudget(PlayerbotAI* ai, ItemPrototype const* proto, uint32 price, uint32 freeGearMoney, uint32 freeMountMoney, uint32 freeAmmoMoney);
 
 #ifdef GenerateBotHelp
         virtual std::string GetHelpName() { return "vendor has useful item"; } //Must equal iternal name

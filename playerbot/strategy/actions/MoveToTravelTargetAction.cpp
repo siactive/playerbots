@@ -96,9 +96,11 @@ bool MoveToTravelTargetAction::Execute(Event& event)
         !bot->IsInCombat() &&
         botLocation.HasAreaFlag(AREA_FLAG_CAPITAL) &&
         !location.HasAreaFlag(AREA_FLAG_CAPITAL);
-    if (ai->IsGroupLeader() && !bot->IsInCombat() && !urand(0, isCapitalExit ? 4 : 1))
+    uint32 const waitRollMax = (isCapitalExit || sPlayerbotAIConfig.safeTravelAndGraduation) ? 4u : 1u;
+    if (ai->IsGroupLeader() && !bot->IsInCombat() && !urand(0, waitRollMax))
     {
-        float const maxWaitDist = isCapitalExit ? 200.0f : (sPlayerbotAIConfig.reactDistance * 20.0f);
+        float const maxWaitDist = isCapitalExit ? 200.0f
+            : (sPlayerbotAIConfig.safeTravelAndGraduation ? 250.0f : (sPlayerbotAIConfig.reactDistance * 20.0f));
         for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
         {
             Player* member = ref->getSource();

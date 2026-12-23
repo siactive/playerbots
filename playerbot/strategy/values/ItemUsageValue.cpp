@@ -335,10 +335,9 @@ ItemUsage ItemUsageValue::Calculate()
             if (sPlayerbotAIConfig.livingEconomyOverhaul &&
                 IsVanillaCloth(proto->ItemId) && !ai->HasSkill(SKILL_TAILORING))
             {
-                if (stacks < 0.25f)
-                    return ItemUsage::ITEM_USAGE_SKILL; //Buy up to 5 cloth.
-                else if (stacks < 0.5f)
-                    return ItemUsage::ITEM_USAGE_KEEP; //Keep up to 10 cloth; let surplus go to AH.
+                uint32 const heldCount = ai->GetInventoryItemsCountWithId(proto->ItemId);
+                if (heldCount > 0 && heldCount <= 4u)
+                    return ItemUsage::ITEM_USAGE_KEEP;
             }
             else if (sPlayerbotAIConfig.livingEconomyOverhaul && IsUnlimitedVendorItem(proto))
             {
@@ -1527,9 +1526,11 @@ bool ItemUsageValue::IsItemNeededForUsefullCraft(ItemPrototype const* proto, boo
 
             uint32 const outItemId = pSpellInfo->EffectItemType[0];
             uint32 const heldBandages = outItemId ? bot->GetItemCount(outItemId, false) : 0u;
+            uint32 const heldCloth = ai->GetInventoryItemsCountWithId(proto->ItemId);
             if (!ShouldCraftSpellValue::SpellGivesSkillUp(spellId, bot) ||
                 heldBandages >= 10u ||
-                ai->GetInventoryItemsCountWithId(proto->ItemId) >= 10u)
+                heldCloth == 0u ||
+                heldCloth > 4u)
                 continue;
         }
 
@@ -2296,14 +2297,15 @@ bool ItemUsageValue::AreCurrentAHListingsTooCheap(ItemPrototype const* proto, Pl
 {
     if (sPlayerbotAIConfig.livingEconomyOverhaul)
     {
+        bool const isRawTradeGood = (proto->Class == ITEM_CLASS_TRADE_GOODS && !IsItemSoldByAnyVendor(proto));
         uint32 const factionLots = GetFactionAHListingCount(proto, bot);
-        uint32 const maxLots = (proto->Class == ITEM_CLASS_TRADE_GOODS) ? 45u : 12u;
+        uint32 const maxLots = isRawTradeGood ? 60u : (proto->Class == ITEM_CLASS_TRADE_GOODS ? 45u : 12u);
         if (factionLots >= maxLots)
             return true;
 
         uint32 const lowestUnit = GetFactionAHLowestBuyoutPerItem(proto, bot);
         uint32 const floorPrice = GetAHFloorPricePerItem(proto);
-        if (lowestUnit > 0 && lowestUnit <= floorPrice)
+        if (lowestUnit > 0 && lowestUnit <= floorPrice && (!isRawTradeGood || factionLots >= 25u))
             return true;
 
         return false;
@@ -2768,6 +2770,15 @@ bool ItemUsageValue::IsItemUsefulForFutureCraft(ItemPrototype const* proto)
         return false;
 
     if (sPlayerbotAIConfig.livingEconomyOverhaul && IsUnlimitedVendorItem(proto))
+        return false;
+
+    if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+        proto->Class == ITEM_CLASS_TRADE_GOODS &&
+        !IsItemSoldByAnyVendor(proto) &&
+        (IsVanillaCloth(proto->ItemId) ||
+         IsLeatherOrHide(proto->ItemId) ||
+         IsItemUsedBySkill(proto, SKILL_MINING) ||
+         IsItemUsedBySkill(proto, SKILL_HERBALISM)))
         return false;
 
     if (IsItemNeededForUsefullCraft(proto, false))

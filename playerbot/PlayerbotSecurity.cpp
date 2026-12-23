@@ -68,7 +68,8 @@ PlayerbotSecurityLevel PlayerbotSecurity::LevelFor(Player* from, DenyReason* rea
             }
         }
 
-        if (bot->InBattleGroundQueue())
+        bool const fromIsBot = from->GetPlayerbotAI() && !from->GetPlayerbotAI()->IsRealPlayer();
+        if (bot->InBattleGround() || (bot->InBattleGroundQueue() && fromIsBot))
         {
             if (!bot->GetGuildId() || bot->GetGuildId() != from->GetGuildId())
             {

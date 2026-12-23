@@ -17,11 +17,13 @@ namespace ai
         virtual bool Calculate() override;
     };
 
-    class IsNearLeaderValue : public BoolCalculatedValue
+    class IsNearLeaderValue : public MemoryCalculatedValue<bool>
     {
     public:
-        IsNearLeaderValue(PlayerbotAI* ai) : BoolCalculatedValue(ai, "near leader") {}
+        IsNearLeaderValue(PlayerbotAI* ai) : MemoryCalculatedValue<bool>(ai, "near leader") { lastValue = true; }
         virtual bool Calculate() override;
+        virtual bool EqualToLast(bool value) override { return value == lastValue; }
+        virtual std::string Format() override { return this->Calculate() ? "true" : "false"; }
     };
 
     class GroupBoolCountValue : public Uint32CalculatedValue, public Qualified

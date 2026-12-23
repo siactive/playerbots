@@ -98,16 +98,31 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
                 {
                     uint32 const floorPrice = ItemUsageValue::GetAHFloorPricePerItem(proto);
                     uint32 maxPrice = std::max<uint32>(floorPrice, ItemUsageValue::GetBotAHSellMaxPrice(proto));
+                    bool const isRawTradeGood = (proto->Class == ITEM_CLASS_TRADE_GOODS && !ItemUsageValue::IsItemSoldByAnyVendor(proto));
                     if (proto->Quality == ITEM_QUALITY_NORMAL && proto->SellPrice > 0 &&
                         (proto->Class == ITEM_CLASS_CONSUMABLE || proto->Class == ITEM_CLASS_TRADE_GOODS))
                     {
-                        uint32 const saneWhiteCap = std::max<uint32>(proto->SellPrice * 12u, 20u);
+                        uint32 const saneWhiteCap = isRawTradeGood
+                            ? std::max<uint32>(proto->SellPrice * 30u, 150u)
+                            : std::max<uint32>(proto->SellPrice * 12u, 20u);
                         maxPrice = std::max<uint32>(floorPrice, std::min<uint32>(maxPrice, saneWhiteCap));
                     }
                     uint32 const factionLots = ItemUsageValue::GetFactionAHListingCount(proto, bot);
                     uint32 const lowestFaction = ItemUsageValue::GetFactionAHLowestBuyoutPerItem(proto, bot);
 
-                    if (factionLots < 5 && lowestFaction == 0)
+                    if (isRawTradeGood && factionLots < 12)
+                    {
+                        if (lowestFaction == 0)
+                        {
+                            uint32 const baseVal = std::max<uint32>(floorPrice, ItemUsageValue::GetItemBaseValue(proto));
+                            pricePerItem = (baseVal * urand(140, 190)) / 100u;
+                        }
+                        else
+                        {
+                            pricePerItem = std::max<uint32>(floorPrice, (lowestFaction * urand(98, 105)) / 100u);
+                        }
+                    }
+                    else if (factionLots < 5 && lowestFaction == 0)
                     {
                         uint32 const baseVal = std::max<uint32>(1u, ItemUsageValue::GetItemBaseValue(proto));
                         pricePerItem = (baseVal * urand(125, 175)) / 100u;
@@ -151,6 +166,9 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
             else if (!urand(0, 5 + (items.size()- postedItems)/10))
                 break;
         }
+
+        if (postedItem && sPlayerbotAIConfig.livingEconomyOverhaul)
+            SET_AI_VALUE2(time_t, "manual time", "last openworld rawmat ah trip", ::time(nullptr));
 
         return postedItem;
     }
@@ -270,12 +288,27 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 bool const isBagUpgrade = buyProto &&
                     (u == ItemUsage::ITEM_USAGE_EQUIP || u == ItemUsage::ITEM_USAGE_BAD_EQUIP) &&
                     buyProto->Class == ITEM_CLASS_CONTAINER && buyProto->SubClass == ITEM_SUBCLASS_CONTAINER;
+                bool const isHunterRangedUpgrade = buyProto &&
+                    bot->getClass() == CLASS_HUNTER &&
+                    (u == ItemUsage::ITEM_USAGE_EQUIP || u == ItemUsage::ITEM_USAGE_BAD_EQUIP) &&
+                    buyProto->Class == ITEM_CLASS_WEAPON &&
+                    buyProto->Quality >= ITEM_QUALITY_UNCOMMON &&
+                    (buyProto->SubClass == ITEM_SUBCLASS_WEAPON_BOW ||
+                     buyProto->SubClass == ITEM_SUBCLASS_WEAPON_GUN ||
+                     buyProto->SubClass == ITEM_SUBCLASS_WEAPON_CROSSBOW);
+                bool const isCasterWandUpgrade = buyProto &&
+                    (bot->getClass() == CLASS_PRIEST || bot->getClass() == CLASS_MAGE || bot->getClass() == CLASS_WARLOCK) &&
+                    (u == ItemUsage::ITEM_USAGE_EQUIP || u == ItemUsage::ITEM_USAGE_BAD_EQUIP) &&
+                    buyProto->Class == ITEM_CLASS_WEAPON &&
+                    buyProto->SubClass == ITEM_SUBCLASS_WEAPON_WAND &&
+                    (buyProto->Quality >= ITEM_QUALITY_UNCOMMON ||
+                     (buyProto->Quality >= ITEM_QUALITY_NORMAL && !bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED)));
                 bool const isGreenGearUpgrade = buyProto &&
                     (u == ItemUsage::ITEM_USAGE_EQUIP || u == ItemUsage::ITEM_USAGE_BAD_EQUIP) &&
                     (buyProto->Class == ITEM_CLASS_ARMOR || buyProto->Class == ITEM_CLASS_WEAPON) &&
                     buyProto->Quality >= ITEM_QUALITY_UNCOMMON;
 
-                if (useSkillSlice || useDeBootstrapSlice || isBagUpgrade || isGreenGearUpgrade)
+                if (useSkillSlice || useDeBootstrapSlice || isBagUpgrade || isHunterRangedUpgrade || isCasterWandUpgrade || isGreenGearUpgrade)
                 {
                     uint32 const reserve = AI_VALUE(uint32, "max repair cost") + AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
                     uint32 const rawMoney = bot->GetMoney();
@@ -301,10 +334,33 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                             uint32 const levelCap = lvl < 20 ? 1000u : (lvl < 40 ? 5000u : 25000u);
                             budget = std::max<uint32>(budget, std::min<uint32>(bagSlice, levelCap));
                         }
+                        else if (isHunterRangedUpgrade || isCasterWandUpgrade)
+                        {
+                            Item* eqItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+                            ItemPrototype const* eqProto = eqItem ? eqItem->GetProto() : nullptr;
+                            bool const mountGuardOk = (lvl < 38 ||
+                                AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount) == 0 ||
+                                !eqProto ||
+                                eqProto->Quality == ITEM_QUALITY_POOR ||
+                                buyProto->ItemLevel >= eqProto->ItemLevel + 10);
+                            if (mountGuardOk)
+                            {
+                                uint32 const spellNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::spells);
+                                uint32 const hunterReserve = reserve + std::min<uint32>(spellNeed, rawMoney / 3u);
+                                if (rawMoney > hunterReserve)
+                                {
+                                    uint32 const hunterSpare = rawMoney - hunterReserve;
+                                    uint32 const hunterSlice = (hunterSpare * 55u) / 100u;
+                                    uint32 const levelCap = lvl < 20 ? 3500u : (lvl < 38 ? 15000u : 50000u);
+                                    budget = std::max<uint32>(budget, std::min<uint32>(hunterSlice, levelCap));
+                                }
+                            }
+                        }
                         else if (isGreenGearUpgrade && lvl < 38)
                         {
                             uint32 const gearSlice = (spare * 35u) / 100u;
-                            uint32 const levelCap = lvl < 20 ? 1000u : 5000u;
+                            uint32 const lowCap = (buyProto->Class == ITEM_CLASS_WEAPON) ? 2500u : 1000u;
+                            uint32 const levelCap = lvl < 20 ? lowCap : 5000u;
                             budget = std::max<uint32>(budget, std::min<uint32>(gearSlice, levelCap));
                         }
                     }
@@ -378,7 +434,15 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 if (sPlayerbotAIConfig.livingEconomyOverhaul && proto->Class == ITEM_CLASS_CONTAINER)
                     power = std::max<uint32>(1500u, proto->ContainerSlots * 250u);
                 else
+                {
                     power = sRandomItemMgr.GetLiveStatWeight(bot, auction->itemTemplate);
+                    if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+                        (bot->getClass() == CLASS_PRIEST || bot->getClass() == CLASS_MAGE || bot->getClass() == CLASS_WARLOCK) &&
+                        proto->Class == ITEM_CLASS_WEAPON &&
+                        proto->SubClass == ITEM_SUBCLASS_WEAPON_WAND &&
+                        !bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
+                        power = std::max<uint32>(power, 1200u);
+                }
                 break;
             case ItemUsage::ITEM_USAGE_USE:
                 power = sPlayerbotAIConfig.livingEconomyOverhaul ? 400u : 1u;
@@ -387,7 +451,13 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             {
                 if (!sPlayerbotAIConfig.cheatFreeCrafting && proto->Class != ITEM_CLASS_RECIPE)
                 {
-                    uint32 maxUnitPrice = std::max(ItemUsageValue::GetBotAHSellMaxPrice(proto), proto->BuyPrice);
+                    uint32 const saneRawTradeCap = (sPlayerbotAIConfig.livingEconomyOverhaul &&
+                        proto->Class == ITEM_CLASS_TRADE_GOODS &&
+                        !ItemUsageValue::IsItemSoldByAnyVendor(proto) &&
+                        proto->SellPrice > 0)
+                        ? std::max<uint32>(proto->SellPrice * 30u, 150u)
+                        : 0u;
+                    uint32 maxUnitPrice = std::max({ ItemUsageValue::GetBotAHSellMaxPrice(proto), proto->BuyPrice, saneRawTradeCap });
                     if (maxUnitPrice > 0 && (totalCost / auction->itemCount) > static_cast<uint32>(maxUnitPrice * 1.5f))
                         continue;
                 }
@@ -397,7 +467,10 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                     uint32 const held = bot->GetItemCount(proto->ItemId, false);
                     if (held == 0)
                         power = 1000;
-                    else if (proto->Class == ITEM_CLASS_TRADE_GOODS && held >= 10)
+                    else if (proto->Class == ITEM_CLASS_TRADE_GOODS && held >= 6)
+                        continue;
+                    else if (proto->Class == ITEM_CLASS_TRADE_GOODS && held >= 1 &&
+                        ItemUsageValue::GetFactionAHListingCount(proto, bot) <= 2u)
                         continue;
                 }
                 break;
@@ -449,6 +522,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
 
         bool bidItems = false;
         uint32 queuedBids = 0;
+        uint32 skillBuys = 0;
 
         for (auto auctionPower : auctionPowers)
         {
@@ -463,6 +537,9 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 continue;
 
             usage = AI_VALUE2(ItemUsage, "item usage", ItemQualifier(auction).GetQualifier());
+
+            if (sPlayerbotAIConfig.livingEconomyOverhaul && usage == ItemUsage::ITEM_USAGE_SKILL && skillBuys >= 3u)
+                continue;
 
             uint32 currentBidPrice = std::max(auction->bid, auction->startbid);
             uint32 currentBuyoutPrice = auction->buyout;
@@ -517,6 +594,8 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             {
                 totalcount++;
                 queuedBids += price;
+                if (usage == ItemUsage::ITEM_USAGE_SKILL)
+                    ++skillBuys;
             }
 
             if (!urand(0, 5) || totalcount > 10)

@@ -125,7 +125,7 @@ void TravelStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         {"val::not::travel target active","choose group travel target", 6.65f},                               // 50%
         {"val::should travel named::trainer trade","request named travel target::trainer trade", sPlayerbotAIConfig.livingEconomyOverhaul ? 6.80f : 6.51f},      // 25%
         {"val::should travel named::craft station","request named travel target::craft station", 6.75f},
-        {"val::has strategy::rpg quest", "request quest travel target", 6.3f}                                 // 95%
+        {"val::has strategy::rpg quest", "request quest travel target", sPlayerbotAIConfig.safeTravelAndGraduation ? 6.55f : 6.3f}                                 // 95%
     };
 
     for (auto& [trigger, action, relevance] : StringActions)

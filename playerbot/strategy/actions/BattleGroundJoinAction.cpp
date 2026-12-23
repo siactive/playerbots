@@ -1396,6 +1396,28 @@ bool BGStatusAction::Execute(Event& event)
             return true;
         }
 
+        if (bot->InBattleGround() && bot->GetBattleGroundTypeId() != _bgTypeId)
+        {
+            if (BattleGround* currentBg = bot->GetBattleGround())
+            {
+                if (currentBg->GetStatus() != STATUS_WAIT_LEAVE)
+                {
+                    sLog.outDetail("Bot #%u %s:%d <%s>: Declining competing BG invite for %s %s (currently active in another BG)",
+                        bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(),
+                        isArena ? "Arena" : "BG", _bgType.c_str());
+
+                    WorldPacket declinePkt(CMSG_BATTLEFIELD_PORT, 20);
+#ifdef MANGOSBOT_ZERO
+                    declinePkt << mapId << uint8(0);
+#else
+                    declinePkt << type << unk2 << (uint32)_bgTypeId << unk << uint8(0);
+#endif
+                    bot->GetSession()->HandleBattlefieldPortOpcode(declinePkt);
+                    return true;
+                }
+            }
+        }
+
         sLog.outDetail("Bot #%u %s:%d <%s>: Received BG status WAIT_JOIN for %s %s", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), isArena ? "Arena" : "BG", _bgType.c_str());
 #ifndef MANGOSBOT_ZERO
         if (isArena)
