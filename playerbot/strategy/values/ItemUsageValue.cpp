@@ -57,6 +57,44 @@ static bool IsLeatherOrHide(uint32 itemId)
     }
 }
 
+static bool IsEnchantingMaterial(uint32 itemId)
+{
+    switch (itemId)
+    {
+        // Dusts
+        case 10940: // Strange Dust
+        case 11083: // Soul Dust
+        case 11137: // Vision Dust
+        case 11176: // Dream Dust
+        case 16204: // Illusion Dust
+        // Essences
+        case 10938: // Lesser Magic Essence
+        case 10939: // Greater Magic Essence
+        case 10998: // Lesser Astral Essence
+        case 11082: // Greater Astral Essence
+        case 11134: // Lesser Mystic Essence
+        case 11135: // Greater Mystic Essence
+        case 11174: // Lesser Nether Essence
+        case 11175: // Greater Nether Essence
+        case 16202: // Lesser Eternal Essence
+        case 16203: // Greater Eternal Essence
+        // Shards
+        case 10978: // Small Glimmering Shard
+        case 11084: // Large Glimmering Shard
+        case 11138: // Small Glowing Shard
+        case 11139: // Large Glowing Shard
+        case 11177: // Small Radiant Shard
+        case 11178: // Large Radiant Shard
+        case 14343: // Small Brilliant Shard
+        case 14344: // Large Brilliant Shard
+        // Crystals
+        case 20725: // Nexus Crystal
+            return true;
+        default:
+            return false;
+    }
+}
+
 static bool IsHealerClass(uint8 cls)
 {
     return cls == CLASS_PRIEST || cls == CLASS_PALADIN || cls == CLASS_DRUID || cls == CLASS_SHAMAN;
@@ -2875,6 +2913,7 @@ bool ItemUsageValue::IsItemUsefulForFutureCraft(ItemPrototype const* proto)
         !IsItemSoldByAnyVendor(proto) &&
         (IsVanillaCloth(proto->ItemId) ||
          IsLeatherOrHide(proto->ItemId) ||
+         IsEnchantingMaterial(proto->ItemId) ||
          IsItemUsedBySkill(proto, SKILL_MINING) ||
          IsItemUsedBySkill(proto, SKILL_HERBALISM)))
         return false;
