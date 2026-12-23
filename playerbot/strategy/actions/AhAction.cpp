@@ -5,6 +5,7 @@
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/strategy/values/BudgetValues.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
+#include <unordered_set>
 
 using namespace ai;
 
@@ -371,7 +372,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
 
         bool const linearScan = sPlayerbotAIConfig.livingEconomyOverhaul &&
             !sPlayerbotAIConfig.botCheckAllAuctionListings &&
-            map.size() <= 500;
+            map.size() <= 2500;
 
         uint32 checkNumAuctions = static_cast<uint32>(map.size());
         if (!linearScan && !sPlayerbotAIConfig.botCheckAllAuctionListings)
@@ -419,6 +420,9 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 continue;
 
             uint32 totalCost = std::min(auction->buyout, uint32(std::max(auction->bid, auction->startbid) * frand(1.05f, 1.25f)));
+
+            if (sPlayerbotAIConfig.livingEconomyOverhaul && !ai->HasCheat(BotCheatMask::gold) && totalCost > bot->GetMoney())
+                continue;
 
             usage = AI_VALUE2(ItemUsage, "item usage", ItemQualifier(auction).GetQualifier());
 
@@ -512,10 +516,25 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 break;
             }
 
-            power *= 1000;
-            power /= (totalCost +1);
+            uint32 scoredPower = static_cast<uint32>((static_cast<uint64>(power) * 1000ull) / (static_cast<uint64>(totalCost) + 1ull));
+            if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+                (usage == ItemUsage::ITEM_USAGE_EQUIP || usage == ItemUsage::ITEM_USAGE_BAD_EQUIP))
+            {
+                bool const isTopEquipPriority =
+                    (proto->Class == ITEM_CLASS_CONTAINER) ||
+                    (proto->Class == ITEM_CLASS_WEAPON &&
+                     ((bot->getClass() == CLASS_HUNTER &&
+                       (proto->SubClass == ITEM_SUBCLASS_WEAPON_BOW ||
+                        proto->SubClass == ITEM_SUBCLASS_WEAPON_GUN ||
+                        proto->SubClass == ITEM_SUBCLASS_WEAPON_CROSSBOW)) ||
+                      ((bot->getClass() == CLASS_PRIEST || bot->getClass() == CLASS_MAGE || bot->getClass() == CLASS_WARLOCK) &&
+                       proto->SubClass == ITEM_SUBCLASS_WEAPON_WAND &&
+                       !bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))));
+                uint32 const tierOffset = isTopEquipPriority ? 100000000u : 50000000u;
+                scoredPower = tierOffset + std::min<uint32>(scoredPower, 40000000u);
+            }
 
-            auctionPowers.push_back(std::make_pair(auction, power));
+            auctionPowers.push_back(std::make_pair(auction, scoredPower));
         }
 
         std::sort(auctionPowers.begin(), auctionPowers.end(), [](std::pair<AuctionEntry*, uint32> const& i, std::pair<AuctionEntry*, uint32> const& j) { return i.second > j.second; });
@@ -523,6 +542,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
         bool bidItems = false;
         uint32 queuedBids = 0;
         uint32 skillBuys = 0;
+        std::unordered_set<uint32> boughtEquipSlots;
 
         for (auto auctionPower : auctionPowers)
         {
@@ -562,6 +582,11 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
 
             ItemPrototype const* bidProto = sObjectMgr.GetItemPrototype(auction->itemTemplate);
 
+            if (sPlayerbotAIConfig.livingEconomyOverhaul && bidProto &&
+                (usage == ItemUsage::ITEM_USAGE_EQUIP || usage == ItemUsage::ITEM_USAGE_BAD_EQUIP) &&
+                boughtEquipSlots.count(bidProto->InventoryType))
+                continue;
+
             //first check if has money for buyout price (if checking against buyout price)
             if (price == currentBuyoutPrice && (freeMoney.find(usage) == freeMoney.end() || price + queuedBids > getAhBuyBudget(usage, bidProto)))
             {
@@ -596,6 +621,9 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 queuedBids += price;
                 if (usage == ItemUsage::ITEM_USAGE_SKILL)
                     ++skillBuys;
+                if (sPlayerbotAIConfig.livingEconomyOverhaul && bidProto &&
+                    (usage == ItemUsage::ITEM_USAGE_EQUIP || usage == ItemUsage::ITEM_USAGE_BAD_EQUIP))
+                    boughtEquipSlots.insert(bidProto->InventoryType);
             }
 
             if (!urand(0, 5) || totalcount > 10)
