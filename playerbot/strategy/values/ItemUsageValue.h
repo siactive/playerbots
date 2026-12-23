@@ -91,6 +91,7 @@ namespace ai
         static Item* CurrentItemInSlot(ItemPrototype const* proto, Player* bot);
         static uint32 ItemCreatedFrom(uint32 wantItemId);
         static bool IsNeededForQuest(Player* player, uint32 itemId, bool ignoreInventory = false);
+        static bool MustEquipForQuest(ItemPrototype const* proto, Player* bot);
         static bool IsAvWarChestItem(uint32 itemId);
         static bool IsAvRecallTrinket(uint32 itemId);
     private:        
@@ -127,7 +128,6 @@ namespace ai
         static double GetRarityPriceMultiplier(ItemPrototype const* proto);
         static double GetLevelPriceMultiplier(ItemPrototype const* proto);
 
-        static bool MustEquipForQuest(ItemPrototype const* proto, Player* bot);
     public:
         static float CurrentStacks(PlayerbotAI* ai, ItemPrototype const* proto);
         static std::vector<uint32> SpellsUsingItem(uint32 itemId, Player* bot);
@@ -158,6 +158,8 @@ namespace ai
         static bool IsItemUsedToCraftAnything(ItemPrototype const* proto);
         static bool IsPureMiner(PlayerbotAI* ai);
         static bool IsMiningSmeltSpell(uint32 spellId);
+        static bool IsZeroStatNoveltyHoldable(ItemPrototype const* proto, int32 randomPropertyId = 0);
+        static bool IsRealCombatMainhand(ItemPrototype const* proto);
 
         /*
         * Median buyout price for current listings of the item on AH

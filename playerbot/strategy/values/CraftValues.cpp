@@ -611,7 +611,40 @@ bool ShouldCraftSpellValue::Calculate()
                     for (uint8 orIdx = 0; orIdx < MAX_SPELL_REAGENTS; ++orIdx)
                     {
                         uint32 const reqCnt = otherInfo->ReagentCount[orIdx];
-                        if (otherInfo->Reagent[orIdx] == rId && reqCnt > heldCount && reqCnt <= saveCap)
+                        if (otherInfo->Reagent[orIdx] != rId || reqCnt <= heldCount || reqCnt > saveCap)
+                            continue;
+
+                        bool otherReady = true;
+                        for (uint8 t = 0; t < MAX_SPELL_TOTEMS; ++t)
+                        {
+                            if (otherInfo->Totem[t] && !bot->HasItemCount(otherInfo->Totem[t], 1))
+                            {
+                                otherReady = false;
+                                break;
+                            }
+                        }
+
+                        if (otherReady)
+                        {
+                            for (uint8 k = 0; k < MAX_SPELL_REAGENTS; ++k)
+                            {
+                                if (k == orIdx || otherInfo->Reagent[k] <= 0 || !otherInfo->ReagentCount[k])
+                                    continue;
+
+                                uint32 const otherReagId = static_cast<uint32>(otherInfo->Reagent[k]);
+                                ItemPrototype const* otherReagProto = ObjectMgr::GetItemPrototype(otherReagId);
+                                if (!otherReagProto || !ItemUsageValue::IsItemSoldByAnyVendor(otherReagProto))
+                                {
+                                    if (bot->GetItemCount(otherReagId, false) < otherInfo->ReagentCount[k])
+                                    {
+                                        otherReady = false;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+
+                        if (otherReady)
                             return false;
                     }
                 }

@@ -242,3 +242,31 @@ bool ShouldGetMailValue::Calculate() {
 
     return false;
 }
+
+bool NeedsMainhandWeaponValue::Calculate()
+{
+    if (!sPlayerbotAIConfig.livingEconomyOverhaul)
+        return false;
+
+    Item* mh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+    if (mh && ItemUsageValue::IsRealCombatMainhand(mh->GetProto()))
+        return false;
+
+    if (!bot->IsAlive() || bot->IsStunned() || bot->IsNonMeleeSpellCasted(false) ||
+        bot->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION))
+        return false;
+
+    if (mh && mh->GetProto()->Class == ITEM_CLASS_WEAPON &&
+        mh->GetProto()->SubClass == ITEM_SUBCLASS_WEAPON_FISHING_POLE)
+        return false;
+
+    std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", "inventory");
+    for (Item* item : items)
+    {
+        if (item && ItemUsageValue::IsRealCombatMainhand(item->GetProto()) &&
+            bot->CanUseItem(item->GetProto()) == EQUIP_ERR_OK)
+            return true;
+    }
+
+    return false;
+}

@@ -5,6 +5,7 @@
 #include "MountValues.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/RandomItemMgr.h"
 #include "SharedValueContext.h"
 #include "Globals/Conditions.h"
 #include "Server/DBCStores.h"
@@ -70,9 +71,18 @@ uint32 VendorHasUsefulItemValue::GetSpecialEquipVendorBudget(PlayerbotAI* ai, It
         bot->getClass() == CLASS_WARLOCK) &&
         proto->SubClass == ITEM_SUBCLASS_WEAPON_WAND);
 
+    Item* curMh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+    bool const isBareHanded = !curMh || !ItemUsageValue::IsRealCombatMainhand(curMh->GetProto());
+    bool const isBareHandedMhWeapon = isBareHanded &&
+        ItemUsageValue::IsRealCombatMainhand(proto) &&
+        proto->Quality >= ITEM_QUALITY_NORMAL &&
+        proto->RequiredLevel <= bot->GetLevel() &&
+        bot->CanUseItem(proto) == EQUIP_ERR_OK &&
+        sRandomItemMgr.ShouldEquipWeaponForPlayer(bot, sRandomItemMgr.GetPlayerSpecId(bot), proto);
+
     if (sPlayerbotAIConfig.livingEconomyOverhaul &&
         !ai->HasCheat(BotCheatMask::gold) &&
-        (isHunterRanged || isCasterWand) &&
+        (isHunterRanged || isCasterWand || isBareHandedMhWeapon) &&
         proto->Class == ITEM_CLASS_WEAPON &&
         proto->Quality >= ITEM_QUALITY_NORMAL &&
         proto->RequiredLevel <= bot->GetLevel() &&
@@ -84,14 +94,16 @@ uint32 VendorHasUsefulItemValue::GetSpecialEquipVendorBudget(PlayerbotAI* ai, It
 
         float const newDps = CalcItemProtoDps(proto);
         float const oldDps = CalcItemProtoDps(eqProto);
-        bool const majorUpgrade = !eqProto ||
+        bool const majorUpgrade = isBareHandedMhWeapon ||
+            !eqProto ||
             eqProto->Quality == ITEM_QUALITY_POOR ||
             (proto->ItemLevel >= eqProto->ItemLevel + 4 && newDps >= oldDps * 1.25f);
 
         if (majorUpgrade && context)
         {
             uint32 const lvl = bot->GetLevel();
-            bool const mountGuardOk = (lvl < 38 ||
+            bool const mountGuardOk = (isBareHandedMhWeapon ||
+                lvl < 38 ||
                 AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount) == 0 ||
                 !eqProto ||
                 eqProto->Quality == ITEM_QUALITY_POOR ||

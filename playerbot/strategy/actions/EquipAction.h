@@ -41,7 +41,7 @@ namespace ai
     public:
         EquipUpgradesAction(PlayerbotAI* ai, std::string name = "equip upgrades") : EquipAction(ai, name) {}
         virtual bool Execute(Event& event) override;
-        virtual bool isUsefulWhenStunned() override { return true; }
+        virtual bool isUsefulWhenStunned() override { return false; }
 
 #ifdef GenerateBotHelp
         virtual std::string GetHelpName() { return "equip upgrades"; }

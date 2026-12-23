@@ -6,6 +6,7 @@
 #include "playerbot/strategy/values/ItemCountValue.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "UnequipAction.h"
+#include <unordered_map>
 
 using namespace ai;
 
@@ -283,7 +284,7 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
     {
         oldItem = bot->GetItemByPos(dest);
 
-        if (oldItem && oldItem->GetSlot() == EQUIPMENT_SLOT_MAINHAND && item->GetProto()->InventoryType == INVTYPE_2HWEAPON)
+        if ((dest & 0xFF) == EQUIPMENT_SLOT_MAINHAND && item->GetProto()->InventoryType == INVTYPE_2HWEAPON)
             oldOffhand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
     }
 
@@ -520,6 +521,11 @@ bool EquipUpgradesAction::Execute(Event& event)
         }
     }
 
+    if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+        (!bot->IsAlive() || bot->IsStunned() || bot->IsNonMeleeSpellCasted(false) ||
+         bot->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION) || bot->GetSession()->isLogingOut()))
+        return false;
+
     Item* oldMainhand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
     Item* oldOffhand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
 #ifdef MANGOSBOT_ZERO
@@ -551,14 +557,132 @@ bool EquipUpgradesAction::Execute(Event& event)
 
     bool didEquip = false;
 
-    items.sort([plr = bot](Item* i, Item* j) {
-        bool iMain = i->GetProto()->InventoryType == INVTYPE_WEAPONMAINHAND;
-        bool jMain = j->GetProto()->InventoryType == INVTYPE_WEAPONMAINHAND;
+    if (sPlayerbotAIConfig.livingEconomyOverhaul)
+    {
+        uint32 const specId = sRandomItemMgr.GetPlayerSpecId(bot);
+        bool const canDualWield = bot->CanDualWield();
+        uint32 bestOhOnlyWeight = 0;
+        uint32 topDw1 = 0;
+        Item* topDw1Item = nullptr;
+        uint32 topDw2 = 0;
 
-        if (iMain != jMain)
-            return iMain; // mainhand comes first
+        auto isBrokenItem = [](Item* item) -> uint8
+        {
+            return (item->GetUInt32Value(ITEM_FIELD_DURABILITY) == 0 &&
+                    item->GetUInt32Value(ITEM_FIELD_MAXDURABILITY) > 0) ? 1u : 0u;
+        };
 
-        return sRandomItemMgr.ItemStatWeight(plr, i) > sRandomItemMgr.ItemStatWeight(plr, j); });
+        auto isSpecAllowedItem = [&](ItemPrototype const* proto) -> bool
+        {
+#ifdef MANGOSBOT_ZERO
+            return sRandomItemMgr.ShouldEquipWeaponForPlayer(bot, specId, proto);
+#else
+            return sRandomItemMgr.ShouldEquipWeaponForSpec(bot->getClass(), specId, proto);
+#endif
+        };
+
+        struct SortInfo
+        {
+            uint8 handGroup = 1; // 0 = MH-capable real weapon, 1 = other, 2 = OH-only
+            uint8 broken = 0;
+            uint8 specAllowed = 0;
+            uint64 effWeight = 0;
+            uint32 quality = 0;
+            uint32 ilvl = 0;
+            uint8 isStrictMh = 0;
+        };
+
+        std::unordered_map<Item*, SortInfo> sortMap;
+        sortMap.reserve(items.size());
+
+        for (Item* item : items)
+        {
+            ItemPrototype const* proto = item->GetProto();
+            SortInfo info;
+            info.broken = isBrokenItem(item);
+            info.quality = proto->Quality;
+            info.ilvl = proto->ItemLevel;
+            info.isStrictMh = (proto->InventoryType == INVTYPE_WEAPONMAINHAND) ? 1u : 0u;
+
+            uint32 const w = sRandomItemMgr.ItemStatWeight(bot, item);
+            info.effWeight = w;
+
+            bool const isOhOnly = (proto->InventoryType == INVTYPE_SHIELD ||
+                                   proto->InventoryType == INVTYPE_HOLDABLE ||
+                                   proto->InventoryType == INVTYPE_WEAPONOFFHAND);
+            if (ItemUsageValue::IsRealCombatMainhand(proto))
+            {
+                info.handGroup = 0;
+                info.specAllowed = isSpecAllowedItem(proto) ? 1u : 0u;
+                if (canDualWield && !info.broken && info.specAllowed && proto->InventoryType == INVTYPE_WEAPON)
+                {
+                    if (w > topDw1)
+                    {
+                        topDw2 = topDw1;
+                        topDw1 = w;
+                        topDw1Item = item;
+                    }
+                    else if (w > topDw2)
+                    {
+                        topDw2 = w;
+                    }
+                }
+            }
+            else if (isOhOnly)
+            {
+                info.handGroup = 2;
+                info.specAllowed = isSpecAllowedItem(proto) ? 1u : 0u;
+                if (!info.broken && info.specAllowed && w > bestOhOnlyWeight)
+                    bestOhOnlyWeight = w;
+            }
+
+            sortMap[item] = info;
+        }
+
+        for (Item* item : items)
+        {
+            ItemPrototype const* proto = item->GetProto();
+            SortInfo& info = sortMap[item];
+            if (info.handGroup == 0 && proto->InventoryType != INVTYPE_2HWEAPON && info.specAllowed)
+            {
+                uint32 const dwOh = (item == topDw1Item) ? topDw2 : topDw1;
+                uint32 const bestOhForThis1H = std::max(bestOhOnlyWeight, dwOh);
+                info.effWeight += bestOhForThis1H;
+            }
+        }
+
+        items.sort([&sortMap](Item* i, Item* j)
+        {
+            SortInfo const& a = sortMap[i];
+            SortInfo const& b = sortMap[j];
+            if (a.handGroup != b.handGroup)
+                return a.handGroup < b.handGroup;
+            if (a.broken != b.broken)
+                return a.broken < b.broken;
+            if (a.handGroup == 0 && a.specAllowed != b.specAllowed)
+                return a.specAllowed > b.specAllowed;
+            if (a.effWeight != b.effWeight)
+                return a.effWeight > b.effWeight;
+            if (a.quality != b.quality)
+                return a.quality > b.quality;
+            if (a.ilvl != b.ilvl)
+                return a.ilvl > b.ilvl;
+            if (a.handGroup == 0 && a.isStrictMh != b.isStrictMh)
+                return a.isStrictMh > b.isStrictMh;
+            return false;
+        });
+    }
+    else
+    {
+        items.sort([plr = bot](Item* i, Item* j) {
+            bool iMain = i->GetProto()->InventoryType == INVTYPE_WEAPONMAINHAND;
+            bool jMain = j->GetProto()->InventoryType == INVTYPE_WEAPONMAINHAND;
+
+            if (iMain != jMain)
+                return iMain; // mainhand comes first
+
+            return sRandomItemMgr.ItemStatWeight(plr, i) > sRandomItemMgr.ItemStatWeight(plr, j); });
+    }
 
     for (auto& item : items)
     {
@@ -589,7 +713,11 @@ bool EquipUpgradesAction::Execute(Event& event)
     {
         Item* restoreMh = bot->GetItemByGuid(oldMainhandGuid);
         if (restoreMh && !restoreMh->IsEquipped() &&
-            !(restoreMh->GetProto()->Class == ITEM_CLASS_WEAPON && restoreMh->GetProto()->SubClass == ITEM_SUBCLASS_WEAPON_FISHING_POLE))
+            !(restoreMh->GetProto()->Class == ITEM_CLASS_WEAPON && restoreMh->GetProto()->SubClass == ITEM_SUBCLASS_WEAPON_FISHING_POLE) &&
+            !(sPlayerbotAIConfig.livingEconomyOverhaul &&
+              restoreMh->GetProto()->Class == ITEM_CLASS_WEAPON &&
+              restoreMh->GetProto()->SubClass == ITEM_SUBCLASS_WEAPON_MISC &&
+              !ItemUsageValue::MustEquipForQuest(restoreMh->GetProto(), bot)))
         {
             EquipItem(ai, GetMaster(), restoreMh, true);
             sLog.outDetail("Bot #%d <%s> restored previous main hand %d (no replacement found)", bot->GetGUIDLow(), bot->GetName(), restoreMh->GetProto()->ItemId);
@@ -601,7 +729,10 @@ bool EquipUpgradesAction::Execute(Event& event)
         !(curMh && curMh->GetProto()->InventoryType == INVTYPE_2HWEAPON))
     {
         Item* restoreOh = bot->GetItemByGuid(oldOffhandGuid);
-        if (restoreOh && !restoreOh->IsEquipped())
+        if (restoreOh && !restoreOh->IsEquipped() &&
+            !(sPlayerbotAIConfig.livingEconomyOverhaul &&
+              ItemUsageValue::IsZeroStatNoveltyHoldable(restoreOh->GetProto(), restoreOh->GetItemRandomPropertyId()) &&
+              !ItemUsageValue::MustEquipForQuest(restoreOh->GetProto(), bot)))
             EquipItem(ai, GetMaster(), restoreOh, true);
     }
 #endif

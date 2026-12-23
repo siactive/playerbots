@@ -84,6 +84,40 @@ static bool IsCookingSpell(uint32 spellId)
     return false;
 }
 
+bool ItemUsageValue::IsZeroStatNoveltyHoldable(ItemPrototype const* proto, int32 randomPropertyId)
+{
+    if (!proto || proto->InventoryType != INVTYPE_HOLDABLE)
+        return false;
+
+    if (proto->Armor > 0 || proto->Block > 0 || proto->RandomProperty != 0 || randomPropertyId != 0 || proto->ItemSet != 0)
+        return false;
+
+    for (uint8 i = 0; i < MAX_ITEM_PROTO_STATS; ++i)
+    {
+        if (proto->ItemStat[i].ItemStatValue != 0)
+            return false;
+    }
+
+    for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    {
+        if (proto->Spells[i].SpellId != 0)
+            return false;
+    }
+
+    return true;
+}
+
+bool ItemUsageValue::IsRealCombatMainhand(ItemPrototype const* proto)
+{
+    return proto &&
+        proto->Class == ITEM_CLASS_WEAPON &&
+        proto->SubClass != ITEM_SUBCLASS_WEAPON_FISHING_POLE &&
+        proto->SubClass != ITEM_SUBCLASS_WEAPON_MISC &&
+        (proto->InventoryType == INVTYPE_WEAPON ||
+         proto->InventoryType == INVTYPE_WEAPONMAINHAND ||
+         proto->InventoryType == INVTYPE_2HWEAPON);
+}
+
 static bool IsUnlimitedVendorItem(ItemPrototype const* proto)
 {
     return proto &&
@@ -833,6 +867,23 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         result = RandomPlayerbotMgr::CanEquipUnseenItem(bot, targetEquipSlot, dest, itemProto->ItemId);
     }
 
+    if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+        (result == EQUIP_ERR_ITEMS_CANT_BE_SWAPPED || result == EQUIP_ERR_INVENTORY_FULL) &&
+        itemProto->InventoryType == INVTYPE_2HWEAPON &&
+        bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND) != nullptr)
+    {
+        bool const uniqueOk = !items.empty()
+            ? (!items.front()->HasTemporaryLoot() &&
+               !items.front()->IsBindedNotWith(bot) &&
+               bot->CanEquipUniqueItem(items.front(), EQUIPMENT_SLOT_MAINHAND) == EQUIP_ERR_OK)
+            : (bot->CanEquipUniqueItem(itemProto, EQUIPMENT_SLOT_MAINHAND) == EQUIP_ERR_OK);
+        if (uniqueOk)
+        {
+            dest = ((INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_MAINHAND);
+            result = EQUIP_ERR_OK;
+        }
+    }
+
     if (result != EQUIP_ERR_OK)
         return ItemUsage::ITEM_USAGE_NONE;
 
@@ -908,6 +959,18 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         return ai->HasSkill(SKILL_FISHING) ? ItemUsage::ITEM_USAGE_KEEP : ItemUsage::ITEM_USAGE_NONE;
 #endif
 
+    if (sPlayerbotAIConfig.livingEconomyOverhaul)
+    {
+        if (itemProto->Class == ITEM_CLASS_WEAPON &&
+            itemProto->SubClass == ITEM_SUBCLASS_WEAPON_MISC &&
+            !MustEquipForQuest(itemProto, bot))
+            return ItemUsage::ITEM_USAGE_NONE;
+
+        if (IsZeroStatNoveltyHoldable(itemProto, itemQualifier.GetRandomPropertyId()) &&
+            !MustEquipForQuest(itemProto, bot))
+            return ItemUsage::ITEM_USAGE_NONE;
+    }
+
     uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot);
 
     auto isAllowedForSpec = [&](ItemPrototype const* proto) -> bool {
@@ -966,6 +1029,20 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         oldItem = nullptr;
 #endif
 
+    if (oldItem && sPlayerbotAIConfig.livingEconomyOverhaul)
+    {
+        ItemPrototype const* oldProtoCheck = oldItem->GetProto();
+        if ((oldProtoCheck->Class == ITEM_CLASS_WEAPON &&
+             oldProtoCheck->SubClass == ITEM_SUBCLASS_WEAPON_MISC &&
+             !MustEquipForQuest(oldProtoCheck, bot)) ||
+            (slot == EQUIPMENT_SLOT_OFFHAND &&
+             IsZeroStatNoveltyHoldable(oldProtoCheck, oldItem->GetItemRandomPropertyId()) &&
+             !MustEquipForQuest(oldProtoCheck, bot)))
+        {
+            oldItem = nullptr;
+        }
+    }
+
     ai->TellDebug(ai->GetMaster(), "Checking equip: " + chat->formatItem(itemProto) + " to " + chat->formatSlot(slot) + " vs " + (oldItem ? chat->formatItem(oldItem->GetProto()) : "empty"), "debug equip");
 
 #ifndef MANGOSBOT_ZERO
@@ -989,6 +1066,16 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         shouldEquip = true;
     }
 #endif
+
+    if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+        !oldItem &&
+        slot == EQUIPMENT_SLOT_MAINHAND &&
+        newAllowedForSpec &&
+        IsRealCombatMainhand(itemProto) &&
+        itemProto->Quality >= ITEM_QUALITY_NORMAL)
+    {
+        shouldEquip = true;
+    }
 
     //No item equiped
     if (!oldItem)
@@ -1031,6 +1118,17 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     }
 
     uint32 oldStatWeight = sRandomItemMgr.ItemStatWeight(bot, oldItem);
+    if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+        itemProto->InventoryType == INVTYPE_2HWEAPON &&
+        slot == EQUIPMENT_SLOT_MAINHAND)
+    {
+        Item* curOh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
+        if (curOh && !IsZeroStatNoveltyHoldable(curOh->GetProto(), curOh->GetItemRandomPropertyId()))
+        {
+            uint64 const combined = static_cast<uint64>(oldStatWeight) + sRandomItemMgr.ItemStatWeight(bot, curOh);
+            oldStatWeight = combined > UINT32_MAX ? UINT32_MAX : static_cast<uint32>(combined);
+        }
+    }
     bool oldAllowedForSpec = isAllowedForSpec(oldItemProto);
 
 #ifdef MANGOSBOT_ZERO

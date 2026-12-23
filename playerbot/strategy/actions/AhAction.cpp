@@ -273,6 +273,9 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
         freeMoney[ItemUsage::ITEM_USAGE_AMMO] = (uint32)NeedMoneyFor::ammo;
         freeMoney[ItemUsage::ITEM_USAGE_QUEST] = freeMoney[ItemUsage::ITEM_USAGE_AH] = freeMoney[ItemUsage::ITEM_USAGE_VENDOR] = freeMoney[ItemUsage::ITEM_USAGE_FORCE_NEED] = freeMoney[ItemUsage::ITEM_USAGE_FORCE_GREED] = (uint32)NeedMoneyFor::anything;
 
+        Item* curMh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+        bool const isBareHanded = !curMh || !ItemUsageValue::IsRealCombatMainhand(curMh->GetProto());
+
         auto getAhBuyBudget = [&](ItemUsage u, ItemPrototype const* buyProto = nullptr) -> uint32
         {
             auto it = freeMoney.find(u);
@@ -304,12 +307,17 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                     buyProto->SubClass == ITEM_SUBCLASS_WEAPON_WAND &&
                     (buyProto->Quality >= ITEM_QUALITY_UNCOMMON ||
                      (buyProto->Quality >= ITEM_QUALITY_NORMAL && !bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED)));
+                bool const isBareHandedMainhand = isBareHanded && buyProto &&
+                    (u == ItemUsage::ITEM_USAGE_EQUIP || u == ItemUsage::ITEM_USAGE_BAD_EQUIP) &&
+                    ItemUsageValue::IsRealCombatMainhand(buyProto) &&
+                    buyProto->Quality >= ITEM_QUALITY_NORMAL &&
+                    sRandomItemMgr.ShouldEquipWeaponForPlayer(bot, sRandomItemMgr.GetPlayerSpecId(bot), buyProto);
                 bool const isGreenGearUpgrade = buyProto &&
                     (u == ItemUsage::ITEM_USAGE_EQUIP || u == ItemUsage::ITEM_USAGE_BAD_EQUIP) &&
                     (buyProto->Class == ITEM_CLASS_ARMOR || buyProto->Class == ITEM_CLASS_WEAPON) &&
                     buyProto->Quality >= ITEM_QUALITY_UNCOMMON;
 
-                if (useSkillSlice || useDeBootstrapSlice || isBagUpgrade || isHunterRangedUpgrade || isCasterWandUpgrade || isGreenGearUpgrade)
+                if (useSkillSlice || useDeBootstrapSlice || isBagUpgrade || isHunterRangedUpgrade || isCasterWandUpgrade || isBareHandedMainhand || isGreenGearUpgrade)
                 {
                     uint32 const reserve = AI_VALUE(uint32, "max repair cost") + AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
                     uint32 const rawMoney = bot->GetMoney();
@@ -335,11 +343,12 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                             uint32 const levelCap = lvl < 20 ? 1000u : (lvl < 40 ? 5000u : 25000u);
                             budget = std::max<uint32>(budget, std::min<uint32>(bagSlice, levelCap));
                         }
-                        else if (isHunterRangedUpgrade || isCasterWandUpgrade)
+                        else if (isHunterRangedUpgrade || isCasterWandUpgrade || isBareHandedMainhand)
                         {
                             Item* eqItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
                             ItemPrototype const* eqProto = eqItem ? eqItem->GetProto() : nullptr;
-                            bool const mountGuardOk = (lvl < 38 ||
+                            bool const mountGuardOk = (isBareHandedMainhand ||
+                                lvl < 38 ||
                                 AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount) == 0 ||
                                 !eqProto ||
                                 eqProto->Quality == ITEM_QUALITY_POOR ||
@@ -446,6 +455,10 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                         proto->SubClass == ITEM_SUBCLASS_WEAPON_WAND &&
                         !bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
                         power = std::max<uint32>(power, 1200u);
+                    if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+                        isBareHanded &&
+                        ItemUsageValue::IsRealCombatMainhand(proto))
+                        power = std::max<uint32>(power, 1200u);
                 }
                 break;
             case ItemUsage::ITEM_USAGE_USE:
@@ -522,6 +535,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             {
                 bool const isTopEquipPriority =
                     (proto->Class == ITEM_CLASS_CONTAINER) ||
+                    (isBareHanded && ItemUsageValue::IsRealCombatMainhand(proto)) ||
                     (proto->Class == ITEM_CLASS_WEAPON &&
                      ((bot->getClass() == CLASS_HUNTER &&
                        (proto->SubClass == ITEM_SUBCLASS_WEAPON_BOW ||

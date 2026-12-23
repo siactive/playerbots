@@ -28,6 +28,10 @@ void NonCombatStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "val::done fishing",
         NextAction::array(0, new NextAction("equip upgrades", 6.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "val::needs mainhand weapon",
+        NextAction::array(0, new NextAction("equip upgrades", 6.0f), NULL)));
 #endif
 
     /*

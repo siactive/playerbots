@@ -145,6 +145,13 @@ namespace ai
         virtual bool Calculate() override;
     };
 
+    class NeedsMainhandWeaponValue : public BoolCalculatedValue
+    {
+    public:
+        NeedsMainhandWeaponValue(PlayerbotAI* ai) : BoolCalculatedValue(ai, "needs mainhand weapon", 5) {}
+        virtual bool Calculate() override;
+    };
+
     class CanFightEqualValue: public BoolCalculatedValue
     {
     public:
