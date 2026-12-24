@@ -3,6 +3,7 @@
 #include "TravelStrategy.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "Maps/InstanceData.h"
 
 using namespace ai;
 
@@ -27,6 +28,32 @@ float TravelActionMultiplier::GetValue(Action* action)
             return 1.0f;
 
         return 0.0f;
+    }
+
+    // Keep Wailing Caverns squads inside the instance while the Disciple of Naralex escort is ready or active.
+    if (Player* bot = ai->GetBot())
+    {
+        if (bot->IsInWorld() && !bot->IsBeingTeleported() && bot->GetMapId() == 43)
+        {
+            if (InstanceData* inst = bot->GetMap()->GetInstanceData())
+            {
+                uint32 const discipleState = inst->GetData(4);
+                uint32 const mutanusState = inst->GetData(5);
+                if ((discipleState == 4 /* SPECIAL */ || discipleState == 1 /* IN_PROGRESS */) &&
+                    mutanusState != 3 /* DONE */)
+                {
+                    if (name.find("request") == 0 ||
+                        name == "choose travel target" ||
+                        name == "choose group travel target" ||
+                        name == "refresh travel target" ||
+                        name == "travel" ||
+                        name == "move to travel target")
+                    {
+                        return 0.0f;
+                    }
+                }
+            }
+        }
     }
 
     // While inside a dungeon with boss fighting enabled, try Boss before any overworld errands

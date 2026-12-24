@@ -499,6 +499,22 @@ TravelPoint ChooseTravelTargetAction::PickBestTarget(Player* bot, Player* reques
                 }
 #endif
 
+                if (auto* bossDest = dynamic_cast<BossTravelDestination*>(destination))
+                {
+                    if (bot && bot->IsInWorld() && !bot->IsBeingTeleported() && bot->GetMap()->IsDungeon())
+                    {
+                        WorldPosition* resolvedPos = bossDest->ResolveInstancePoint(bot, position);
+                        if (!resolvedPos)
+                            continue;
+
+                        if (resolvedPos != position)
+                        {
+                            position = resolvedPos;
+                            distance = position->distance(WorldPosition(requester ? requester : bot));
+                        }
+                    }
+                }
+
                 return { destination, position, distance };
             }
             else

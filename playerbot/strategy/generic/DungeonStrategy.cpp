@@ -73,6 +73,25 @@ namespace
         return target;
     }
 
+    ClassicDungeonProgressTarget MakeMoveTarget(float x, float y, float z, uint32 cooldownSeconds = 2)
+    {
+        ClassicDungeonProgressTarget target;
+        target.moveOnly = true;
+        target.x = x;
+        target.y = y;
+        target.z = z;
+        target.cooldownSeconds = cooldownSeconds;
+        return target;
+    }
+
+    ClassicDungeonProgressTarget MakeHoldTarget()
+    {
+        ClassicDungeonProgressTarget target;
+        target.holdInPlace = true;
+        target.cooldownSeconds = 0;
+        return target;
+    }
+
     bool IsSupportedClassicDungeonMap(uint32 mapId)
     {
         switch (mapId)
@@ -877,7 +896,7 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
         return {};
 
     Player* bot = ai->GetBot();
-    if (!bot || bot->InBattleGround() || !bot->IsAlive() || bot->IsInCombat() || bot->IsNonMeleeSpellCasted(true))
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || bot->InBattleGround() || !bot->IsAlive() || bot->IsInCombat() || bot->IsNonMeleeSpellCasted(true))
         return {};
 
     Map* map = bot->GetMap();
@@ -942,7 +961,13 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
             constexpr uint32 NPC_ADA = 3849;
             constexpr uint32 NPC_ASH = 3850;
             constexpr uint32 GO_COURTYARD_DOOR = 18895;
+            constexpr uint32 GO_ADA_CELL_DOOR = 18934;
+            constexpr uint32 GO_ASH_CELL_DOOR = 18936;
+            constexpr uint32 GO_ADA_CELL_LEVER = 18900;
+            constexpr uint32 GO_ASH_CELL_LEVER = 18901;
             constexpr uint32 TYPE_FREE_NPC = 1;
+            constexpr uint32 TYPE_RETHILGORE = 2;
+            constexpr float SFK_PRISON_SCAN_RANGE = 65.0f;
 
             if (!IsLeaderOrSolo(ai, bot))
                 return {};
@@ -950,28 +975,78 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
             if (inst && inst->GetData(TYPE_FREE_NPC) == ENC_DONE)
                 return {};
 
-            if (!HasClosedGameObjectNearby(bot, GO_COURTYARD_DOOR))
+            if (inst && inst->GetData(TYPE_RETHILGORE) != ENC_DONE)
                 return {};
 
-            if (Creature* prisoner = FindNearestProgressNpc(ai, bot, { NPC_ASH, NPC_ADA }, CLASSIC_PROGRESS_SCAN_RANGE))
-                return MakeCreatureTarget(prisoner, 10);
+            if (HasAliveHostileWithinRange(ai, bot, 25.0f))
+                return {};
 
-            return {};
+            if (!HasClosedGameObjectNearby(bot, GO_COURTYARD_DOOR, SFK_PRISON_SCAN_RANGE))
+                return {};
+
+            bool const isAlliance = bot->GetTeam() == ALLIANCE;
+            uint32 const prisonerEntry = isAlliance ? NPC_ASH : NPC_ADA;
+            uint32 const cellDoorEntry = isAlliance ? GO_ASH_CELL_DOOR : GO_ADA_CELL_DOOR;
+            uint32 const cellLeverEntry = isAlliance ? GO_ASH_CELL_LEVER : GO_ADA_CELL_LEVER;
+
+            Creature* prisoner = FindNearestProgressNpc(ai, bot, { prisonerEntry }, 60.0f, true);
+            if (!prisoner)
+                return {};
+
+            if (HasClosedGameObjectNearby(bot, cellDoorEntry, 50.0f))
+            {
+                if (GameObject* lever = FindNearestProgressGameObject(bot, { cellLeverEntry }, 50.0f))
+                    return MakeGoTarget(lever, 3);
+
+                return {};
+            }
+
+            return MakeCreatureTarget(prisoner, 15);
         }
         case MAP_WAILING_CAVERNS:
         {
             constexpr uint32 NPC_DISCIPLE = 3678;
             constexpr uint32 TYPE_DISCIPLE = 4;
+            constexpr uint32 TYPE_MUTANUS = 5;
+            constexpr float DISCIPLE_START_X = -135.0f;
+            constexpr float DISCIPLE_START_Y = 125.4f;
+            constexpr float DISCIPLE_START_Z = -78.1f;
+            constexpr float NARALEX_CHAMBER_X = 115.4f;
+            constexpr float NARALEX_CHAMBER_Y = 240.0f;
+            constexpr float NARALEX_CHAMBER_Z = -94.0f;
 
             if (!IsLeaderOrSolo(ai, bot))
                 return {};
 
-            // Only start the Naralex escort after all 4 Fanglords are defeated (TYPE_DISCIPLE == SPECIAL).
-            if (!inst || inst->GetData(TYPE_DISCIPLE) != ENC_SPECIAL)
+            if (!inst || inst->GetData(TYPE_MUTANUS) == ENC_DONE || inst->GetData(TYPE_DISCIPLE) == ENC_DONE)
                 return {};
 
-            if (Creature* disciple = FindNearestProgressNpc(ai, bot, { NPC_DISCIPLE }, CLASSIC_PROGRESS_SCAN_RANGE))
-                return MakeCreatureTarget(disciple, 10);
+            uint32 const discipleState = inst->GetData(TYPE_DISCIPLE);
+            if (discipleState == ENC_SPECIAL)
+            {
+                if (Creature* disciple = FindNearestProgressNpc(ai, bot, { NPC_DISCIPLE }, 60.0f, true))
+                    return MakeCreatureTarget(disciple, 10);
+
+                if (!HasAliveHostileWithinRange(ai, bot, 20.0f))
+                    return MakeMoveTarget(DISCIPLE_START_X, DISCIPLE_START_Y, DISCIPLE_START_Z, 2);
+
+                return {};
+            }
+
+            if (discipleState == ENC_IN_PROGRESS)
+            {
+                CreatureList disciples = FindCreaturesByEntry(bot, NPC_DISCIPLE, 200.0f, true);
+                if (!disciples.empty())
+                {
+                    Creature* disciple = disciples.front();
+                    if (!bot->IsWithinDistInMap(disciple, 12.0f))
+                        return MakeMoveTarget(disciple->GetPositionX(), disciple->GetPositionY(), disciple->GetPositionZ(), 2);
+
+                    return MakeHoldTarget();
+                }
+
+                return MakeMoveTarget(NARALEX_CHAMBER_X, NARALEX_CHAMBER_Y, NARALEX_CHAMBER_Z, 2);
+            }
 
             return {};
         }
@@ -1353,7 +1428,7 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
 
 bool ClassicDungeonProgressTrigger::IsActive()
 {
-    if (!bot || bot->InBattleGround() || !bot->IsAlive() || bot->IsInCombat() || bot->IsNonMeleeSpellCasted(true))
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || bot->InBattleGround() || !bot->IsAlive() || bot->IsInCombat() || bot->IsNonMeleeSpellCasted(true))
         return false;
 
     Map* map = bot->GetMap();
@@ -1377,7 +1452,7 @@ bool ClassicDungeonProgressTrigger::IsActive()
 
 bool ClassicDungeonProgressAction::isUseful()
 {
-    if (!bot || bot->InBattleGround() || !bot->IsAlive() || bot->IsInCombat() || bot->IsNonMeleeSpellCasted(true))
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || bot->InBattleGround() || !bot->IsAlive() || bot->IsInCombat() || bot->IsNonMeleeSpellCasted(true))
         return false;
 
     Map* map = bot->GetMap();
@@ -1392,6 +1467,34 @@ bool ClassicDungeonProgressAction::Execute(Event& event)
     ClassicDungeonProgressTarget const target = FindProgressTarget(ai);
     if (!target.IsValid())
         return false;
+
+    if (target.holdInPlace)
+    {
+        if (bot->IsMoving())
+            bot->StopMoving();
+
+        SetDuration(1500);
+        return true;
+    }
+
+    if (target.moveOnly)
+    {
+        if (bot->IsWithinDist3d(target.x, target.y, target.z, 8.0f))
+        {
+            if (bot->IsMoving())
+                bot->StopMoving();
+
+            SetDuration(1000);
+            return true;
+        }
+
+        if (!MoveTo(bot->GetMapId(), target.x, target.y, target.z))
+        {
+            SET_AI_VALUE2(time_t, "manual time", "classic dungeon progress", time(nullptr) + 5);
+            return false;
+        }
+        return true;
+    }
 
     if (target.areaTriggerId)
     {
@@ -1541,7 +1644,7 @@ ClassicDungeonCombatTarget ClassicDungeonCombatAction::FindCombatTarget(Playerbo
         return {};
 
     Player* bot = ai->GetBot();
-    if (!bot || bot->InBattleGround() || !bot->IsAlive() || !bot->IsInCombat() || bot->IsNonMeleeSpellCasted(true))
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || bot->InBattleGround() || !bot->IsAlive() || !bot->IsInCombat() || bot->IsNonMeleeSpellCasted(true))
         return {};
 
     Map* map = bot->GetMap();
@@ -1724,7 +1827,7 @@ ClassicDungeonCombatTarget ClassicDungeonCombatAction::FindCombatTarget(Playerbo
 
 bool ClassicDungeonCombatTrigger::IsActive()
 {
-    if (!bot || bot->InBattleGround() || !bot->IsAlive() || !bot->IsInCombat() || bot->IsNonMeleeSpellCasted(true))
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || bot->InBattleGround() || !bot->IsAlive() || !bot->IsInCombat() || bot->IsNonMeleeSpellCasted(true))
         return false;
 
     Map* map = bot->GetMap();
@@ -1759,7 +1862,7 @@ bool ClassicDungeonCombatTrigger::IsActive()
 
 bool ClassicDungeonCombatAction::isUseful()
 {
-    if (!bot || bot->InBattleGround() || !bot->IsAlive() || !bot->IsInCombat() || bot->IsNonMeleeSpellCasted(true))
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || bot->InBattleGround() || !bot->IsAlive() || !bot->IsInCombat() || bot->IsNonMeleeSpellCasted(true))
         return false;
 
     Map* map = bot->GetMap();

@@ -8,6 +8,7 @@
 #include "CraftValues.h"
 #include "Chat/Channel.h"
 #include "Guilds/GuildMgr.h"
+#include "Maps/SpawnGroupDefines.h"
 #include "playerbot/strategy/actions/ChooseTravelTargetAction.h"
 #include "playerbot/RandomPlayerbotMgr.h"
 
@@ -16,14 +17,55 @@ using namespace ai;
 EntryGuidps EntryGuidpsValue::Calculate()
 {
     EntryGuidps guidps;
+    auto spawnGroups = sObjectMgr.GetSpawnGroupContainer();
 
     for (auto& creatureDataPair : WorldPosition().getCreaturesNear())
     {
-        AsyncGuidPosition aGuidP(creatureDataPair);
-        if (aGuidP.isValid() && !aGuidP.IsEventUnspawned())
+        if (creatureDataPair->second.id != 0)
         {
-            aGuidP.FetchArea();
-            guidps[aGuidP.GetEntry()].push_back(aGuidP);
+            AsyncGuidPosition aGuidP(creatureDataPair);
+            if (aGuidP.isValid() && !aGuidP.IsEventUnspawned())
+            {
+                aGuidP.FetchArea();
+                guidps[aGuidP.GetEntry()].push_back(aGuidP);
+            }
+            continue;
+        }
+
+        if (!spawnGroups)
+            continue;
+
+        auto sgItr = spawnGroups->spawnGroupByGuidMap.find(std::make_pair(creatureDataPair->first, uint32(TYPEID_UNIT)));
+        if (sgItr == spawnGroups->spawnGroupByGuidMap.end())
+            continue;
+
+        SpawnGroupEntry const* sgEntry = sgItr->second;
+        if (!sgEntry || sgEntry->Type != SPAWN_GROUP_CREATURE || !sgEntry->EnabledByDefault ||
+            sgEntry->WorldStateCondition || sgEntry->WorldStateExpression)
+            continue;
+
+        std::unordered_set<uint32> candidateEntries;
+        for (SpawnGroupRandomEntry const& re : sgEntry->RandomEntries)
+        {
+            if (re.Entry != 0)
+                candidateEntries.insert(re.Entry);
+        }
+        for (SpawnGroupSquad const& squad : sgEntry->Squads)
+        {
+            auto qItr = squad.GuidToEntry.find(creatureDataPair->first);
+            if (qItr != squad.GuidToEntry.end() && qItr->second != 0)
+                candidateEntries.insert(qItr->second);
+        }
+
+        WorldPosition basePos(creatureDataPair);
+        for (uint32 sgCreatureEntry : candidateEntries)
+        {
+            AsyncGuidPosition aGuidP(GuidPosition(HIGHGUID_UNIT, sgCreatureEntry, creatureDataPair->first, basePos));
+            if (aGuidP.isValid() && !aGuidP.IsEventUnspawned())
+            {
+                aGuidP.FetchArea();
+                guidps[sgCreatureEntry].push_back(aGuidP);
+            }
         }
     }
 
@@ -71,6 +113,55 @@ EntryTravelPurposeMap EntryTravelPurposeMapValue::Calculate()
             {UNIT_NPC_FLAG_AUCTIONEER, TravelDestinationPurpose::AH     },
             {UNIT_NPC_FLAG_BANKER,     TravelDestinationPurpose::Bank   }
     };
+
+    std::unordered_set<uint32> uniqueDungeonSpawnGroupBosses;
+    if (auto spawnGroups = sObjectMgr.GetSpawnGroupContainer())
+    {
+        std::unordered_map<uint32, uint32> sgRefCount;
+        std::unordered_map<uint32, bool> sgUniqueMinMax;
+        std::unordered_map<uint32, size_t> sgGuidCount;
+
+        for (auto const& [sgId, sg] : spawnGroups->spawnGroupMap)
+        {
+            if (sg.Type != SPAWN_GROUP_CREATURE || !sg.EnabledByDefault ||
+                sg.WorldStateCondition || sg.WorldStateExpression || sg.DbGuids.empty())
+                continue;
+
+            CreatureData const* firstData = sObjectMgr.GetCreatureData(sg.DbGuids[0].DbGuid);
+            if (!firstData)
+                continue;
+
+            MapEntry const* mapEntry = sMapStore.LookupEntry(firstData->mapid);
+            if (!mapEntry || !mapEntry->IsDungeon())
+                continue;
+
+            for (SpawnGroupRandomEntry const& re : sg.RandomEntries)
+            {
+                if (!re.Entry)
+                    continue;
+
+                sgRefCount[re.Entry]++;
+                bool const isUnique = (re.MinCount == 1 && re.MaxCount == 1);
+                auto mmItr = sgUniqueMinMax.find(re.Entry);
+                if (mmItr == sgUniqueMinMax.end())
+                    sgUniqueMinMax[re.Entry] = isUnique;
+                else
+                    mmItr->second = mmItr->second && isUnique;
+
+                sgGuidCount[re.Entry] = sg.DbGuids.size();
+            }
+        }
+
+        for (auto const& [sgEntryId, refCnt] : sgRefCount)
+        {
+            if (refCnt != 1 || !sgUniqueMinMax[sgEntryId])
+                continue;
+
+            auto gItr = guidpMap.find(sgEntryId);
+            if (gItr != guidpMap.end() && gItr->second.size() == sgGuidCount[sgEntryId])
+                uniqueDungeonSpawnGroupBosses.insert(sgEntryId);
+        }
+    }
 
     for (uint32 entry = 0; entry < sCreatureStorage.GetMaxEntry(); ++entry)
     {
@@ -142,7 +233,7 @@ EntryTravelPurposeMap EntryTravelPurposeMapValue::Calculate()
         {
             if (cInfo->Rank == 1)
             {
-                if (guidpMap[entry].size() == 1)
+                if (guidpMap[entry].size() == 1 || uniqueDungeonSpawnGroupBosses.count(entry) > 0)
                     purpose |= (uint32)TravelDestinationPurpose::Boss;
             }
             else

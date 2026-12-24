@@ -339,6 +339,7 @@ namespace ai
 		virtual bool IsPossible(const PlayerTravelInfo& info) const override;
 		virtual bool IsActive(Player* bot, const PlayerTravelInfo& info) const override;
 		virtual std::string GetTitle() const override;
+		WorldPosition* ResolveInstancePoint(Player* bot, WorldPosition* candidatePoint) const;
 	};
 
 	//A location with a object that can be gathered
@@ -514,6 +515,7 @@ namespace ai
 		int32 GetAreaLevel(uint32 area_id);
 		int32 GetMapLevel(uint32 mapId);
 		void LoadAreaLevels();
+		WorldPosition* FindPoint(uint64 rawGuid);
 		std::string GetCacheCensus() const;
 	private:
 		int32 GetAreaLevelUnlocked(uint32 area_id);

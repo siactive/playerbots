@@ -14,6 +14,9 @@
 #include "BotTests.h"
 #include "Globals/ObjectAccessor.h"
 #include "Chat/Channel.h"
+#include "Maps/SpawnGroupDefines.h"
+#include "Maps/SpawnManager.h"
+#include "Maps/MapPersistentStateMgr.h"
 
 using namespace ai;
 using namespace MaNGOS;
@@ -849,6 +852,60 @@ bool BossTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     return true;
 }
 
+WorldPosition* TravelMgr::FindPoint(uint64 rawGuid)
+{
+    auto itr = pointsMap.find(rawGuid);
+    return itr != pointsMap.end() ? &itr->second : nullptr;
+}
+
+WorldPosition* BossTravelDestination::ResolveInstancePoint(Player* bot, WorldPosition* candidatePoint) const
+{
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || !bot->GetMap()->IsDungeon() || GetEntry() <= 0 || !candidatePoint || ai::IsInParallelBotSense())
+        return candidatePoint;
+
+    GuidPosition const* gp = static_cast<GuidPosition const*>(candidatePoint);
+    if (!gp->IsCreature() || gp->getMapId() != bot->GetMapId())
+        return candidatePoint;
+
+    SpawnGroupEntry* sgEntry = bot->GetMap()->GetMapDataContainer().GetSpawnGroupByGuid(gp->GetCounter(), TYPEID_UNIT);
+    if (!sgEntry)
+        return candidatePoint;
+
+    SpawnGroup* sg = bot->GetMap()->GetSpawnManager().GetSpawnGroup(sgEntry->Id);
+    if (!sg)
+        return candidatePoint;
+
+    uint32 const bossEntry = static_cast<uint32>(GetEntry());
+    if (sg->GetGuidEntry(gp->GetCounter()) == bossEntry)
+        return candidatePoint;
+
+    bool anyLive = false;
+    bool allOnRespawn = !sgEntry->DbGuids.empty();
+    time_t const now = time(nullptr);
+    MapPersistentState* pState = bot->GetMap()->GetPersistentState();
+
+    for (SpawnGroupDbGuids const& dbInfo : sgEntry->DbGuids)
+    {
+        uint32 const liveEntry = sg->GetGuidEntry(dbInfo.DbGuid);
+        if (liveEntry == bossEntry)
+        {
+            if (WorldPosition* exact = sTravelMgr.FindPoint(ObjectGuid(HIGHGUID_UNIT, bossEntry, dbInfo.DbGuid).GetRawValue()))
+                return exact;
+        }
+
+        if (liveEntry != 0)
+            anyLive = true;
+
+        if (!pState || pState->GetCreatureRespawnTime(dbInfo.DbGuid) <= now)
+            allOnRespawn = false;
+    }
+
+    if (anyLive || allOnRespawn)
+        return nullptr;
+
+    return candidatePoint;
+}
+
 bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) const
 {
     PlayerbotAI* ai = bot->GetPlayerbotAI();
@@ -872,6 +929,10 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
     {
         if (!botPos.isOverworld())
         {
+            WorldPosition* livePoint = ResolveInstancePoint(bot, GetClosestPoint(botPos));
+            if (!livePoint)
+                return false;
+
             bool sawDead = false;
             bool sawBlocked = false;
             auto checkTargets = [&](const std::string& valueName) -> int
@@ -910,11 +971,8 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
             if (sawDead)
                 return false;
 
-            if (WorldPosition* nearestPoint = GetClosestPoint(botPos))
-            {
-                if (nearestPoint->getMapId() == botPos.getMapId() && botPos.distance(*nearestPoint) > 25.0f)
-                    return true;
-            }
+            if (livePoint->getMapId() == botPos.getMapId() && botPos.distance(*livePoint) > 25.0f)
+                return true;
 
             return false;
         }
@@ -925,6 +983,13 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
             if (target.GetEntry() == GetEntry() && target.IsCreature() && ai->GetCreature(target) && ai->GetCreature(target)->IsAlive())
                 return true;
 
+        return false;
+    }
+
+    if (bot->IsInWorld() && !bot->IsBeingTeleported() && bot->GetMap()->IsDungeon() &&
+        ClosestMapId(botPos) == botPos.getMapId() &&
+        !ResolveInstancePoint(bot, GetClosestPoint(botPos)))
+    {
         return false;
     }
 
@@ -956,7 +1021,7 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
 
     // Inside a dungeon with a 4-5 man squad, clear every uncleared boss in the current instance
     // even if it has no direct class-matched equippable drop (e.g. Oggleflint, Bazzalan).
-    if (bot->GetMap() && bot->GetMap()->IsDungeon() &&
+    if (bot->IsInWorld() && !bot->IsBeingTeleported() && bot->GetMap()->IsDungeon() &&
         ClosestMapId(botPos) == botPos.getMapId() &&
         bot->GetGroup() &&
         bot->GetGroup()->GetMembersCount() >= 4 &&

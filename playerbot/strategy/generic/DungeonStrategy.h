@@ -14,8 +14,10 @@ namespace ai
         float y = 0.0f;
         float z = 0.0f;
         uint32 cooldownSeconds = 10;
+        bool moveOnly = false;
+        bool holdInPlace = false;
 
-        bool IsValid() const { return go != nullptr || creature != nullptr || areaTriggerId != 0; }
+        bool IsValid() const { return go != nullptr || creature != nullptr || areaTriggerId != 0 || moveOnly || holdInPlace; }
     };
 
     struct ClassicDungeonCombatTarget
