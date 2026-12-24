@@ -95,6 +95,50 @@ static bool IsEnchantingMaterial(uint32 itemId)
     }
 }
 
+static bool IsSmeltedBarOrMiningStone(uint32 itemId)
+{
+    switch (itemId)
+    {
+        // Mining Stones
+        case 2835:  // Rough Stone
+        case 2836:  // Coarse Stone
+        case 2838:  // Heavy Stone
+        case 7912:  // Solid Stone
+        case 12365: // Dense Stone
+        // Smelted Bars (intentionally excluding rare endgame Arcanite 12360 / Elementium 17771)
+        case 2840:  // Copper Bar
+        case 3576:  // Tin Bar
+        case 2841:  // Bronze Bar
+        case 2842:  // Silver Bar
+        case 3575:  // Iron Bar
+        case 3577:  // Gold Bar
+        case 3859:  // Steel Bar
+        case 3860:  // Mithril Bar
+        case 6037:  // Truesilver Bar
+        case 11371: // Dark Iron Bar
+        case 12359: // Thorium Bar
+        case 12655: // Enchanted Thorium Bar
+            return true;
+        default:
+            return false;
+    }
+}
+
+static bool IsClothBolt(uint32 itemId)
+{
+    switch (itemId)
+    {
+        case 2996:  // Bolt of Linen Cloth
+        case 2997:  // Bolt of Woolen Cloth
+        case 4305:  // Bolt of Silk Cloth
+        case 4339:  // Bolt of Mageweave
+        case 14048: // Bolt of Runecloth
+            return true;
+        default:
+            return false;
+    }
+}
+
 static bool IsHealerClass(uint8 cls)
 {
     return cls == CLASS_PRIEST || cls == CLASS_PALADIN || cls == CLASS_DRUID || cls == CLASS_SHAMAN;
@@ -408,7 +452,7 @@ ItemUsage ItemUsageValue::Calculate()
                 IsVanillaCloth(proto->ItemId) && !ai->HasSkill(SKILL_TAILORING))
             {
                 uint32 const heldCount = ai->GetInventoryItemsCountWithId(proto->ItemId);
-                if (heldCount > 0 && heldCount <= 4u)
+                if (heldCount > 0 && heldCount <= 2u)
                     return ItemUsage::ITEM_USAGE_KEEP;
             }
             else if (sPlayerbotAIConfig.livingEconomyOverhaul && IsUnlimitedVendorItem(proto))
@@ -1664,9 +1708,9 @@ bool ItemUsageValue::IsItemNeededForUsefullCraft(ItemPrototype const* proto, boo
             uint32 const heldBandages = outItemId ? bot->GetItemCount(outItemId, false) : 0u;
             uint32 const heldCloth = ai->GetInventoryItemsCountWithId(proto->ItemId);
             if (!ShouldCraftSpellValue::SpellGivesSkillUp(spellId, bot) ||
-                heldBandages >= 10u ||
+                heldBandages >= 5u ||
                 heldCloth == 0u ||
-                heldCloth > 4u)
+                heldCloth > 2u)
                 continue;
         }
 
@@ -2713,6 +2757,12 @@ uint32 ItemUsageValue::GetItemBaseValue(ItemPrototype const* proto, uint8 maxRea
         return proto->BuyPrice;
     }
 
+    //some items, which are not sold by vendors, have very low or very high vendor buy price, can't rely on it, need to adjust SellPrice
+    uint32 basePrice = proto->SellPrice;
+    if (sPlayerbotAIConfig.professionProgressionFixes && basePrice == 0 && proto->BuyPrice > 0)
+        basePrice = proto->BuyPrice / 4;
+    uint32 const ownBaseValue = static_cast<uint32>(basePrice * GetRarityPriceMultiplier(proto) * GetLevelPriceMultiplier(proto) * 1.5f);
+
     //calculate total value of reagents if the item is craftable
     if (maxReagentLevel > 0 && GetAllReagentItemIdsForCraftingItem(proto).size() > 0)
     {
@@ -2727,15 +2777,11 @@ uint32 ItemUsageValue::GetItemBaseValue(ItemPrototype const* proto, uint8 maxRea
 
         if (totalReagentsValue > 0)
         {
-            return totalReagentsValue;
+            return sPlayerbotAIConfig.livingEconomyOverhaul ? std::max(totalReagentsValue, ownBaseValue) : totalReagentsValue;
         }
     }
 
-    //some items, which are not sold by vendors, have very low or very high vendor buy price, can't rely on it, need to adjust SellPrice
-    uint32 basePrice = proto->SellPrice;
-    if (sPlayerbotAIConfig.professionProgressionFixes && basePrice == 0 && proto->BuyPrice > 0)
-        basePrice = proto->BuyPrice / 4;
-    return static_cast<uint32>(basePrice * GetRarityPriceMultiplier(proto) * GetLevelPriceMultiplier(proto) * 1.5f);
+    return ownBaseValue;
 }
 
 uint32 ItemUsageValue::GetBotBuyPrice(ItemPrototype const* proto, Player* bot)
@@ -2914,6 +2960,8 @@ bool ItemUsageValue::IsItemUsefulForFutureCraft(ItemPrototype const* proto)
         (IsVanillaCloth(proto->ItemId) ||
          IsLeatherOrHide(proto->ItemId) ||
          IsEnchantingMaterial(proto->ItemId) ||
+         IsSmeltedBarOrMiningStone(proto->ItemId) ||
+         IsClothBolt(proto->ItemId) ||
          IsItemUsedBySkill(proto, SKILL_MINING) ||
          IsItemUsedBySkill(proto, SKILL_HERBALISM)))
         return false;
