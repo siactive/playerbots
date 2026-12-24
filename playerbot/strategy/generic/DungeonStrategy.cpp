@@ -375,6 +375,62 @@ namespace
         return nullptr;
     }
 
+    SpellEntry const* FindFreeOpenChestSpell(GameObject const* go)
+    {
+        if (!go || !go->GetGOInfo() || go->GetGoType() != GAMEOBJECT_TYPE_CHEST)
+            return nullptr;
+
+        if (go->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_LOCKED))
+            return nullptr;
+
+        uint32 const lockId = go->GetGOInfo()->GetLockId();
+        LockEntry const* lock = lockId ? sLockStore.LookupEntry(lockId) : nullptr;
+        if (!lock)
+            return nullptr;
+
+        for (uint8 i = 0; i < MAX_LOCK_CASE; ++i)
+        {
+            if (lock->Type[i] == LOCK_KEY_ITEM && lock->Index[i])
+                return nullptr;
+
+            if (lock->Type[i] == LOCK_KEY_SKILL &&
+                (SkillByLockType(LockType(lock->Index[i])) != SKILL_NONE || lock->Skill[i] > 0))
+                return nullptr;
+        }
+
+        for (uint8 i = 0; i < MAX_LOCK_CASE; ++i)
+        {
+            if (lock->Type[i] != LOCK_KEY_SKILL)
+                continue;
+
+            uint32 spellId = 0;
+            switch (lock->Index[i])
+            {
+                case LOCKTYPE_OPEN:           spellId = 3365; break;
+                case LOCKTYPE_QUICK_OPEN:     spellId = 6247; break;
+                case LOCKTYPE_OPEN_TINKERING: spellId = 6477; break;
+                case LOCKTYPE_OPEN_KNEELING:  spellId = 6478; break;
+                default: break;
+            }
+
+            if (spellId)
+            {
+                if (SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(spellId))
+                    return spellInfo;
+            }
+        }
+
+        return nullptr;
+    }
+
+    SpellEntry const* FindOpenSpellForProgressObject(Player const* bot, GameObject* go)
+    {
+        if (SpellEntry const* skillSpell = FindSkillSpellForLock(bot, go))
+            return skillSpell;
+
+        return FindFreeOpenChestSpell(go);
+    }
+
     bool IsUsableProgressGameObject(Player* bot, GameObject* go)
     {
         if (!bot || !go || !sServerFacade.isSpawned(go))
@@ -397,7 +453,7 @@ namespace
             if (go->GetGOInfo()->CannotBeUsedUnderImmunity() && bot->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE))
                 return false;
 
-            return FindKeyItemForLock(bot, go) != nullptr || FindSkillSpellForLock(bot, go) != nullptr;
+            return FindKeyItemForLock(bot, go) != nullptr || FindOpenSpellForProgressObject(bot, go) != nullptr;
         }
 
         return go->CanUseNow(bot);
@@ -521,6 +577,90 @@ namespace
         }
 
         return bestCarrier == bot;
+    }
+
+    bool CanStoreInventoryItem(Player const* bot, uint32 itemEntry)
+    {
+        if (!bot || !itemEntry)
+            return false;
+
+        ItemPosCountVec dest;
+        return bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemEntry, 1) == EQUIP_ERR_OK;
+    }
+
+    bool HasSquadItemNearby(Player* bot, uint32 itemEntry, float maxRange)
+    {
+        if (!bot || !itemEntry)
+            return false;
+
+        if (FindInventoryItemByEntry(bot, itemEntry))
+            return true;
+
+        Group* group = bot->GetGroup();
+        if (!group)
+            return false;
+
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+        {
+            Player* member = ref->getSource();
+            if (!member || !member->IsAlive() || member->GetMapId() != bot->GetMapId())
+                continue;
+
+            if (!member->IsWithinDistInMap(bot, maxRange))
+                continue;
+
+            if (FindInventoryItemByEntry(member, itemEntry))
+                return true;
+        }
+
+        return false;
+    }
+
+    bool IsDesignatedChestItemLooter(PlayerbotAI* ai, Player* bot, GameObject* go, uint32 itemEntry, float maxRange)
+    {
+        if (!ai || !bot || !go || !IsUsableProgressGameObject(bot, go) || !CanStoreInventoryItem(bot, itemEntry))
+            return false;
+
+        Group* group = bot->GetGroup();
+        if (!group)
+            return true;
+
+        if (ai->IsGroupLeader())
+            return true;
+
+        Player* bestLooter = nullptr;
+        bool bestUnshifted = false;
+
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+        {
+            Player* member = ref->getSource();
+            if (!member || !member->IsAlive() || member->IsInCombat())
+                continue;
+
+            if (member->GetMapId() != bot->GetMapId() || !member->IsWithinDistInMap(go, maxRange))
+                continue;
+
+            PlayerbotAI* memberAi = member->GetPlayerbotAI();
+            if (!memberAi || memberAi->IsRealPlayer())
+                continue;
+
+            if (!IsUsableProgressGameObject(member, go) || !CanStoreInventoryItem(member, itemEntry))
+                continue;
+
+            if (memberAi->IsGroupLeader())
+                return member == bot;
+
+            bool const unshifted = !member->IsShapeShifted();
+            if (!bestLooter ||
+                (unshifted && !bestUnshifted) ||
+                (unshifted == bestUnshifted && member->GetObjectGuid() < bestLooter->GetObjectGuid()))
+            {
+                bestLooter = member;
+                bestUnshifted = unshifted;
+            }
+        }
+
+        return bestLooter == bot;
     }
 
     bool IsAssignedToSummoningRitual(PlayerbotAI* ai, Player* bot, GameObject* go, float maxRange)
@@ -766,19 +906,34 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
         {
             constexpr uint32 GO_IRON_CLAD_DOOR = 16397;
             constexpr uint32 GO_DEFIAS_CANNON = 16398;
+            constexpr uint32 GO_DEFIAS_GUNPOWDER = 17155;
+            constexpr uint32 ITEM_DEFIAS_GUNPOWDER = 5397;
+            constexpr uint32 TYPE_GILNID = 2;
             constexpr uint32 TYPE_IRON_CLAD_DOOR = 3;
-
-            if (!IsLeaderOrSolo(ai, bot))
-                return {};
+            constexpr float DEADMINES_CANNON_SCAN_RANGE = 65.0f;
+            constexpr float DEADMINES_GUNPOWDER_SCAN_RANGE = 75.0f;
 
             if (inst && inst->GetData(TYPE_IRON_CLAD_DOOR) == ENC_DONE)
                 return {};
 
-            if (!HasClosedGameObjectNearby(bot, GO_IRON_CLAD_DOOR))
+            if (inst && inst->GetData(TYPE_GILNID) != ENC_DONE)
                 return {};
 
-            if (GameObject* cannon = FindNearestProgressGameObject(bot, { GO_DEFIAS_CANNON }, CLASSIC_PROGRESS_SCAN_RANGE))
+            if (!HasClosedGameObjectNearby(bot, GO_IRON_CLAD_DOOR, DEADMINES_GUNPOWDER_SCAN_RANGE))
+                return {};
+
+            if (GameObject* cannon = FindNearestLockOpenableGameObject(ai, bot, { GO_DEFIAS_CANNON }, DEADMINES_CANNON_SCAN_RANGE))
                 return MakeGoTarget(cannon, 10);
+
+            if (!HasSquadItemNearby(bot, ITEM_DEFIAS_GUNPOWDER, DEADMINES_GUNPOWDER_SCAN_RANGE) &&
+                !HasAliveHostileWithinRange(ai, bot, 20.0f))
+            {
+                if (GameObject* powder = FindNearestProgressGameObject(bot, { GO_DEFIAS_GUNPOWDER }, DEADMINES_GUNPOWDER_SCAN_RANGE))
+                {
+                    if (IsDesignatedChestItemLooter(ai, bot, powder, ITEM_DEFIAS_GUNPOWDER, DEADMINES_GUNPOWDER_SCAN_RANGE))
+                        return MakeGoTarget(powder, 10);
+                }
+            }
 
             return {};
         }
@@ -1294,7 +1449,7 @@ bool ClassicDungeonProgressAction::Execute(Event& event)
             ai->ImbueItem(keyItem, TARGET_FLAG_GAMEOBJECT, go->GetObjectGuid());
             SetDuration(sPlayerbotAIConfig.globalCoolDown);
         }
-        else if (SpellEntry const* lockSpell = FindSkillSpellForLock(bot, go))
+        else if (SpellEntry const* lockSpell = FindOpenSpellForProgressObject(bot, go))
         {
             if (!bot->IsInCombat() && bot->IsShapeShifted())
                 bot->RemoveSpellsCausingAura(SPELL_AURA_MOD_SHAPESHIFT);
