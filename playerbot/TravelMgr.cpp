@@ -44,6 +44,12 @@ PlayerTravelInfo::PlayerTravelInfo(Player* player)
         groupSize = grp->GetMembersCount();
         isRaid = grp->IsRaidGroup();
 
+        uint32 flexTankOnly = 0;
+        uint32 flexHealOnly = 0;
+        uint32 flexBoth = 0;
+        bool matchedDedTank = false;
+        bool matchedDedHeal = false;
+
         for (auto const& slot : grp->GetMemberSlots())
         {
             Player* member = sObjectMgr.GetPlayer(slot.guid);
@@ -53,11 +59,15 @@ PlayerTravelInfo::PlayerTravelInfo(Player* player)
             if (member->isRealPlayer())
                 hasRealPlayer = true;
 
+            bool memberIsTank = false;
             bool memberIsHealer = false;
             if (member->GetMapId() == player->GetMapId())
             {
                 if (PlayerbotAI::IsTank(member, false))
+                {
                     hasTank = true;
+                    memberIsTank = true;
+                }
                 if (PlayerbotAI::IsHeal(member, false))
                 {
                     hasHealer = true;
@@ -68,7 +78,10 @@ PlayerTravelInfo::PlayerTravelInfo(Player* player)
             {
                 BotRoles const roles = AiFactory::GetPlayerRoles(member->getClass(), AiFactory::GetPlayerSpecTab(member));
                 if (roles & BOT_ROLE_TANK)
+                {
                     hasTank = true;
+                    memberIsTank = true;
+                }
                 if (roles & BOT_ROLE_HEALER)
                 {
                     hasHealer = true;
@@ -76,14 +89,62 @@ PlayerTravelInfo::PlayerTravelInfo(Player* player)
                 }
             }
 
-            if (member->GetLevel() < 50)
+            if (memberIsTank && !matchedDedTank)
             {
-                if (member->getClass() == CLASS_WARRIOR ||
-                    (member->getClass() == CLASS_DRUID && member->HasSpell(5487) && !memberIsHealer) ||
-                    (member->getClass() == CLASS_PALADIN && member->HasSpell(25780) && !memberIsHealer))
+                matchedDedTank = true;
+            }
+            else if (memberIsHealer && !matchedDedHeal)
+            {
+                matchedDedHeal = true;
+            }
+            else if (member->GetLevel() < 50)
+            {
+                uint8 const cls = member->getClass();
+                bool const canFT = (cls == CLASS_WARRIOR ||
+                    (cls == CLASS_DRUID && member->HasSpell(5487)) ||
+                    (cls == CLASS_PALADIN && member->HasSpell(25780)));
+                bool const canFH = (!memberIsTank &&
+                    (cls == CLASS_PRIEST || cls == CLASS_PALADIN || cls == CLASS_SHAMAN || cls == CLASS_DRUID));
+                if (canFT)
                     hasFlexTank = true;
+                if (canFT && canFH)
+                    ++flexBoth;
+                else if (canFT)
+                    ++flexTankOnly;
+                else if (canFH)
+                    ++flexHealOnly;
             }
         }
+
+        bool okTank = matchedDedTank;
+        bool okHeal = matchedDedHeal;
+        if (!okTank)
+        {
+            if (flexTankOnly > 0)
+            {
+                --flexTankOnly;
+                okTank = true;
+            }
+            else if (flexBoth > 0)
+            {
+                --flexBoth;
+                okTank = true;
+            }
+        }
+        if (!okHeal)
+        {
+            if (flexHealOnly > 0)
+            {
+                --flexHealOnly;
+                okHeal = true;
+            }
+            else if (flexBoth > 0)
+            {
+                --flexBoth;
+                okHeal = true;
+            }
+        }
+        hasFlexDungeonRoles = (okTank && okHeal);
     }
 
     focusList = AI_VALUE(focusQuestTravelList, "focus travel target");

@@ -56,7 +56,7 @@ namespace ai
 		bool HasTank() const { return hasTank; }
 		bool HasFlexTank() const { return hasFlexTank; }
 		bool HasHealer() const { return hasHealer; }
-		bool HasDungeonRoles(bool allowFlexTank = false) const { return (hasTank || (allowFlexTank && hasFlexTank)) && hasHealer; }
+		bool HasDungeonRoles(bool allowFlexTank = false) const { return (hasTank && hasHealer) || (allowFlexTank && hasFlexDungeonRoles); }
 		bool HasRealPlayer() const { return hasRealPlayer; }
 		uint32 GetMoney() const { return money; }
 
@@ -74,7 +74,7 @@ namespace ai
 		void SetProbePosition(const WorldPosition& newPosition) { position = newPosition; }
 		void SetProbeGroupSize(uint8 newSize) { groupSize = newSize; }
 		void SetProbeIsRaid(bool value) { isRaid = value; }
-		void SetProbeDungeonRoles(bool tank, bool healer) { hasTank = tank; hasHealer = healer; }
+		void SetProbeDungeonRoles(bool tank, bool healer) { hasTank = tank; hasHealer = healer; hasFlexDungeonRoles = (tank && healer); }
 		void SetProbeHasRealPlayer(bool value) { hasRealPlayer = value; }
 		void SetProbeMoney(uint32 newMoney) { money = newMoney; }
 		void SetProbeBoolValue(const std::string& valueName, bool value) { if (boolValues.find(valueName) != boolValues.end()) boolValues[valueName] = value; }
@@ -93,6 +93,7 @@ namespace ai
 		bool hasTank = false;
 		bool hasFlexTank = false;
 		bool hasHealer = false;
+		bool hasFlexDungeonRoles = false;
 		bool hasRealPlayer = false;
 		uint32 money = 0;
 

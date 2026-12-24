@@ -681,7 +681,8 @@ bool ShouldTravelNamedValue::Calculate()
         if (!group || !group->IsLeader(bot->GetObjectGuid()) || group->GetMembersCount() < 4)
             return false;
 
-        if (!AI_VALUE(bool, "can fight boss"))
+        if (!AI_VALUE2(bool, "group and", "can fight equal") ||
+            !AI_VALUE2(bool, "group and", "following party"))
             return false;
 
         uint32 dungeonMapId = 0;

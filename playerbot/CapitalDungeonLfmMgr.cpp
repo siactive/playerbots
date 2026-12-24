@@ -270,6 +270,126 @@ namespace
 
         return bestTank;
     }
+
+    bool CanActAsDungeonHealer(Player* player, bool allowFlexHealer)
+    {
+        if (!player)
+            return false;
+        if (PlayerbotAI::IsHeal(player, false))
+            return true;
+        if (!allowFlexHealer || player->GetLevel() >= 50 || PlayerbotAI::IsTank(player, false))
+            return false;
+        uint8 const cls = player->getClass();
+        return cls == CLASS_PRIEST || cls == CLASS_PALADIN || cls == CLASS_SHAMAN || cls == CLASS_DRUID;
+    }
+
+    void EnableDungeonHealerStrategies(Player* healer)
+    {
+        if (!healer || healer->isRealPlayer())
+            return;
+
+        PlayerbotAI* ai = healer->GetPlayerbotAI();
+        if (!ai || ai->HasRealPlayerMaster())
+            return;
+        if (ai->ContainsStrategy(STRATEGY_TYPE_HEAL))
+            return;
+
+        switch (healer->getClass())
+        {
+        case CLASS_PRIEST:
+            ai->ChangeStrategy("-shadow,-discipline,-offheal,+holy,+flee,+ranged", BotState::BOT_STATE_COMBAT);
+            ai->ChangeStrategy("-shadow,-discipline,+holy", BotState::BOT_STATE_REACTION);
+            break;
+        case CLASS_PALADIN:
+            ai->ChangeStrategy("-retribution,-protection,-tank assist,-pull,-pull back,-close,-offheal,+holy,+dps assist,+flee,+ranged", BotState::BOT_STATE_COMBAT);
+            ai->ChangeStrategy("-retribution,-protection,+holy", BotState::BOT_STATE_REACTION);
+            break;
+        case CLASS_SHAMAN:
+            ai->ChangeStrategy("-elemental,-enhancement,-close,-offheal,+restoration,+flee,+ranged", BotState::BOT_STATE_COMBAT);
+            ai->ChangeStrategy("-elemental,-enhancement,+restoration", BotState::BOT_STATE_REACTION);
+            break;
+        case CLASS_DRUID:
+            ai->ChangeStrategy("-dps feral,-tank feral,-balance,-tank assist,-pull,-pull back,-close,-behind,-offheal,+restoration,+dps assist,+flee,+ranged", BotState::BOT_STATE_COMBAT);
+            ai->ChangeStrategy("-dps feral,-balance,-tank feral,+restoration", BotState::BOT_STATE_REACTION);
+            break;
+        default:
+            return;
+        }
+
+        if (sPlayerbotAIConfig.smartHealerDownranking)
+            ai->ChangeStrategy("+heal interrupt", BotState::BOT_STATE_REACTION);
+    }
+
+    // WorldThread-only helper (must be called OUTSIDE m_mutex and AFTER PromoteTankLeaderIfBotOnly).
+    // Ensures an autonomous bot-only leveling dungeon (< 50) squad has a healer on heal strategies
+    // without picking the squad's Tank or touching real-player groups.
+    Player* EnsureDungeonHealerIfBotOnly(Group* group, Player* tankLeader, uint8 minRequiredLevel = 0)
+    {
+        if (!group || minRequiredLevel >= 50)
+            return nullptr;
+
+        for (auto const& slot : group->GetMemberSlots())
+        {
+            Player* m = sObjectMgr.GetPlayer(slot.guid);
+            if (!m)
+                continue;
+            if (m->isRealPlayer())
+                return nullptr;
+            if (PlayerbotAI* mAi = m->GetPlayerbotAI())
+                if (mAi->HasRealPlayerMaster())
+                    return nullptr;
+        }
+
+        // First check if a non-tankLeader member is already a dedicated healer.
+        for (auto const& slot : group->GetMemberSlots())
+        {
+            Player* m = sObjectMgr.GetPlayer(slot.guid);
+            if (!m || m == tankLeader || !m->IsInWorld())
+                continue;
+            if (PlayerbotAI::IsHeal(m, false))
+                return m;
+        }
+
+        auto healScore = [minRequiredLevel](Player const* p) -> uint32
+        {
+            uint32 score = p->GetLevel();
+            switch (p->getClass())
+            {
+            case CLASS_PRIEST:  score += 300; break;
+            case CLASS_SHAMAN:  score += 200; break;
+            case CLASS_PALADIN: score += 150; break;
+            case CLASS_DRUID:   score += 100; break;
+            default: break;
+            }
+            if (p->GetLevel() >= minRequiredLevel)
+                score += 1000;
+            return score;
+        };
+
+        Player* bestHealer = nullptr;
+        for (auto const& slot : group->GetMemberSlots())
+        {
+            Player* m = sObjectMgr.GetPlayer(slot.guid);
+            if (!m || m == tankLeader || !m->IsInWorld() || !m->IsAlive() || m->IsDead())
+                continue;
+            if (m->IsBeingTeleported() || m->InBattleGround() || m->IsTaxiFlying())
+                continue;
+            if (tankLeader && m->GetMapId() != tankLeader->GetMapId())
+                continue;
+            if (PlayerbotAI::IsTank(m, false))
+                continue;
+            if (!CanActAsDungeonHealer(m, true))
+                continue;
+
+            if (!bestHealer || healScore(m) > healScore(bestHealer))
+                bestHealer = m;
+        }
+
+        if (bestHealer)
+            EnableDungeonHealerStrategies(bestHealer);
+
+        return bestHealer;
+    }
 }
 
 const std::vector<ClassicDungeonSpec>& CapitalDungeonLfmMgr::GetDungeonCatalog()
@@ -345,9 +465,13 @@ CapitalDungeonLfmMgr::GroupRoleCounts CapitalDungeonLfmMgr::InspectRoleCounts(Pl
 
         counts.members = 1;
         counts.hasHuman = leaderOrMember->isRealPlayer();
-        if (CanActAsDungeonTank(leaderOrMember, allowFlexTank))
+        if (PlayerbotAI::IsTank(leaderOrMember, false))
             counts.hasTank = true;
         else if (PlayerbotAI::IsHeal(leaderOrMember, false))
+            counts.hasHealer = true;
+        else if (allowFlexTank && CanActAsDungeonTank(leaderOrMember, true))
+            counts.hasTank = true;
+        else if (allowFlexTank && CanActAsDungeonHealer(leaderOrMember, true))
             counts.hasHealer = true;
         else
             counts.dpsCount = 1;
@@ -356,7 +480,9 @@ CapitalDungeonLfmMgr::GroupRoleCounts CapitalDungeonLfmMgr::InspectRoleCounts(Pl
 
     Group::MemberSlotList const& slots = group->GetMemberSlots();
     counts.members = static_cast<uint32>(slots.size());
-    bool hasFlexTankCandidate = false;
+    uint32 flexTankOnly = 0;
+    uint32 flexHealOnly = 0;
+    uint32 flexBoth = 0;
     for (auto const& slot : slots)
     {
         Player* member = sObjectMgr.GetPlayer(slot.guid);
@@ -372,17 +498,55 @@ CapitalDungeonLfmMgr::GroupRoleCounts CapitalDungeonLfmMgr::InspectRoleCounts(Pl
             counts.hasHealer = true;
         else
         {
-            if (allowFlexTank && CanActAsDungeonTank(member, true))
-                hasFlexTankCandidate = true;
+            if (allowFlexTank)
+            {
+                bool const canFT = CanActAsDungeonTank(member, true);
+                bool const canFH = CanActAsDungeonHealer(member, true);
+                if (canFT && canFH)
+                    ++flexBoth;
+                else if (canFT)
+                    ++flexTankOnly;
+                else if (canFH)
+                    ++flexHealOnly;
+            }
             ++counts.dpsCount;
         }
     }
 
-    if (!counts.hasTank && hasFlexTankCandidate)
+    if (!counts.hasTank)
     {
-        counts.hasTank = true;
-        if (counts.dpsCount > 0)
-            --counts.dpsCount;
+        if (flexTankOnly > 0)
+        {
+            --flexTankOnly;
+            counts.hasTank = true;
+            if (counts.dpsCount > 0)
+                --counts.dpsCount;
+        }
+        else if (flexBoth > 0)
+        {
+            --flexBoth;
+            counts.hasTank = true;
+            if (counts.dpsCount > 0)
+                --counts.dpsCount;
+        }
+    }
+
+    if (!counts.hasHealer)
+    {
+        if (flexHealOnly > 0)
+        {
+            --flexHealOnly;
+            counts.hasHealer = true;
+            if (counts.dpsCount > 0)
+                --counts.dpsCount;
+        }
+        else if (flexBoth > 0)
+        {
+            --flexBoth;
+            counts.hasHealer = true;
+            if (counts.dpsCount > 0)
+                --counts.dpsCount;
+        }
     }
 
     return counts;
@@ -436,7 +600,7 @@ bool CapitalDungeonLfmMgr::PlayerFitsNeededRole(Player* player, GroupRoleCounts 
     uint32 criticalMissing = (counts.hasTank ? 0u : 1u) + (counts.hasHealer ? 0u : 1u);
 
     bool isTank = CanActAsDungeonTank(player, allowFlexTank);
-    bool isHeal = PlayerbotAI::IsHeal(player, false);
+    bool isHeal = CanActAsDungeonHealer(player, allowFlexTank);
 
     if (isTank && !counts.hasTank)
         return true;
@@ -1059,7 +1223,12 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
             return;
 
         PlayerbotAI* ai = bot->GetPlayerbotAI();
-        if (!ai || ai->GetGrouperType() < GrouperType::LEADER_4)
+        Group* existingGrp = bot->GetGroup();
+        bool const leadingSmallGroup = (existingGrp && !existingGrp->IsRaidGroup() &&
+            existingGrp->GetMembersCount() < 5 && existingGrp->IsLeader(bot->GetObjectGuid()));
+        if (!ai || (leadingSmallGroup
+            ? (ai->GetGrouperType() == GrouperType::SOLO)
+            : (ai->GetGrouperType() < GrouperType::LEADER_2)))
             return;
 
         if (Group* grp = bot->GetGroup())
@@ -1141,6 +1310,26 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
 
                 if (leaderLvl < spec.minLevel || leaderLvl > spec.maxLevel)
                     continue;
+
+                if (Group* leaderGrp = leader->GetGroup())
+                {
+                    uint32 const maxMemberLvl = std::min<uint32>(60u, uint32(spec.maxLevel) + 4u);
+                    bool grpLevelsOk = true;
+                    for (auto const& slot : leaderGrp->GetMemberSlots())
+                    {
+                        Player* m = sObjectMgr.GetPlayer(slot.guid);
+                        if (!m)
+                            continue;
+                        uint32 const mLvl = m->GetLevel();
+                        if (mLvl < spec.minLevel || mLvl > maxMemberLvl)
+                        {
+                            grpLevelsOk = false;
+                            break;
+                        }
+                    }
+                    if (!grpLevelsOk)
+                        continue;
+                }
 
                 uint32 curForDungeon = activeByDungeon[{ team, spec.mapId }];
                 if (curForDungeon >= maxPerDungeon)
@@ -1660,16 +1849,19 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
 
             bool isDedicatedTank = PlayerbotAI::IsTank(candidate, false);
             bool isFlexTank = !isDedicatedTank && CanActAsDungeonTank(candidate, allowFlexTank);
-            bool isHeal = PlayerbotAI::IsHeal(candidate, false);
+            bool isDedicatedHeal = PlayerbotAI::IsHeal(candidate, false);
+            bool isFlexHeal = !isDedicatedHeal && CanActAsDungeonHealer(candidate, allowFlexTank);
 
             int score = 0;
             if (!counts.hasTank && isDedicatedTank)
                 score = 110;
+            else if (!counts.hasHealer && isDedicatedHeal)
+                score = 105;
             else if (!counts.hasTank && isFlexTank)
                 score = 95;
-            else if (!counts.hasHealer && isHeal)
-                score = 80;
-            else if (!isDedicatedTank && !isFlexTank && !isHeal)
+            else if (!counts.hasHealer && isFlexHeal)
+                score = 85;
+            else if (!isDedicatedTank && !isFlexTank && !isDedicatedHeal && !isFlexHeal)
                 score = 60;
             else
                 score = 25;
@@ -1829,6 +2021,9 @@ void CapitalDungeonLfmMgr::DispatchReadySquads(time_t now)
             sLog.outDetail("CapitalDungeonLfm: Promoted tank <%s> to lead %s squad #%u (was <%s>)",
                 newLeader->GetName(), info.displayName.c_str(), info.campId, oldLeader->GetName());
         }
+
+        Player* effectiveLeader = (newLeader ? newLeader : oldLeader);
+        EnsureDungeonHealerIfBotOnly(group, effectiveLeader, info.minLevel);
     }
 }
 
@@ -2069,6 +2264,8 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
                     promotedLeader->GetName(), chosen->displayName, leader->GetName());
                 leader = promotedLeader;
             }
+
+            EnsureDungeonHealerIfBotOnly(grp, leader, chosen->minLevel);
 
             time_t const orderExpire = now + sPlayerbotAIConfig.capitalDungeonLfmOrderDurationSec;
             CapitalDungeonOrder order{ chosen->mapId, grp->GetId(), chosen->displayName, orderExpire };
