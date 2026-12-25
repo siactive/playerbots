@@ -3,9 +3,46 @@
 #include "TravelStrategy.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "Grids/CellImpl.h"
+#include "Grids/GridNotifiers.h"
+#include "Grids/GridNotifiersImpl.h"
 #include "Maps/InstanceData.h"
 
 using namespace ai;
+
+namespace
+{
+    struct TravelCreatureEntryRangeCheck
+    {
+        WorldObject const* center;
+        uint32 entry;
+        float range;
+        bool aliveOnly;
+
+        bool operator()(Creature* creature) const
+        {
+            if (!creature || creature->GetEntry() != entry)
+                return false;
+
+            if (aliveOnly && !creature->IsAlive())
+                return false;
+
+            return center->IsWithinDistInMap(creature, range);
+        }
+    };
+
+    bool HasCreatureEntryNearby(Player const* bot, uint32 entry, float range, bool aliveOnly)
+    {
+        if (!bot || !entry)
+            return false;
+
+        CreatureList result;
+        TravelCreatureEntryRangeCheck check{ bot, entry, range, aliveOnly };
+        MaNGOS::CreatureListSearcher<TravelCreatureEntryRangeCheck> searcher(result, check);
+        Cell::VisitAllObjects(bot, searcher, range);
+        return !result.empty();
+    }
+}
 
 float TravelActionMultiplier::GetValue(Action* action)
 {
@@ -42,14 +79,24 @@ float TravelActionMultiplier::GetValue(Action* action)
                 if ((discipleState == 4 /* SPECIAL */ || discipleState == 1 /* IN_PROGRESS */) &&
                     mutanusState != 3 /* DONE */)
                 {
-                    if (name.find("request") == 0 ||
-                        name == "choose travel target" ||
-                        name == "choose group travel target" ||
-                        name == "refresh travel target" ||
-                        name == "travel" ||
-                        name == "move to travel target")
+                    bool const skipForVerdan = (discipleState == 4 /* SPECIAL */) &&
+                        bot->GetPositionZ() > -45.0f &&
+                        HasCreatureEntryNearby(bot, 5775 /* Verdan the Everliving */, 120.0f, true);
+                    bool const deadDisciplePresent = (discipleState == 1 /* IN_PROGRESS */) &&
+                        !HasCreatureEntryNearby(bot, 3678 /* Disciple of Naralex */, 200.0f, true) &&
+                        HasCreatureEntryNearby(bot, 3678 /* Disciple of Naralex */, 200.0f, false);
+
+                    if (!skipForVerdan && !deadDisciplePresent)
                     {
-                        return 0.0f;
+                        if (name.find("request") == 0 ||
+                            name == "choose travel target" ||
+                            name == "choose group travel target" ||
+                            name == "refresh travel target" ||
+                            name == "travel" ||
+                            name == "move to travel target")
+                        {
+                            return 0.0f;
+                        }
                     }
                 }
             }

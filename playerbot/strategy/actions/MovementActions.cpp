@@ -1518,9 +1518,14 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
             {
                 for (size_t i = 1; i < lastPts.size(); ++i)
                 {
+                    bool const isVerticalDrop =
+                        lastPts[i - 1].point.sqDistance2d(lastPts[i].point) <= 400.0f &&
+                        lastPts[i - 1].point.getZ() > lastPts[i].point.getZ() &&
+                        (lastPts[i - 1].point.getZ() - lastPts[i].point.getZ()) <= 55.0f;
                     if (lastPts[i - 1].point.getMapId() == mapId &&
                         lastPts[i].point.getMapId() == mapId &&
                         (isInstanceMap || (lastPts[i - 1].isWalkable() && lastPts[i].isWalkable())) &&
+                        !isVerticalDrop &&
                         lastPts[i - 1].point.sqDistance(lastPts[i].point) > 900.0f)
                     {
                         invalidLastPath = true;

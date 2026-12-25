@@ -1772,7 +1772,11 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets)
             break;
         }
 
-        if (p->point.sqDistance(prevP->point) > 900.0f)
+        bool const isVerticalDrop =
+            prevP->point.sqDistance2d(p->point) <= 400.0f &&
+            prevP->point.getZ() > p->point.getZ() &&
+            (prevP->point.getZ() - p->point.getZ()) <= 55.0f;
+        if (!isVerticalDrop && p->point.sqDistance(prevP->point) > 900.0f)
         {
             endP = prevP;
             break;

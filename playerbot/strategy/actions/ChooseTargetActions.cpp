@@ -77,6 +77,20 @@ bool AttackAnythingAction::isUseful()
             }
         }
 
+        // Immediately defend a friendly dungeon NPC (e.g. WC Disciple of Naralex escort) under attack
+        // without waiting for full healer mana/drink recovery or patrol holds.
+        if (target->IsInCombat())
+        {
+            if (Unit* victim = target->GetVictim())
+            {
+                if (!victim->IsPlayer() && sServerFacade.IsFriendlyTo(bot, victim) &&
+                    bot->IsWithinDistInMap(target, 35.0f))
+                {
+                    return true;
+                }
+            }
+        }
+
         // Wait for party recovery (healer mana, res, health) before pulling a fresh dungeon pack.
         if (!AI_VALUE(bool, "group ready"))
             return false;

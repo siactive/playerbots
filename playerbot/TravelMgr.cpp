@@ -920,8 +920,26 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
             return false;
     }
 
-    if (!GuidPosition(bot).IsHostileTo(GuidPosition(HIGHGUID_UNIT, GetEntry()), bot->GetInstanceId()))
-        return false;
+    GuidPosition const bossGp(HIGHGUID_UNIT, GetEntry());
+    ReputationRank const reaction = GuidPosition(bot).GetReactionTo(bossGp, bot->GetInstanceId());
+    if (reaction >= REP_NEUTRAL)
+    {
+        bool allowNeutralDungeonBoss = false;
+        if (reaction == REP_NEUTRAL)
+        {
+            CreatureInfo const* cInfo = ObjectMgr::GetCreatureTemplate(GetEntry());
+            MapEntry const* bossMap = ClosetMapEntry(WorldPosition(bot));
+            if (cInfo && bossMap && bossMap->IsDungeon() &&
+                cInfo->NpcFlags == 0 && cInfo->LootId > 0 &&
+                (cInfo->UnitFlags & (UNIT_FLAG_IMMUNE_TO_PLAYER | UNIT_FLAG_NOT_ATTACKABLE_1 | UNIT_FLAG_UNTARGETABLE | UNIT_FLAG_UNINTERACTIBLE | UNIT_FLAG_IMMUNE)) == 0)
+            {
+                allowNeutralDungeonBoss = true;
+            }
+        }
+
+        if (!allowNeutralDungeonBoss)
+            return false;
+    }
 
     WorldPosition botPos(bot);
 
