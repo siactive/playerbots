@@ -3,6 +3,7 @@
 #include "RpgSubActions.h"
 #include "ChooseRpgTargetAction.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/values/PossibleRpgTargetsValue.h"
 #include "playerbot/strategy/values/Formations.h"
 #include "playerbot/strategy/values/SharedValueContext.h"
@@ -876,6 +877,7 @@ bool RpgCraftAction::Execute(Event& event)
     bool matchesTargetFocus = false;
     bool wantsForge = false;
     bool wantsAnvil = false;
+    bool wantsTier1Anvil = false;
     for (uint32 spellId : AI_VALUE(std::vector<uint32>, "craft spells"))
     {
         const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
@@ -895,7 +897,11 @@ bool RpgCraftAction::Execute(Event& event)
             if (pSpellInfo->RequiresSpellFocus == 3)
                 wantsForge = true;
             else if (pSpellInfo->RequiresSpellFocus == 1)
+            {
                 wantsAnvil = true;
+                if (CraftSpellsValue::GetCraftMarketTier(spellId, bot) == 1u)
+                    wantsTier1Anvil = true;
+            }
         }
     }
 
@@ -941,7 +947,9 @@ bool RpgCraftAction::Execute(Event& event)
             return go;
         };
 
-        if (wantsForge)
+        if (wantsTier1Anvil)
+            nearbyStationGo = findNearbyFocus(1);
+        if (!nearbyStationGo && wantsForge)
             nearbyStationGo = findNearbyFocus(3);
         if (!nearbyStationGo && wantsAnvil)
             nearbyStationGo = findNearbyFocus(1);

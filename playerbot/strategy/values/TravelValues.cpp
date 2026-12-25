@@ -957,9 +957,9 @@ bool ShouldTravelNamedValue::Calculate()
                 return false;
             }
 
-            // Outside capitals, only pull open-world bots for trade training when an affordable
-            // Journeyman/Expert/Artisan rank-up spell unlocks a hard-capped owned profession
-            // (75/75, 150/150, 225/225). Non-capped recipes wait for natural capital visits.
+            // Outside capitals, always pull open-world bots immediately for affordable
+            // Journeyman/Expert/Artisan rank-up spells unlocking a hard-capped owned profession
+            // (75/75, 150/150, 225/225).
             for (TrainerSpell const* tSpell : trainableSpells)
             {
                 if (!tSpell || tSpell->reqSkill == 0 || tSpell->spellCost > freeMoney)
@@ -978,6 +978,122 @@ bool ShouldTravelNamedValue::Calculate()
                 uint16 const mx = bot->GetSkillMaxPure(skillId);
                 if (mx > 0 && cur >= mx && mx < 300)
                     return true;
+            }
+
+            // For non-capped owned primary professions, allow throttled (30-min) open-world recipe
+            // training for solo overworld bots when stalled (zero Orange/Yellow known recipes while
+            // an Orange/Yellow recipe is trainable), missing Arclight Spanner recipe, or holding a
+            // >= 3 affordable recipe backlog for a single primary profession.
+            if (!bot->GetGroup() && !bot->InBattleGround() && botPos.isOverworld())
+            {
+                time_t const lastRecipeTrip = AI_VALUE2_EXISTS(time_t, "manual time", "last openworld trade recipe trip", 0);
+                if (!lastRecipeTrip || (time(nullptr) - lastRecipeTrip) >= 1800)
+                {
+                    auto isCraftingSkill = [](uint32 sk) -> bool
+                    {
+                        switch (sk)
+                        {
+                            case SKILL_ALCHEMY:
+                            case SKILL_BLACKSMITHING:
+                            case SKILL_ENCHANTING:
+                            case SKILL_ENGINEERING:
+                            case SKILL_LEATHERWORKING:
+                            case SKILL_TAILORING:
+                                return true;
+                            default:
+                                return false;
+                        }
+                    };
+
+                    std::unordered_map<uint32, uint8> bestKnownColor;
+                    auto recordKnownColor = [&](uint32 sid)
+                    {
+                        uint8 const col = ShouldCraftSpellValue::GetSpellSkillUpColor(sid, bot);
+                        if (col == 0u)
+                            return;
+                        SkillLineAbilityMapBounds bounds = sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(sid);
+                        for (auto itr = bounds.first; itr != bounds.second; ++itr)
+                        {
+                            if (!itr->second || !isCraftingSkill(itr->second->skillId))
+                                continue;
+                            uint8& curBest = bestKnownColor[itr->second->skillId];
+                            if (col > curBest)
+                                curBest = col;
+                        }
+                    };
+
+                    for (uint32 sid : AI_VALUE(std::vector<uint32>, "craft spells"))
+                        recordKnownColor(sid);
+                    if (ai->HasSkill(SKILL_ENCHANTING))
+                    {
+                        for (uint32 sid : AI_VALUE(std::vector<uint32>, "enchant spells"))
+                            recordKnownColor(sid);
+                    }
+
+                    std::unordered_map<uint32, std::vector<uint32>> costsBySkill;
+                    for (TrainerSpell const* tSpell : trainableSpells)
+                    {
+                        if (!tSpell || tSpell->reqSkill == 0 || tSpell->spellCost > freeMoney)
+                            continue;
+
+                        uint32 const skillId = tSpell->reqSkill;
+                        if (!bot->HasSkill(skillId))
+                            continue;
+
+                        SkillLineEntry const* sl = sSkillLineStore.LookupEntry(skillId);
+                        if (!sl || sl->categoryId != SKILL_CATEGORY_PROFESSION)
+                            continue;
+
+#ifdef MANGOSBOT_ZERO
+                        uint32 learnedSpellId = tSpell->learnedSpell ? tSpell->learnedSpell : tSpell->spell;
+#else
+                        uint32 learnedSpellId = !tSpell->learnedSpell.empty() ? tSpell->learnedSpell[0] : tSpell->spell;
+#endif
+                        if (SpellEntry const* teachInfo = sServerFacade.LookupSpellInfo(tSpell->spell))
+                        {
+                            for (int j = 0; j < MAX_EFFECT_INDEX; ++j)
+                            {
+                                if (teachInfo->Effect[j] == SPELL_EFFECT_LEARN_SPELL && teachInfo->EffectTriggerSpell[j])
+                                {
+                                    learnedSpellId = teachInfo->EffectTriggerSpell[j];
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (learnedSpellId == 7430 && !bot->HasItemCount(6219, 1)) // Arclight Spanner recipe
+                            return true;
+
+                        if (isCraftingSkill(skillId))
+                        {
+                            uint8 const knownCol = bestKnownColor.count(skillId) ? bestKnownColor[skillId] : 0u;
+                            if (knownCol < 2u && learnedSpellId &&
+                                ShouldCraftSpellValue::GetSpellSkillUpColor(learnedSpellId, bot) >= 2u)
+                                return true;
+                        }
+
+                        costsBySkill[skillId].push_back(tSpell->spellCost);
+                    }
+
+                    for (auto& [skillId, costs] : costsBySkill)
+                    {
+                        if (costs.size() < 3u)
+                            continue;
+
+                        std::sort(costs.begin(), costs.end());
+                        uint32 remaining = freeMoney;
+                        uint32 affordableCount = 0u;
+                        for (uint32 cost : costs)
+                        {
+                            if (cost > remaining)
+                                break;
+                            remaining -= cost;
+                            ++affordableCount;
+                            if (affordableCount >= 3u)
+                                return true;
+                        }
+                    }
+                }
             }
 
             return false;

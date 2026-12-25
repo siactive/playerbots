@@ -405,6 +405,7 @@ ItemUsage ItemUsageValue::Calculate()
     else
     {
         bool needItem = false;
+        bool usedByNonFirstAid = false;
 
         if (IsItemNeededForSkill(proto))
         {
@@ -431,7 +432,7 @@ ItemUsage ItemUsageValue::Calculate()
             bool lowBagSpace = AI_VALUE(uint8, "bag space") > reagentBagThreshold;
 
             if (proto->Class == ITEM_CLASS_TRADE_GOODS || proto->Class == ITEM_CLASS_MISC || proto->Class == ITEM_CLASS_REAGENT)
-                needItem = !ai->HasFreeCraftingCheat() && IsItemNeededForUsefullCraft(proto, lowBagSpace);
+                needItem = !ai->HasFreeCraftingCheat() && IsItemNeededForUsefullCraft(proto, lowBagSpace, &usedByNonFirstAid);
             else if (proto->Class == ITEM_CLASS_RECIPE)
             {
                 if (bot->HasSpell(GetRecipeSpell(proto)))
@@ -452,8 +453,17 @@ ItemUsage ItemUsageValue::Calculate()
                 IsVanillaCloth(proto->ItemId) && !ai->HasSkill(SKILL_TAILORING))
             {
                 uint32 const heldCount = ai->GetInventoryItemsCountWithId(proto->ItemId);
-                if (heldCount > 0 && heldCount <= 2u)
+                if (usedByNonFirstAid)
+                {
+                    if (heldCount < 6u)
+                        return ItemUsage::ITEM_USAGE_SKILL;
+                    else if (heldCount <= 10u)
+                        return ItemUsage::ITEM_USAGE_KEEP;
+                }
+                else if (heldCount > 0 && heldCount <= 2u)
+                {
                     return ItemUsage::ITEM_USAGE_KEEP;
+                }
             }
             else if (sPlayerbotAIConfig.livingEconomyOverhaul && IsUnlimitedVendorItem(proto))
             {
@@ -1634,8 +1644,11 @@ bool ItemUsageValue::IsItemUsefulForSkill(ItemPrototype const* proto)
     return false;
 }
 
-bool ItemUsageValue::IsItemNeededForUsefullCraft(ItemPrototype const* proto, bool checkAllReagents)
+bool ItemUsageValue::IsItemNeededForUsefullCraft(ItemPrototype const* proto, bool checkAllReagents, bool* outUsedByNonFirstAid)
 {
+    if (outUsedByNonFirstAid)
+        *outUsedByNonFirstAid = false;
+
     std::vector<uint32> spellIds = AI_VALUE(std::vector<uint32>, "craft spells");
     bool const livingEco = sPlayerbotAIConfig.livingEconomyOverhaul;
     bool const limitFirstAidCloth = livingEco &&
@@ -1643,6 +1656,7 @@ bool ItemUsageValue::IsItemNeededForUsefullCraft(ItemPrototype const* proto, boo
     bool const skipPureMinerSmelt = livingEco && IsPureMiner(ai);
     bool const skipCheatCampfire = livingEco && ai->HasCheat(BotCheatMask::item);
     bool const isUnlimitedVendor = livingEco && IsUnlimitedVendorItem(proto);
+    bool foundFirstAidMatch = false;
 
     for (uint32 spellId : spellIds)
     {
@@ -1699,7 +1713,8 @@ bool ItemUsageValue::IsItemNeededForUsefullCraft(ItemPrototype const* proto, boo
         if (!isReagentFor || !hasOtherReagents)
             continue;
 
-        if (limitFirstAidCloth && IsFirstAidSpell(spellId))
+        bool const isFirstAid = IsFirstAidSpell(spellId);
+        if (limitFirstAidCloth && isFirstAid)
         {
             if (IsHealerClass(bot->getClass()))
                 continue;
@@ -1717,8 +1732,24 @@ bool ItemUsageValue::IsItemNeededForUsefullCraft(ItemPrototype const* proto, boo
         if (!AI_VALUE2(bool, "should craft spell", spellId))
             continue;
 
+        if (!isFirstAid)
+        {
+            if (outUsedByNonFirstAid)
+                *outUsedByNonFirstAid = true;
+            return true;
+        }
+
+        if (outUsedByNonFirstAid && limitFirstAidCloth)
+        {
+            foundFirstAidMatch = true;
+            continue;
+        }
+
         return true;
     }
+
+    if (foundFirstAidMatch)
+        return true;
 
     if (!ai->HasFreeCraftingCheat() && ai->HasSkill(SKILL_ENCHANTING))
     {
@@ -2243,7 +2274,7 @@ void ItemUsageValue::PopulateReagentItemIdsForCraftableItemIds()
 
 void ItemUsageValue::PopulateSoldByVendorItemIds()
 {
-    if (auto result = WorldDatabase.PQuery("%s", "SELECT distinct item FROM npc_vendor"))
+    if (auto result = WorldDatabase.PQuery("%s", "SELECT DISTINCT item FROM npc_vendor UNION SELECT DISTINCT item FROM npc_vendor_template"))
     {
         BarGoLink bar(result->GetRowCount());
         do
@@ -2261,7 +2292,7 @@ void ItemUsageValue::PopulateSoldByVendorItemIds()
         } while (result->NextRow());
     }
 
-    if (auto result = WorldDatabase.PQuery("%s", "SELECT distinct item FROM npc_vendor WHERE maxcount > 0"))
+    if (auto result = WorldDatabase.PQuery("%s", "SELECT DISTINCT item FROM npc_vendor WHERE maxcount > 0 UNION SELECT DISTINCT item FROM npc_vendor_template WHERE maxcount > 0"))
     {
         BarGoLink bar(result->GetRowCount());
         do

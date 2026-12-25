@@ -337,6 +337,8 @@ uint32 CraftSpellsValue::GetNeededSpellFocus(PlayerbotAI* ai, bool inCapital)
 
     bool hasForge = false;
     bool hasAnvil = false;
+    bool hasTier1Anvil = false;
+    bool hasOrangeAnvil = false;
     std::unordered_map<uint32, uint32> primaryReagentCrafts;
     std::unordered_map<uint32, uint32> reagentToProcess;
 
@@ -362,12 +364,14 @@ uint32 CraftSpellsValue::GetNeededSpellFocus(PlayerbotAI* ai, bool inCapital)
         if (pSpellInfo->RequiresSpellFocus == 3)
         {
             hasForge = true;
-            if (inCapital)
-                return 3;
         }
         else
         {
             hasAnvil = true;
+            if (GetCraftMarketTier(spellId, bot) == 1u)
+                hasTier1Anvil = true;
+            if (ShouldCraftSpellValue::GetSpellSkillUpColor(spellId, bot) >= 3u)
+                hasOrangeAnvil = true;
         }
 
         if (!inCapital)
@@ -396,6 +400,9 @@ uint32 CraftSpellsValue::GetNeededSpellFocus(PlayerbotAI* ai, bool inCapital)
         }
     }
 
+    if (hasTier1Anvil)
+        return 1u;
+
     if (!hasForge && !hasAnvil)
         return 0;
 
@@ -410,7 +417,7 @@ uint32 CraftSpellsValue::GetNeededSpellFocus(PlayerbotAI* ai, bool inCapital)
     for (auto const& kv : reagentToProcess)
         totalReagents += kv.second;
 
-    if (totalCrafts >= 3u || totalReagents >= 10u)
+    if (totalCrafts >= 2u || totalReagents >= 6u || (hasOrangeAnvil && totalReagents >= 4u))
         return hasForge ? 3u : 1u;
 
     return 0;
@@ -562,14 +569,31 @@ bool ShouldCraftSpellValue::Calculate()
             }
         }
 
-        // Prevent the multi-reagent "greedy craft" trap: do not burn non-vendor intermediates
-        // (e.g., Bolts of Cloth, Bars, Leather) on tier-4 white filler (shirts/cloaks/etc.)
-        // when the bot knows a tier-1/tier-2 craft (missing tool, Bag, Armor Kit, Green Gear,
-        // or skill-up finished good) that needs more of that reagent than currently held.
+        // Do not let Smelt Bronze (Mining 65-115) burn a Blacksmith (< 95) or Engineer (< 105)
+        // bot's Copper Bars before Bronze recipes unlock for their crafting profession.
+        if (spellId == 2659) // Smelt Bronze
+        {
+            bool const needsCopperBarsForCraft =
+                (ai->HasSkill(SKILL_BLACKSMITHING) && bot->GetSkillValue(SKILL_BLACKSMITHING) < 95) ||
+                (ai->HasSkill(SKILL_ENGINEERING) && bot->GetSkillValue(SKILL_ENGINEERING) < 105);
+            if (needsCopperBarsForCraft && bot->GetItemCount(2840, false) <= 12u)
+                return false;
+        }
+
+        // Prevent the multi-reagent "greedy craft" trap:
+        // - Tier 3 intermediates (e.g., Handful of Copper Bolts, Copper Tube) must not burn
+        //   reagents needed for a missing Tier-1 crafted tool (Arclight Spanner, Runed Rods).
+        // - Tier 4 white filler must not burn non-vendor intermediates when the bot knows a
+        //   Tier-1/Tier-2 craft needing more of that reagent, unless the Tier-4 craft has a
+        //   strictly higher skill-up color (e.g., Orange Reinforced Linen Cape vs Yellow/Green
+        //   Brown Linen Robe or Yellow Linen Bag).
+        uint8 const myTier = CraftSpellsValue::GetCraftMarketTier(spellId, bot);
         if (!ai->HasFreeCraftingCheat() &&
-            CraftSpellsValue::GetCraftMarketTier(spellId, bot) == 4 &&
+            (myTier == 3u || myTier == 4u) &&
             AI_VALUE(uint8, "bag space") <= 85)
         {
+            uint8 const myColor = GetSpellSkillUpColor(spellId, bot);
+            uint8 const maxOtherTier = (myTier == 3u) ? 1u : 2u;
             std::vector<uint32> const allCraftSpells = AI_VALUE(std::vector<uint32>, "craft spells");
             for (uint8 r = 0; r < MAX_SPELL_REAGENTS; ++r)
             {
@@ -589,23 +613,30 @@ bool ShouldCraftSpellValue::Calculate()
                         continue;
 
                     uint8 const otherTier = CraftSpellsValue::GetCraftMarketTier(otherId, bot);
-                    if (otherTier > 2)
+                    if (otherTier > maxOtherTier)
                         continue;
 
                     SpellEntry const* otherInfo = sServerFacade.LookupSpellInfo(otherId);
                     if (!otherInfo)
                         continue;
 
-                    if (otherTier == 2 && !SpellGivesSkillUp(otherId, bot))
+                    if (otherTier == 2u)
                     {
-                        ItemPrototype const* otherOut = otherInfo->EffectItemType[0]
-                            ? ObjectMgr::GetItemPrototype(otherInfo->EffectItemType[0])
-                            : nullptr;
-                        if (!otherOut ||
-                            (otherOut->Class != ITEM_CLASS_CONTAINER &&
-                             !ItemUsageValue::IsArmorKit(otherOut) &&
-                             otherOut->Quality < ITEM_QUALITY_UNCOMMON))
+                        uint8 const otherColor = GetSpellSkillUpColor(otherId, bot);
+                        if (myColor > otherColor)
                             continue;
+
+                        if (otherColor == 0u)
+                        {
+                            ItemPrototype const* otherOut = otherInfo->EffectItemType[0]
+                                ? ObjectMgr::GetItemPrototype(otherInfo->EffectItemType[0])
+                                : nullptr;
+                            if (!otherOut ||
+                                (otherOut->Class != ITEM_CLASS_CONTAINER &&
+                                 !ItemUsageValue::IsArmorKit(otherOut) &&
+                                 otherOut->Quality < ITEM_QUALITY_UNCOMMON))
+                                continue;
+                        }
                     }
 
                     for (uint8 orIdx = 0; orIdx < MAX_SPELL_REAGENTS; ++orIdx)
@@ -775,29 +806,47 @@ inline int SkillGainChance(uint32 SkillValue, uint32 GrayLevel, uint32 GreenLeve
     return sWorld.getConfig(CONFIG_UINT32_SKILL_CHANCE_ORANGE) * 10;
 }
 
-bool ShouldCraftSpellValue::SpellGivesSkillUp(uint32 spellId, Player* bot)
+uint8 ShouldCraftSpellValue::GetSpellSkillUpColor(uint32 spellId, Player* bot)
 {
+    if (!bot)
+        return 0u;
+
+    uint8 bestColor = 0u;
     SkillLineAbilityMapBounds bounds = sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(spellId);
     for (SkillLineAbilityMap::const_iterator _spell_idx = bounds.first; _spell_idx != bounds.second; ++_spell_idx)
     {
         SkillLineAbilityEntry const* skill = _spell_idx->second;
-        if (skill->skillId)
-        {
-            uint32 skillValue = bot->GetSkillValuePure(skill->skillId);
-            uint32 maxSkillValue = bot->GetSkillMaxPure(skill->skillId);
+        if (!skill || !skill->skillId)
+            continue;
 
-            if (maxSkillValue <= skillValue)
-                continue;
+        uint32 const skillValue = bot->GetSkillValuePure(skill->skillId);
+        uint32 const maxSkillValue = bot->GetSkillMaxPure(skill->skillId);
+        if (maxSkillValue <= skillValue)
+            continue;
 
-            uint32 craft_skill_gain = sWorld.getConfig(CONFIG_UINT32_SKILL_GAIN_CRAFTING);
+        uint32 const grayLevel = skill->max_value;
+        uint32 const yellowLevel = skill->min_value;
+        uint32 const greenLevel = (grayLevel + yellowLevel) / 2;
 
-            if (SkillGainChance(skillValue,
-                skill->max_value,
-                (skill->max_value + skill->min_value) / 2,
-                skill->min_value) > 0)
-                return true;
-        }
+        if (SkillGainChance(skillValue, grayLevel, greenLevel, yellowLevel) <= 0)
+            continue;
+
+        uint8 color = 0u;
+        if (skillValue < yellowLevel)
+            color = 3u; // Orange
+        else if (skillValue < greenLevel)
+            color = 2u; // Yellow
+        else if (skillValue < grayLevel)
+            color = 1u; // Green
+
+        if (color > bestColor)
+            bestColor = color;
     }
 
-    return false;
+    return bestColor;
+}
+
+bool ShouldCraftSpellValue::SpellGivesSkillUp(uint32 spellId, Player* bot)
+{
+    return GetSpellSkillUpColor(spellId, bot) > 0u;
 }

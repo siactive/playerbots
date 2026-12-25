@@ -4,6 +4,7 @@
 #include "playerbot/strategy/values/ItemCountValue.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/strategy/values/BudgetValues.h"
+#include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include <unordered_set>
 
@@ -483,12 +484,43 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 {
                     uint32 const held = bot->GetItemCount(proto->ItemId, false);
                     if (held == 0)
+                    {
                         power = 1000;
-                    else if (proto->Class == ITEM_CLASS_TRADE_GOODS && held >= 6)
-                        continue;
-                    else if (proto->Class == ITEM_CLASS_TRADE_GOODS && held >= 1 &&
-                        ItemUsageValue::GetFactionAHListingCount(proto, bot) <= 2u)
-                        continue;
+                    }
+                    else if (proto->Class == ITEM_CLASS_TRADE_GOODS)
+                    {
+                        uint32 maxReq = 0u;
+                        for (uint32 sid : AI_VALUE(std::vector<uint32>, "craft spells"))
+                        {
+                            SpellEntry const* spInfo = sServerFacade.LookupSpellInfo(sid);
+                            if (!spInfo)
+                                continue;
+                            if (CraftSpellsValue::GetCraftMarketTier(sid, bot) != 1u &&
+                                !ShouldCraftSpellValue::SpellGivesSkillUp(sid, bot))
+                                continue;
+                            for (uint8 r = 0; r < MAX_SPELL_REAGENTS; ++r)
+                            {
+                                if (spInfo->Reagent[r] == static_cast<int32>(proto->ItemId) && spInfo->ReagentCount[r] > maxReq)
+                                    maxReq = spInfo->ReagentCount[r];
+                            }
+                        }
+
+                        // Bolt recipes only list 2 cloth per bolt while finished items need 3-4 bolts (6-8 cloth),
+                        // and Miners+BS/Eng need 6-12 Copper Ore per multi-bar craft.
+                        if (ai->HasSkill(SKILL_TAILORING) &&
+                            (proto->ItemId == 2589 || proto->ItemId == 2592 || proto->ItemId == 4306 || proto->ItemId == 4338 || proto->ItemId == 14047))
+                            maxReq = std::max<uint32>(maxReq, 10u);
+                        else if (proto->ItemId == 2770 && (ai->HasSkill(SKILL_BLACKSMITHING) || ai->HasSkill(SKILL_ENGINEERING)))
+                            maxReq = std::max<uint32>(maxReq, 10u);
+
+                        uint32 const buyCap = std::min<uint32>(std::max<uint32>(1u, proto->GetMaxStackSize()), std::max<uint32>(6u, maxReq));
+                        if (held >= buyCap)
+                            continue;
+
+                        if (held >= std::max<uint32>(1u, maxReq) &&
+                            ItemUsageValue::GetFactionAHListingCount(proto, bot) <= 2u)
+                            continue;
+                    }
                 }
                 break;
             }

@@ -165,6 +165,10 @@ bool ChooseTravelTargetAction::Execute(Event& event)
 
     if (futureTravelPurpose == "craft station")
         SET_AI_VALUE2(time_t, "manual time", "last craft station visit", time(nullptr));
+    else if (futureTravelPurpose == "trainer trade" && !WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL))
+        SET_AI_VALUE2(time_t, "manual time", "last openworld trade recipe trip", time(nullptr));
+    else if (futureTravelPurpose == "reagent vendor" && !WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL))
+        SET_AI_VALUE2(time_t, "manual time", "last dynamic reagent vendor trip", time(nullptr));
 
     setNewTarget(requester, &newTarget, travelTarget);
     

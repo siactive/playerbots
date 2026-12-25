@@ -240,6 +240,7 @@ std::vector<int32> AvailableTrainersValue::Calculate()
     std::vector<TrainerSpell const*> trainableSpells = AI_VALUE2(std::vector<TrainerSpell const*>, "trainable spells", getQualifier());;
     std::vector<int32> retTrainers;
     std::vector<int32> cappedSkillTrainers;
+    std::vector<int32> primaryProfessionTrainers;
 #ifdef MANGOSBOT_ZERO
     std::vector<int32> weaponSkillTrainers;
 #endif
@@ -281,11 +282,21 @@ std::vector<int32> AvailableTrainersValue::Calculate()
                     bot->GetSkillValue(trainerSpell->reqSkill) >= bot->GetSkillMax(trainerSpell->reqSkill) &&
                     bot->GetSkillMax(trainerSpell->reqSkill) < 300;
 
+                bool const isOwnedPrimaryProfessionSpell = filterAffordableTradeskills &&
+                    trainerSpell->reqSkill > 0 &&
+                    bot->HasSkill(trainerSpell->reqSkill) &&
+                    sSkillLineStore.LookupEntry(trainerSpell->reqSkill) &&
+                    sSkillLineStore.LookupEntry(trainerSpell->reqSkill)->categoryId == SKILL_CATEGORY_PROFESSION;
+
                 for (auto& trainer : trainers)
                 {
                     if (isCappedSkillRankUp &&
                         std::find(cappedSkillTrainers.begin(), cappedSkillTrainers.end(), trainer) == cappedSkillTrainers.end())
                         cappedSkillTrainers.push_back(trainer);
+
+                    if (isOwnedPrimaryProfessionSpell &&
+                        std::find(primaryProfessionTrainers.begin(), primaryProfessionTrainers.end(), trainer) == primaryProfessionTrainers.end())
+                        primaryProfessionTrainers.push_back(trainer);
 
 #ifdef MANGOSBOT_ZERO
                     if (filterAffordableTradeskills && TeachesWeaponSkill(trainerSpell) &&
@@ -309,6 +320,19 @@ std::vector<int32> AvailableTrainersValue::Calculate()
                 cappedSkillTrainers.push_back(trainer);
 #endif
         return cappedSkillTrainers;
+    }
+
+    if (qualifierType == TRAINER_TYPE_TRADESKILLS &&
+        sPlayerbotAIConfig.livingEconomyOverhaul &&
+        !primaryProfessionTrainers.empty() &&
+        !WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL))
+    {
+#ifdef MANGOSBOT_ZERO
+        for (int32 trainer : weaponSkillTrainers)
+            if (std::find(primaryProfessionTrainers.begin(), primaryProfessionTrainers.end(), trainer) == primaryProfessionTrainers.end())
+                primaryProfessionTrainers.push_back(trainer);
+#endif
+        return primaryProfessionTrainers;
     }
 
     return retTrainers;

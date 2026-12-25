@@ -67,8 +67,10 @@ bool ShouldAHSellValue::Calculate()
         if (!inCapital && !bagsFull && !bot->GetGroup())
         {
             time_t const lastRawTrip = AI_VALUE2_EXISTS(time_t, "manual time", "last openworld rawmat ah trip", 0);
-            if (!lastRawTrip || (time(nullptr) - lastRawTrip) >= 2700)
+            time_t const elapsed = lastRawTrip ? (time(nullptr) - lastRawTrip) : 2700;
+            if (!lastRawTrip || elapsed >= 1800)
             {
+                bool const allowNormal = (!lastRawTrip || elapsed >= 2700);
                 uint32 rawMatTotal = 0;
                 for (auto& item : items)
                 {
@@ -85,8 +87,10 @@ bool ShouldAHSellValue::Calculate()
 
                     uint32 const cnt = item->GetCount();
                     rawMatTotal += cnt;
-                    if (rawMatTotal >= 12u ||
-                        (cnt >= 8u && ItemUsageValue::GetFactionAHListingCount(proto, bot) < 15u))
+                    uint32 const factionLots = ItemUsageValue::GetFactionAHListingCount(proto, bot);
+                    if (cnt >= 6u && factionLots < 5u)
+                        return true;
+                    if (allowNormal && (rawMatTotal >= 12u || (cnt >= 8u && factionLots < 15u)))
                         return true;
                 }
             }

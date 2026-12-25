@@ -110,6 +110,7 @@ namespace ai
     public:
         ShouldCraftSpellValue(PlayerbotAI* ai, std::string name = "should craft spell", int checkInterval = 10) : BoolCalculatedValue(ai, name, checkInterval), Qualified() {}
         virtual bool Calculate() override;
+        static uint8 GetSpellSkillUpColor(uint32 spellId, Player* bot);
         static bool SpellGivesSkillUp(uint32 spellId, Player* bot);
     };
 }

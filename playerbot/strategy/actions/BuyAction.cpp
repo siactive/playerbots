@@ -124,6 +124,7 @@ bool BuyAction::Execute(Event& event)
 
                     // Gold affordability 
                     uint32 money = 0;
+                    uint32 skillMaxHeld = std::max<uint32>(1u, proto->GetMaxStackSize());
                     if (usage == ItemUsage::ITEM_USAGE_EQUIP)
                     {
                         RESET_AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::gear);
@@ -133,6 +134,12 @@ bool BuyAction::Execute(Event& event)
                         uint32 const freeMountMoney = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::mount);
                         uint32 const freeAmmoMoney = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::ammo);
                         money = VendorHasUsefulItemValue::GetSpecialEquipVendorBudget(ai, proto, price, freeGearMoney, freeMountMoney, freeAmmoMoney);
+                    }
+                    else if (usage == ItemUsage::ITEM_USAGE_SKILL)
+                    {
+                        RESET_AI_VALUE2(uint32, "free money for", moneyKey);
+                        uint32 const freeSkillMoney = AI_VALUE2(uint32, "free money for", moneyKey);
+                        money = VendorHasUsefulItemValue::GetSpecialTradeskillVendorBudget(ai, proto, price, freeSkillMoney, &skillMaxHeld);
                     }
                     else
                     {
@@ -172,15 +179,14 @@ bool BuyAction::Execute(Event& event)
                     if (usage == ItemUsage::ITEM_USAGE_USE && ItemUsageValue::CurrentStacks(ai, proto) >= 1)
                         break;
 
-                    // Stop buying reagents/recipes once we have 1 stack (or another BuyCount batch would overflow 1 stack)
+                    // Stop buying reagents/recipes once we have 1 stack (or another BuyCount batch would overflow 1 stack / slice cap)
                     if (usage == ItemUsage::ITEM_USAGE_SKILL)
                     {
                         if (sPlayerbotAIConfig.livingEconomyOverhaul)
                         {
                             uint32 const heldCount = ai->GetInventoryItemsCountWithId(proto->ItemId);
                             uint32 const buyStep = std::max<uint32>(1u, proto->BuyCount);
-                            uint32 const protoMaxStack = std::max<uint32>(1u, proto->GetMaxStackSize());
-                            if (heldCount + buyStep > protoMaxStack)
+                            if (heldCount + buyStep > skillMaxHeld)
                                 break;
                         }
                         else if (ItemUsageValue::CurrentStacks(ai, proto) >= 1)
@@ -253,7 +259,11 @@ bool BuyAction::Execute(Event& event)
                         else
                         {
                             RESET_AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::tradeskill);
-                            money = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::tradeskill);
+                            uint32 const freeSkillMoney = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::tradeskill);
+                            uint32 sliceMaxHeld = protoMaxStack;
+                            money = VendorHasUsefulItemValue::GetSpecialTradeskillVendorBudget(ai, reagentProto, reagentPrice, freeSkillMoney, &sliceMaxHeld);
+                            if (currentCount + buyStep > sliceMaxHeld)
+                                break;
                         }
                         if (reagentPrice > money)
                             break;

@@ -3,8 +3,10 @@
 #include "Maps/BotSenseState.h"
 #include "GuildValues.h"
 #include "playerbot/strategy/values/BudgetValues.h"
+#include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "playerbot/strategy/values/SharedValueContext.h"
+#include "playerbot/strategy/values/VendorValues.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "Guilds/GuildMgr.h"
@@ -1262,11 +1264,139 @@ std::vector<uint32> NeedsProfessionReagentsValue::GetMissingProfessionTools(Play
         if (ai->HasSkill(SKILL_ALCHEMY))
             maybeAddCatalyst(3371, 100); // Empty Vial (20c each; require >= 1s)
 
-        if (ai->HasSkill(SKILL_BLACKSMITHING) && bot->GetSkillValue(SKILL_BLACKSMITHING) >= 25)
+        if ((ai->HasSkill(SKILL_BLACKSMITHING) && bot->GetSkillValue(SKILL_BLACKSMITHING) >= 25) ||
+            (ai->HasSkill(SKILL_ENGINEERING) && bot->GetSkillValue(SKILL_ENGINEERING) >= 50))
             maybeAddCatalyst(2880, 200); // Weak Flux (1s each; require >= 2s)
 
         if (ai->HasSkill(SKILL_TAILORING) || ai->HasSkill(SKILL_LEATHERWORKING))
             maybeAddCatalyst(2320, 100); // Coarse Thread (10c each; require >= 1s)
+    }
+
+    // Dynamic mid/late-tier vendor catalyst sourcing (1-300): for solo overworld bots with
+    // all non-vendor partner reagents already in bags for a known primary-profession skill-up
+    // craft, surface the missing unlimited-vendor catalyst (Fine Thread, Wooden Stock, Dyes,
+    // Bleach, Leaded/Crystal Vial, Strong Flux, Silken/Rune Thread, etc.) when affordable.
+    if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+        !bot->GetGroup() && !bot->InBattleGround() && bot->IsInWorld() &&
+        WorldPosition(bot).isOverworld() &&
+        AI_VALUE(uint8, "bag space") < 90)
+    {
+        bool const inCapital = WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
+        time_t const lastDynTrip = AI_VALUE2_EXISTS(time_t, "manual time", "last dynamic reagent vendor trip", 0);
+        if (inCapital || !lastDynTrip || (time(nullptr) - lastDynTrip) >= 900)
+        {
+            uint32 const freeSkillMoney = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::tradeskill);
+            std::unordered_set<uint32> seen(missingTools.begin(), missingTools.end());
+            std::vector<uint32> const craftSpells = AI_VALUE(std::vector<uint32>, "craft spells");
+
+            for (uint32 spellId : craftSpells)
+            {
+                SpellEntry const* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+                if (!pSpellInfo)
+                    continue;
+
+                bool isPrimaryCraft = false;
+                SkillLineAbilityMapBounds bounds = sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(spellId);
+                for (auto itr = bounds.first; itr != bounds.second; ++itr)
+                {
+                    if (!itr->second)
+                        continue;
+                    switch (itr->second->skillId)
+                    {
+                        case SKILL_ALCHEMY:
+                        case SKILL_BLACKSMITHING:
+                        case SKILL_ENCHANTING:
+                        case SKILL_ENGINEERING:
+                        case SKILL_LEATHERWORKING:
+                        case SKILL_TAILORING:
+                            isPrimaryCraft = true;
+                            break;
+                        default:
+                            break;
+                    }
+                    if (isPrimaryCraft)
+                        break;
+                }
+                if (!isPrimaryCraft)
+                    continue;
+
+                if (!ShouldCraftSpellValue::SpellGivesSkillUp(spellId, bot))
+                    continue;
+
+                bool hasTotems = true;
+                for (uint8 t = 0; t < MAX_SPELL_TOTEMS; ++t)
+                {
+                    if (pSpellInfo->Totem[t] && !bot->HasItemCount(pSpellInfo->Totem[t], 1))
+                    {
+                        hasTotems = false;
+                        break;
+                    }
+                }
+                if (!hasTotems)
+                    continue;
+
+                bool hasAllNonVendorReagents = true;
+                std::vector<std::pair<uint32, uint32>> missingVendorReags;
+                for (uint8 r = 0; r < MAX_SPELL_REAGENTS; ++r)
+                {
+                    if (pSpellInfo->Reagent[r] <= 0 || !pSpellInfo->ReagentCount[r])
+                        continue;
+
+                    uint32 const rId = static_cast<uint32>(pSpellInfo->Reagent[r]);
+                    uint32 const reqCnt = pSpellInfo->ReagentCount[r];
+                    ItemPrototype const* rProto = sObjectMgr.GetItemPrototype(rId);
+                    if (!rProto)
+                    {
+                        hasAllNonVendorReagents = false;
+                        break;
+                    }
+
+                    bool const isUnlimitedVendor =
+                        ItemUsageValue::IsItemSoldByAnyVendor(rProto) &&
+                        !ItemUsageValue::IsItemSoldByAnyVendorButHasLimitedMaxCount(rProto);
+
+                    uint32 const held = ai->GetInventoryItemsCountWithId(rId);
+                    if (!isUnlimitedVendor)
+                    {
+                        if (held < reqCnt)
+                        {
+                            hasAllNonVendorReagents = false;
+                            break;
+                        }
+                    }
+                    else if (held < reqCnt)
+                    {
+                        missingVendorReags.push_back({ rId, reqCnt - held });
+                    }
+                }
+
+                if (!hasAllNonVendorReagents || missingVendorReags.empty())
+                    continue;
+
+                for (auto const& [rId, deficit] : missingVendorReags)
+                {
+                    if (seen.count(rId))
+                        continue;
+
+                    ItemPrototype const* rProto = sObjectMgr.GetItemPrototype(rId);
+                    if (!rProto)
+                        continue;
+
+                    if (GAI_VALUE2(std::list<int32>, "item vendor list", rId).empty())
+                        continue;
+
+                    uint32 const buyStep = std::max<uint32>(1u, rProto->BuyCount);
+                    uint32 const batches = (deficit + buyStep - 1u) / buyStep;
+                    uint32 const neededCost = batches * rProto->BuyPrice;
+                    uint32 const budget = VendorHasUsefulItemValue::GetSpecialTradeskillVendorBudget(ai, rProto, rProto->BuyPrice, freeSkillMoney);
+                    if (budget < neededCost || budget < rProto->BuyPrice)
+                        continue;
+
+                    seen.insert(rId);
+                    missingTools.push_back(rId);
+                }
+            }
+        }
     }
 
     return missingTools;

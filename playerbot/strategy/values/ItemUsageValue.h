@@ -97,7 +97,7 @@ namespace ai
     private:        
         bool IsItemNeededForSkill(ItemPrototype const* proto);
         bool IsItemUsefulForSkill(ItemPrototype const* proto);
-        bool IsItemNeededForUsefullCraft(ItemPrototype const* proto, bool checkAllReagents);
+        bool IsItemNeededForUsefullCraft(ItemPrototype const* proto, bool checkAllReagents, bool* outUsedByNonFirstAid = nullptr);
         bool IsItemUsefulForFutureEquip(ItemPrototype const* proto);
         bool IsItemUsefulForFutureCraft(ItemPrototype const* proto);
         float BetterStacks(ItemPrototype const* proto, std::string usageType = "");

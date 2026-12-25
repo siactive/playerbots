@@ -645,11 +645,13 @@ bool CraftRandomItemAction::Execute(Event& event)
         };
 
         bool const lowAlchemy = bot->GetSkillValue(SKILL_ALCHEMY) > 0 && bot->GetSkillValue(SKILL_ALCHEMY) < 50;
-        auto sortKey = [&](uint32 sid) -> std::pair<uint8, uint8>
+        auto sortKey = [&](uint32 sid) -> std::tuple<uint8, uint8, uint8, uint8>
         {
             uint8 const tier = CraftSpellsValue::GetCraftMarketTier(sid, bot);
+            uint8 const toolPrio = (tier == 1u) ? 0u : 1u;
+            uint8 const colorPrio = 3u - ShouldCraftSpellValue::GetSpellSkillUpColor(sid, bot);
             uint8 const sub = lowAlchemy ? starterAlchemyPriority(sid) : 1u;
-            return { tier, sub };
+            return { toolPrio, colorPrio, tier, sub };
         };
 
         std::stable_sort(spellIds.begin(), spellIds.end(), [&](uint32 a, uint32 b)
@@ -756,6 +758,20 @@ bool CraftRandomItemAction::Execute(Event& event)
         uint32 castCount = AI_VALUE2(uint32, "has reagents for", spellId);
         if (!castCount)
             continue;
+
+        if (sPlayerbotAIConfig.livingEconomyOverhaul && spellId == 2659) // Smelt Bronze
+        {
+            bool const needsCopperBarsForCraft =
+                (ai->HasSkill(SKILL_BLACKSMITHING) && bot->GetSkillValue(SKILL_BLACKSMITHING) < 95) ||
+                (ai->HasSkill(SKILL_ENGINEERING) && bot->GetSkillValue(SKILL_ENGINEERING) < 105);
+            if (needsCopperBarsForCraft)
+            {
+                uint32 const heldCopperBars = bot->GetItemCount(2840, false);
+                if (heldCopperBars <= 12u)
+                    continue;
+                castCount = std::min<uint32>(castCount, heldCopperBars - 12u);
+            }
+        }
 
         if (spellId == 61288) //Crafting random glyph
         {
