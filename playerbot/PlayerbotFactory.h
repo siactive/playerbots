@@ -66,6 +66,7 @@ public:
     void InitAmmo();
     void InitPet();
     void InitPetSpells();
+    static bool SyncHunterPetSpells(Player* bot, Pet* pet, bool saveToDb = true);
 
 private:
     void Prepare();

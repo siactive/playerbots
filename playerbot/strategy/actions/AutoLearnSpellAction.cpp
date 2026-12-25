@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "AutoLearnSpellAction.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/PlayerbotFactory.h"
 #include "Entities/Item.h"
 #include <Mails/Mail.h>
 
@@ -61,6 +62,19 @@ void AutoLearnSpellAction::LearnSpells(std::ostringstream* out)
             bot->learnSpell(982, false); //Revive pet
             bot->learnSpell(6991, false); //Feed pet
             bot->learnSpell(1515, false); //Tame beast
+        }
+    }
+
+    if (sPlayerbotAIConfig.autoLearnHunterPetSpells && bot->getClass() == CLASS_HUNTER)
+    {
+        if (Pet* pet = bot->GetPet())
+        {
+            if (pet->IsAlive() && pet->getPetType() == HUNTER_PET)
+            {
+                PlayerbotFactory::SyncHunterPetSpells(bot, pet, true);
+                std::string const syncKey = std::to_string(pet->GetObjectGuid().GetCounter()) + ":" + std::to_string(pet->GetLevel());
+                SET_AI_VALUE2(std::string, "manual string", "hunter pet spell sync", syncKey);
+            }
         }
     }
 }

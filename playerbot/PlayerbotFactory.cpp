@@ -23,6 +23,7 @@
     #endif
 #endif
 #include "strategy/ItemVisitors.h"
+#include "playerbot/strategy/triggers/NewPetTrigger.h"
 
 #include <unordered_set>
 
@@ -736,6 +737,319 @@ void PlayerbotFactory::InitPet()
     }
 }
 
+bool PlayerbotFactory::SyncHunterPetSpells(Player* bot, Pet* pet, bool saveToDb /*= true*/)
+{
+#ifdef MANGOSBOT_ZERO
+    if (!bot || !pet || bot->getClass() != CLASS_HUNTER || pet->getPetType() != HUNTER_PET)
+        return false;
+
+    if (!bot->IsInWorld() || bot->IsBeingTeleported())
+        return false;
+
+    struct PetSpellRank
+    {
+        uint32 minLevel;
+        uint32 spellId;
+    };
+    using PetSpellChain = std::vector<PetSpellRank>;
+
+    static const PetSpellChain biteChain = {
+        {1,  17253}, {8,  17255}, {16, 17256}, {24, 17257},
+        {32, 17258}, {40, 17259}, {48, 17260}, {56, 17261}
+    };
+    static const PetSpellChain clawChain = {
+        {1,  16827}, {8,  16828}, {16, 16829}, {24, 16830},
+        {32, 16831}, {40, 16832}, {48, 3010},  {56, 3009}
+    };
+    static const PetSpellChain dashChain = {
+        {30, 23099}, {40, 23109}, {50, 23110}
+    };
+    static const PetSpellChain diveChain = {
+        {30, 23145}, {40, 23147}, {50, 23148}
+    };
+    static const PetSpellChain chargeChain = {
+        {1,  7371},  {12, 26177}, {24, 26178},
+        {36, 26179}, {48, 26201}, {60, 27685}
+    };
+    static const PetSpellChain screechChain = {
+        {8,  24423}, {24, 24577}, {48, 24578}, {56, 24579}
+    };
+    static const PetSpellChain furiousHowlChain = {
+        {10, 24604}, {24, 24605}, {40, 24603}, {56, 24597}
+    };
+    static const PetSpellChain scorpidPoisonChain = {
+        {8,  24640}, {24, 24583}, {40, 24586}, {56, 24587}
+    };
+    static const PetSpellChain shellShieldChain = {
+        {20, 26064}
+    };
+    static const PetSpellChain thunderstompChain = {
+        {30, 26090}, {40, 26187}, {50, 26188}
+    };
+    static const PetSpellChain lightningBreathChain = {
+        {1,  24844}, {12, 25008}, {24, 25009},
+        {36, 25010}, {48, 25011}, {60, 25012}
+    };
+    static const PetSpellChain growlChain = {
+        {1,  2649},  {10, 14916}, {20, 14917}, {30, 14918},
+        {40, 14919}, {50, 14920}, {60, 14921}
+    };
+    static const PetSpellChain greatStaminaChain = {
+        {1,  4187}, {12, 4188}, {18, 4189}, {24, 4190}, {30, 4191},
+        {36, 4192}, {42, 4193}, {48, 4194}, {54, 5041}, {60, 5042}
+    };
+    static const PetSpellChain naturalArmorChain = {
+        {1,  24545}, {12, 24549}, {18, 24550}, {24, 24551}, {30, 24552},
+        {36, 24553}, {42, 24554}, {48, 24555}, {54, 24629}, {60, 24630}
+    };
+    static const PetSpellChain resistanceChains[5] = {
+        { {20, 23992}, {30, 24439}, {40, 24444}, {50, 24445} }, // Fire
+        { {20, 24488}, {30, 24505}, {40, 24506}, {50, 24507} }, // Shadow
+        { {20, 24492}, {30, 24502}, {40, 24503}, {50, 24504} }, // Nature
+        { {20, 24446}, {30, 24447}, {40, 24448}, {50, 24449} }, // Frost
+        { {20, 24493}, {30, 24497}, {40, 24500}, {50, 24501} }  // Arcane
+    };
+
+    static const std::unordered_set<uint32> growlIds = {
+        2649, 14916, 14917, 14918, 14919, 14920, 14921
+    };
+
+    auto getSpellTpCost = [](uint32 spellId) -> uint32
+    {
+        uint32 maxCost = 0;
+        auto bounds = sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(spellId);
+        for (auto itr = bounds.first; itr != bounds.second; ++itr)
+        {
+            if (itr->second && itr->second->reqtrainpoints > maxCost)
+                maxCost = itr->second->reqtrainpoints;
+        }
+        return maxCost;
+    };
+
+    CreatureInfo const* ci = sObjectMgr.GetCreatureTemplate(pet->GetEntry());
+    std::vector<PetSpellChain const*> familyChains;
+    if (ci)
+    {
+        switch (ci->Family)
+        {
+            case 1:  familyChains = { &biteChain, &furiousHowlChain, &dashChain }; break;          // Wolf
+            case 2:  familyChains = { &clawChain, &biteChain, &dashChain }; break;                 // Cat
+            case 3:  familyChains = { &biteChain }; break;                                         // Spider
+            case 4:  familyChains = { &clawChain, &biteChain }; break;                             // Bear
+            case 5:  familyChains = { &biteChain, &chargeChain, &dashChain }; break;               // Boar
+            case 6:  familyChains = { &biteChain }; break;                                         // Crocolisk
+            case 7:  familyChains = { &clawChain, &biteChain, &screechChain, &diveChain }; break;  // Carrion Bird
+            case 8:  familyChains = { &clawChain }; break;                                         // Crab
+            case 9:  familyChains = { &biteChain, &thunderstompChain }; break;                     // Gorilla
+            case 11: familyChains = { &clawChain, &biteChain }; break;                             // Raptor
+            case 12: familyChains = { &biteChain, &dashChain }; break;                             // Tallstrider
+            case 20: familyChains = { &clawChain, &scorpidPoisonChain }; break;                    // Scorpid
+            case 21: familyChains = { &biteChain, &shellShieldChain }; break;                      // Turtle
+            case 24: familyChains = { &biteChain, &screechChain, &diveChain }; break;              // Bat
+            case 25: familyChains = { &biteChain, &dashChain }; break;                             // Hyena
+            case 26: familyChains = { &clawChain, &screechChain, &diveChain }; break;              // Owl
+            case 27: familyChains = { &lightningBreathChain, &biteChain, &diveChain }; break;      // Wind Serpent
+            default: break;
+        }
+    }
+
+    uint32 const petLevel = pet->GetLevel();
+    uint32 const loyalty = std::max<uint32>(static_cast<uint32>(pet->GetLoyaltyLevel()), 2u);
+    uint32 const maxTP = petLevel * (loyalty - 1);
+    uint32 spentTP = 0;
+
+    std::vector<uint32> desiredSpells;
+
+    // 1. Growl (0 TP)
+    uint32 bestGrowl = 0;
+    for (auto const& rank : growlChain)
+    {
+        if (petLevel >= rank.minLevel)
+            bestGrowl = rank.spellId;
+    }
+    if (bestGrowl)
+        desiredSpells.push_back(bestGrowl);
+
+    // 2. Family active skills (Cower & Prowl intentionally skipped since bots disable their autocast)
+    for (PetSpellChain const* chain : familyChains)
+    {
+        for (int i = static_cast<int>(chain->size()) - 1; i >= 0; --i)
+        {
+            auto const& rank = (*chain)[i];
+            if (petLevel < rank.minLevel)
+                continue;
+
+            uint32 const cost = getSpellTpCost(rank.spellId);
+            if (spentTP + cost <= maxTP)
+            {
+                spentTP += cost;
+                desiredSpells.push_back(rank.spellId);
+                break;
+            }
+        }
+    }
+
+    // 3. Balanced Great Stamina & Natural Armor
+    int stamIdx = -1;
+    int armorIdx = -1;
+    uint32 stamCost = 0;
+    uint32 armorCost = 0;
+    bool progressed = true;
+    while (progressed)
+    {
+        progressed = false;
+        if (stamIdx + 1 < static_cast<int>(greatStaminaChain.size()))
+        {
+            auto const& nextRank = greatStaminaChain[stamIdx + 1];
+            if (petLevel >= nextRank.minLevel)
+            {
+                uint32 const newCost = getSpellTpCost(nextRank.spellId);
+                uint32 const delta = newCost > stamCost ? (newCost - stamCost) : 0;
+                if (spentTP + delta <= maxTP)
+                {
+                    spentTP += delta;
+                    stamCost = newCost;
+                    ++stamIdx;
+                    progressed = true;
+                }
+            }
+        }
+        if (armorIdx + 1 < static_cast<int>(naturalArmorChain.size()))
+        {
+            auto const& nextRank = naturalArmorChain[armorIdx + 1];
+            if (petLevel >= nextRank.minLevel)
+            {
+                uint32 const newCost = getSpellTpCost(nextRank.spellId);
+                uint32 const delta = newCost > armorCost ? (newCost - armorCost) : 0;
+                if (spentTP + delta <= maxTP)
+                {
+                    spentTP += delta;
+                    armorCost = newCost;
+                    ++armorIdx;
+                    progressed = true;
+                }
+            }
+        }
+    }
+    if (stamIdx >= 0)
+        desiredSpells.push_back(greatStaminaChain[stamIdx].spellId);
+    if (armorIdx >= 0)
+        desiredSpells.push_back(naturalArmorChain[armorIdx].spellId);
+
+    // 4. Leftover TP -> Resistances (lvl 20+)
+    int resIdx[5] = { -1, -1, -1, -1, -1 };
+    uint32 resCost[5] = { 0, 0, 0, 0, 0 };
+    progressed = true;
+    while (progressed)
+    {
+        progressed = false;
+        for (int r = 0; r < 5; ++r)
+        {
+            auto const& chain = resistanceChains[r];
+            if (resIdx[r] + 1 >= static_cast<int>(chain.size()))
+                continue;
+
+            auto const& nextRank = chain[resIdx[r] + 1];
+            if (petLevel < nextRank.minLevel)
+                continue;
+
+            uint32 const newCost = getSpellTpCost(nextRank.spellId);
+            uint32 const delta = newCost > resCost[r] ? (newCost - resCost[r]) : 0;
+            if (spentTP + delta <= maxTP)
+            {
+                spentTP += delta;
+                resCost[r] = newCost;
+                ++resIdx[r];
+                progressed = true;
+            }
+        }
+    }
+    for (int r = 0; r < 5; ++r)
+    {
+        if (resIdx[r] >= 0)
+            desiredSpells.push_back(resistanceChains[r][resIdx[r]].spellId);
+    }
+
+    // Apply minimal diff
+    std::unordered_set<uint32> desiredSet(desiredSpells.begin(), desiredSpells.end());
+    bool changed = false;
+
+    auto unlearnManagedChainIfAbsent = [&](PetSpellChain const& chain)
+    {
+        bool keepChain = false;
+        for (auto const& rank : chain)
+        {
+            if (desiredSet.count(rank.spellId))
+            {
+                keepChain = true;
+                break;
+            }
+        }
+        if (keepChain)
+            return;
+
+        for (auto const& rank : chain)
+        {
+            if (pet->HasSpell(rank.spellId) && pet->unlearnSpell(rank.spellId, false, true))
+                changed = true;
+        }
+    };
+
+    unlearnManagedChainIfAbsent(greatStaminaChain);
+    unlearnManagedChainIfAbsent(naturalArmorChain);
+    for (auto const& resChain : resistanceChains)
+        unlearnManagedChainIfAbsent(resChain);
+
+    bool hadGrowlBefore = false;
+    for (uint32 gid : growlIds)
+    {
+        if (pet->HasSpell(gid))
+        {
+            hadGrowlBefore = true;
+            break;
+        }
+    }
+
+    bool const suppressPetTaunt = ai::NewPetTrigger::HasOtherTankInGroup(bot);
+
+    for (uint32 spellId : desiredSpells)
+    {
+        if (pet->HasSpell(spellId))
+            continue;
+
+        bool const isGrowl = growlIds.count(spellId) > 0;
+        if (pet->learnSpell(spellId))
+        {
+            changed = true;
+            if (isGrowl)
+            {
+                if (!hadGrowlBefore || suppressPetTaunt)
+                    pet->ToggleAutocast(spellId, !suppressPetTaunt);
+            }
+            else if (!IsPassiveSpell(spellId))
+            {
+                pet->ToggleAutocast(spellId, true);
+            }
+        }
+    }
+
+    if (changed)
+    {
+        pet->SetTP(static_cast<int32>(maxTP) - static_cast<int32>(spentTP));
+        pet->UpdateAllStats();
+        if (saveToDb && pet->GetOwnerGuid() == bot->GetObjectGuid())
+            pet->SavePetToDB(PET_SAVE_AS_CURRENT, bot);
+    }
+
+    return changed;
+#else
+    (void)bot;
+    (void)pet;
+    (void)saveToDb;
+    return false;
+#endif
+}
+
 void PlayerbotFactory::InitPetSpells()
 {
     Map* map = bot->GetMap();
@@ -747,6 +1061,12 @@ void PlayerbotFactory::InitPetSpells()
         return;
 
 #ifdef MANGOSBOT_ZERO
+    if (sPlayerbotAIConfig.autoLearnHunterPetSpells && bot->getClass() == CLASS_HUNTER)
+    {
+        SyncHunterPetSpells(bot, pet, true);
+        return;
+    }
+
      // TODO: Proper Training Point calculation for build variety
     if (bot->getClass() == CLASS_HUNTER)
     {
@@ -793,13 +1113,13 @@ void PlayerbotFactory::InitPetSpells()
             {55, 16697},
             // Dive
             {30, 23145},
-            {40, 23146},
-            {50, 23147},
+            {40, 23147},
+            {50, 23148},
             // Screech
             {8,  24423},
             {24, 24577},
-            {40, 24578},
-            {56, 27051}
+            {48, 24578},
+            {56, 24579}
         };
 
         hunterPetSpells[PET_BEAR] = {
@@ -888,13 +1208,13 @@ void PlayerbotFactory::InitPetSpells()
             {55, 16697},
             // Dive
             {30, 23145},
-            {40, 23146},
-            {50, 23147},
+            {40, 23147},
+            {50, 23148},
             // Screech
             {8,  24423},
             {24, 24577},
-            {40, 24578},
-            {56, 27051}
+            {48, 24578},
+            {56, 24579}
         };
 
         hunterPetSpells[PET_CAT] = {
@@ -1036,12 +1356,12 @@ void PlayerbotFactory::InitPetSpells()
             {55, 16697},
             // Dive
             {30, 23145},
-            {40, 23146},
-            {50, 23147},
+            {40, 23147},
+            {50, 23148},
             // Screech
             {8,  24423},
             {24, 24577},
-            {40, 24578},
+            {48, 24578},
             {56, 24579}
         };
 
@@ -1179,8 +1499,8 @@ void PlayerbotFactory::InitPetSpells()
             {55, 16697},
             // Dive
             {30, 23145},
-            {40, 23146},
-            {50, 23147},
+            {40, 23147},
+            {50, 23148},
             // Lightning Breath
             {1,  24844},
             {12, 25008},

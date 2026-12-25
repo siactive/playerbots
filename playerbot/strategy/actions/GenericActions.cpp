@@ -137,6 +137,27 @@ bool UpdateStrategyDependenciesAction::isUseful()
 
 bool InitializePetAction::Execute(Event& event)
 {
+    if (bot->getClass() == CLASS_HUNTER && sPlayerbotAIConfig.autoLearnHunterPetSpells)
+    {
+        if (Pet* pet = bot->GetPet())
+        {
+            PlayerbotFactory::SyncHunterPetSpells(bot, pet, true);
+            std::string const syncKey = std::to_string(pet->GetObjectGuid().GetCounter()) + ":" + std::to_string(pet->GetLevel());
+            SET_AI_VALUE2(std::string, "manual string", "hunter pet spell sync", syncKey);
+            return true;
+        }
+
+        PlayerbotFactory factory(bot, bot->GetLevel(), ITEM_QUALITY_LEGENDARY);
+        factory.InitPet();
+        factory.InitPetSpells();
+        if (Pet* newPet = bot->GetPet())
+        {
+            std::string const syncKey = std::to_string(newPet->GetObjectGuid().GetCounter()) + ":" + std::to_string(newPet->GetLevel());
+            SET_AI_VALUE2(std::string, "manual string", "hunter pet spell sync", syncKey);
+        }
+        return true;
+    }
+
     PlayerbotFactory factory(bot, bot->GetLevel(), ITEM_QUALITY_LEGENDARY);
     factory.InitPet();
     factory.InitPetSpells();
@@ -148,25 +169,39 @@ bool InitializePetAction::isUseful()
     // Only for random bots with item cheats enabled
     if ((ai->HasCheat(BotCheatMask::item) && sPlayerbotAIConfig.IsInRandomAccountList(bot->GetSession()->GetAccountId())) ||
         // Or if alt bot and autoLearnTrainerSpells is true
-        (!sPlayerbotAIConfig.IsInRandomAccountList(bot->GetSession()->GetAccountId()) && sPlayerbotAIConfig.autoLearnTrainerSpells))
+        (!sPlayerbotAIConfig.IsInRandomAccountList(bot->GetSession()->GetAccountId()) && sPlayerbotAIConfig.autoLearnTrainerSpells) ||
+        // Or if Hunter pet spell progression is enabled and pet is summoned
+        (bot->getClass() == CLASS_HUNTER && sPlayerbotAIConfig.autoLearnHunterPetSpells && bot->GetPet()))
     {
         if (bot->getClass() == CLASS_HUNTER)
         {
-            bool hasTamedPet = bot->GetPet();
-            if (!hasTamedPet)
+            Pet* pet = bot->GetPet();
+            if (pet)
             {
-                if (ai::IsInParallelBotSense())
-                    throw ai::SenseDeferredException{};
-                std::unique_ptr<QueryResult> queryResult = CharacterDatabase.PQuery("SELECT id, entry, owner "
-                                                                                    "FROM character_pet WHERE owner = '%u' AND (slot = '%u' OR slot > '%u') ",
-                                                                                    bot->GetGUIDLow(), PET_SAVE_AS_CURRENT, PET_SAVE_LAST_STABLE_SLOT);
-            
-                if (queryResult)
+                if (sPlayerbotAIConfig.autoLearnHunterPetSpells &&
+                    pet->IsAlive() &&
+                    pet->getPetType() == HUNTER_PET &&
+                    !bot->IsInCombat())
                 {
-                    Field* fields = queryResult->Fetch();
-                    const uint32 entry = fields[1].GetUInt32();
-                    hasTamedPet = ObjectMgr::GetCreatureTemplate(entry);
+                    std::string const syncKey = std::to_string(pet->GetObjectGuid().GetCounter()) + ":" + std::to_string(pet->GetLevel());
+                    if (AI_VALUE2(std::string, "manual string", "hunter pet spell sync") != syncKey)
+                        return true;
                 }
+                return false;
+            }
+
+            bool hasTamedPet = false;
+            if (ai::IsInParallelBotSense())
+                throw ai::SenseDeferredException{};
+            std::unique_ptr<QueryResult> queryResult = CharacterDatabase.PQuery("SELECT id, entry, owner "
+                                                                                "FROM character_pet WHERE owner = '%u' AND (slot = '%u' OR slot > '%u') ",
+                                                                                bot->GetGUIDLow(), PET_SAVE_AS_CURRENT, PET_SAVE_LAST_STABLE_SLOT);
+
+            if (queryResult)
+            {
+                Field* fields = queryResult->Fetch();
+                const uint32 entry = fields[1].GetUInt32();
+                hasTamedPet = ObjectMgr::GetCreatureTemplate(entry);
             }
 
             return !hasTamedPet;
