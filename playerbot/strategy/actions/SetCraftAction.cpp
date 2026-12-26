@@ -5,21 +5,23 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
+#include <mutex>
 using namespace ai;
 
 std::map<uint32, SkillLineAbilityEntry const*> SetCraftAction::skillSpells;
 
 void SetCraftAction::LoadSkillSpells()
 {
-    if (!skillSpells.empty())
-        return;
-
-    for (uint32 j = 0; j < sSkillLineAbilityStore.GetNumRows(); ++j)
+    static std::once_flag s_loadOnce;
+    std::call_once(s_loadOnce, []()
     {
-        SkillLineAbilityEntry const* skillLine = sSkillLineAbilityStore.LookupEntry(j);
-        if (skillLine)
-            skillSpells[skillLine->spellId] = skillLine;
-    }
+        for (uint32 j = 0; j < sSkillLineAbilityStore.GetNumRows(); ++j)
+        {
+            SkillLineAbilityEntry const* skillLine = sSkillLineAbilityStore.LookupEntry(j);
+            if (skillLine)
+                skillSpells[skillLine->spellId] = skillLine;
+        }
+    });
 }
 
 uint32 SetCraftAction::ParseProfession(const std::string& text)

@@ -2359,6 +2359,97 @@ void RandomPlayerbotMgr::LoadBattleMastersCache()
     sLog.outString();
 }
 
+uint32 RandomPlayerbotMgr::GetBgBotsCount(uint32 queueTypeId, uint32 bracketId, uint32 slot) const
+{
+    std::shared_lock<std::shared_mutex> lock(m_bgStatsMutex);
+    auto it1 = BgBots.find(queueTypeId);
+    if (it1 == BgBots.end()) return 0;
+    auto it2 = it1->second.find(bracketId);
+    if (it2 == it1->second.end()) return 0;
+    auto it3 = it2->second.find(slot);
+    return (it3 != it2->second.end()) ? it3->second : 0;
+}
+
+uint32 RandomPlayerbotMgr::GetBgPlayersCount(uint32 queueTypeId, uint32 bracketId, uint32 slot) const
+{
+    std::shared_lock<std::shared_mutex> lock(m_bgStatsMutex);
+    auto it1 = BgPlayers.find(queueTypeId);
+    if (it1 == BgPlayers.end()) return 0;
+    auto it2 = it1->second.find(bracketId);
+    if (it2 == it1->second.end()) return 0;
+    auto it3 = it2->second.find(slot);
+    return (it3 != it2->second.end()) ? it3->second : 0;
+}
+
+bool RandomPlayerbotMgr::GetNeedBotsFlag(uint32 queueTypeId, uint32 bracketId, uint32 slot) const
+{
+    std::shared_lock<std::shared_mutex> lock(m_bgStatsMutex);
+    auto it1 = NeedBots.find(queueTypeId);
+    if (it1 == NeedBots.end()) return false;
+    auto it2 = it1->second.find(bracketId);
+    if (it2 == it1->second.end()) return false;
+    auto it3 = it2->second.find(slot);
+    return (it3 != it2->second.end()) ? it3->second : false;
+}
+
+uint32 RandomPlayerbotMgr::GetArenaBotsCount(uint32 queueTypeId, uint32 bracketId, uint32 isRated, uint32 teamId) const
+{
+    std::shared_lock<std::shared_mutex> lock(m_bgStatsMutex);
+    auto it1 = ArenaBots.find(queueTypeId);
+    if (it1 == ArenaBots.end()) return 0;
+    auto it2 = it1->second.find(bracketId);
+    if (it2 == it1->second.end()) return 0;
+    auto it3 = it2->second.find(isRated);
+    if (it3 == it2->second.end()) return 0;
+    auto it4 = it3->second.find(teamId);
+    return (it4 != it3->second.end()) ? it4->second : 0;
+}
+
+void RandomPlayerbotMgr::AdjustBgBots(uint32 queueTypeId, uint32 bracketId, uint32 slot, int32 delta)
+{
+    std::unique_lock<std::shared_mutex> lock(m_bgStatsMutex);
+    uint32& count = BgBots[queueTypeId][bracketId][slot];
+    if (delta >= 0)
+        count += static_cast<uint32>(delta);
+    else
+    {
+        uint32 dec = static_cast<uint32>(-delta);
+        count = (count > dec) ? (count - dec) : 0;
+    }
+}
+
+void RandomPlayerbotMgr::AdjustArenaBots(uint32 queueTypeId, uint32 bracketId, uint32 isRated, uint32 teamId, int32 delta)
+{
+    std::unique_lock<std::shared_mutex> lock(m_bgStatsMutex);
+    uint32& count = ArenaBots[queueTypeId][bracketId][isRated][teamId];
+    if (delta >= 0)
+        count += static_cast<uint32>(delta);
+    else
+    {
+        uint32 dec = static_cast<uint32>(-delta);
+        count = (count > dec) ? (count - dec) : 0;
+    }
+}
+
+void RandomPlayerbotMgr::SetBgPlayersCount(uint32 queueTypeId, uint32 bracketId, uint32 slot, uint32 value)
+{
+    std::unique_lock<std::shared_mutex> lock(m_bgStatsMutex);
+    BgPlayers[queueTypeId][bracketId][slot] = value;
+}
+
+void RandomPlayerbotMgr::SetNeedBotsFlag(uint32 queueTypeId, uint32 bracketId, uint32 slot, bool value)
+{
+    std::unique_lock<std::shared_mutex> lock(m_bgStatsMutex);
+    NeedBots[queueTypeId][bracketId][slot] = value;
+}
+
+std::vector<uint32> RandomPlayerbotMgr::GetLfgDungeonsCopy(Team team) const
+{
+    std::shared_lock<std::shared_mutex> lock(m_bgStatsMutex);
+    auto it = LfgDungeons.find(team);
+    return (it != LfgDungeons.end()) ? it->second : std::vector<uint32>{};
+}
+
 void RandomPlayerbotMgr::CheckBgQueue()
 {
     if (!BgCheckTimer)
@@ -2375,20 +2466,23 @@ void RandomPlayerbotMgr::CheckBgQueue()
 
     sLog.outDetail("Checking BG Queue...");
 
-    for (int i = BG_BRACKET_ID_FIRST; i < MAX_BATTLEGROUND_BRACKETS; ++i)
     {
-        for (int j = BATTLEGROUND_QUEUE_AV; j < MAX_BATTLEGROUND_QUEUE_TYPES; ++j)
+        std::unique_lock<std::shared_mutex> lock(m_bgStatsMutex);
+        for (int i = BG_BRACKET_ID_FIRST; i < MAX_BATTLEGROUND_BRACKETS; ++i)
         {
-            BgPlayers[j][i][0] = 0;
-            BgPlayers[j][i][1] = 0;
-            BgBots[j][i][0] = 0;
-            BgBots[j][i][1] = 0;
-            ArenaBots[j][i][0][0] = 0;
-            ArenaBots[j][i][0][1] = 0;
-            ArenaBots[j][i][1][0] = 0;
-            ArenaBots[j][i][1][1] = 0;
-            NeedBots[j][i][0] = false;
-            NeedBots[j][i][1] = false;
+            for (int j = BATTLEGROUND_QUEUE_AV; j < MAX_BATTLEGROUND_QUEUE_TYPES; ++j)
+            {
+                BgPlayers[j][i][0] = 0;
+                BgPlayers[j][i][1] = 0;
+                BgBots[j][i][0] = 0;
+                BgBots[j][i][1] = 0;
+                ArenaBots[j][i][0][0] = 0;
+                ArenaBots[j][i][0][1] = 0;
+                ArenaBots[j][i][1][0] = 0;
+                ArenaBots[j][i][1][1] = 0;
+                NeedBots[j][i][0] = false;
+                NeedBots[j][i][1] = false;
+            }
         }
     }
 
@@ -2490,6 +2584,7 @@ void RandomPlayerbotMgr::CheckBgQueue()
                                     if (arenateam->GetType() != arenaType)
                                         continue;
 
+                                    std::unique_lock<std::shared_mutex> lock(sRandomPlayerbotMgr.m_bgStatsMutex);
                                     sRandomPlayerbotMgr.Rating[queueTypeId][bracketId][1] = arenateam->GetRating();
                                 }
                             }
@@ -2502,33 +2597,36 @@ void RandomPlayerbotMgr::CheckBgQueue()
                             else
                                 TeamId = 0;
                         }
-                        sRandomPlayerbotMgr.ArenaBots[queueTypeId][bracketId][TeamId][tempT]++;
+                        sRandomPlayerbotMgr.AdjustArenaBots(queueTypeId, bracketId, TeamId, tempT, 1);
 
                     }
                 );
             }
 #endif
-            if (player->GetPlayerbotAI())
-                BgBots[queueTypeId][bracketId][TeamId]++;
-            else
-                BgPlayers[queueTypeId][bracketId][TeamId]++;
-
-            if (!player->IsInvitedForBattleGroundQueueType(queueTypeId) && (!player->InBattleGround() || player->GetBattleGround()->GetTypeId() != sServerFacade.BgTemplateId(queueTypeId)))
             {
-#ifndef MANGOSBOT_ZERO
-                if (ArenaType arenaType = sServerFacade.BgArenaType(queueTypeId))
-                {
-                    NeedBots[queueTypeId][bracketId][TeamId] = true;
-                }
+                std::unique_lock<std::shared_mutex> lock(m_bgStatsMutex);
+                if (player->GetPlayerbotAI())
+                    BgBots[queueTypeId][bracketId][TeamId]++;
                 else
+                    BgPlayers[queueTypeId][bracketId][TeamId]++;
+
+                if (!player->IsInvitedForBattleGroundQueueType(queueTypeId) && (!player->InBattleGround() || player->GetBattleGround()->GetTypeId() != sServerFacade.BgTemplateId(queueTypeId)))
                 {
+#ifndef MANGOSBOT_ZERO
+                    if (ArenaType arenaType = sServerFacade.BgArenaType(queueTypeId))
+                    {
+                        NeedBots[queueTypeId][bracketId][TeamId] = true;
+                    }
+                    else
+                    {
+                        NeedBots[queueTypeId][bracketId][0] = true;
+                        NeedBots[queueTypeId][bracketId][1] = true;
+                    }
+#else
                     NeedBots[queueTypeId][bracketId][0] = true;
                     NeedBots[queueTypeId][bracketId][1] = true;
-                }
-#else
-                NeedBots[queueTypeId][bracketId][0] = true;
-                NeedBots[queueTypeId][bracketId][1] = true;
 #endif
+                }
             }
         }
     }
@@ -2620,30 +2718,78 @@ void RandomPlayerbotMgr::CheckBgQueue()
 
                         
 
-                        sRandomPlayerbotMgr.ArenaBots[queueTypeId][bracketId][TeamId][tempT]++;
+                        sRandomPlayerbotMgr.AdjustArenaBots(queueTypeId, bracketId, TeamId, tempT, 1);
 
                     }
                 );
             }
 #endif
-            BgBots[queueTypeId][bracketId][TeamId]++;
+            AdjustBgBots(queueTypeId, bracketId, TeamId, 1);
         }
     });
 
-    for (int i = BG_BRACKET_ID_FIRST; i < MAX_BATTLEGROUND_BRACKETS; ++i)
     {
-        for (int j = BATTLEGROUND_QUEUE_AV; j < MAX_BATTLEGROUND_QUEUE_TYPES; ++j)
+        std::shared_lock<std::shared_mutex> lock(m_bgStatsMutex);
+        for (int i = BG_BRACKET_ID_FIRST; i < MAX_BATTLEGROUND_BRACKETS; ++i)
         {
-            BattleGroundQueueTypeId queueTypeId = BattleGroundQueueTypeId(j);
+            for (int j = BATTLEGROUND_QUEUE_AV; j < MAX_BATTLEGROUND_QUEUE_TYPES; ++j)
+            {
+                BattleGroundQueueTypeId queueTypeId = BattleGroundQueueTypeId(j);
 
-            if ((BgPlayers[j][i][0] + BgBots[j][i][0] + BgPlayers[j][i][1] + BgBots[j][i][1]) == 0)
-                continue;
+                if ((BgPlayers[j][i][0] + BgBots[j][i][0] + BgPlayers[j][i][1] + BgBots[j][i][1]) == 0)
+                    continue;
 
 #ifndef MANGOSBOT_ZERO
-            if (ArenaType type = sServerFacade.BgArenaType(queueTypeId))
-            {
-                sLog.outDetail("ARENA:%s %s: Plr (Skirmish:%d, Rated:%d) Bot (Skirmish:%d, Rated:%d) Total (Skirmish:%d Rated:%d)",
-                    type == ARENA_TYPE_2v2 ? "2v2" : type == ARENA_TYPE_3v3 ? "3v3" : "5v5",
+                if (ArenaType type = sServerFacade.BgArenaType(queueTypeId))
+                {
+                    sLog.outDetail("ARENA:%s %s: Plr (Skirmish:%d, Rated:%d) Bot (Skirmish:%d, Rated:%d) Total (Skirmish:%d Rated:%d)",
+                        type == ARENA_TYPE_2v2 ? "2v2" : type == ARENA_TYPE_3v3 ? "3v3" : "5v5",
+                        i == 0 ? "10-19" : i == 1 ? "20-29" : i == 2 ? "30-39" : i == 3 ? "40-49" : i == 4 ? "50-59" : (i == 5 && MAX_BATTLEGROUND_BRACKETS == 6) ? "60" : (i == 5 && MAX_BATTLEGROUND_BRACKETS == 7) ? "60-69" : i == 6 ? (i == 6 && MAX_BATTLEGROUND_BRACKETS == 16) ? "70-79" : "70" : "80",
+                        BgPlayers[j][i][0],
+                        BgPlayers[j][i][1],
+                        BgBots[j][i][0],
+                        BgBots[j][i][1],
+                        BgPlayers[j][i][0] + BgBots[j][i][0],
+                        BgPlayers[j][i][1] + BgBots[j][i][1]
+                    );
+                    continue;
+                }
+#endif
+                BattleGroundTypeId bgTypeId = sServerFacade.BgTemplateId(queueTypeId);
+                std::string _bgType;
+                switch (bgTypeId)
+                {
+                case BATTLEGROUND_AV:
+                    _bgType = "AV";
+                    break;
+                case BATTLEGROUND_WS:
+                    _bgType = "WSG";
+                    break;
+                case BATTLEGROUND_AB:
+                    _bgType = "AB";
+                    break;
+#ifndef MANGOSBOT_ZERO
+                case BATTLEGROUND_EY:
+                    _bgType = "EotS";
+                    break;
+#endif
+#ifdef MANGOSBOT_TWO
+                case BATTLEGROUND_RB:
+                    _bgType = "Random";
+                    break;
+                case BATTLEGROUND_SA:
+                    _bgType = "SotA";
+                    break;
+                case BATTLEGROUND_IC:
+                    _bgType = "IoC";
+                    break;
+#endif
+                default:
+                    _bgType = "Other";
+                    break;
+                }
+                sLog.outDetail("BG:%s %s: Plr (%d:%d) Bot (%d:%d) Total (A:%d H:%d)",
+                    _bgType.c_str(),
                     i == 0 ? "10-19" : i == 1 ? "20-29" : i == 2 ? "30-39" : i == 3 ? "40-49" : i == 4 ? "50-59" : (i == 5 && MAX_BATTLEGROUND_BRACKETS == 6) ? "60" : (i == 5 && MAX_BATTLEGROUND_BRACKETS == 7) ? "60-69" : i == 6 ? (i == 6 && MAX_BATTLEGROUND_BRACKETS == 16) ? "70-79" : "70" : "80",
                     BgPlayers[j][i][0],
                     BgPlayers[j][i][1],
@@ -2652,52 +2798,7 @@ void RandomPlayerbotMgr::CheckBgQueue()
                     BgPlayers[j][i][0] + BgBots[j][i][0],
                     BgPlayers[j][i][1] + BgBots[j][i][1]
                 );
-                continue;
             }
-#endif
-            BattleGroundTypeId bgTypeId = sServerFacade.BgTemplateId(queueTypeId);
-            std::string _bgType;
-            switch (bgTypeId)
-            {
-            case BATTLEGROUND_AV:
-                _bgType = "AV";
-                break;
-            case BATTLEGROUND_WS:
-                _bgType = "WSG";
-                break;
-            case BATTLEGROUND_AB:
-                _bgType = "AB";
-                break;
-#ifndef MANGOSBOT_ZERO
-            case BATTLEGROUND_EY:
-                _bgType = "EotS";
-                break;
-#endif
-#ifdef MANGOSBOT_TWO
-            case BATTLEGROUND_RB:
-                _bgType = "Random";
-                break;
-            case BATTLEGROUND_SA:
-                _bgType = "SotA";
-                break;
-            case BATTLEGROUND_IC:
-                _bgType = "IoC";
-                break;
-#endif
-            default:
-                _bgType = "Other";
-                break;
-            }
-            sLog.outDetail("BG:%s %s: Plr (%d:%d) Bot (%d:%d) Total (A:%d H:%d)",
-                _bgType.c_str(),
-                i == 0 ? "10-19" : i == 1 ? "20-29" : i == 2 ? "30-39" : i == 3 ? "40-49" : i == 4 ? "50-59" : (i == 5 && MAX_BATTLEGROUND_BRACKETS == 6) ? "60" : (i == 5 && MAX_BATTLEGROUND_BRACKETS == 7) ? "60-69" : i == 6 ? (i == 6 && MAX_BATTLEGROUND_BRACKETS == 16) ? "70-79" : "70" : "80",
-                BgPlayers[j][i][0],
-                BgPlayers[j][i][1],
-                BgBots[j][i][0],
-                BgBots[j][i][1],
-                BgPlayers[j][i][0] + BgBots[j][i][0],
-                BgPlayers[j][i][1] + BgBots[j][i][1]
-            );
         }
     }
 
@@ -2715,9 +2816,10 @@ void RandomPlayerbotMgr::CheckLfgQueue()
         sLog.outDetail("Checking LFG Queue...");
     }
 
-    // Clear LFG list
-    LfgDungeons[HORDE].clear();
-    LfgDungeons[ALLIANCE].clear();
+    // Build new LFG list off-lock and swap atomically under m_bgStatsMutex
+    std::map<Team, std::vector<uint32>> newLfg;
+    newLfg[HORDE];
+    newLfg[ALLIANCE];
 
     for (auto i : players)
     {
@@ -2741,7 +2843,7 @@ void RandomPlayerbotMgr::CheckLfgQueue()
                 LFGGroupQueueInfo lfgInfo;
                 sWorld.GetLFGQueue().GetGroupQueueInfo(&lfgInfo, group->GetId());
                 uint32 lfgType = (zoneId << 16) | lfgInfo.areaId;
-                LfgDungeons[player->GetTeam()].push_back(lfgType);
+                newLfg[player->GetTeam()].push_back(lfgType);
             }
         }
         else
@@ -2752,7 +2854,7 @@ void RandomPlayerbotMgr::CheckLfgQueue()
                 LFGPlayerQueueInfo lfgInfo;
                 sWorld.GetLFGQueue().GetPlayerQueueInfo(&lfgInfo, player->GetObjectGuid());
                 uint32 lfgType = (zoneId << 16) | lfgInfo.areaId;
-                LfgDungeons[player->GetTeam()].push_back(lfgType);
+                newLfg[player->GetTeam()].push_back(lfgType);
             }
         }
 #endif
@@ -2770,7 +2872,7 @@ void RandomPlayerbotMgr::CheckLfgQueue()
                 if (player->GetSession()->m_lfgInfo.queued && player->GetSession()->LookingForGroup_auto_add && player->m_lookingForGroup.more.isAuto())
                 {
                     uint32 lfgType = (zoneId << 16) | ((1 << 8) | uint8(player->m_lookingForGroup.more.entry));
-                    LfgDungeons[player->GetTeam()].push_back(lfgType);
+                    newLfg[player->GetTeam()].push_back(lfgType);
                     isLFG = true;
                 }
             }
@@ -2782,13 +2884,13 @@ void RandomPlayerbotMgr::CheckLfgQueue()
                 {
                     isLFG = true;
                     uint32 lfgType = (zoneId << 16) | ((0 << 8) | uint8(player->m_lookingForGroup.group[i].entry));
-                    LfgDungeons[player->GetTeam()].push_back(lfgType);
+                    newLfg[player->GetTeam()].push_back(lfgType);
                 }
 
             if (!player->m_lookingForGroup.more.empty() && player->GetSession()->LookingForGroup_auto_add && player->m_lookingForGroup.more.isAuto())
             {
                 uint32 lfgType = (zoneId << 16) | ((1 << 8) | uint8(player->m_lookingForGroup.more.entry));
-                LfgDungeons[player->GetTeam()].push_back(lfgType);
+                newLfg[player->GetTeam()].push_back(lfgType);
                 isLFG = true;
             }
         }
@@ -2808,7 +2910,7 @@ void RandomPlayerbotMgr::CheckLfgQueue()
                     LfgDungeonSet dList = lfgData.GetDungeons();
                     for (auto dungeon : dList)
                     {
-                        LfgDungeons[player->GetTeam()].push_back(dungeon);
+                        newLfg[player->GetTeam()].push_back(dungeon);
                     }
                 }
             }
@@ -2824,12 +2926,17 @@ void RandomPlayerbotMgr::CheckLfgQueue()
                     LfgDungeonSet dList = lfgData.GetDungeons();
                     for (auto dungeon : dList)
                     {
-                        LfgDungeons[player->GetTeam()].push_back(dungeon);
+                        newLfg[player->GetTeam()].push_back(dungeon);
                     }
                 }
             }
         }
 #endif
+    }
+
+    {
+        std::unique_lock<std::shared_mutex> lock(m_bgStatsMutex);
+        LfgDungeons.swap(newLfg);
     }
 
 #ifdef MANGOSBOT_ONE

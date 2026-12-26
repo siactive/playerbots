@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <mutex>
 #include <unordered_map>
 
 
@@ -323,14 +324,18 @@ bool WorldBuffTravelApplyAction::TrySummonFarAwayMembers(WorldBuffTravelStep ste
         return false;
 
     static std::map<ObjectGuid, time_t> lastSummonAttempt;
+    static std::mutex s_lastSummonMutex;
     time_t now = time(nullptr);
     ObjectGuid botGuid = bot->GetObjectGuid();
-    auto it = lastSummonAttempt.find(botGuid);
-    if (it != lastSummonAttempt.end() && now < it->second)
-        return true;
+    {
+        std::lock_guard<std::mutex> lock(s_lastSummonMutex);
+        auto it = lastSummonAttempt.find(botGuid);
+        if (it != lastSummonAttempt.end() && now < it->second)
+            return true;
 
-    uint32 cooldownSeconds = urand(1, 5);
-    lastSummonAttempt[botGuid] = now + cooldownSeconds;
+        uint32 cooldownSeconds = urand(1, 5);
+        lastSummonAttempt[botGuid] = now + cooldownSeconds;
+    }
 
     uint8 warlockStep = static_cast<uint8>(step);
     uint32 pendingCount = 0;
@@ -422,7 +427,10 @@ bool WorldBuffTravelApplyAction::TrySummonFarAwayMembers(WorldBuffTravelStep ste
         --remainingToSummon;
 
     if (!didSummon && pendingCount == 0 && remainingToSummon == 0)
+    {
+        std::lock_guard<std::mutex> lock(s_lastSummonMutex);
         lastSummonAttempt.erase(botGuid);
+    }
 
     return didSummon || (remainingToSummon > 0) || (pendingCount > 0);
 }

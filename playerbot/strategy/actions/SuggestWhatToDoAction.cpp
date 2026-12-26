@@ -6,6 +6,7 @@
 #include "playerbot/PlayerbotTextMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/ItemVisitors.h"
+#include <mutex>
 
 using namespace ai;
 
@@ -57,7 +58,8 @@ void SuggestWhatToDoAction::instance()
     if (sPlayerbotAIConfig.capitalDungeonLfmEnabled)
         return;
 
-    if (instances.empty())
+    static std::once_flag s_instancesOnce;
+    std::call_once(s_instancesOnce, []()
     {
         instances["Ragefire Chasm"] = 15;
         instances["Deadmines"] = 18;
@@ -101,7 +103,7 @@ void SuggestWhatToDoAction::instance()
         instances["Forge of Souls"] = 80;
         instances["Pit of Saron"] = 80;
         instances["Halls of Reflection"] = 80;
-    }
+    });
 
     std::vector<std::string> allowedInstances;
     for (std::map<std::string, int>::iterator i = instances.begin(); i != instances.end(); ++i)
@@ -167,7 +169,8 @@ void SuggestWhatToDoAction::grindMaterials()
 
 void SuggestWhatToDoAction::grindReputation()
 {
-    if (factions.empty())
+    static std::once_flag s_factionsOnce;
+    std::call_once(s_factionsOnce, []()
     {
         factions["Argent Dawn"] = 60;
         factions["Bloodsail Buccaneers"] = 40;
@@ -207,7 +210,7 @@ void SuggestWhatToDoAction::grindReputation()
         factions["The Sons of Hodir"] = 78;
         factions["The Wyrmrest Accord"] = 77;
 #endif
-    }
+    });
 
     std::vector<std::string> levels;
     levels.push_back("honored");

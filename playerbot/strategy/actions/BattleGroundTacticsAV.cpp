@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 #include <unordered_map>
 #include <vector>
 
@@ -4238,6 +4239,8 @@ namespace
     bool TryConsumeEmergencyRecallSlot(uint32 bgInstanceId, PvpTeamIndex teamIdx)
     {
         static std::unordered_map<uint64, std::vector<time_t>> s_recentRecalls;
+        static std::mutex s_recentRecallsMutex;
+        std::lock_guard<std::mutex> lock(s_recentRecallsMutex);
         uint64 const key = (static_cast<uint64>(bgInstanceId) << 2) | static_cast<uint64>(teamIdx);
         time_t const now = time(nullptr);
         auto& stamps = s_recentRecalls[key];

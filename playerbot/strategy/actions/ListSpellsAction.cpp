@@ -3,6 +3,7 @@
 #include "ListSpellsAction.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/ServerFacade.h"
+#include <mutex>
 
 using namespace ai;
 
@@ -55,7 +56,8 @@ bool CompareSpells(std::pair<uint32, std::string>& s1, std::pair<uint32, std::st
 
 std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::string filter)
 {    
-    if (skillSpells.empty())
+    static std::once_flag s_skillSpellsOnce;
+    std::call_once(s_skillSpellsOnce, []()
     {
         for (uint32 j = 0; j < sSkillLineAbilityStore.GetNumRows(); ++j)
         {
@@ -63,9 +65,10 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
             if (skillLine)
                 skillSpells[skillLine->spellId] = skillLine;
         }
-    }
+    });
 
-    if (vendorItems.empty())
+    static std::once_flag s_vendorItemsOnce;
+    std::call_once(s_vendorItemsOnce, []()
     {
         auto results = WorldDatabase.PQuery("SELECT item FROM npc_vendor where maxcount = 0");
         if (results)
@@ -76,7 +79,7 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
                 vendorItems.insert(fields[0].GetUInt32());
             } while (results->NextRow());
         }
-    }
+    });
 
     std::ostringstream posOut;
     std::ostringstream negOut;

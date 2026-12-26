@@ -131,14 +131,28 @@ void TalentSpec::ApplyTalents(Player* bot, std::ostringstream* out)
 
 void TalentSpec::SetPublicNote(Player* bot)
 {
+    if (!bot || !sPlayerbotAIConfig.talentsInPublicNote || !bot->GetGuildId())
+        return;
+
     TalentSpec spec(bot);
-    if (sPlayerbotAIConfig.talentsInPublicNote && bot->GetGuildId())
+    std::string note = ChatHelper::specName(bot) + " (" + std::to_string(spec.GetTalentPoints(0)) + "/" + std::to_string(spec.GetTalentPoints(1)) + "/" + std::to_string(spec.GetTalentPoints(2)) + ")";
+
+    auto applyNote = [note](Player* targetBot)
     {
-        Guild* guild = sGuildMgr.GetGuildById(bot->GetGuildId());
-        MemberSlot* member = guild->GetMemberSlot(bot->GetObjectGuid());
-        if (guild->HasRankRight(member->RankId, GR_RIGHT_EPNOTE))
-            member->SetPNOTE(ChatHelper::specName(bot) + " (" + std::to_string(spec.GetTalentPoints(0)) + "/" + std::to_string(spec.GetTalentPoints(1)) + "/" + std::to_string(spec.GetTalentPoints(2)) + ")");
-    }
+        if (!targetBot || !targetBot->GetGuildId())
+            return;
+        Guild* guild = sGuildMgr.GetGuildById(targetBot->GetGuildId());
+        if (!guild)
+            return;
+        MemberSlot* member = guild->GetMemberSlot(targetBot->GetObjectGuid());
+        if (member && guild->HasRankRight(member->RankId, GR_RIGHT_EPNOTE))
+            member->SetPNOTE(note);
+    };
+
+    if (!PlayerbotAI::IsWorldThread() && bot->GetPlayerbotAI())
+        bot->GetPlayerbotAI()->RunInWorldThread(applyNote);
+    else
+        applyNote(bot);
 }
 
 //Returns a base talentlist for a class.

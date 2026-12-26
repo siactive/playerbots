@@ -3,6 +3,7 @@
 #include "ReadyCheckAction.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
+#include <mutex>
 
 using namespace ai;
 
@@ -157,7 +158,8 @@ bool ReadyCheckAction::Execute(Event& event)
 
 bool ReadyCheckAction::ReadyCheck(Player* requester)
 {
-    if (ReadyChecker::checkers.empty())
+    static std::once_flag s_checkersOnce;
+    std::call_once(s_checkersOnce, []()
     {
         ReadyChecker::checkers.push_back(new HealthChecker());
         ReadyChecker::checkers.push_back(new ManaChecker());
@@ -168,7 +170,7 @@ bool ReadyCheckAction::ReadyCheck(Player* requester)
         ReadyChecker::checkers.push_back(new ManaPotionChecker("drink", "Water"));
         ReadyChecker::checkers.push_back(new ItemCountChecker("healing potion", "Hpot"));
         ReadyChecker::checkers.push_back(new ManaPotionChecker("mana potion", "Mpot"));
-    }
+    });
 
     bool result = true;
     for (std::list<ReadyChecker*>::iterator i = ReadyChecker::checkers.begin(); i != ReadyChecker::checkers.end(); ++i)

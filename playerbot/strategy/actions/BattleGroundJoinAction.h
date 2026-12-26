@@ -66,7 +66,7 @@ public:
 class BGLeaveAction : public Action
 {
 public:
-    BGLeaveAction(PlayerbotAI* ai, std::string name = "bg leave") : Action(ai) {}
+    BGLeaveAction(PlayerbotAI* ai, std::string name = "bg leave") : Action(ai, name) {}
 
 #ifdef GenerateBotHelp
         virtual std::string GetHelpName() { return "bg leave"; }

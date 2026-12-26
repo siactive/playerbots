@@ -5,6 +5,7 @@
 
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
+#include <mutex>
 using namespace ai;
 
 std::map<std::string, uint32> EmoteActionBase::emotes;
@@ -13,7 +14,7 @@ char *strstri(const char *haystack, const char *needle);
 
 EmoteActionBase::EmoteActionBase(PlayerbotAI* ai, std::string name) : Action(ai, name)
 {
-    if (emotes.empty()) InitEmotes();
+    InitEmotes();
 }
 
 EmoteAction::EmoteAction(PlayerbotAI* ai) : EmoteActionBase(ai, "emote"), Qualified()
@@ -22,6 +23,9 @@ EmoteAction::EmoteAction(PlayerbotAI* ai) : EmoteActionBase(ai, "emote"), Qualif
 
 void EmoteActionBase::InitEmotes()
 {
+    static std::once_flag s_initOnce;
+    std::call_once(s_initOnce, []()
+    {
     emotes["dance"] = EMOTE_ONESHOT_DANCE;
     emotes["drown"] = EMOTE_ONESHOT_DROWN;
     emotes["land"] = EMOTE_ONESHOT_LAND;
@@ -96,6 +100,7 @@ void EmoteActionBase::InitEmotes()
     textEmotes["rude"] = TEXTEMOTE_RUDE;
     textEmotes["chicken"] = TEXTEMOTE_CHICKEN;
     textEmotes["flirt"] = TEXTEMOTE_FLIRT;
+    });
 }
 
 bool EmoteActionBase::Emote(Unit* target, uint32 type, bool textEmote)
@@ -849,7 +854,7 @@ bool TalkAction::Execute(Event& event)
     if (target)
     {
         Player* player = dynamic_cast<Player*>(target);
-        if (player && player->GetPlayerbotAI())
+        if (player && ai->IsSafe(player) && player->GetPlayerbotAI() && player->GetPlayerbotAI()->GetAiObjectContext())
             player->GetPlayerbotAI()->GetAiObjectContext()->GetValue<ObjectGuid>("talk target")->Set(bot->GetObjectGuid());
 
         context->GetValue<ObjectGuid>("talk target")->Set(target->GetObjectGuid());

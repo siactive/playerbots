@@ -411,8 +411,8 @@ bool BGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleGroun
 
     isTeamLead = sObjectMgr.GetArenaTeamByCaptain(bot->GetObjectGuid());
 #endif
-    bool hasPlayers = (sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][0] + sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][1]) > 0;
-    bool hasBots = (sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][0] + sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][1]) >= bg->GetMinPlayersPerTeam();
+    bool hasPlayers = (sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 0) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 1)) > 0;
+    bool hasBots = (sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 0) + sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 1)) >= bg->GetMinPlayersPerTeam();
     if (!sPlayerbotAIConfig.randomBotAutoJoinBG && !hasPlayers)
         return false;
 
@@ -446,8 +446,8 @@ bool BGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleGroun
         TeamSize *= sPlayerbotAIConfig.avMaxAutoJoinInstances;
     }
 
-    uint32 ACount = sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][0] + sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][0];
-    uint32 HCount = sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][1] + sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][1];
+    uint32 ACount = sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 0) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 0);
+    uint32 HCount = sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 1) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 1);
 
     uint32 BgCount = ACount + HCount;
     uint32 SCount = 0;
@@ -464,7 +464,7 @@ bool BGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleGroun
 #ifndef MANGOSBOT_ZERO
     if (isArena)
     {
-        uint32 rated_players = sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][1];
+        uint32 rated_players = sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 1);
         if (rated_players)
         {
             isRated = true;
@@ -479,11 +479,11 @@ bool BGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleGroun
         isArena = true;
         BracketSize = (uint32)(type * 2);
         TeamSize = type;
-        ACount = sRandomPlayerbotMgr.ArenaBots[queueTypeId][bracketId][isRated][0];
-        HCount = sRandomPlayerbotMgr.ArenaBots[queueTypeId][bracketId][isRated][1];
-        BgCount = sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][isRated] + sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][isRated];
-        SCount = sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][0] + sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][0];
-        RCount = sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][1] + sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][1];
+        ACount = sRandomPlayerbotMgr.GetArenaBotsCount(queueTypeId, bracketId, isRated, 0);
+        HCount = sRandomPlayerbotMgr.GetArenaBotsCount(queueTypeId, bracketId, isRated, 1);
+        BgCount = sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, isRated) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, isRated);
+        SCount = sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 0) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 0);
+        RCount = sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 1) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 1);
     }
 
     // do not try if not a captain of arena team
@@ -518,7 +518,7 @@ bool BGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleGroun
     if (!isArena && bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->GetObjectGuid()))
         return false;
 
-    bool needBots = sRandomPlayerbotMgr.NeedBots[queueTypeId][bracketId][isArena ? isRated : GetTeamIndexByTeamId(bot->GetTeam())];
+    bool needBots = sRandomPlayerbotMgr.GetNeedBotsFlag(queueTypeId, bracketId, isArena ? isRated : GetTeamIndexByTeamId(bot->GetTeam()));
 
     // add more bots if players are not invited or if 1st BG instance is full
     if (needBots || (hasPlayers && BgCount > BracketSize && (BgCount % BracketSize) != 0))
@@ -825,19 +825,19 @@ bool BGJoinAction::JoinQueue(uint32 type)
    {
        if (isRated)
        {
-           sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][isRated] += TeamSize;
-           sRandomPlayerbotMgr.ArenaBots[queueTypeId][bracketId][isRated][TeamId] += TeamSize;
+           sRandomPlayerbotMgr.AdjustBgBots(queueTypeId, bracketId, isRated, static_cast<int32>(TeamSize));
+           sRandomPlayerbotMgr.AdjustArenaBots(queueTypeId, bracketId, isRated, TeamId, static_cast<int32>(TeamSize));
        }
        else
        {
-           sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][isRated]++;
-           sRandomPlayerbotMgr.ArenaBots[queueTypeId][bracketId][isRated][TeamId]++;
+           sRandomPlayerbotMgr.AdjustBgBots(queueTypeId, bracketId, isRated, 1);
+           sRandomPlayerbotMgr.AdjustArenaBots(queueTypeId, bracketId, isRated, TeamId, 1);
        }
    }
    else if (!joinAsGroup)
-       sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][TeamId]++;
+       sRandomPlayerbotMgr.AdjustBgBots(queueTypeId, bracketId, TeamId, 1);
    else
-       sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][TeamId] += bot->GetGroup()->GetMembersCount();
+       sRandomPlayerbotMgr.AdjustBgBots(queueTypeId, bracketId, TeamId, static_cast<int32>(bot->GetGroup()->GetMembersCount()));
 
    ai->GetAiObjectContext()->GetValue<uint32>("bg type")->Set(0);
 
@@ -900,8 +900,8 @@ bool FreeBGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleG
     }
 #endif
 
-    bool hasPlayers = (sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][0] + sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][1]) > 0;
-    bool hasBots = (sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][0] + sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][1]) >= bg->GetMinPlayersPerTeam();
+    bool hasPlayers = (sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 0) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 1)) > 0;
+    bool hasBots = (sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 0) + sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 1)) >= bg->GetMinPlayersPerTeam();
 
     if (!hasPlayers && !noLag && !(isArena && hasTeam))
         return false;
@@ -930,8 +930,8 @@ bool FreeBGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleG
         TeamSize *= sPlayerbotAIConfig.avMaxAutoJoinInstances;
     }
 
-    uint32 ACount = sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][0] + sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][0];
-    uint32 HCount = sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][1] + sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][1];
+    uint32 ACount = sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 0) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 0);
+    uint32 HCount = sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 1) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 1);
 
     uint32 BgCount = ACount + HCount;
     uint32 SCount = 0;
@@ -942,7 +942,7 @@ bool FreeBGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleG
 #ifndef MANGOSBOT_ZERO
     if (isArena)
     {
-        uint32 rated_players = sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][1];
+        uint32 rated_players = sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 1);
         if (rated_players)
         {
             isRated = true;
@@ -950,11 +950,11 @@ bool FreeBGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleG
         isArena = true;
         BracketSize = (uint32)(type * 2);
         TeamSize = type;
-        ACount = sRandomPlayerbotMgr.ArenaBots[queueTypeId][bracketId][isRated][0];
-        HCount = sRandomPlayerbotMgr.ArenaBots[queueTypeId][bracketId][isRated][1];
-        BgCount = sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][isRated] + sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][isRated];
-        SCount = sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][0] + sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][0];
-        RCount = sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][1] + sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][1];
+        ACount = sRandomPlayerbotMgr.GetArenaBotsCount(queueTypeId, bracketId, isRated, 0);
+        HCount = sRandomPlayerbotMgr.GetArenaBotsCount(queueTypeId, bracketId, isRated, 1);
+        BgCount = sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, isRated) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, isRated);
+        SCount = sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 0) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 0);
+        RCount = sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 1) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 1);
     }
 
     // do not try if not a captain of arena team
@@ -989,7 +989,7 @@ bool FreeBGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleG
     //if (bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->GetObjectGuid()))
     //    return false;
 
-    bool needBots = sRandomPlayerbotMgr.NeedBots[queueTypeId][bracketId][isArena ? isRated : GetTeamIndexByTeamId(bot->GetTeam())];
+    bool needBots = sRandomPlayerbotMgr.GetNeedBotsFlag(queueTypeId, bracketId, isArena ? isRated : GetTeamIndexByTeamId(bot->GetTeam()));
 
     // add more bots if players are not invited or 1st BG instance is full
     if (needBots/* || (hasPlayers && BgCount > BracketSize && (BgCount % BracketSize) != 0)*/)
@@ -1027,6 +1027,9 @@ bool FreeBGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleG
 
 bool BGLeaveAction::Execute(Event& event)
 {
+    if (ai->RunActionInWorldThread(getName(), event))
+        return true;
+
     if (!(bot->InBattleGroundQueue() || bot->InBattleGround()))
         return false;
 
@@ -1117,6 +1120,9 @@ bool BGStatusAction::isUseful()
 
 bool BGStatusAction::Execute(Event& event)
 {
+    if (ai->RunActionInWorldThread(getName(), event))
+        return true;
+
     uint32 QueueSlot;
     uint32 instanceId;
     uint32 mapId;
@@ -1144,6 +1150,7 @@ bool BGStatusAction::Execute(Event& event)
 #endif
 
     WorldPacket p(event.getPacket());
+    p.rpos(0);
     statusid = 0;
 #ifndef MANGOSBOT_ZERO
     p >> QueueSlot; // queue id (0...2) - player can be in 3 queues in time
@@ -1318,12 +1325,12 @@ bool BGStatusAction::Execute(Event& event)
 #ifndef MANGOSBOT_ZERO
             if (isArena)
             {
-                sRandomPlayerbotMgr.ArenaBots[queueTypeId][bracketId][isRated][TeamId]--;
+                sRandomPlayerbotMgr.AdjustArenaBots(queueTypeId, bracketId, isRated, TeamId, -1);
                 TeamId = isRated ? 1 : 0;
             }
 #endif
-            sRandomPlayerbotMgr.BgBots[queueTypeId][bracketId][TeamId]--;
-            sRandomPlayerbotMgr.BgPlayers[queueTypeId][bracketId][TeamId] = 0;
+            sRandomPlayerbotMgr.AdjustBgBots(queueTypeId, bracketId, TeamId, -1);
+            sRandomPlayerbotMgr.SetBgPlayersCount(queueTypeId, bracketId, TeamId, 0);
         }
 
         // remove warsong strategy
@@ -1451,7 +1458,7 @@ bool BGStatusAction::Execute(Event& event)
 
         action = 0x1;
         // bg started so players should get invites by now
-        sRandomPlayerbotMgr.NeedBots[queueTypeId][bracketId][isArena ? isRated : GetTeamIndexByTeamId(bot->GetTeam())] = false;
+        sRandomPlayerbotMgr.SetNeedBotsFlag(queueTypeId, bracketId, isArena ? isRated : GetTeamIndexByTeamId(bot->GetTeam()), false);
 
         WorldPacket packet(CMSG_BATTLEFIELD_PORT, 20);
 #ifdef MANGOSBOT_ZERO

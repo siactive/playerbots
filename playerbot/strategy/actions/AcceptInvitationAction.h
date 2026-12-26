@@ -117,9 +117,14 @@ namespace ai
                         bot->Say(reply, (bot->GetTeam() == ALLIANCE ? LANG_COMMON : LANG_ORCISH));
                 }
 
-                Formation* masterFormation = MAI_VALUE(Formation*, "formation");
-                FormationValue* value = (FormationValue*)context->GetValue<Formation*>("formation");
-                value->Load(masterFormation->getName());
+                if (master->GetPlayerbotAI()->GetAiObjectContext())
+                {
+                    if (Formation* masterFormation = MAI_VALUE(Formation*, "formation"))
+                    {
+                        FormationValue* value = (FormationValue*)context->GetValue<Formation*>("formation");
+                        value->Load(masterFormation->getName());
+                    }
+                }
             }
 
             ai->TellPlayer(inviter, BOT_TEXT("hello"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);

@@ -733,7 +733,19 @@ public:
     bool IsGroupLeader() { return bot->GetGroup() && bot->GetGroup()->GetLeaderGuid() == bot->GetObjectGuid(); }
 
     //Check if player is safe to use.    
-    static bool IsSafe(Player* player, WorldObject* obj) {return obj && obj->GetMapId() == player->GetMapId() && obj->GetInstanceId() == player->GetInstanceId() && (!obj->IsPlayer() || !((Player*)obj)->IsBeingTeleported() || !((Player*)obj)->GetSession()->GetPlayer()); }
+    static bool IsSafe(Player* player, WorldObject* obj)
+    {
+        if (!player || !obj || !obj->IsInWorld() ||
+            obj->GetMapId() != player->GetMapId() ||
+            obj->GetInstanceId() != player->GetInstanceId())
+            return false;
+        if (obj->IsPlayer())
+        {
+            Player* other = static_cast<Player*>(obj);
+            return !other->IsBeingTeleported() && other->GetSession() && other->GetSession()->GetPlayer() == other;
+        }
+        return true;
+    }
     bool IsSafe(WorldObject* obj) { return IsSafe(bot, obj); }
     bool IsSafe(Player* player) { return IsSafe(bot, player); }
 

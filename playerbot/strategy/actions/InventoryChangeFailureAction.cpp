@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "InventoryChangeFailureAction.h"
+#include <mutex>
 
 
 using namespace ai;
@@ -13,7 +14,8 @@ bool InventoryChangeFailureAction::Execute(Event& event)
     if (!requester)
         return false;
 
-    if (messages.empty())
+    static std::once_flag s_initOnce;
+    std::call_once(s_initOnce, []()
     {
         messages[EQUIP_ERR_CANT_EQUIP_LEVEL_I] = "My level is too low";
         messages[EQUIP_ERR_CANT_EQUIP_SKILL] = "My skill level is too low";
@@ -80,7 +82,7 @@ bool InventoryChangeFailureAction::Execute(Event& event)
         messages[EQUIP_ERR_CANT_EQUIP_REPUTATION] = "Not enough reputation";
         messages[EQUIP_ERR_TOO_MANY_SPECIAL_BAGS] = "Too many special bags";
         messages[EQUIP_ERR_LOOT_CANT_LOOT_THAT_NOW] = "Cannot loot this right now";
-    }
+    });
 
     WorldPacket p(event.getPacket());
     p.rpos(0);
@@ -89,7 +91,8 @@ bool InventoryChangeFailureAction::Execute(Event& event)
     if (err == EQUIP_ERR_OK)
         return false;
 
-    std::string msg = messages[(InventoryResult)err];
+    auto it = messages.find((InventoryResult)err);
+    std::string msg = (it != messages.end()) ? it->second : "";
     if (!msg.empty())
     {
         ai->TellError(requester, msg);

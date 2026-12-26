@@ -144,6 +144,16 @@ public:
         std::map<uint32, std::map<uint32, std::map<uint32, uint32> > > Rating;
         std::map<uint32, std::map<uint32, std::map<uint32, uint32> > > Supporters;
         std::map<Team, std::vector<uint32>> LfgDungeons;
+        mutable std::shared_mutex m_bgStatsMutex;
+        uint32 GetBgBotsCount(uint32 queueTypeId, uint32 bracketId, uint32 slot) const;
+        uint32 GetBgPlayersCount(uint32 queueTypeId, uint32 bracketId, uint32 slot) const;
+        bool GetNeedBotsFlag(uint32 queueTypeId, uint32 bracketId, uint32 slot) const;
+        uint32 GetArenaBotsCount(uint32 queueTypeId, uint32 bracketId, uint32 isRated, uint32 teamId) const;
+        void AdjustBgBots(uint32 queueTypeId, uint32 bracketId, uint32 slot, int32 delta);
+        void AdjustArenaBots(uint32 queueTypeId, uint32 bracketId, uint32 isRated, uint32 teamId, int32 delta);
+        void SetBgPlayersCount(uint32 queueTypeId, uint32 bracketId, uint32 slot, uint32 value);
+        void SetNeedBotsFlag(uint32 queueTypeId, uint32 bracketId, uint32 slot, bool value);
+        std::vector<uint32> GetLfgDungeonsCopy(Team team) const;
         void CheckBgQueue();
         void CheckLfgQueue();
         void CheckPlayers();

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <ctime>
+#include <mutex>
 #ifdef MANGOSBOT_TWO
 #include "Entities/Vehicle.h"
 #endif
@@ -86,9 +87,9 @@ std::vector<uint32> const vFlagsAB = { BG_AB_BANNER_ALLIANCE , BG_AB_BANNER_CONT
                                        BG_AB_BANNER_MINE };
 
 std::vector<uint32> const vFlagsWS = { GO_WS_SILVERWING_FLAG, GO_WS_WARSONG_FLAG, GO_WS_SILVERWING_FLAG_DROP, GO_WS_WARSONG_FLAG_DROP };
-static std::map<uint32, GameObject*> botSelectedObjectives;
+static std::map<uint32, ObjectGuid> botSelectedObjectives;
 static std::map<uint32, uint32> botObjectiveSelectionTime;
-static std::map<uint32, uint32> botLastObjectiveCheckTime;
+static std::mutex s_abObjectiveMutex;
 
 #ifndef MANGOSBOT_ZERO
 std::vector<uint32> const vFlagsEY = { GO_EY_NETHERSTORM_FLAG, GO_EY_NETHERSTORM_FLAG_DROP};
@@ -3318,12 +3319,20 @@ bool BGTactics::selectObjective(bool reset)
 
         bool isDead = bot->IsDead();
 
-        if (isDead && (botSelectedObjectives[botGUID] != nullptr))
+        bool resetDeadObjective = false;
+        if (isDead)
         {
-            bot->Say("I'm dead, guess I'll reset my objective.", LANG_UNIVERSAL);
-            botSelectedObjectives[botGUID] = nullptr; // Reset objective if we die... maybe more lucky elsewhere -- wait I don't think this is executed on dead bots so it's never triggered? Try something else
-            botObjectiveSelectionTime[botGUID] = 0;
+            std::lock_guard<std::mutex> lock(s_abObjectiveMutex);
+            auto itObj = botSelectedObjectives.find(botGUID);
+            if (itObj != botSelectedObjectives.end() && itObj->second)
+            {
+                itObj->second.Clear(); // Reset objective if we die
+                botObjectiveSelectionTime[botGUID] = 0;
+                resetDeadObjective = true;
+            }
         }
+        if (resetDeadObjective)
+            bot->Say("I'm dead, guess I'll reset my objective.", LANG_UNIVERSAL);
 
         std::set<GameObject*> uniqueObjectives;
 
@@ -3348,16 +3357,28 @@ bool BGTactics::selectObjective(bool reset)
 
         GameObject* BgObjective = nullptr;
 
+        ObjectGuid lastObjGuid;
+        uint32 lastSelTime = 0;
+        {
+            std::lock_guard<std::mutex> lock(s_abObjectiveMutex);
+            auto itObj = botSelectedObjectives.find(botGUID);
+            if (itObj != botSelectedObjectives.end() && itObj->second)
+            {
+                lastObjGuid = itObj->second;
+                auto itTime = botObjectiveSelectionTime.find(botGUID);
+                if (itTime != botObjectiveSelectionTime.end())
+                    lastSelTime = itTime->second;
+            }
+        }
 
+        GameObject* lastObj = lastObjGuid ? bot->GetMap()->GetGameObject(lastObjGuid) : nullptr;
 
         // Check if the bot has previously selected an objective and if it's still valid
-        if (botSelectedObjectives.find(botGUID) != botSelectedObjectives.end() &&
-            uniqueObjectives.find(botSelectedObjectives[botGUID]) != uniqueObjectives.end())
+        if (lastObj && uniqueObjectives.find(lastObj) != uniqueObjectives.end())
         {
-            uint32 elapsedTime = WorldTimer::getMSTime() - botObjectiveSelectionTime[botGUID];
+            uint32 elapsedTime = WorldTimer::getMSTime() - lastSelTime;
             float probabilityToKeepSameObjective = 1.0f; // Start at 100% then lower over time
 
-            GameObject* lastObj = botSelectedObjectives[botGUID];
             float const lastObjDist = bot->GetDistance(lastObj);
 
             if (lastObjDist < 50.00f) // if we are close, stick to the objective a bit longer
@@ -3372,7 +3393,7 @@ bool BGTactics::selectObjective(bool reset)
 
                 if (randomValue <= probabilityToKeepSameObjective)
                 {
-                    BgObjective = botSelectedObjectives[botGUID];
+                    BgObjective = lastObj;
                 }
                 else uniqueObjectives.erase(lastObj);
             }
@@ -3388,7 +3409,7 @@ bool BGTactics::selectObjective(bool reset)
 
                 if (randomValue <= probabilityToKeepSameObjective)
                 {
-                    BgObjective = botSelectedObjectives[botGUID];
+                    BgObjective = lastObj;
                 }
                 else uniqueObjectives.erase(lastObj);
             }
@@ -3401,7 +3422,8 @@ bool BGTactics::selectObjective(bool reset)
 
             // Select a random objective from your unique objectives
             BgObjective = objectives[urand(0, objectives.size() - 1)];
-            botSelectedObjectives[botGUID] = BgObjective; // Remember this objective for the bot
+            std::lock_guard<std::mutex> lock(s_abObjectiveMutex);
+            botSelectedObjectives[botGUID] = BgObjective ? BgObjective->GetObjectGuid() : ObjectGuid(); // Remember this objective for the bot
             botObjectiveSelectionTime[botGUID] = WorldTimer::getMSTime(); // Remember the time of selection
         }
 

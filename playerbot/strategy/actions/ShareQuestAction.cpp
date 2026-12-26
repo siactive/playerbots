@@ -27,9 +27,14 @@ bool ShareQuestAction::Execute(Event& event)
         uint32 logQuest = bot->GetQuestSlotQuestId(slot);
         if (logQuest == entry)
         {
-            WorldPacket p;
-            p << entry;
-            bot->GetSession()->HandlePushQuestToParty(p);
+            ai->RunInWorldThread([entry](Player* targetBot)
+            {
+                if (!targetBot->IsInWorld())
+                    return;
+                WorldPacket p;
+                p << entry;
+                targetBot->GetSession()->HandlePushQuestToParty(p);
+            });
             ai->TellPlayer(requester, "Quest shared", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
             return true;
         }
@@ -94,9 +99,14 @@ bool AutoShareQuestAction::Execute(Event& event)
         if (!partyNeedsQuest)
             continue;
 
-        WorldPacket p;
-        p << logQuest;
-        bot->GetSession()->HandlePushQuestToParty(p);
+        ai->RunInWorldThread([logQuest](Player* targetBot)
+        {
+            if (!targetBot->IsInWorld())
+                return;
+            WorldPacket p;
+            p << logQuest;
+            targetBot->GetSession()->HandlePushQuestToParty(p);
+        });
         ai->TellPlayer(requester, "Quest shared", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         shared = true;
     }

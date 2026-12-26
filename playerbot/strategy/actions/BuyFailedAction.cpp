@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "BuyFailedAction.h"
+#include <mutex>
 
 
 using namespace ai;
@@ -13,7 +14,8 @@ bool BuyFailedAction::Execute(Event& event)
     if (!requester)
         return false;
 
-    if (messages.empty())
+    static std::once_flag s_initOnce;
+    std::call_once(s_initOnce, []()
     {
         messages[BuyResult::CANT_FIND_ITEM] = "Can't find the item.";
         messages[BuyResult::ITEM_ALREADY_SOLD] = "The item is already sold.";
@@ -25,7 +27,7 @@ bool BuyFailedAction::Execute(Event& event)
         messages[BuyResult::RANK_REQUIRE] = "I don't have the rank required for this item.";
         messages[BuyResult::REPUTATION_REQUIRE] = "I don't have enough reputation for this item.";
         messages[BuyResult::SILENT_ERROR] = "";
-    }
+    });
 
     WorldPacket p(event.getPacket()); // 8+4+4+1
     ObjectGuid vendorguid;
@@ -36,7 +38,8 @@ bool BuyFailedAction::Execute(Event& event)
     p >> err; // error msg
     p.resize(13);
 
-    std::string msg = messages[(BuyResult)err];
+    auto it = messages.find((BuyResult)err);
+    std::string msg = (it != messages.end()) ? it->second : "";
     if (!msg.empty())
     {
         ai->TellError(requester, msg);
