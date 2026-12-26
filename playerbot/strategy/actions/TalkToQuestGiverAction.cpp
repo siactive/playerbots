@@ -54,7 +54,26 @@ bool TalkToQuestGiverAction::ProcessQuest(Player* requester, Quest const* quest,
         case QUEST_STATUS_NONE:
         {
             if (quest->IsAutoComplete() && bot->CanTakeQuest(quest, false) && bot->CanRewardQuest(quest, false))
-                isCompleted |= TurnInQuest(requester, quest, questGiver, outputMessage);
+            {
+                if (quest->IsRepeatable() && quest->GetReqItemsCount() > 0 && quest->ReqItemId[0] != 0)
+                {
+                    uint32 const reqItemId = quest->ReqItemId[0];
+                    for (uint32 iter = 0; iter < 7; ++iter)
+                    {
+                        if (!bot->CanTakeQuest(quest, false) || !bot->CanRewardQuest(quest, false))
+                            break;
+                        uint32 const beforeCnt = bot->GetItemCount(reqItemId, false);
+                        bool const turned = TurnInQuest(requester, quest, questGiver, outputMessage);
+                        isCompleted |= turned;
+                        if (!turned || bot->GetItemCount(reqItemId, false) >= beforeCnt)
+                            break;
+                    }
+                }
+                else
+                {
+                    isCompleted |= TurnInQuest(requester, quest, questGiver, outputMessage);
+                }
+            }
             else
                 outputMessage = BOT_TEXT2("quest_status_available", args);
             break;
@@ -74,7 +93,7 @@ bool TalkToQuestGiverAction::ProcessQuest(Player* requester, Quest const* quest,
 bool TalkToQuestGiverAction::TurnInQuest(Player* requester, Quest const* quest, WorldObject* questGiver, std::string& out)
 {
     uint32 questID = quest->GetQuestId();
-    if (bot->GetQuestRewardStatus(questID))
+    if (bot->GetQuestRewardStatus(questID) && !quest->IsRepeatable())
     {
         return false;
     }

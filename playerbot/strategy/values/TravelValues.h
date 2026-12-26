@@ -193,6 +193,10 @@ namespace ai
         // Returns faction PvP vendor entries that are reachable, level-valid, not RPG-ignored,
         // and currently sell an unlocked, affordable equip upgrade for this bot.
         static std::vector<int32> GetEligiblePvpVendorEntries(PlayerbotAI* ai, bool stopAtFirst = false);
+
+        // Returns true if the solo overworld bot should visit Alliance Brigadier General (15351)
+        // or Horde Warbringer (15350) to turn in BG Marks of Honor (20558/20559/20560).
+        static bool ShouldTurnInBgMarks(PlayerbotAI* ai, bool checkCooldown = true);
     };
 
     class InOverworldValue : public BoolCalculatedValue

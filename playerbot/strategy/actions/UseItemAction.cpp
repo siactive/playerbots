@@ -12,6 +12,7 @@
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "playerbot/strategy/values/ItemCountValue.h"
 #include "playerbot/strategy/values/QuestValues.h"
+#include "playerbot/strategy/values/GuildValues.h"
 #include "playerbot/TravelMgr.h"
 
 using namespace ai;
@@ -941,7 +942,24 @@ bool UseAction::UseGameObject(Player* requester, Event& event, GameObject* gameO
         {
             Event event("use game object", gameObject->GetObjectGuid(), bot);
             ai->DoSpecificAction("talk to quest giver", event, true);
+            return true;
         }
+        return false;
+    }
+
+    if (gameObject->GetGoType() == GAMEOBJECT_TYPE_GENERIC ||
+        gameObject->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_NO_INTERACT))
+        return false;
+
+    if (SpellEntry const* lockSpell = gameObject->GetSpellForLock(bot))
+    {
+        uint32 spellDuration = sPlayerbotAIConfig.globalCoolDown;
+        if (ai->CastSpell(lockSpell->Id, gameObject, nullptr, true, &spellDuration))
+        {
+            SetDuration(spellDuration);
+            return true;
+        }
+        return false;
     }
 
     std::unique_ptr<WorldPacket> packet(new WorldPacket(CMSG_GAMEOBJ_USE));
@@ -1467,6 +1485,8 @@ bool UseRandomRecipeAction::Execute(Event& event)
             continue;
 
         recipeName = chat->formatItem(recipe);
+        if (NeedsProfessionReagentsValue::IsSecondarySkillBook(proto->ItemId))
+            break;
         if (!urand(0, 10))
             break;
     }

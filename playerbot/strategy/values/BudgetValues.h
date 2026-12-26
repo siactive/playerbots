@@ -62,7 +62,7 @@ namespace ai
         TotalMoneyNeededForValue(PlayerbotAI* ai) : Uint32CalculatedValue(ai, "total money needed for", 60), Qualified() {}
         virtual uint32 Calculate() override;
     private:
-        std::vector<NeedMoneyFor> saveMoneyFor = { NeedMoneyFor::repair, NeedMoneyFor::ammo, NeedMoneyFor::ah, NeedMoneyFor::guild, NeedMoneyFor::spells, NeedMoneyFor::travel, NeedMoneyFor::mount };
+        std::vector<NeedMoneyFor> saveMoneyFor = { NeedMoneyFor::repair, NeedMoneyFor::ammo, NeedMoneyFor::ah, NeedMoneyFor::spells, NeedMoneyFor::travel, NeedMoneyFor::mount, NeedMoneyFor::guild };
     };
 
     class FreeMoneyForValue : public Uint32CalculatedValue, public Qualified

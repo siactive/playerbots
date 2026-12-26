@@ -1170,6 +1170,152 @@ bool NeedsProfessionReagentsValue::IsEssentialProfessionTool(uint32 itemId)
     }
 }
 
+bool NeedsProfessionReagentsValue::IsSecondarySkillBook(uint32 itemId)
+{
+#ifdef MANGOSBOT_ZERO
+    if (!sPlayerbotAIConfig.livingEconomyOverhaul)
+        return false;
+
+    switch (itemId)
+    {
+        case 16083: // Expert Fishing - The Bass and You
+        case 16072: // Expert Cookbook
+        case 16084: // Expert First Aid - Under Wraps
+        case 16112: // Manual: Heavy Silk Bandage
+        case 16113: // Manual: Mageweave Bandage
+            return true;
+        default:
+            return false;
+    }
+#else
+    (void)itemId;
+    return false;
+#endif
+}
+
+uint32 NeedsProfessionReagentsValue::GetSecondarySkillBookBudget(PlayerbotAI* ai)
+{
+    if (!ai)
+        return 0u;
+
+    if (ai->HasCheat(BotCheatMask::gold))
+        return 10000000u;
+
+    Player* bot = ai->GetBot();
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (!bot || !context)
+        return 0u;
+
+    uint32 const rawMoney = bot->GetMoney();
+    uint32 const repairAndAmmo =
+        AI_VALUE(uint32, "max repair cost") +
+        AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
+    uint32 const spellNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::spells);
+    uint32 reserve = repairAndAmmo + std::min<uint32>(spellNeed, rawMoney / 2u);
+#ifdef MANGOSBOT_ZERO
+    if (bot->GetLevel() >= 36)
+        reserve += AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount);
+#endif
+    return rawMoney > reserve ? (rawMoney - reserve) : 0u;
+}
+
+std::vector<uint32> NeedsProfessionReagentsValue::GetNeededSecondarySkillBooks(PlayerbotAI* ai, bool checkCooldown)
+{
+    std::vector<uint32> result;
+#ifdef MANGOSBOT_ZERO
+    if (!sPlayerbotAIConfig.livingEconomyOverhaul || !ai)
+        return result;
+
+    Player* bot = ai->GetBot();
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (!bot || !context || !bot->IsInWorld() || bot->GetGroup() || bot->InBattleGround())
+        return result;
+
+    if (!WorldPosition(bot).isOverworld() || !ai->AllowActivity(TRAVEL_ACTIVITY))
+        return result;
+
+    if (!AI_VALUE(bool, "can buy") || AI_VALUE(uint8, "bag space") >= 90)
+        return result;
+
+    if (checkCooldown)
+    {
+        bool alreadyHeading = false;
+        if (TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target"))
+        {
+            if (travelTarget->IsActive() && travelTarget->GetStatus() != TravelStatus::TRAVEL_STATUS_COOLDOWN)
+            {
+                for (std::string const& cond : travelTarget->GetConditions())
+                {
+                    if (cond == "should travel named::skill book vendor")
+                    {
+                        alreadyHeading = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (!alreadyHeading)
+        {
+            time_t const lastTrip = AI_VALUE2_EXISTS(time_t, "manual time", "last skill book vendor trip", 0);
+            if (lastTrip && (time(nullptr) - lastTrip) < 1800)
+                return result;
+        }
+    }
+
+    uint32 const budget = GetSecondarySkillBookBudget(ai);
+    if (!budget)
+        return result;
+
+    struct SecondaryBookEntry
+    {
+        uint32 itemId;
+        uint16 skillId;
+        uint32 taughtSpellId;
+        uint16 minSkill;
+        bool requireMax150;
+        uint8 minLevel;
+    };
+
+    uint8 const cookingMinLevel = (bot->GetTeam() == ALLIANCE) ? 25u : 30u;
+    const SecondaryBookEntry books[] = {
+        { 16083, SKILL_FISHING,   7732,  140, true,  25 },
+        { 16072, SKILL_COOKING,   3413,  140, true,  cookingMinLevel },
+        { 16084, SKILL_FIRST_AID, 7924,  140, true,  32 },
+        { 16112, SKILL_FIRST_AID, 7929,  180, false, 32 },
+        { 16113, SKILL_FIRST_AID, 10840, 210, false, 35 },
+    };
+
+    for (SecondaryBookEntry const& b : books)
+    {
+        if (bot->GetLevel() < b.minLevel || !bot->HasSkill(b.skillId))
+            continue;
+
+        uint16 const cur = bot->GetSkillValuePure(b.skillId);
+        uint16 const mx = bot->GetSkillMaxPure(b.skillId);
+        if (cur < b.minSkill)
+            continue;
+        if (b.requireMax150 && mx != 150)
+            continue;
+        if (bot->HasSpell(b.taughtSpellId) || bot->HasItemCount(b.itemId, 1, true))
+            continue;
+
+        ItemPrototype const* proto = sObjectMgr.GetItemPrototype(b.itemId);
+        if (!proto || proto->BuyPrice > budget || bot->CanUseItem(proto) != EQUIP_ERR_OK)
+            continue;
+
+        if (GAI_VALUE2(std::list<int32>, "item vendor list", b.itemId).empty())
+            continue;
+
+        result.push_back(b.itemId);
+    }
+#else
+    (void)ai;
+    (void)checkCooldown;
+#endif
+    return result;
+}
+
 std::vector<uint32> NeedsProfessionReagentsValue::GetMissingProfessionTools(PlayerbotAI* ai)
 {
     std::vector<uint32> missingTools;

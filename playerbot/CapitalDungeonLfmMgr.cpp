@@ -956,6 +956,22 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
                 ++it;
         }
 
+        // Expire old unentered-dispatch cooldowns.
+        for (auto it = m_groupDispatchCooldownUntil.begin(); it != m_groupDispatchCooldownUntil.end();)
+        {
+            if (it->second <= now)
+                it = m_groupDispatchCooldownUntil.erase(it);
+            else
+                ++it;
+        }
+        for (auto it = m_leaderDispatchCooldownUntil.begin(); it != m_leaderDispatchCooldownUntil.end();)
+        {
+            if (it->second <= now)
+                it = m_leaderDispatchCooldownUntil.erase(it);
+            else
+                ++it;
+        }
+
         for (auto& [id, camp] : m_campaigns)
         {
             Player* leaderBot = sObjectMgr.GetPlayer(camp.leaderGuid);
@@ -1083,6 +1099,22 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
                     camp.enteredDungeonAt = now;
                 }
 
+                uint32 const entryTimeoutSec = sPlayerbotAIConfig.capitalDungeonLfmEntryTimeoutSec;
+                time_t const dispatchBase = camp.dispatchedAt ? camp.dispatchedAt : camp.createdAt;
+                if (entryTimeoutSec > 0 && !camp.enteredDungeon && inTargetDungeonCount == 0 && !anyTeleporting &&
+                    (now - dispatchBase) >= static_cast<time_t>(entryTimeoutSec))
+                {
+                    time_t const cdUntil = now + static_cast<time_t>(entryTimeoutSec);
+                    if (camp.groupId)
+                        m_groupDispatchCooldownUntil[camp.groupId] = cdUntil;
+                    m_leaderDispatchCooldownUntil[camp.leaderGuid.GetCounter()] = cdUntil;
+                    ClearGroupOrdersLocked(group, camp.leaderGuid);
+                    toErase.push_back(id);
+                    sLog.outDetail("CapitalDungeonLfm: Timed out unentered dispatch #%u <%s> for %s after %us; releasing slot",
+                        camp.id, leaderBot->GetName(), camp.displayName.c_str(), uint32(now - dispatchBase));
+                    continue;
+                }
+
                 if (camp.enteredDungeon && inTargetDungeonCount == 0 && deadMemberCount == 0 && !anyTeleporting &&
                     (now - camp.enteredDungeonAt) >= 90)
                 {
@@ -1192,6 +1224,16 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
             {
                 activeByDungeon[{ camp.team, camp.mapId }]++;
             }
+        }
+        for (auto const& [guidLow, until] : m_leaderDispatchCooldownUntil)
+        {
+            if (until > now)
+                busyLeaderGuids.insert(guidLow);
+        }
+        for (auto const& [grpId, until] : m_groupDispatchCooldownUntil)
+        {
+            if (until > now)
+                busyGroupIds.insert(grpId);
         }
     }
 
@@ -1970,6 +2012,7 @@ void CapitalDungeonLfmMgr::DispatchReadySquads(time_t now)
 
                 camp.groupId = group->GetId();
                 camp.state = CapitalLfmState::Dispatched;
+                camp.dispatchedAt = now;
                 camp.expiresAt = orderExpire;
                 dispatchedSquads.push_back({ camp.id, camp.leaderGuid, camp.minLevel, camp.displayName });
 
@@ -2065,6 +2108,16 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
                 if (Player* p = sObjectMgr.GetPlayer(ObjectGuid(HIGHGUID_PLAYER, guidLow)))
                     activeRunGroupsByDungeon[{ p->GetTeam(), order.mapId }].insert(order.groupId);
             }
+        }
+        for (auto const& [guidLow, until] : m_leaderDispatchCooldownUntil)
+        {
+            if (until > now)
+                busyLeaderGuids.insert(guidLow);
+        }
+        for (auto const& [grpId, until] : m_groupDispatchCooldownUntil)
+        {
+            if (until > now)
+                busyGroupIds.insert(grpId);
         }
     }
 
@@ -2282,6 +2335,7 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
             camp.displayName = chosen->displayName;
             camp.state = CapitalLfmState::Dispatched;
             camp.createdAt = now;
+            camp.dispatchedAt = now;
             camp.expiresAt = orderExpire;
             camp.lastBroadcastAt = now;
             camp.lastBotRecruitAt = now;

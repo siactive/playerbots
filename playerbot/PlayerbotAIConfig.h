@@ -154,6 +154,7 @@ public:
     bool avoidOppositeFactionHomeZones;
     bool professionProgressionFixes;
     bool livingEconomyOverhaul;
+    float randomBotGoldMultiplier = 1.0f;
     bool safeTravelAndGraduation = false;
     bool capitalDungeonLfmEnabled = false;
     uint32 capitalDungeonLfmMaxPerFaction = 20;
@@ -167,6 +168,7 @@ public:
     bool capitalDungeonLfmAutoFillAfterHuman = true;
     bool capitalDungeonLfmDispatchFullParties = false;
     uint32 capitalDungeonLfmPreformedLevelGrace = 0;
+    uint32 capitalDungeonLfmEntryTimeoutSec = 0;
     bool enableMinimalMove;
     uint32 randomBotTeleportDistance;
     bool randomBotTeleportNearPlayer;

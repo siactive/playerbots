@@ -626,9 +626,10 @@ bool MovementAction::MoveOnTransport(PlayerbotAI* ai, GenericTransport* transpor
         }
     }
 
-    bot->GetMotionMaster()->Clear();
-
     std::vector<G3D::Vector3> pointPath = transPos.toPointsArray(path);
+    if (pointPath.empty())
+        return false;
+    bot->GetMotionMaster()->Clear();
 #ifndef MANGOSBOT_TWO
     bot->GetMotionMaster()->MovePath(pointPath, FORCED_MOVEMENT_RUN, false, false);
 #else
@@ -678,9 +679,10 @@ bool MovementAction::MoveOffTransport(PlayerbotAI* ai, WorldPosition exitPos, bo
         return false;
     }
 
-    bot->GetMotionMaster()->Clear();
-
     std::vector<G3D::Vector3> pointPath = exitPos.toPointsArray(path);
+    if (pointPath.empty())
+        return false;
+    bot->GetMotionMaster()->Clear();
 #ifndef MANGOSBOT_TWO
     bot->GetMotionMaster()->MovePath(pointPath, FORCED_MOVEMENT_RUN, false, false);
 #else
@@ -707,9 +709,10 @@ bool MovementAction::WanderOnDeck(PlayerbotAI* ai, GenericTransport* transport)
     if (!target || path.empty())
         return false;
 
-    bot->GetMotionMaster()->Clear();
-
     std::vector<G3D::Vector3> pointPath = target.toPointsArray(path);
+    if (pointPath.empty())
+        return false;
+    bot->GetMotionMaster()->Clear();
 #ifndef MANGOSBOT_TWO
     bot->GetMotionMaster()->MovePath(pointPath, FORCED_MOVEMENT_WALK, false, false);
 #else
@@ -1535,6 +1538,36 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
             }
         }
 
+        if (!invalidLastPath && !bot->GetTransport())
+        {
+            bool nearCachedPath = false;
+            uint32 const mapId = startPosition.getMapId();
+            for (auto const& pt : lastMove.lastPath.getPath())
+            {
+                if (pt.point.getMapId() != mapId)
+                    continue;
+                if (pt.isWalkable())
+                {
+                    if (pt.point.sqDistance2d(startPosition) <= (45.0f * 45.0f) &&
+                        std::fabs(pt.point.getZ() - startPosition.getZ()) <= 10.0f)
+                    {
+                        nearCachedPath = true;
+                        break;
+                    }
+                }
+                else if (pt.type == PathNodeType::NODE_AREA_TRIGGER || pt.type == PathNodeType::NODE_STATIC_PORTAL)
+                {
+                    if (pt.point.sqDistance(startPosition) <= (15.0f * 15.0f))
+                    {
+                        nearCachedPath = true;
+                        break;
+                    }
+                }
+            }
+            if (!nearCachedPath)
+                invalidLastPath = true;
+        }
+
         if (invalidLastPath)
             lastMove.lastPath.clear();
     }
@@ -1717,11 +1750,13 @@ bool MovementAction::HandleSpecialMovement(TravelPath& path)
                 bot->GetMotionMaster()->Clear(false, true);
                 bot->GetMotionMaster()->MoveIdle();
                 bot->GetMotionMaster()->MovePoint(0, currentPoint.point.getX(), currentPoint.point.getY(), currentPoint.point.getZ());
-                // DeadStrategy shares ACTION_PASSTROUGH relevance with WithinAreaTrigger; trigger directly once within 2D portal range even if Z differs.
-                if (bot->IsDead() && botPos.sqDistance2d(currentPoint.point) <= 4.0f)
+            }
+            if (AreaTriggerEntry const* atEntry = sAreaTriggerStore.LookupEntry(currentPoint.entry))
+            {
+                if (IsPointInAreaTriggerZone(atEntry, botPos.getMapId(), botPos.getX(), botPos.getY(), botPos.getZ(), 0.5f))
                     ai->DoSpecificAction("area trigger", Event("move action"), true);
             }
-            else if (bot->IsDead())
+            else if (bot->IsDead() && botPos.sqDistance2d(currentPoint.point) <= 4.0f)
             {
                 ai->DoSpecificAction("area trigger", Event("move action"), true);
             }
@@ -3768,19 +3803,21 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     if (IsValidPosition(endPosition, botPosition))
     {
         std::vector<WorldPosition> path = botPosition.getPathTo(endPosition,bot);
-        if (GeneratePathAvoidingHazards(path))
+        if (!path.empty() && GeneratePathAvoidingHazards(path))
         {
             float distance = botPosition.getPathLength(path);
-            mm.Clear(false, true);
-
             std::vector<G3D::Vector3> pointsArray = WorldPosition().toPointsArray(path);
+            if (!pointsArray.empty())
+            {
+                mm.Clear(false, true);
 #ifndef MANGOSBOT_TWO  
-            mm.MovePath(pointsArray, FORCED_MOVEMENT_RUN, false, false);
+                mm.MovePath(pointsArray, FORCED_MOVEMENT_RUN, false, false);
 #else
-            mm.MovePath(pointsArray, FORCED_MOVEMENT_RUN, false);
+                mm.MovePath(pointsArray, FORCED_MOVEMENT_RUN, false);
 #endif
-            WaitForReach(distance);
-            return true;
+                WaitForReach(distance);
+                return true;
+            }
         }
     }
 

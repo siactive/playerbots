@@ -497,7 +497,10 @@ bool StoreLootAction::Execute(Event& event)
 
         WorldPacket packet(CMSG_AUTOSTORE_LOOT_ITEM, 1);
         packet << itemindex;
-        bot->GetSession()->HandleAutostoreLootItemOpcode(packet);
+        if (queueMoney)
+            ai->QueuePacket(packet);
+        else
+            bot->GetSession()->HandleAutostoreLootItemOpcode(packet);
 
         if (proto->Quality > ITEM_QUALITY_NORMAL && !urand(0, 50) && ai->HasStrategy("emote", BotState::BOT_STATE_NON_COMBAT)) ai->PlayEmote(TEXTEMOTE_CHEER);
         if (proto->Quality >= ITEM_QUALITY_RARE && !urand(0, 1) && ai->HasStrategy("emote", BotState::BOT_STATE_NON_COMBAT)) ai->PlayEmote(TEXTEMOTE_CHEER);

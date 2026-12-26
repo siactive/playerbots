@@ -153,8 +153,14 @@ uint32 MoneyNeededForValue::Calculate()
     case NeedMoneyFor::guild:
         if (ai->HasStrategy("guild", BotState::BOT_STATE_NON_COMBAT))
         {
-            if (bot->GetGuildId() && bot->GetLevel() > 20)
-                moneyWanted = AI_VALUE2(uint32, "item count", chat->formatQItem(5976)) ? 0 : 10000; //1g (tabard)
+            if (bot->GetGuildId())
+            {
+                bool const canReserveTabard = sPlayerbotAIConfig.livingEconomyOverhaul
+                    ? (bot->GetLevel() >= 40 && bot->GetMoney() >= 5 * GOLD)
+                    : (bot->GetLevel() > 20);
+                if (canReserveTabard)
+                    moneyWanted = AI_VALUE2(uint32, "item count", chat->formatQItem(5976)) ? 0 : 10000; //1g (tabard)
+            }
             else if (bot->GetLevel() > 10)
                 moneyWanted = AI_VALUE2(uint32, "item count", chat->formatQItem(5863)) ? 0 : 1000; //10s (guild charter)
         }
@@ -296,6 +302,15 @@ uint32 MoneyNeededForValue::Calculate()
         const uint32 epicMountCost = 9 * GOLD;
         const uint32 flyingMountCost = 40 * GOLD;
         const uint32 epicFlyingMountCost = 80 * GOLD;
+#endif
+
+#ifdef MANGOSBOT_ZERO
+        if (sPlayerbotAIConfig.livingEconomyOverhaul && maxMountSpeed < 59 &&
+            bot->getClass() != CLASS_PALADIN && bot->getClass() != CLASS_WARLOCK &&
+            level >= 30 && level < basicRidingLevel)
+        {
+            moneyWanted += ((level - 29u) * basicMountCost) / 10u;
+        }
 #endif
 
         if (level >= basicRidingLevel && maxMountSpeed < 59)

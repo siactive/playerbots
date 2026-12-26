@@ -883,16 +883,11 @@ bool CastItemTargetAction::Execute(Event& event)
         return false;
 
     Item* item = nullptr;
-
-    if (!ai->HasCheat(BotCheatMask::item)) //If bot has no item cheat it needs an item to cast.
-    {
-        std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", chat->formatQItem(itemId));
-
-        if (items.empty())
-            return false;
-
+    std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", chat->formatQItem(itemId));
+    if (!items.empty())
         item = items.front();
-    }
+    else if (!ai->HasCheat(BotCheatMask::item))
+        return false;
 
     SpellCastTargets targets;
     if (target)
@@ -948,7 +943,7 @@ bool CastItemTargetAction::Execute(Event& event)
         if (!result)
             return false;
 
-        if (ai->HasCheat(BotCheatMask::item))
+        if (!item && ai->HasCheat(BotCheatMask::item))
         {
             if (!HasSpellCooldown(itemId))
             {

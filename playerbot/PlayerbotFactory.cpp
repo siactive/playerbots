@@ -653,13 +653,13 @@ void PlayerbotFactory::InitPet()
             if (!co)
                 continue;
 
-            uint32 guid = map->GenerateLocalLowGuid(HIGHGUID_PET);
+            uint32 pet_number = sObjectMgr.GeneratePetNumber();
+            uint32 guid = map->GenerateLocalLowGuid(HIGHGUID_PET, pet_number);
 #ifdef MANGOSBOT_TWO
             CreatureCreatePos pos(map, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetOrientation(), bot->GetPhaseMask());
 #else
             CreatureCreatePos pos(map, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetOrientation());
 #endif
-            uint32 pet_number = sObjectMgr.GeneratePetNumber();
             pet = new Pet(HUNTER_PET);
             if (!pet->Create(guid, pos, co, pet_number))
             {
@@ -677,7 +677,7 @@ void PlayerbotFactory::InitPet()
             pet->SetLoyaltyLevel(BEST_FRIEND);
 #endif
             pet->SetPower(POWER_HAPPINESS, HAPPINESS_LEVEL_SIZE * 2);
-            pet->GetCharmInfo()->SetPetNumber(pet->GetObjectGuid().GetEntry(), true);
+            pet->GetCharmInfo()->SetPetNumber(pet_number, true);
             pet->GetMap()->Add((Creature*)pet);
             pet->AIM_Initialize();
             pet->AI()->SetReactState(REACT_DEFENSIVE);

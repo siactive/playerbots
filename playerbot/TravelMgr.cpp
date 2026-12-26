@@ -3765,6 +3765,39 @@ float TravelMgr::MapTransDistance(const WorldPosition& start, const WorldPositio
     return sqrt(minsqDist);
 }
 
+bool TravelMgr::FindNearestMapPortal(const WorldPosition& start, uint32 endMapId, WorldPosition& outPortalFrom, float& outDist2d) const
+{
+    uint32 const startMapId = start.getMapId();
+    if (startMapId == endMapId)
+        return false;
+
+    auto mapTransfers = mapTransfersMap.find({ startMapId, endMapId });
+    if (mapTransfers == mapTransfersMap.end())
+        return false;
+
+    float minSqDist2d = FLT_MAX;
+    MapTransfer const* best = nullptr;
+    for (auto const& mapTrans : mapTransfers->second)
+    {
+        if (mapTrans.GetPortalLength() >= 10.0f)
+            continue;
+
+        float const sqDist2d = start.sqDistance2d(mapTrans.GetPointFrom());
+        if (sqDist2d < minSqDist2d)
+        {
+            minSqDist2d = sqDist2d;
+            best = &mapTrans;
+        }
+    }
+
+    if (!best)
+        return false;
+
+    outPortalFrom = best->GetPointFrom();
+    outDist2d = std::sqrt(minSqDist2d);
+    return true;
+}
+
 std::string TravelMgr::GetCacheCensus() const
 {
     uint32 destinations = 0;

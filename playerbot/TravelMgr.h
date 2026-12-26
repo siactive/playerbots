@@ -26,6 +26,7 @@ namespace ai
 
 		WorldPosition GetPointFrom() const { return pointFrom; }
 		WorldPosition GetPointTo() const { return pointTo; }
+		float GetPortalLength() const { return portalLength; }
 	private:
 		bool isFrom(const WorldPosition& point) const { return point.getMapId() == pointFrom.getMapId(); }
 		bool isTo(const WorldPosition& point) const { return point.getMapId() == pointTo.getMapId(); }
@@ -67,6 +68,7 @@ namespace ai
 		bool GetBoolValue2(const std::string& valueName, const std::string& qualifier) const { return boolValues.at(valueName + "::" + qualifier); };
 		uint8 GetUint8Value(const std::string& valueName) const { return uint8Values.at(valueName);};
 		uint8 GetUint32Value(const std::string& valueName) const { return uint32Values.at(valueName); };
+		void AllowDungeonLfmBoss() { boolValues["can fight boss"] = true; }
 
 #ifdef GenerateBotTests
 		void SetProbeLevel(uint32 newLevel) { level = newLevel; }
@@ -508,6 +510,7 @@ namespace ai
 		void LoadMapTransfers();
 		std::vector<std::pair<WorldPosition, float>> sqMapTransDistances(const WorldPosition& start, uint32 endMapId) const;
 		float MapTransDistance(const WorldPosition& start, const WorldPosition& end, bool toMap = false) const;
+		bool FindNearestMapPortal(const WorldPosition& start, uint32 endMapId, WorldPosition& outPortalFrom, float& outDist2d) const;
 
 		void AddBadMmap(uint32 mapId, int x, int y) { badMmap.push_back(std::make_tuple(mapId, x, y)); }
 		bool IsBadMmap(uint32 mapId, int x, int y) const { return std::find(badMmap.begin(), badMmap.end(), std::make_tuple(mapId, x, y)) != badMmap.end(); }

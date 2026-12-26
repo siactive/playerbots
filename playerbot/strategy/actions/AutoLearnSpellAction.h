@@ -14,6 +14,8 @@ namespace ai
         virtual bool Execute(Event& event) override;
         virtual bool isUsefulWhenStunned() override { return true; }
         static void LearnWeaponSkills(Player* bot, std::ostringstream* out = nullptr);
+        static void SyncShamanTotemItems(Player* bot, std::ostringstream* out = nullptr);
+        static void SyncArtisanSecondaryProfessions(Player* bot, std::ostringstream* out = nullptr);
 
     private: 
         void LearnSpells(std::ostringstream* out);

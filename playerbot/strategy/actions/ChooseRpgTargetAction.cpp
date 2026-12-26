@@ -160,6 +160,7 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
     bool const wantsAh = livingEco && (AI_VALUE(bool, "can ah sell") || AI_VALUE(bool, "can ah buy"));
     bool const wantsBank = livingEco && (AI_VALUE(bool, "should bank deposit") || AI_VALUE(bool, "should bank withdraw"));
     bool const wantsTradeTrain = livingEco && AI_VALUE2(bool, "should travel named", "trainer trade");
+    bool const wantsBgMarkTurnin = livingEco && AI_VALUE2(bool, "should travel named", "bg mark turnin");
     std::set<int32> tradeTrainerEntries;
     if (wantsTradeTrain)
     {
@@ -194,6 +195,7 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
             (wantsMail && guidP.isGoType(GAMEOBJECT_TYPE_MAILBOX)) ||
             (wantsAh && guidP.HasNpcFlag(UNIT_NPC_FLAG_AUCTIONEER)) ||
             (wantsBank && guidP.HasNpcFlag(UNIT_NPC_FLAG_BANKER)) ||
+            (wantsBgMarkTurnin && (guidP.GetEntry() == 15351 || guidP.GetEntry() == 15350)) ||
             isNeededTradeTrainer ||
             isNeededFocusGo);
 

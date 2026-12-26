@@ -72,6 +72,7 @@ bool ShouldAHSellValue::Calculate()
             {
                 bool const allowNormal = (!lastRawTrip || elapsed >= 2700);
                 uint32 rawMatTotal = 0;
+                uint32 scarceRawMatTotal = 0;
                 for (auto& item : items)
                 {
                     if (!item)
@@ -88,8 +89,12 @@ bool ShouldAHSellValue::Calculate()
                     uint32 const cnt = item->GetCount();
                     rawMatTotal += cnt;
                     uint32 const factionLots = ItemUsageValue::GetFactionAHListingCount(proto, bot);
-                    if (cnt >= 6u && factionLots < 5u)
-                        return true;
+                    if (factionLots < 5u)
+                    {
+                        scarceRawMatTotal += cnt;
+                        if (cnt >= 3u || scarceRawMatTotal >= 6u)
+                            return true;
+                    }
                     if (allowNormal && (rawMatTotal >= 12u || (cnt >= 8u && factionLots < 15u)))
                         return true;
                 }
@@ -138,6 +143,35 @@ bool ShouldAHSellValue::Calculate()
 }
 
 
+bool CanGetMailValue::HasLootableMailItem(Player* bot, Mail const* mail, std::unordered_map<uint32, uint32> const* pendingCounts)
+{
+    if (!bot || !mail || mail->items.empty())
+        return false;
+
+    for (MailItemInfo const& info : mail->items)
+    {
+        Item* mItem = bot->GetMItem(info.item_guid);
+        ItemPrototype const* proto = mItem ? mItem->GetProto() : sObjectMgr.GetItemPrototype(info.item_template);
+        if (!proto)
+            continue;
+
+        uint32 const addCnt = mItem ? mItem->GetCount() : 1u;
+        uint32 pending = 0u;
+        if (pendingCounts)
+        {
+            auto it = pendingCounts->find(proto->ItemId);
+            if (it != pendingCounts->end())
+                pending = it->second;
+        }
+
+        if (proto->MaxCount == 0 ||
+            bot->GetItemCount(proto->ItemId, true) + pending + addCnt <= static_cast<uint32>(proto->MaxCount))
+            return true;
+    }
+
+    return false;
+}
+
 bool CanGetMailValue::Calculate() {
     if (!ai->HasStrategy("rpg vendor", BotState::BOT_STATE_NON_COMBAT))
         return false;
@@ -153,16 +187,15 @@ bool CanGetMailValue::Calculate() {
         if ((*itr)->state == MAIL_STATE_DELETED || cur_time < (*itr)->deliver_time)
             continue;
 
-        bool const hasRealItems = !(*itr)->items.empty();
-
+        bool const hasAnyItem = !(*itr)->items.empty();
         if (bagsFull)
         {
-            if (!hasRealItems && (*itr)->money > 0)
+            if (!hasAnyItem && (*itr)->money > 0)
                 return true;
             continue;
         }
 
-        if (hasRealItems || (*itr)->money > 0)
+        if (CanGetMailValue::HasLootableMailItem(bot, *itr) || (*itr)->money > 0)
         {
             return true;
         }
@@ -188,7 +221,7 @@ bool ShouldGetMailValue::Calculate() {
                 continue;
 
             time_t const waitingInBoxTime = cur_time - (*itr)->deliver_time;
-            bool const hasRealItems = !(*itr)->items.empty();
+            bool const hasRealItems = CanGetMailValue::HasLootableMailItem(bot, *itr);
 
             if ((*itr)->stationery == MAIL_STATIONERY_AUCTION)
             {
@@ -226,7 +259,7 @@ bool ShouldGetMailValue::Calculate() {
             return false;
         }
 
-        bool const hasRealItems = !(*itr)->items.empty();
+        bool const hasRealItems = CanGetMailValue::HasLootableMailItem(bot, *itr);
 
         if (hasRealItems && waitingInBoxTime > HOUR * 4) //Items are allowed to sit in the mail for max 4 hours.
         {

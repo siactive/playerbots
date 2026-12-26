@@ -169,6 +169,10 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         SET_AI_VALUE2(time_t, "manual time", "last openworld trade recipe trip", time(nullptr));
     else if (futureTravelPurpose == "reagent vendor" && !WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL))
         SET_AI_VALUE2(time_t, "manual time", "last dynamic reagent vendor trip", time(nullptr));
+    else if (futureTravelPurpose == "skill book vendor")
+        SET_AI_VALUE2(time_t, "manual time", "last skill book vendor trip", time(nullptr));
+    else if (futureTravelPurpose == "bg mark turnin" && !WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL))
+        SET_AI_VALUE2(time_t, "manual time", "last bg mark turnin trip", time(nullptr));
 
     setNewTarget(requester, &newTarget, travelTarget);
     
@@ -716,6 +720,8 @@ bool ChooseGroupTravelTargetAction::Execute(Event& event)
                             cond.rfind("should travel named::trainer", 0) == 0 ||
                             cond == "should travel named::craft station" ||
                             cond == "should travel named::reagent vendor" ||
+                            cond == "should travel named::skill book vendor" ||
+                            cond == "should travel named::bg mark turnin" ||
                             cond == "should travel named::mount")
                         {
                             skipPersonalCapitalErrand = true;
@@ -1063,6 +1069,12 @@ bool RequestTravelTargetAction::isAllowed() const
 
         if (bot->GetGroup())
             return urand(1, 100) < 50;
+        else if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+            sPlayerbotAIConfig.safeTravelAndGraduation &&
+            (actionPurpose == TravelDestinationPurpose::GatherMining ||
+             actionPurpose == TravelDestinationPurpose::GatherHerbalism) &&
+            bot->GetSkillValue(gatherSkill) < std::min(bot->GetSkillMax(gatherSkill), bot->GetSkillMaxForLevel(bot)))
+            return urand(1, 100) <= 40;
         else
             return urand(1, 100) < 90;
     }
@@ -1132,7 +1144,15 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
 
         ai->TellDebug(ai->GetMaster(), "Capital Dungeon LFM target: " + dungeonName + " (map " + std::to_string(dungeonMapId) + ")", "debug travel");
 
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [travelInfo = PlayerTravelInfo(bot), center, dungeonMapId]()
+        PlayerTravelInfo travelInfo(bot);
+        if (bot->GetGroup() && bot->GetGroup()->GetMembersCount() >= 4 &&
+            AI_VALUE2(bool, "group and", "can fight equal") &&
+            AI_VALUE2(bool, "group and", "following party"))
+        {
+            travelInfo.AllowDungeonLfmBoss();
+        }
+
+        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [travelInfo = std::move(travelInfo), center, dungeonMapId]()
             {
                 PartitionedTravelList list;
                 for (auto& destination : sTravelMgr.GetDestinations(travelInfo, (uint32)TravelDestinationPurpose::Boss, {}, false, 1000000.0f))
@@ -1583,6 +1603,53 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                 return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::Vendor, entries, false);
             });
     }
+    else if (travelName == "skill book vendor")
+    {
+        uint32 const teamMask = bot->GetTeam() == ALLIANCE ? FACTION_GROUP_MASK_ALLIANCE : FACTION_GROUP_MASK_HORDE;
+        std::set<int32> bookVendorEntrySet;
+        std::vector<uint32> neededBooks = NeedsProfessionReagentsValue::GetNeededSecondarySkillBooks(ai, false);
+        for (uint32 bookId : neededBooks)
+        {
+            std::list<int32> vendorEntries = GAI_VALUE2(std::list<int32>, "item vendor list", bookId);
+            for (int32 entry : vendorEntries)
+            {
+                CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(entry);
+                if (!cInfo)
+                    continue;
+                FactionTemplateEntry const* fte = sFactionTemplateStore.LookupEntry(cInfo->Faction);
+                if (!fte)
+                    continue;
+                bool const isFriendlyOrNeutral = !fte->enemyGroupMask ||
+                    (fte->factionGroupMask & teamMask) ||
+                    !(fte->enemyGroupMask & teamMask);
+                if (!isFriendlyOrNeutral)
+                    continue;
+                bookVendorEntrySet.insert(entry);
+            }
+        }
+
+        std::vector<int32> bookVendorEntries(bookVendorEntrySet.begin(), bookVendorEntrySet.end());
+        if (bookVendorEntries.empty())
+        {
+            ai->TellDebug(ai->GetMaster(), "No skill book vendor entries found", "debug travel");
+            RESET_AI_VALUE2(bool, "should travel named", "skill book vendor");
+            SET_AI_VALUE2(bool, "no active travel destinations", travelName, true);
+            return false;
+        }
+
+        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [entries = bookVendorEntries, partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center]()
+            {
+                return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::Vendor, entries, false, 1000000.0f);
+            });
+    }
+    else if (travelName == "bg mark turnin")
+    {
+        std::vector<int32> entries = { static_cast<int32>((bot->GetTeam() == ALLIANCE) ? 15351 : 15350) };
+        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [entries, partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center]()
+            {
+                return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::GenericRpg, entries, false, 1000000.0f);
+            });
+    }
     else if (travelName == "pvp vendor")
     {
         std::vector<int32> pvpVendorEntries = ShouldTravelNamedValue::GetEligiblePvpVendorEntries(ai, false);
@@ -1687,6 +1754,8 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         travelName == "guild order" ? "should travel named::guild order" :
         travelName == "dungeon lfm" ? "should travel named::dungeon lfm" :
         travelName == "pvp vendor" ? "should travel named::pvp vendor" :
+        travelName == "skill book vendor" ? "should travel named::skill book vendor" :
+        travelName == "bg mark turnin" ? "should travel named::bg mark turnin" :
         travelName == "craft station" ? "should travel named::craft station" :
         event.getSource());
     SET_AI_VALUE2(int, "manual int", "future travel relevance", relevance * 100);
@@ -1797,6 +1866,10 @@ bool RequestNamedTravelTargetAction::isAllowed() const
     else if (name == "guild meeting")
         return true;
     else if (name == "reagent vendor")
+        return true;
+    else if (name == "skill book vendor")
+        return true;
+    else if (name == "bg mark turnin")
         return true;
     else if (name == "pvp vendor")
         return true;

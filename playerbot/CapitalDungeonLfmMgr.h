@@ -59,6 +59,7 @@ namespace ai
         bool autoFillEnabled = true;
         bool enteredDungeon = false;
         time_t enteredDungeonAt = 0;
+        time_t dispatchedAt = 0;
     };
 
     struct PendingHumanOffer
@@ -135,6 +136,8 @@ namespace ai
         std::unordered_map<uint32, CapitalLfmCampaign> m_campaigns;
         std::unordered_map<uint32, PendingHumanOffer> m_pendingHumanOffers;    // humanGuidLow -> offer
         std::unordered_map<uint32, time_t> m_humanAskCooldownUntil;            // humanGuidLow -> unix ts
+        std::unordered_map<uint32, time_t> m_groupDispatchCooldownUntil;       // groupId -> unix ts
+        std::unordered_map<uint32, time_t> m_leaderDispatchCooldownUntil;      // leaderGuidLow -> unix ts
         std::unordered_map<uint32, CapitalDungeonOrder> m_dungeonOrders;       // botGuidLow -> order
         std::map<Team, time_t> m_lastFactionBroadcast;
         std::map<Team, time_t> m_lastPreformedDispatch;

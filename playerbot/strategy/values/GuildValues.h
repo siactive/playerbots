@@ -163,6 +163,9 @@ namespace ai
         static std::vector<uint32> GetMissingReagents(PlayerbotAI* ai);
         static std::vector<uint32> GetMissingProfessionTools(PlayerbotAI* ai);
         static bool IsEssentialProfessionTool(uint32 itemId);
+        static bool IsSecondarySkillBook(uint32 itemId);
+        static uint32 GetSecondarySkillBookBudget(PlayerbotAI* ai);
+        static std::vector<uint32> GetNeededSecondarySkillBooks(PlayerbotAI* ai, bool checkCooldown = true);
     };
 
     enum class GuildShareFilter : uint8

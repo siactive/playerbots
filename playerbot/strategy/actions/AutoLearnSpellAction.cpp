@@ -235,6 +235,9 @@ void AutoLearnSpellAction::LearnQuestSpells(std::ostringstream* out)
             }
         }
     }
+
+    SyncShamanTotemItems(bot, out);
+    SyncArtisanSecondaryProfessions(bot, out);
 }
 
 void AutoLearnSpellAction::LearnDroppedSpells(std::ostringstream* out)
@@ -273,44 +276,176 @@ void AutoLearnSpellAction::LearnDroppedSpells(std::ostringstream* out)
     }
 }
 
+static bool HasItemInBotMail(Player* bot, uint32 itemId)
+{
+    if (!bot || !itemId)
+        return false;
+
+    for (PlayerMails::iterator itr = bot->GetMailBegin(); itr != bot->GetMailEnd(); ++itr)
+    {
+        Mail* mail = *itr;
+        if (!mail || mail->state == MAIL_STATE_DELETED)
+            continue;
+
+        for (MailItemInfo const& info : mail->items)
+        {
+            if (info.item_template == itemId)
+                return true;
+        }
+    }
+
+    return false;
+}
+
 /**
 * Attempts to add the quest item
-* If the bot's bag is full report to player.
+* If the bot's bag is full, mail the item (deduplicated against existing mail/bags/bank).
 */
 void AutoLearnSpellAction::GetClassQuestItem(Quest const* quest, std::ostringstream* out)
 {
-    if (quest->GetRewItemsCount() > 0)
+    if (!quest || quest->GetRewItemsCount() == 0)
+        return;
+
+    for (uint32 i = 0; i < quest->GetRewItemsCount(); i++)
     {
-        for (uint32 i = 0; i < quest->GetRewItemsCount(); i++)
+        uint32 const itemId = quest->RewItemId[i];
+        uint32 const itemCount = quest->RewItemCount[i];
+        if (!itemId || !itemCount)
+            continue;
+
+        // Stops Rogues from getting a quest reward item that is a quest item itself.
+        if (itemId == 8432 || itemId == 8095)
+            continue;
+
+        ItemPrototype const* itemP = sObjectMgr.GetItemPrototype(itemId);
+        if (!itemP)
+            continue;
+
+        if (bot->HasItemCount(itemId, itemCount, true))
+            continue;
+
+        ItemPosCountVec itemVec;
+        InventoryResult result = bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, itemVec, itemId, itemCount);
+        if (result == EQUIP_ERR_OK)
         {
-            ItemPosCountVec itemVec;
-            ItemPrototype const* itemP = sObjectMgr.GetItemPrototype(quest->RewItemId[i]);
-            InventoryResult result = bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, itemVec, itemP->ItemId, quest->RewItemCount[i]);
-            if (result == EQUIP_ERR_OK)
+            bot->StoreNewItemInInventorySlot(itemId, itemCount);
+            if (out)
+                *out << "Got " << chat->formatItem(itemP, 1, 1) << " from " << quest->GetTitle() << ", ";
+        }
+        else if (result == EQUIP_ERR_INVENTORY_FULL)
+        {
+            if (!HasItemInBotMail(bot, itemId))
             {
-                if (quest->RewItemId[i] != 8432 && // Stops Rogues from getting a quest reward item that is a quest item itself.
-                    quest->RewItemId[i] != 8095)   // Stops Rogues from getting a quest reward item that is a quest item itself.
+                if (Item* item = Item::CreateItem(itemId, itemCount))
                 {
-                    ItemPosCountVec itemVec;
-                    ItemPrototype const* itemP = sObjectMgr.GetItemPrototype(quest->RewItemId[i]);
-                    InventoryResult result = bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, itemVec, itemP->ItemId, quest->RewItemCount[i]);
-                    if (result == EQUIP_ERR_OK)
-                    {
-                        bot->StoreNewItemInInventorySlot(itemP->ItemId, quest->RewItemCount[i]);
-                        *out << "Got " << chat->formatItem(itemP, 1, 1) << " from " << quest->GetTitle();
-                    }
-                    else if (result == EQUIP_ERR_INVENTORY_FULL)
-                    {
-                        MailDraft draft("Item(s) from quest reward", quest->GetTitle());
-                        Item* item = Item::CreateItem(itemP->ItemId, quest->RewItemCount[i]);
-                        draft.AddItem(item);
-                        draft.SendMailTo(MailReceiver(bot), MailSender(bot));
-                        *out << "Could not add item " << chat->formatItem(itemP) << " from " << quest->GetTitle() << ". " << bot->GetName() << "'s inventory is full.";
-                    }
+                    MailDraft draft("Item(s) from quest reward", quest->GetTitle());
+                    draft.AddItem(item);
+                    draft.SendMailTo(MailReceiver(bot), MailSender(bot));
+                    if (out)
+                        *out << "Mailed " << chat->formatItem(itemP) << " from " << quest->GetTitle() << " (bags full), ";
                 }
             }
         }
     }
+}
+
+void AutoLearnSpellAction::SyncShamanTotemItems(Player* bot, std::ostringstream* out)
+{
+    if (!bot || bot->getClass() != CLASS_SHAMAN || !bot->GetPlayerbotAI() || bot->GetPlayerbotAI()->IsRealPlayer())
+        return;
+
+    struct TotemReq
+    {
+        uint8 reqLevel;
+        uint32 itemId;
+    };
+
+    static constexpr TotemReq kTotems[] = {
+        { 4,  5175 }, // Earth Totem
+        { 10, 5176 }, // Fire Totem
+        { 20, 5177 }, // Water Totem
+        { 30, 5178 }, // Air Totem
+    };
+
+    for (TotemReq const& t : kTotems)
+    {
+        if (bot->GetLevel() < t.reqLevel)
+            continue;
+
+        if (bot->HasItemCount(t.itemId, 1, true))
+            continue;
+
+        ItemPrototype const* itemP = sObjectMgr.GetItemPrototype(t.itemId);
+        if (!itemP)
+            continue;
+
+        ItemPosCountVec itemVec;
+        InventoryResult result = bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, itemVec, t.itemId, 1);
+        if (result == EQUIP_ERR_OK)
+        {
+            bot->StoreNewItemInInventorySlot(t.itemId, 1);
+            if (out)
+                *out << "Got [" << itemP->Name1 << "], ";
+        }
+        else if (result == EQUIP_ERR_INVENTORY_FULL)
+        {
+            if (!HasItemInBotMail(bot, t.itemId))
+            {
+                if (Item* item = Item::CreateItem(t.itemId, 1))
+                {
+                    MailDraft draft("Shaman Totem", "Class totem item");
+                    draft.AddItem(item);
+                    draft.SendMailTo(MailReceiver(bot), MailSender(bot));
+                    if (out)
+                        *out << "Mailed [" << itemP->Name1 << "] (bags full), ";
+                }
+            }
+        }
+    }
+}
+
+void AutoLearnSpellAction::SyncArtisanSecondaryProfessions(Player* bot, std::ostringstream* out)
+{
+#ifdef MANGOSBOT_ZERO
+    if (!bot || !bot->GetPlayerbotAI() || bot->GetPlayerbotAI()->IsRealPlayer() || bot->GetLevel() < 35)
+        return;
+
+    struct ArtisanSkill
+    {
+        uint16 skillId;
+        uint32 spellId;
+    };
+
+    static constexpr ArtisanSkill kArtisanSkills[] = {
+        { SKILL_FISHING,   18248 }, // Artisan Fishing (Quest 6607)
+        { SKILL_COOKING,   18260 }, // Artisan Cooking (Quest 6610)
+        { SKILL_FIRST_AID, 10846 }, // Artisan First Aid (Quests 6622/6624)
+    };
+
+    for (ArtisanSkill const& s : kArtisanSkills)
+    {
+        if (!bot->HasSkill(s.skillId))
+            continue;
+
+        uint16 const cur = bot->GetSkillValuePure(s.skillId);
+        uint16 const mx = bot->GetSkillMaxPure(s.skillId);
+        if (cur < 225 || mx != 225 || bot->HasSpell(s.spellId))
+            continue;
+
+        bot->learnSpell(s.spellId, false);
+        if (bot->HasSpell(s.spellId) && bot->GetSkillMaxPure(s.skillId) < 300)
+            bot->SetSkill(s.skillId, cur, 300);
+
+        if (out && bot->HasSpell(s.spellId))
+        {
+            if (SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(s.spellId))
+                *out << "|cffffffff|Hspell:" << spellInfo->Id << "|h[" << spellInfo->SpellName[LOCALE_enUS] << "]|h|r (" << spellInfo->Id << "), ";
+        }
+    }
+#else
+    (void)bot;
+    (void)out;
+#endif
 }
 
 std::string formatSpell(SpellEntry const* sInfo)

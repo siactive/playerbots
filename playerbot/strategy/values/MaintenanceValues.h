@@ -2,6 +2,9 @@
 #include "playerbot/strategy/Value.h"
 #include "ItemUsageValue.h"
 #include "BudgetValues.h"
+#include <unordered_map>
+
+struct Mail;
 
 namespace ai
 {
@@ -136,6 +139,7 @@ namespace ai
     public:
         CanGetMailValue(PlayerbotAI* ai) : BoolCalculatedValue(ai, "can get mail", 2) {}
         virtual bool Calculate() override;
+        static bool HasLootableMailItem(Player* bot, Mail const* mail, std::unordered_map<uint32, uint32> const* pendingCounts = nullptr);
     };
 
     class ShouldGetMailValue : public BoolCalculatedValue

@@ -172,17 +172,40 @@ bool RpgRepeatQuestTrigger::IsActive()
 {
     GuidPosition guidP(getGuidP());
 
-    if (AI_VALUE(uint8, "free quest log slots") < 10)
-        return false;
-
     if (!guidP.IsCreature() && !guidP.IsGameObject())
         return false;
 
     if (guidP.IsHostileTo(bot))
         return false;
 
-    if (AI_VALUE2(bool, "can repeat quest npc", guidP.GetEntry()))
+    int32 const entry = guidP.IsCreature() ? static_cast<int32>(guidP.GetEntry()) : -static_cast<int32>(guidP.GetEntry());
+    if (!AI_VALUE2(bool, "can repeat quest npc", entry))
+        return false;
+
+    if (AI_VALUE(uint8, "free quest log slots") >= 10)
         return true;
+
+    // Method = 0 auto-complete repeatable quests (e.g., BG Mark turn-ins) consume 0 quest log slots.
+    QuestRelationsMapBounds const bounds[2] = {
+        guidP.IsCreature()
+            ? sObjectMgr.GetCreatureQuestRelationsMapBounds(guidP.GetEntry())
+            : sObjectMgr.GetGOQuestRelationsMapBounds(guidP.GetEntry()),
+        guidP.IsCreature()
+            ? sObjectMgr.GetCreatureQuestInvolvedRelationsMapBounds(guidP.GetEntry())
+            : sObjectMgr.GetGOQuestInvolvedRelationsMapBounds(guidP.GetEntry())
+    };
+    for (QuestRelationsMapBounds const& b : bounds)
+    {
+        for (QuestRelationsMap::const_iterator itr = b.first; itr != b.second; ++itr)
+        {
+            Quest const* q = sObjectMgr.GetQuestTemplate(itr->second);
+            if (!q || !q->IsActive() || !q->IsAutoComplete() || !q->IsRepeatable())
+                continue;
+
+            if (bot->CanTakeQuest(q, false) && bot->CanRewardQuest(q, false))
+                return true;
+        }
+    }
 
     return false;
 }

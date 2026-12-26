@@ -1529,12 +1529,13 @@ std::vector<PathNodePoint>::iterator TravelPath::getNextPoint(WorldPosition star
             if (p->point.getMapId() != startPos.getMapId())
                 continue;
 
-            float curDist = p->point.distance(startPos);
+            float const dz = std::fabs(p->point.getZ() - startPos.getZ());
+            float curDist = p->point.distance(startPos) + (dz > 6.0f ? dz * 4.0f : 0.0f);
 
             if (!p->isWalkable() && !(p == fullPath.begin() && p->type == PathNodeType::NODE_TRANSPORT && curDist < INTERACTION_DISTANCE * 3))
                 continue;
 
-            if (curDist <= minDist)
+            if (curDist < minDist)
             {
                 minDist = curDist;
                 startP = p;
@@ -1761,6 +1762,28 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets)
 
     std::list<HazardPosition> hazards = AI_VALUE(std::list<HazardPosition>, "hazards");
 
+    bool approachesPortal = false;
+    if (!inDungeon)
+    {
+        size_t scanned = 0;
+        for (auto it = fullPath.begin(); it != fullPath.end() && scanned < 80; ++it, ++scanned)
+        {
+            if (it->point.getMapId() != mover->GetMapId())
+                break;
+            if (it->type == PathNodeType::NODE_AREA_TRIGGER || it->type == PathNodeType::NODE_STATIC_PORTAL)
+            {
+                approachesPortal = true;
+                break;
+            }
+        }
+    }
+
+    float const maxLegDist = inDungeon
+        ? std::min(sPlayerbotAIConfig.reactDistance, 25.0f)
+        : (approachesPortal ? std::min(sPlayerbotAIConfig.reactDistance, 30.0f) : sPlayerbotAIConfig.reactDistance);
+    WorldPosition const legStart = fullPath.begin()->point;
+    float cumPathDist = 0.0f;
+
     auto endP = fullPath.end();
     auto prevP = fullPath.begin();
 
@@ -1781,6 +1804,9 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets)
             endP = prevP;
             break;
         }
+
+        if (p != fullPath.begin())
+            cumPathDist += prevP->point.distance(p->point);
 
         for (auto& targetGuid : targets)
         {
@@ -1830,11 +1856,24 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets)
         if (endP != fullPath.end())
             break;
 
-        float const maxLegDist = inDungeon ? std::min(sPlayerbotAIConfig.reactDistance, 25.0f) : sPlayerbotAIConfig.reactDistance;
-        if (p->point.sqDistance(fullPath.begin()->point) > maxLegDist * maxLegDist)
+        if (!p->isWalkable())
+        {
             endP = p;
-        else if (!p->isWalkable())
-            endP = p;
+        }
+        else if (cumPathDist > maxLegDist)
+        {
+            endP = (prevP != fullPath.begin()) ? prevP : p;
+        }
+        else if (!inDungeon && cumPathDist > 12.0f &&
+            std::fabs(p->point.getZ() - legStart.getZ()) > (approachesPortal ? 6.0f : 10.0f))
+        {
+            endP = (prevP != fullPath.begin()) ? prevP : p;
+        }
+        else if (!inDungeon && cumPathDist > 18.0f &&
+            legStart.distance(p->point) < cumPathDist * 0.78f)
+        {
+            endP = (prevP != fullPath.begin()) ? prevP : p;
+        }
 
 
         if (endP != fullPath.end())

@@ -160,9 +160,9 @@ void TravelStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         {sPlayerbotAIConfig.livingEconomyOverhaul ? "" : "val::or::{should bank deposit,should bank withdraw}", TravelDestinationPurpose::Bank, 6.78f},    //100%
         {"val::should get money", TravelDestinationPurpose::Grind, 6.77f},                                     // 90%
         {"",TravelDestinationPurpose::Mail, 6.6f},                                                             // 30%
-        {"",TravelDestinationPurpose::GatherMining, 6.5f},                                                     // 90%/40% in group
+        {"",TravelDestinationPurpose::GatherMining, (sPlayerbotAIConfig.livingEconomyOverhaul && sPlayerbotAIConfig.safeTravelAndGraduation) ? 6.58f : 6.5f},                                                     // 90%/40% in group
         {"",TravelDestinationPurpose::GatherSkinning, 6.5f},                                                   // 90%/40% in group
-        {"",TravelDestinationPurpose::GatherHerbalism, 6.5f},                                                  // 90%/40% in group
+        {"",TravelDestinationPurpose::GatherHerbalism, (sPlayerbotAIConfig.livingEconomyOverhaul && sPlayerbotAIConfig.safeTravelAndGraduation) ? 6.58f : 6.5f},                                                  // 90%/40% in group
         {"",TravelDestinationPurpose::GatherFishing, 6.5f},                                                    // 90%/40% in group
         {"",TravelDestinationPurpose::Boss, 6.4f},                                                             // 50%
         {"",TravelDestinationPurpose::Explore, 6.29f},                                                         // 10%
@@ -197,7 +197,9 @@ void TravelStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         {"val::and::{has strategy::rpg quest,should get money}", "request quest travel target", 6.78f},       // 90%
         {"val::not::travel target active","refresh travel target", 6.7f},                                     // 90%
         {"val::not::travel target active","choose group travel target", 6.65f},                               // 50%
+        {"val::should travel named::bg mark turnin","request named travel target::bg mark turnin", 6.81f},
         {"val::should travel named::trainer trade","request named travel target::trainer trade", sPlayerbotAIConfig.livingEconomyOverhaul ? 6.80f : 6.51f},      // 25%
+        {"val::should travel named::skill book vendor","request named travel target::skill book vendor", 6.79f},
         {"val::should travel named::craft station","request named travel target::craft station", 6.75f},
         {"val::has strategy::rpg quest", "request quest travel target", sPlayerbotAIConfig.safeTravelAndGraduation ? 6.55f : 6.3f}                                 // 95%
     };

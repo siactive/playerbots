@@ -215,6 +215,13 @@ bool BuyAction::Execute(Event& event)
                         ai->DoSpecificAction("equip upgrades", event, true);
                         break;
                     }
+
+                    if (proto->Class == ITEM_CLASS_RECIPE)
+                    {
+                        RESET_AI_VALUE2(ItemUsage, "item usage", tItem->item);
+                        ai->DoSpecificAction("use random recipe", event, true);
+                        break;
+                    }
                 }
             }
 

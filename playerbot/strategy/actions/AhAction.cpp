@@ -324,8 +324,17 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                     uint32 const rawMoney = bot->GetMoney();
                     if (rawMoney > reserve)
                     {
-                        uint32 const spare = rawMoney - reserve;
+                        uint32 spare = rawMoney - reserve;
                         uint32 const lvl = bot->GetLevel();
+#ifdef MANGOSBOT_ZERO
+                        if (sPlayerbotAIConfig.livingEconomyOverhaul && lvl >= 36 &&
+                            (useSkillSlice || useDeBootstrapSlice || isGreenGearUpgrade))
+                        {
+                            uint32 const mountNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount);
+                            if (mountNeed > 0)
+                                spare = rawMoney > (reserve + mountNeed) ? (rawMoney - reserve - mountNeed) : 0u;
+                        }
+#endif
                         if (useSkillSlice)
                         {
                             uint32 const craftSlice = spare / 2u;
@@ -534,7 +543,11 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                         (proto->Class == ITEM_CLASS_ARMOR || proto->Class == ITEM_CLASS_WEAPON);
                     if (!isDisenchantableGreen || totalCost > deCap || totalCost > std::max<uint32>(proto->SellPrice * 4u, 1000u))
                         continue;
-                    power = 550u;
+                    bool const needsStrangeDust = (bot->GetSkillValue(SKILL_ENCHANTING) < 75u || bot->GetItemCount(10940, false) < 5u);
+                    if (needsStrangeDust && proto->ItemLevel <= 20)
+                        power = (proto->Class == ITEM_CLASS_ARMOR) ? 750u : ((proto->Class == ITEM_CLASS_WEAPON) ? 650u : 550u);
+                    else
+                        power = 550u;
                 }
                 break;
             }

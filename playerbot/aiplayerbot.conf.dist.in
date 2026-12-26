@@ -1043,6 +1043,9 @@ AiPlayerbot.RandomBotCountChangeMaxInterval = 7200
 #(0-1) enable Classic Living Economy Phase 2 (faction-aware AH depth 45 lots Trade Goods / 12 finished goods, scarcity/undercut pricing, bag/consumable/armor-kit AH demand & application, tiered market crafting & profit arbitrage, capital AH/bank visits, strategic future-mat/recipe banking, and fast AH mail pickup; C++ default 0 = upstream)
 # AiPlayerbot.LivingEconomyOverhaul = 0
 
+#(1.0-10.0) multiplier applied to mob-loot and positive quest-reward copper earned by autonomous random bots only; real players, master-owned altbots, and vendor sell prices are unaffected (C++ default 1.0 = upstream)
+# AiPlayerbot.RandomBotGoldMultiplier = 1.0
+
 #(0-1) enable safe low-level taxi/travel-node routing, friendly home-territory guard clamping, and Tier-2 zone graduation tuning (C++ default 0 = upstream)
 # AiPlayerbot.SafeTravelAndGraduation = 0
 
@@ -1059,6 +1062,8 @@ AiPlayerbot.RandomBotCountChangeMaxInterval = 7200
 # AiPlayerbot.CapitalDungeonLfm.AutoFillAfterHuman = 1
 # AiPlayerbot.CapitalDungeonLfm.DispatchFullParties = 0
 # AiPlayerbot.CapitalDungeonLfm.PreformedLevelGrace = 0
+# (0 = disabled) release Dispatched slot if squad has not entered the dungeon after this many seconds, with an equal re-dispatch cooldown
+# AiPlayerbot.CapitalDungeonLfm.EntryTimeoutSec = 0
 
 #(0-1) allow non-guild random bots to play in Master Loot / Free-For-All / Rare+ threshold groups led by normal players without forcing +passive,+stay (C++ default 0 = upstream)
 # AiPlayerbot.AllowNonGuildMasterLoot = 0

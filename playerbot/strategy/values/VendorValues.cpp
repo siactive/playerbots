@@ -148,6 +148,22 @@ uint32 VendorHasUsefulItemValue::GetSpecialTradeskillVendorBudget(PlayerbotAI* a
     if (!sPlayerbotAIConfig.livingEconomyOverhaul)
         return freeTradeskillMoney;
 
+    if (NeedsProfessionReagentsValue::IsSecondarySkillBook(proto->ItemId))
+    {
+        if (outMaxHeld)
+            *outMaxHeld = 1u;
+
+        Player* bot = ai->GetBot();
+        if (!bot)
+            return 0u;
+
+        uint32 const taughtSpell = ItemUsageValue::GetRecipeSpell(proto);
+        if ((taughtSpell && bot->HasSpell(taughtSpell)) || bot->HasItemCount(proto->ItemId, 1, true))
+            return 0u;
+
+        return std::max<uint32>(freeTradeskillMoney, NeedsProfessionReagentsValue::GetSecondarySkillBookBudget(ai));
+    }
+
     if (proto->Class != ITEM_CLASS_TRADE_GOODS &&
         proto->Class != ITEM_CLASS_REAGENT &&
         proto->Class != ITEM_CLASS_MISC)

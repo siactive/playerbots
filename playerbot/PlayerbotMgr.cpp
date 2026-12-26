@@ -451,6 +451,12 @@ void PlayerbotHolder::OnBotLogin(Player * const bot)
     if (sPlayerbotAIConfig.autoLearnWeaponSkills && !ai->IsRealPlayer())
         AutoLearnSpellAction::LearnWeaponSkills(bot);
 
+    if (sPlayerbotAIConfig.autoLearnQuestSpells && !ai->IsRealPlayer())
+    {
+        AutoLearnSpellAction::SyncShamanTotemItems(bot);
+        AutoLearnSpellAction::SyncArtisanSecondaryProfessions(bot);
+    }
+
     Player* master = ai->GetMaster();
     if (!master && sPlayerbotAIConfig.IsFreeAltBot(bot))
     {

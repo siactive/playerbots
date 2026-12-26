@@ -317,8 +317,11 @@ bool MoveToTravelTargetAction::isUseful()
             if (AI_VALUE2_EXISTS(time_t, "manual time", "dungeon entry wait start", 0) != 0)
                 SET_AI_VALUE2(time_t, "manual time", "dungeon entry wait start", 0);
 
-            float const distToPortal = sTravelMgr.MapTransDistance(bot, travelPos, true);
-            if (distToPortal < 45.0f)
+            WorldPosition portalFrom;
+            float distToPortal2d = FLT_MAX;
+            bool const hasDirectPortal = sTravelMgr.FindNearestMapPortal(bot, travelPos.getMapId(), portalFrom, distToPortal2d);
+            float const portalDeltaZ = hasDirectPortal ? std::fabs(bot->GetPositionZ() - portalFrom.getZ()) : FLT_MAX;
+            if (hasDirectPortal && distToPortal2d < 45.0f && portalDeltaZ < 12.0f)
             {
                 uint32 aliveEligible = 0;
                 uint32 rallied = 0;
@@ -367,7 +370,8 @@ bool MoveToTravelTargetAction::isUseful()
                     SET_AI_VALUE2(time_t, "manual time", "portal rally start", 0);
                 }
             }
-            else if (distToPortal > 60.0f && AI_VALUE2_EXISTS(time_t, "manual time", "portal rally start", 0) != 0)
+            else if ((!hasDirectPortal || distToPortal2d > 60.0f || portalDeltaZ > 18.0f) &&
+                AI_VALUE2_EXISTS(time_t, "manual time", "portal rally start", 0) != 0)
             {
                 SET_AI_VALUE2(time_t, "manual time", "portal rally start", 0);
             }

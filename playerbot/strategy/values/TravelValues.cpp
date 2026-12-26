@@ -8,6 +8,7 @@
 #include "CraftValues.h"
 #include "Chat/Channel.h"
 #include "Guilds/GuildMgr.h"
+#include "Mails/Mail.h"
 #include "Maps/SpawnGroupDefines.h"
 #include "playerbot/strategy/actions/ChooseTravelTargetAction.h"
 #include "playerbot/RandomPlayerbotMgr.h"
@@ -512,6 +513,139 @@ bool NeedTravelPurposeValue::Calculate()
     return false;
 }
 
+bool ShouldTravelNamedValue::ShouldTurnInBgMarks(PlayerbotAI* ai, bool checkCooldown)
+{
+#ifdef MANGOSBOT_ZERO
+    if (!sPlayerbotAIConfig.livingEconomyOverhaul || !ai)
+        return false;
+
+    Player* bot = ai->GetBot();
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (!bot || !context || !bot->IsInWorld() || bot->GetGroup() || bot->InBattleGround())
+        return false;
+
+    if (!WorldPosition(bot).isOverworld() || !ai->AllowActivity(TRAVEL_ACTIVITY) || bot->GetLevel() < 10)
+        return false;
+
+    uint32 const wsgCnt = bot->GetItemCount(20558, false);
+    uint32 const abCnt = bot->GetItemCount(20559, false);
+    uint32 const avCnt = bot->GetItemCount(20560, false);
+    if (wsgCnt < 3u && abCnt < 3u && avCnt < 3u)
+        return false;
+
+    bool const inCapital = WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
+    if (!inCapital)
+    {
+        bool hasPendingMarkMail = false;
+        time_t const curTime = time(nullptr);
+        for (PlayerMails::iterator itr = bot->GetMailBegin(); itr != bot->GetMailEnd(); ++itr)
+        {
+            Mail* mail = *itr;
+            if (!mail || mail->state == MAIL_STATE_DELETED || curTime < mail->deliver_time)
+                continue;
+            for (MailItemInfo const& info : mail->items)
+            {
+                if (info.item_template == 20558 || info.item_template == 20559 || info.item_template == 20560)
+                {
+                    hasPendingMarkMail = true;
+                    break;
+                }
+            }
+            if (hasPendingMarkMail)
+                break;
+        }
+
+        if (wsgCnt < 12u && abCnt < 12u && avCnt < 12u && !hasPendingMarkMail)
+            return false;
+
+        if (checkCooldown)
+        {
+            bool alreadyHeading = false;
+            if (TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target"))
+            {
+                if (travelTarget->IsActive() && travelTarget->GetStatus() != TravelStatus::TRAVEL_STATUS_COOLDOWN)
+                {
+                    for (std::string const& cond : travelTarget->GetConditions())
+                    {
+                        if (cond == "should travel named::bg mark turnin")
+                        {
+                            alreadyHeading = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (!alreadyHeading)
+            {
+                time_t const lastTrip = AI_VALUE2_EXISTS(time_t, "manual time", "last bg mark turnin trip", 0);
+                if (lastTrip && (time(nullptr) - lastTrip) < 1800)
+                    return false;
+            }
+        }
+    }
+
+    uint32 const npcEntry = (bot->GetTeam() == ALLIANCE) ? 15351u : 15350u;
+    QuestRelationsMapBounds const bounds[2] = {
+        sObjectMgr.GetCreatureQuestRelationsMapBounds(npcEntry),
+        sObjectMgr.GetCreatureQuestInvolvedRelationsMapBounds(npcEntry)
+    };
+    uint8 const freeSlots = AI_VALUE(uint8, "free quest log slots");
+
+    auto requiresBgMark = [](Quest const* q) -> bool
+    {
+        for (uint8 i = 0; i < QUEST_OBJECTIVES_COUNT; ++i)
+        {
+            uint32 const id = q->ReqItemId[i];
+            if (id == 20558 || id == 20559 || id == 20560)
+                return true;
+        }
+        return false;
+    };
+
+    auto hasAllReqItems = [bot](Quest const* q) -> bool
+    {
+        for (uint8 i = 0; i < QUEST_OBJECTIVES_COUNT; ++i)
+        {
+            if (q->ReqItemId[i] && q->ReqItemCount[i])
+            {
+                if (bot->GetItemCount(q->ReqItemId[i], false) < q->ReqItemCount[i])
+                    return false;
+            }
+        }
+        return true;
+    };
+
+    for (QuestRelationsMapBounds const& b : bounds)
+    {
+        for (QuestRelationsMap::const_iterator itr = b.first; itr != b.second; ++itr)
+        {
+            uint32 const qId = itr->second;
+            Quest const* q = sObjectMgr.GetQuestTemplate(qId);
+            if (!q || !q->IsActive() || !requiresBgMark(q))
+                continue;
+
+            QuestStatus const status = bot->GetQuestStatus(qId);
+            if (status == QUEST_STATUS_COMPLETE && (q->IsRepeatable() || !bot->GetQuestRewardStatus(qId)))
+                return true;
+
+            if (q->IsAutoComplete() && bot->CanTakeQuest(q, false) && bot->CanRewardQuest(q, false))
+                return true;
+
+            if (!q->IsRepeatable() && status == QUEST_STATUS_NONE && freeSlots > 0 &&
+                bot->CanTakeQuest(q, false) && hasAllReqItems(q))
+                return true;
+        }
+    }
+
+    return false;
+#else
+    (void)ai;
+    (void)checkCooldown;
+    return false;
+#endif
+}
+
 std::vector<int32> ShouldTravelNamedValue::GetEligiblePvpVendorEntries(PlayerbotAI* ai, bool stopAtFirst)
 {
     std::vector<int32> result;
@@ -841,6 +975,14 @@ bool ShouldTravelNamedValue::Calculate()
     {
         return AI_VALUE(bool, "needs profession reagents");
     }
+    else if (name == "skill book vendor")
+    {
+        return !NeedsProfessionReagentsValue::GetNeededSecondarySkillBooks(ai, true).empty();
+    }
+    else if (name == "bg mark turnin")
+    {
+        return ShouldTurnInBgMarks(ai, true);
+    }
     else if (name == "pvp vendor")
     {
         return !GetEligiblePvpVendorEntries(ai, true).empty();
@@ -1064,11 +1206,19 @@ bool ShouldTravelNamedValue::Calculate()
                         if (learnedSpellId == 7430 && !bot->HasItemCount(6219, 1)) // Arclight Spanner recipe
                             return true;
 
+                        // Mining smelt milestones (Tin, Bronze, Iron, Steel, Mithril, Thorium).
+                        if (learnedSpellId == 3304 || learnedSpellId == 2659 ||
+                            learnedSpellId == 3307 || learnedSpellId == 3569 ||
+                            learnedSpellId == 10097 || learnedSpellId == 16153)
+                            return true;
+
                         if (isCraftingSkill(skillId))
                         {
                             uint8 const knownCol = bestKnownColor.count(skillId) ? bestKnownColor[skillId] : 0u;
-                            if (knownCol < 2u && learnedSpellId &&
-                                ShouldCraftSpellValue::GetSpellSkillUpColor(learnedSpellId, bot) >= 2u)
+                            uint8 const trainCol = learnedSpellId
+                                ? ShouldCraftSpellValue::GetSpellSkillUpColor(learnedSpellId, bot)
+                                : 0u;
+                            if ((knownCol < 2u && trainCol >= 2u) || (knownCol < 3u && trainCol >= 3u))
                                 return true;
                         }
 
@@ -1077,7 +1227,7 @@ bool ShouldTravelNamedValue::Calculate()
 
                     for (auto& [skillId, costs] : costsBySkill)
                     {
-                        if (costs.size() < 3u)
+                        if (costs.size() < 2u)
                             continue;
 
                         std::sort(costs.begin(), costs.end());
@@ -1089,7 +1239,7 @@ bool ShouldTravelNamedValue::Calculate()
                                 break;
                             remaining -= cost;
                             ++affordableCount;
-                            if (affordableCount >= 3u)
+                            if (affordableCount >= 2u)
                                 return true;
                         }
                     }

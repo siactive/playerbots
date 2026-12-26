@@ -379,6 +379,18 @@ ItemUsage ItemUsageValue::Calculate()
     if (proto->ItemId == 6948 || proto->ItemId == 40582)
         return ItemUsage::ITEM_USAGE_KEEP;
 
+    //KEEP SHAMAN TOTEMS (Earth, Fire, Water, Air)
+    if (bot->getClass() == CLASS_SHAMAN &&
+        (proto->ItemId == 5175 || proto->ItemId == 5176 || proto->ItemId == 5177 || proto->ItemId == 5178))
+        return ItemUsage::ITEM_USAGE_KEEP;
+
+#ifdef MANGOSBOT_ZERO
+    //KEEP BG MARKS OF HONOR FOR TURN-IN AT BRIGADIER GENERAL / WARBRINGER
+    if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+        (proto->ItemId == 20558 || proto->ItemId == 20559 || proto->ItemId == 20560))
+        return ItemUsage::ITEM_USAGE_KEEP;
+#endif
+
     //KEEP AV WAR-CHEST TURN-IN ITEMS AND RECALL TRINKETS WHILE IN BATTLEGROUND
     if (bot->InBattleGround() && (IsAvWarChestItem(proto->ItemId) || IsAvRecallTrinket(proto->ItemId)))
         return ItemUsage::ITEM_USAGE_KEEP;

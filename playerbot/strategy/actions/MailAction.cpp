@@ -113,6 +113,7 @@ public:
         if (hasRealItems)
         {
             std::list<uint32> guids;
+            std::vector<std::pair<uint32, uint32>> queuedItemAdds;
             bool canTakeAllItems = true;
 
             for (MailItemInfoVec::iterator i = mail->items.begin(); i != mail->items.end(); ++i)
@@ -131,13 +132,17 @@ public:
                     continue;
                 }
 
-                if (proto->MaxCount > 0 && bot->HasItemCount(proto->ItemId, proto->MaxCount, true))
+                uint32 const addCnt = item->GetCount();
+                uint32 const pending = pendingItemCounts.count(proto->ItemId) ? pendingItemCounts[proto->ItemId] : 0u;
+                if (proto->MaxCount > 0 &&
+                    bot->GetItemCount(proto->ItemId, true) + pending + addCnt > static_cast<uint32>(proto->MaxCount))
                 {
                     canTakeAllItems = false;
                     continue;
                 }
 
                 guids.push_back(i->item_guid);
+                queuedItemAdds.push_back({ proto->ItemId, addCnt });
             }
 
             if (mail->COD > 0 && bot->GetMoney() < mail->COD)
@@ -158,6 +163,9 @@ public:
 
             if (canTakeAllItems && !guids.empty())
             {
+                for (auto const& add : queuedItemAdds)
+                    pendingItemCounts[add.first] += add.second;
+
                 for (std::list<uint32>::iterator i = guids.begin(); i != guids.end(); ++i)
                 {
                     WorldPacket packet(CMSG_MAIL_TAKE_ITEM);
@@ -260,6 +268,7 @@ private:
     uint32 queuedItems = 0;
     bool reportedBagFull = false;
     std::vector<std::string> items;
+    std::unordered_map<uint32, uint32> pendingItemCounts;
 };
 
 class DeleteMailProcessor : public MailProcessor
