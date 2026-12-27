@@ -2697,10 +2697,10 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
             for (auto& endNode : endNodes)
             {
                 TravelNodeRoute route = getRoute(botNode, endNode, bot);
-                route.addTempNodes({botNode});
 
                 if (!route.isEmpty())
                 {
+                    route.addTempNodes({ botNode });
                     std::vector<WorldPosition> routePoints;
                     for (auto& p : route.getNodes())
                         routePoints.push_back(*p->getPosition());
@@ -2708,6 +2708,7 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
                     return route;
                 }
             }
+            delete botNode;
         }
     }
 
@@ -3187,9 +3188,11 @@ TravelNodeRoute TravelNodeMap::getRouteSnapshot(const TravelPathRequest& req, st
         for (auto& endNode : endNodes)
         {
             TravelNodeRoute route = getRouteSnapshot(botNode, endNode, req);
-            route.addTempNodes({ botNode });
             if (!route.isEmpty())
+            {
+                route.addTempNodes({ botNode });
                 return route;
+            }
         }
         delete botNode;
     }

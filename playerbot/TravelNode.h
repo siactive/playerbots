@@ -192,6 +192,7 @@ namespace ai
         TravelNode() {};
         TravelNode(WorldPosition point1, std::string nodeName1 = "Travel Node", bool important1 = false) { nodeName = nodeName1; point = point1; important = important1; }
         TravelNode(TravelNode* baseNode) { nodeName = baseNode->nodeName; point = baseNode->point; important = baseNode->important; }
+        virtual ~TravelNode() = default;
 
         //Setters
         void setLinked(bool linked1) { linked = linked1; }
@@ -395,7 +396,30 @@ namespace ai
     {
     public:
         TravelNodeRoute() {}
-        TravelNodeRoute(std::vector<TravelNode*> nodes1, std::vector<TravelNode*> tempNodes) { nodes = nodes1; if (tempNodes.size()) addTempNodes(tempNodes); }
+        TravelNodeRoute(std::vector<TravelNode*> nodes1, std::vector<TravelNode*> tempNodes1)
+            : nodes(std::move(nodes1)), tempNodes(std::move(tempNodes1)) {}
+        ~TravelNodeRoute() { cleanTempNodes(); }
+
+        TravelNodeRoute(const TravelNodeRoute&) = delete;
+        TravelNodeRoute& operator=(const TravelNodeRoute&) = delete;
+
+        TravelNodeRoute(TravelNodeRoute&& other) noexcept
+            : nodes(std::move(other.nodes)), tempNodes(std::move(other.tempNodes))
+        {
+            other.tempNodes.clear();
+        }
+
+        TravelNodeRoute& operator=(TravelNodeRoute&& other) noexcept
+        {
+            if (this != &other)
+            {
+                cleanTempNodes();
+                nodes = std::move(other.nodes);
+                tempNodes = std::move(other.tempNodes);
+                other.tempNodes.clear();
+            }
+            return *this;
+        }
 
         bool isEmpty() { return nodes.empty(); }
 
@@ -408,7 +432,7 @@ namespace ai
         std::vector<TravelNode*>& getNodes() { return nodes; }
 
         void addTempNodes(std::vector<TravelNode*> nodes) { tempNodes.insert(tempNodes.end(), nodes.begin(), nodes.end()); }
-        void cleanTempNodes() { for (auto node : tempNodes) delete node; }
+        void cleanTempNodes() { for (auto node : tempNodes) delete node; tempNodes.clear(); }
 
         TravelPath buildPath(std::vector<WorldPosition> pathToStart = {}, std::vector<WorldPosition> pathToEnd = {}, Unit* bot = nullptr);
         TravelPath buildPathSnapshot(std::vector<WorldPosition> pathToStart = {}, std::vector<WorldPosition> pathToEnd = {}) const;

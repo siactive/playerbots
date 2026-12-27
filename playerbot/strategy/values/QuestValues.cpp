@@ -1148,17 +1148,14 @@ bool NeedQuestObjectiveValue::Calculate()
 	return needItems || needCreatures;
 }
 
-bool CanUseItemOn::Calculate()
+bool CanUseItemOn::CanUse(PlayerbotAI* ai, uint32 itemId, GuidPosition const& guidP)
 {
-	uint32 itemId = getMultiQualifierInt(getQualifier(), 0, ",");
-	std::string guidPString = getMultiQualifierStr(getQualifier(), 1, ",");
-	GuidPosition guidP(guidPString);
+	Player* bot = ai ? ai->GetBot() : nullptr;
+	if (!bot || !guidP)
+		return false;
 
 	Unit* unit = nullptr;
 	GameObject* gameObject = nullptr;
-
-	if (!guidP)
-		return false;
 
 	switch (itemId)
     {
@@ -1227,6 +1224,15 @@ bool CanUseItemOn::Calculate()
 	}
 
 	return false;
+}
+
+bool CanUseItemOn::Calculate()
+{
+	uint32 itemId = getMultiQualifierInt(getQualifier(), 0, ",");
+	std::string guidPString = getMultiQualifierStr(getQualifier(), 1, ",");
+	GuidPosition guidP(guidPString);
+
+	return CanUse(ai, itemId, guidP);
 };
 
 bool HasNearbyQuestTakerValue::Calculate()

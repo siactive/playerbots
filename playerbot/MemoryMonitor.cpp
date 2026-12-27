@@ -567,6 +567,8 @@ static std::atomic<uint64_t> g_sampled(0);
 static std::atomic<uint64_t> g_dropped(0);
 static std::atomic<uint64_t> g_liveBlocks(0);
 static std::atomic<int64_t> g_liveBytes(0);
+static std::atomic<int64_t> g_liveBigBytes(0);
+static std::atomic<int64_t> g_liveSmallBytes(0);
 
 static thread_local int g_depth = 0;
 static thread_local bool g_ignore = false;
@@ -624,7 +626,7 @@ static uint32_t FindOrAddSite(void* const* frames, size_t count, uint64_t hash)
     return UINT32_MAX;
 }
 
-static void TrackBlock(PVOID addr, size_t size, void* const* frames, size_t count)
+static void TrackBlock(PVOID addr, size_t weightedSize, bool isSmall, void* const* frames, size_t count)
 {
     if (!addr)
         return;
@@ -635,7 +637,8 @@ static void TrackBlock(PVOID addr, size_t size, void* const* frames, size_t coun
     if (siteIndex == UINT32_MAX)
         return;
 
-    uint32_t index = (uint32_t)(((uint64_t)addr >> 4) % BLOCK_TABLE_SIZE);
+    uint32_t encodedSite = siteIndex | (isSmall ? 0x80000000u : 0u);
+    uint32_t index = (uint32_t)(((uint64_t)addr >> 4) & BLOCK_MASK);
 
     g_blockLock.lock();
 
@@ -646,24 +649,50 @@ static void TrackBlock(PVOID addr, size_t size, void* const* frames, size_t coun
         if (!block.addr)
         {
             block.addr = addr;
-            block.site = siteIndex;
-            block.size = (uint32_t)size;
+            block.site = encodedSite;
+            block.size = (uint32_t)weightedSize;
             g_blockLock.unlock();
 
-            g_sites[siteIndex].live += (int64_t)size;
+            g_sites[siteIndex].live += (int64_t)weightedSize;
             g_sites[siteIndex].allocs++;
             g_liveBlocks++;
-            g_liveBytes += (int64_t)size;
+            g_liveBytes += (int64_t)weightedSize;
+            if (isSmall)
+                g_liveSmallBytes += (int64_t)weightedSize;
+            else
+                g_liveBigBytes += (int64_t)weightedSize;
             return;
         }
 
         if (block.addr == addr)
         {
+            // Address was reused after an unhooked free; re-attribute cleanly.
+            uint32_t oldEncoded = block.site;
+            uint32_t oldSize = block.size;
+            bool oldIsSmall = (oldEncoded & 0x80000000u) != 0;
+            uint32_t oldSite = oldEncoded & 0x7FFFFFFFu;
+            block.site = encodedSite;
+            block.size = (uint32_t)weightedSize;
             g_blockLock.unlock();
+
+            g_sites[oldSite].live -= (int64_t)oldSize;
+            g_liveBytes -= (int64_t)oldSize;
+            if (oldIsSmall)
+                g_liveSmallBytes -= (int64_t)oldSize;
+            else
+                g_liveBigBytes -= (int64_t)oldSize;
+
+            g_sites[siteIndex].live += (int64_t)weightedSize;
+            g_sites[siteIndex].allocs++;
+            g_liveBytes += (int64_t)weightedSize;
+            if (isSmall)
+                g_liveSmallBytes += (int64_t)weightedSize;
+            else
+                g_liveBigBytes += (int64_t)weightedSize;
             return;
         }
 
-        index = (index + 1) % BLOCK_TABLE_SIZE;
+        index = (index + 1) & BLOCK_MASK;
     }
 
     g_blockLock.unlock();
@@ -675,7 +704,7 @@ static void UntrackBlock(PVOID addr)
     if (!addr)
         return;
 
-    uint32_t index = (uint32_t)(((uint64_t)addr >> 4) % BLOCK_TABLE_SIZE);
+    uint32_t index = (uint32_t)(((uint64_t)addr >> 4) & BLOCK_MASK);
 
     g_blockLock.lock();
 
@@ -688,18 +717,38 @@ static void UntrackBlock(PVOID addr)
 
         if (block.addr == addr)
         {
-            uint32_t siteIndex = block.site;
+            uint32_t encodedSite = block.site;
             uint32_t size = block.size;
-            block.addr = nullptr;
+            bool isSmall = (encodedSite & 0x80000000u) != 0;
+            uint32_t siteIndex = encodedSite & 0x7FFFFFFFu;
+
+            // Knuth Algorithm R backward-shift deletion to preserve linear-probe chains.
+            uint32_t hole = index;
+            uint32_t cur = (hole + 1) & BLOCK_MASK;
+            while (g_blocks[cur].addr)
+            {
+                uint32_t home = (uint32_t)(((uint64_t)g_blocks[cur].addr >> 4) & BLOCK_MASK);
+                if (((hole - home) & BLOCK_MASK) < ((cur - home) & BLOCK_MASK))
+                {
+                    g_blocks[hole] = g_blocks[cur];
+                    hole = cur;
+                }
+                cur = (cur + 1) & BLOCK_MASK;
+            }
+            g_blocks[hole].addr = nullptr;
             g_blockLock.unlock();
 
             g_sites[siteIndex].live -= (int64_t)size;
             g_liveBlocks--;
             g_liveBytes -= (int64_t)size;
+            if (isSmall)
+                g_liveSmallBytes -= (int64_t)size;
+            else
+                g_liveBigBytes -= (int64_t)size;
             return;
         }
 
-        index = (index + 1) % BLOCK_TABLE_SIZE;
+        index = (index + 1) & BLOCK_MASK;
     }
 
     g_blockLock.unlock();
@@ -726,8 +775,12 @@ static void SampleStack(PVOID addr, size_t size)
     if (!captured)
         return;
 
+    bool isSmall = size < 4096;
+    uint32_t rate = g_sampleRate.load(std::memory_order_relaxed);
+    size_t weighted = isSmall ? (size * (rate ? rate : 1)) : size;
+
     g_sampled++;
-    TrackBlock(addr, size, frames, captured);
+    TrackBlock(addr, weighted, isSmall, frames, captured);
 }
 
 static PVOID NTAPI HookAlloc(PVOID heap, ULONG flags, SIZE_T size)
@@ -1005,17 +1058,50 @@ static void Dump(std::string const& filename, bool headers, Symbolizer& symboliz
         ++shown;
     }
 
-    fprintf(file, "%s,summary,%.2f,%.2f,%llu,\"tracked=%llu dropped=%llu allocs=%llu frees=%llu rate=1/%u\"\n",
+    fprintf(file, "%s,summary,%.2f,%.2f,%llu,\"bigMB=%.2f smallEstMB=%.2f tracked=%llu dropped=%llu allocs=%llu frees=%llu rate=1/%u\"\n",
         stamp, g_liveBytes.load() / 1048576.0, 0.0, (unsigned long long)g_sampled.load(),
+        g_liveBigBytes.load() / 1048576.0, g_liveSmallBytes.load() / 1048576.0,
         (unsigned long long)g_liveBlocks.load(), (unsigned long long)g_dropped.load(),
         (unsigned long long)g_totalAllocs.load(), (unsigned long long)g_totalFrees.load(),
         g_sampleRate.load());
 
+    std::vector<Entry> deltaEntries = entries;
+    std::sort(deltaEntries.begin(), deltaEntries.end(), [](Entry const& left, Entry const& right)
+    {
+        if (left.delta != right.delta)
+            return left.delta > right.delta;
+
+        return left.live > right.live;
+    });
+
+    uint32_t shownDelta = 0;
+    for (Entry const& entry : deltaEntries)
+    {
+        if (shownDelta >= 20 || entry.delta <= 0)
+            break;
+
+        AllocSite& site = g_sites[entry.index];
+        std::string symbols;
+
+        for (uint16_t f = 0; f < site.frameCount; ++f)
+        {
+            if (f)
+                symbols += " | ";
+
+            symbols += symbolizer.Resolve(site.frames[f]);
+        }
+
+        fprintf(file, "%s,d%u,%.2f,%.2f,%llu,\"%s\"\n", stamp, shownDelta + 1,
+            entry.live / 1048576.0, entry.delta / 1048576.0,
+            (unsigned long long)entry.allocs, symbols.c_str());
+        ++shownDelta;
+    }
+
     fclose(file);
 
-    sLog.outString("AllocWatch: tracked %.1f MB in %llu live blocks, sampled %llu, dropped %llu (top sites in csv)",
-        g_liveBytes.load() / 1048576.0, (unsigned long long)g_liveBlocks.load(),
-        (unsigned long long)g_sampled.load(), (unsigned long long)g_dropped.load());
+    sLog.outString("AllocWatch: est %.1f MB (big %.1f, smallEst %.1f) in %llu live blocks, sampled %llu, dropped %llu (top sites in csv)",
+        g_liveBytes.load() / 1048576.0, g_liveBigBytes.load() / 1048576.0, g_liveSmallBytes.load() / 1048576.0,
+        (unsigned long long)g_liveBlocks.load(), (unsigned long long)g_sampled.load(), (unsigned long long)g_dropped.load());
 }
 
 void AllocWatch::StartIfNeeded(std::string const& filename, uint32 intervalSec, uint32 sampleRate)

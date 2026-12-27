@@ -4,6 +4,7 @@
 #include "ChooseRpgTargetAction.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/strategy/values/CraftValues.h"
+#include "playerbot/strategy/values/QuestValues.h"
 #include "playerbot/strategy/values/PossibleRpgTargetsValue.h"
 #include "playerbot/strategy/values/Formations.h"
 #include "playerbot/strategy/values/SharedValueContext.h"
@@ -1283,7 +1284,7 @@ bool RpgItemAction::Execute(Event& event)
     bool used = false;
     for (Item* item : questItems)
     {
-        if (AI_VALUE2(bool, "can use item on", Qualified::MultiQualify({ std::to_string(item->GetProto()->ItemId),guidP.to_string() }, ",")))
+        if (CanUseItemOn::CanUse(ai, item->GetProto()->ItemId, guidP))
         {
             if (gameObjectTarget)
             {

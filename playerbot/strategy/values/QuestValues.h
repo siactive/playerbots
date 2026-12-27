@@ -240,6 +240,7 @@ namespace ai
         static bool HasQuestItemForEntry(PlayerbotAI* ai, int32 entry);
         static float GetScriptTargetRadius(SpellEntry const* spellInfo, Map* map);
         static ItemUse GetQuestItemUse(PlayerbotAI* ai);
+        static bool CanUse(PlayerbotAI* ai, uint32 itemId, GuidPosition const& guidP);
         virtual bool Calculate() override;
     };
 

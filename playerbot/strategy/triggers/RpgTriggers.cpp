@@ -990,7 +990,7 @@ bool RpgItemTrigger::IsActive()
 
     for (auto item : questItems)
     {
-        if (AI_VALUE2(bool, "can use item on", Qualified::MultiQualify({ std::to_string(item->GetProto()->ItemId),guidP.to_string() }, ",")))
+        if (CanUseItemOn::CanUse(ai, item->GetProto()->ItemId, guidP))
             return true;
     }
 
