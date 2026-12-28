@@ -1865,12 +1865,12 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets)
         {
             endP = (prevP != fullPath.begin()) ? prevP : p;
         }
-        else if (!inDungeon && cumPathDist > 12.0f &&
-            std::fabs(p->point.getZ() - legStart.getZ()) > (approachesPortal ? 9.0f : 10.0f))
+        else if (cumPathDist > (inDungeon ? 8.0f : 12.0f) &&
+            std::fabs(p->point.getZ() - legStart.getZ()) > (inDungeon ? 6.5f : (approachesPortal ? 9.0f : 10.0f)))
         {
             endP = (prevP != fullPath.begin()) ? prevP : p;
         }
-        else if (!inDungeon && cumPathDist > 18.0f &&
+        else if (cumPathDist > (inDungeon ? 10.0f : 18.0f) &&
             legStart.distance(p->point) < cumPathDist * 0.78f)
         {
             endP = (prevP != fullPath.begin()) ? prevP : p;
@@ -5291,13 +5291,33 @@ void TravelNodeMap::loadNodeStore()
             return created;
         };
 
+        auto hasUpwardCliffJump = [&](TravelNodePath* path, uint32 mapId) -> bool
+        {
+            if (!path || mapId == 0 || mapId == 1)
+                return false;
+
+            std::vector<WorldPosition> const& pts = path->getPath();
+            for (size_t i = 1; i < pts.size(); ++i)
+            {
+                if (pts[i - 1].getMapId() != mapId || pts[i].getMapId() != mapId)
+                    continue;
+                float const dz = pts[i].getZ() - pts[i - 1].getZ();
+                if (dz > 15.0f && pts[i - 1].sqDistance2d(pts[i]) <= 400.0f)
+                    return true;
+            }
+            return false;
+        };
+
         auto ensureBidirLink = [&](TravelNode* a, TravelNode* b) -> bool
         {
             if (!a || !b || a == b)
                 return false;
 
-            bool const haveAB = a->hasLinkTo(b) && a->hasCompletePathTo(b) && a->getPathTo(b)->getPath().size() >= 2;
-            bool const haveBA = b->hasLinkTo(a) && b->hasCompletePathTo(a) && b->getPathTo(a)->getPath().size() >= 2;
+            uint32 const mapId = a->getMapId();
+            bool const haveAB = a->hasLinkTo(b) && a->hasCompletePathTo(b) && a->getPathTo(b)->getPath().size() >= 2 &&
+                !hasUpwardCliffJump(a->getPathTo(b), mapId);
+            bool const haveBA = b->hasLinkTo(a) && b->hasCompletePathTo(a) && b->getPathTo(a)->getPath().size() >= 2 &&
+                !hasUpwardCliffJump(b->getPathTo(a), mapId);
             if (haveAB && haveBA)
                 return true;
 
@@ -5311,8 +5331,10 @@ void TravelNodeMap::loadNodeStore()
             if (!b->hasLinkTo(a) || !b->hasCompletePathTo(a))
                 b->buildPath(a, nullptr, true);
 
-            bool const okAB = a->hasLinkTo(b) && a->hasCompletePathTo(b) && a->getPathTo(b)->getPath().size() >= 2;
-            bool const okBA = b->hasLinkTo(a) && b->hasCompletePathTo(a) && b->getPathTo(a)->getPath().size() >= 2;
+            bool const okAB = a->hasLinkTo(b) && a->hasCompletePathTo(b) && a->getPathTo(b)->getPath().size() >= 2 &&
+                !hasUpwardCliffJump(a->getPathTo(b), mapId);
+            bool const okBA = b->hasLinkTo(a) && b->hasCompletePathTo(a) && b->getPathTo(a)->getPath().size() >= 2 &&
+                !hasUpwardCliffJump(b->getPathTo(a), mapId);
 
             if (!okAB && a->hasPathTo(b))
                 a->removeLinkTo(b, true);
@@ -5402,28 +5424,41 @@ void TravelNodeMap::loadNodeStore()
                 }
             }
 
-            bool const upperRidgeOk =
-                ensureBidirLink(wcSkum, wcWestRidge) &&
-                ensureBidirLink(wcWestRidge, wcUpperBridge) &&
-                ensureBidirLink(wcUpperBridge, wcSerpentis);
+            ensureBidirLink(wcSkum, wcWestRidge);
+            ensureBidirLink(wcUpperBridge, wcSerpentis);
 
-            // Remove any 1,000y+ pit detour between Skum and WC Upper Bridge once the clean West Ridge link exists.
-            if (upperRidgeOk)
+            // Prune broken/redundant WC cliff & pit links:
+            // - wcSouthFork <-> wcUpperBridge (1671<->1672): +41.4y impossible upward cliff climb & -41.4y pit drop.
+            // - wcWestRidge <-> wcUpperBridge (1673<->1672): 1,258y pit detour replaced by clean 675y Skum <-> Serpentis.
+            // - wcSkum <-> wcUpperBridge: any 800y+ pit detour.
+            auto prunePair = [&](TravelNode* x, TravelNode* y, float minDist = 0.0f)
             {
-                if (wcSkum->hasLinkTo(wcUpperBridge) && wcSkum->getPathTo(wcUpperBridge)->getDistance() > 800.0f)
+                if (!x || !y)
+                    return;
+                if (x->hasLinkTo(y) && (minDist <= 0.0f || x->getPathTo(y)->getDistance() > minDist))
                 {
-                    wcSkum->removeLinkTo(wcUpperBridge, true);
+                    x->removeLinkTo(y, true);
                     ++removedHazardLinks;
                 }
-                if (wcUpperBridge->hasLinkTo(wcSkum) && wcUpperBridge->getPathTo(wcSkum)->getDistance() > 800.0f)
+                if (y->hasLinkTo(x) && (minDist <= 0.0f || y->getPathTo(x)->getDistance() > minDist))
                 {
-                    wcUpperBridge->removeLinkTo(wcSkum, true);
+                    y->removeLinkTo(x, true);
                     ++removedHazardLinks;
                 }
+            };
+
+            bool const upperReturnOk = wcSerpentis->hasCompletePathTo(wcSkum);
+            if (upperReturnOk)
+            {
+                prunePair(wcSouthFork, wcUpperBridge);
+                prunePair(wcWestRidge, wcUpperBridge);
+                prunePair(wcSkum, wcUpperBridge, 800.0f);
             }
 
-            bool const upperReturnOk = upperRidgeOk || wcSerpentis->hasCompletePathTo(wcSkum);
-            ensureBidirLink(wcUpperBridge, wcSouthFork);
+            // Connect Kresh directly across the Pit of Mists to South Fork so squads do not backtrack 1,239y via Entrance.
+            TravelNode* wcPitCrossing = ensureNode(43, "WC Pit Crossing", -141.3f, 60.0f, -104.8f);
+            ensureBidirLink(wcKresh, wcPitCrossing);
+            ensureBidirLink(wcPitCrossing, wcSouthFork);
 
             // Remove the lethal 42y cliff-drop links (Serpentis -> Kresh / Entrance) once the clean upper return is verified.
             if (upperReturnOk)
@@ -5597,6 +5632,34 @@ void TravelNodeMap::loadNodeStore()
                 ensureBidirLink(stratFrontExit, stratFront1);
             if (stratFront2)
                 ensureBidirLink(stratFrontExit, stratFront2);
+        }
+
+        // 10. Shadowfang Keep (map 33):
+        //     (a) Connect Entrance & Inner Exit directly to Rethilgore (prison room) so squads turn left
+        //         down the prison stairs instead of routing Entrance -> Arugal (Courtyard) -> Rethilgore
+        //         through the closed GO_COURTYARD_DOOR (18895).
+        //     (b) Connect Odo directly forward to Fenrus via Battlements & Tower Base
+        //         instead of backtracking 897y through Springvale.
+        TravelNode* sfkEntrance   = findNodeNear(33, -228.2f, 2111.4f,  76.9f,  5.0f);
+        TravelNode* sfkInnerExit  = findNodeNear(33, -231.0f, 2105.1f,  75.8f,  5.0f);
+        TravelNode* sfkRethilgore = findNodeNear(33, -252.1f, 2123.1f,  81.2f, 15.0f);
+        if (sfkRethilgore)
+        {
+            if (sfkEntrance)
+                ensureBidirLink(sfkEntrance, sfkRethilgore);
+            if (sfkInnerExit)
+                ensureBidirLink(sfkInnerExit, sfkRethilgore);
+        }
+
+        TravelNode* sfkOdo    = findNodeNear(33, -236.7f, 2146.1f, 100.1f, 15.0f);
+        TravelNode* sfkFenrus = findNodeNear(33, -135.6f, 2168.7f, 128.8f, 15.0f);
+        if (sfkOdo && sfkFenrus)
+        {
+            TravelNode* sfkBattlements = ensureNode(33, "SFK Battlements", -208.7f, 2102.2f, 98.2f);
+            TravelNode* sfkTowerBase   = ensureNode(33, "SFK Tower Base",  -177.0f, 2183.0f, 97.7f);
+            ensureBidirLink(sfkOdo, sfkBattlements);
+            ensureBidirLink(sfkBattlements, sfkTowerBase);
+            ensureBidirLink(sfkTowerBase, sfkFenrus);
         }
 
         if (addedDungeonNodes || addedDungeonLinks || removedHazardLinks)

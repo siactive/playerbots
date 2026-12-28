@@ -78,17 +78,25 @@ namespace
 
         if (mapId == 36) // The Deadmines
         {
-            if (entry == 642 && inst->GetData(0 /*TYPE_RHAHKZOR*/) != kEncDone)
+            if ((entry == 642 || entry == 3586 /*Miner Johnson*/) &&
+                inst->GetData(0 /*TYPE_RHAHKZOR*/) != kEncDone)
                 return true;
-            if (entry == 1763 && inst->GetData(1 /*TYPE_SNEED*/) != kEncDone)
+            if ((entry == 1763 || entry == 4418 /*Defias Wizard*/) &&
+                inst->GetData(1 /*TYPE_SNEED*/) != kEncDone)
                 return true;
-            if ((entry == 646 || entry == 647 || entry == 639 || entry == 645) &&
+            if ((entry == 646 || entry == 647 || entry == 639 || entry == 645 ||
+                 entry == 657 /*Defias Pirate*/ || entry == 1732 /*Defias Squallshaper*/) &&
                 inst->GetData(3 /*TYPE_IRON_CLAD_DOOR*/) != kEncDone)
                 return true;
         }
         else if (mapId == 33) // Shadowfang Keep
         {
-            if ((entry == 3886 || entry == 3887 || entry == 4278 || entry == 4279 ||
+            // Never pick prison-event NPCs (opposite-faction prisoner) or the untargetable Arugal intro NPC as boss targets.
+            if (entry == 3849 || entry == 3850 || entry == 10000)
+                return true;
+
+            if ((entry == 3854 /*Shadowfang Wolfguard*/ || entry == 3872 /*Deathsworn Captain*/ || entry == 14682 /*Sever*/ ||
+                 entry == 3886 || entry == 3887 || entry == 4278 || entry == 4279 ||
                  entry == 4274 || entry == 3927 || entry == 4275 ||
                  entry == -36738 /*GO Book of Ur*/ || entry == -91138 /*GO Jordan's Hammer*/) &&
                 inst->GetData(1 /*TYPE_FREE_NPC*/) != kEncDone)

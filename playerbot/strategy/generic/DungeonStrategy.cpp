@@ -443,9 +443,13 @@ namespace
         return nullptr;
     }
 
-    SpellEntry const* FindFreeOpenChestSpell(GameObject const* go)
+    SpellEntry const* FindFreeOpenObjectSpell(GameObject const* go)
     {
-        if (!go || !go->GetGOInfo() || go->GetGoType() != GAMEOBJECT_TYPE_CHEST)
+        if (!go || !go->GetGOInfo())
+            return nullptr;
+
+        GameobjectTypes const goType = go->GetGoType();
+        if (goType != GAMEOBJECT_TYPE_CHEST && goType != GAMEOBJECT_TYPE_DOOR)
             return nullptr;
 
         if (go->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_LOCKED))
@@ -496,7 +500,28 @@ namespace
         if (SpellEntry const* skillSpell = FindSkillSpellForLock(bot, go))
             return skillSpell;
 
-        return FindFreeOpenChestSpell(go);
+        return FindFreeOpenObjectSpell(go);
+    }
+
+    bool CanUseProgressGameObjectAfterUnshift(Player const* bot, GameObject const* go)
+    {
+        if (!bot || !go || bot->IsInCombat() || !bot->IsShapeShifted())
+            return false;
+
+        GameobjectTypes const goType = go->GetGoType();
+        if (goType == GAMEOBJECT_TYPE_CHAIR || goType == GAMEOBJECT_TYPE_SUMMONING_RITUAL)
+            return false;
+
+        if (bot->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_TAXI_FLIGHT) || bot->HasCharmer())
+            return false;
+
+        if (go->GetGOInfo()->CannotBeUsedUnderImmunity() && bot->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE))
+            return false;
+
+        if (go->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_LOCKED) && !go->GetSpellForLock(bot))
+            return false;
+
+        return true;
     }
 
     bool IsUsableProgressGameObject(Player* bot, GameObject* go)
@@ -524,7 +549,7 @@ namespace
             return FindKeyItemForLock(bot, go) != nullptr || FindOpenSpellForProgressObject(bot, go) != nullptr;
         }
 
-        return go->CanUseNow(bot);
+        return go->CanUseNow(bot) || CanUseProgressGameObjectAfterUnshift(bot, go);
     }
 
     bool HasClosedGameObjectNearby(Player const* bot, uint32 entry, float maxRange = CLASSIC_PROGRESS_SCAN_RANGE)
@@ -881,6 +906,21 @@ namespace
         return bestGo;
     }
 
+    bool CanInteractProgressNpcAfterUnshift(Player const* bot, Creature const* creature)
+    {
+        if (!bot || !creature || bot->IsInCombat() || !bot->IsShapeShifted())
+            return false;
+
+        if (!bot->IsAlive() || bot->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_TAXI_FLIGHT) || bot->HasCharmer())
+            return false;
+
+        if (!creature->IsAlive() || creature->HasCharmer() ||
+            creature->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PET_IN_COMBAT) || creature->GetVictim())
+            return false;
+
+        return bot->CanInteract(creature);
+    }
+
     Creature* FindNearestProgressNpc(PlayerbotAI* ai, Player* bot, std::initializer_list<uint32> entries, float maxRange, bool ignoreLos = false)
     {
         AiObjectContext* context = ai->GetAiObjectContext();
@@ -916,7 +956,8 @@ namespace
             if (!creature->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP))
                 continue;
 
-            if (!creature->IsWithinDistInMap(bot, maxRange) || !bot->CanInteractNow(creature))
+            if (!creature->IsWithinDistInMap(bot, maxRange) ||
+                (!bot->CanInteractNow(creature) && !CanInteractProgressNpcAfterUnshift(bot, creature)))
                 continue;
 
             float const dist = bot->GetDistance(creature, true, DIST_CALC_NONE);
@@ -930,7 +971,7 @@ namespace
         return bestNpc;
     }
 
-    bool HasAliveHostileWithinRange(PlayerbotAI* ai, Player* bot, float maxRange)
+    bool HasAliveHostileWithinRange(PlayerbotAI* ai, Player* bot, float maxRange, float maxDeltaZ = 8.0f)
     {
         AiObjectContext* context = ai->GetAiObjectContext();
         uint32 const mapId = bot->GetMapId();
@@ -944,8 +985,11 @@ namespace
                 if (!target->IsAlive() || !target->IsWithinDistInMap(bot, maxRange) || !bot->CanAttack(target))
                     continue;
 
-                // Ignore creatures on other dungeon floors (e.g. SFK upstairs bats above the prison cells).
-                if (std::fabs(target->GetPositionZ() - bot->GetPositionZ()) > 8.0f)
+                if (target->GetCreatureType() == CREATURE_TYPE_CRITTER)
+                    continue;
+
+                // Ignore creatures on other dungeon floors (e.g. SFK upstairs landing/bats above the prison cells).
+                if (std::fabs(target->GetPositionZ() - bot->GetPositionZ()) > maxDeltaZ)
                     continue;
 
                 // Ignore opposite-faction SFK prisoners (3849 Adamant / 3850 Ashcrombe) locked inside adjacent cells.
@@ -1026,7 +1070,26 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
         return {};
 
     InstanceData* inst = map->GetInstanceData();
+    bool sfkPrisonerEscortActive = false;
+    if (mapId == MAP_SHADOWFANG_KEEP && inst &&
+        inst->GetData(2 /*TYPE_RETHILGORE*/) == ENC_DONE &&
+        inst->GetData(1 /*TYPE_FREE_NPC*/) != ENC_DONE)
+    {
+        uint32 const prisonerEntry = bot->GetTeam() == ALLIANCE ? 3850u : 3849u;
+        CreatureList prisoners = FindCreaturesByEntry(bot, prisonerEntry, 75.0f, true);
+        sfkPrisonerEscortActive = !prisoners.empty() && !prisoners.front()->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+    }
+
+    bool const dmSneedEjectHold =
+        mapId == MAP_DEADMINES && inst &&
+        inst->GetData(0 /*TYPE_RHAHKZOR*/) == ENC_DONE &&
+        inst->GetData(1 /*TYPE_SNEED*/) != ENC_DONE &&
+        FindCreaturesByEntry(bot, 642 /*Sneed's Shredder*/, 45.0f, true).empty() &&
+        !FindCreaturesByEntry(bot, 642 /*Sneed's Shredder*/, 45.0f, false).empty();
+
     bool const activeEventBypass =
+        sfkPrisonerEscortActive ||
+        dmSneedEjectHold ||
         (mapId == MAP_WAILING_CAVERNS && inst && inst->GetData(4) == ENC_IN_PROGRESS) ||
         (mapId == MAP_GNOMEREGAN && inst && inst->GetData(1) == ENC_IN_PROGRESS) ||
         (mapId == MAP_ZULFARRAK && inst && inst->GetData(8) == ENC_IN_PROGRESS) ||
@@ -1040,10 +1103,16 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
     {
         case MAP_DEADMINES:
         {
+            constexpr uint32 NPC_SNEEDS_SHREDDER = 642;
+            constexpr uint32 NPC_SNEED = 643;
+            constexpr uint32 GO_HEAVY_DOOR_1 = 17153;
+            constexpr uint32 GO_HEAVY_DOOR_2 = 17154;
             constexpr uint32 GO_IRON_CLAD_DOOR = 16397;
             constexpr uint32 GO_DEFIAS_CANNON = 16398;
             constexpr uint32 GO_DEFIAS_GUNPOWDER = 17155;
             constexpr uint32 ITEM_DEFIAS_GUNPOWDER = 5397;
+            constexpr uint32 TYPE_RHAHKZOR = 0;
+            constexpr uint32 TYPE_SNEED = 1;
             constexpr uint32 TYPE_GILNID = 2;
             constexpr uint32 TYPE_IRON_CLAD_DOOR = 3;
             constexpr float DEADMINES_CANNON_SCAN_RANGE = 150.0f;
@@ -1051,6 +1120,36 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
             constexpr float DEADMINES_POWDER_X = -106.4f;
             constexpr float DEADMINES_POWDER_Y = -617.3f;
             constexpr float DEADMINES_POWDER_Z = 13.8f;
+
+            // Open manual Heavy Doors along the Rhahk'Zor -> Sneed -> Gilnid corridor so closed dynamic-VMap doors do not break LOS.
+            if (IsLeaderOrSolo(ai, bot) && !HasAliveHostileWithinRange(ai, bot, 20.0f))
+            {
+                if (GameObject* heavyDoor = FindNearestProgressGameObject(bot, { GO_HEAVY_DOOR_1, GO_HEAVY_DOOR_2 }, 25.0f))
+                    return MakeGoTarget(heavyDoor, 3);
+            }
+
+            // Bridge the 3.5s Eject Sneed delay (642 death -> 643 spawn) and walk back to live Sneed after a wipe.
+            if (IsLeaderOrSolo(ai, bot) && inst &&
+                inst->GetData(TYPE_RHAHKZOR) == ENC_DONE &&
+                inst->GetData(TYPE_SNEED) != ENC_DONE)
+            {
+                CreatureList sneeds = FindCreaturesByEntry(bot, NPC_SNEED, 250.0f, true);
+                if (!sneeds.empty())
+                {
+                    Creature* sneed = sneeds.front();
+                    if (!bot->IsWithinDistInMap(sneed, 18.0f) && !HasAliveHostileWithinRange(ai, bot, 20.0f))
+                        return MakeMoveTarget(sneed->GetPositionX(), sneed->GetPositionY(), sneed->GetPositionZ(), 2);
+
+                    // Within pull range: yield to normal pull/combat while TravelStrategy holds dungeon travel.
+                    return {};
+                }
+
+                if (FindCreaturesByEntry(bot, NPC_SNEEDS_SHREDDER, 45.0f, true).empty() &&
+                    !FindCreaturesByEntry(bot, NPC_SNEEDS_SHREDDER, 45.0f, false).empty())
+                {
+                    return MakeHoldTarget();
+                }
+            }
 
             if (inst && inst->GetData(TYPE_IRON_CLAD_DOOR) == ENC_DONE)
                 return {};
@@ -1128,16 +1227,33 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
 
             if (inst && inst->GetData(TYPE_RETHILGORE) == ENC_DONE && inst->GetData(TYPE_FREE_NPC) != ENC_DONE)
             {
-                if (HasAliveHostileWithinRange(ai, bot, 25.0f))
-                    return {};
-
-                if (!HasClosedGameObjectNearby(bot, GO_COURTYARD_DOOR, SFK_PRISON_SCAN_RANGE))
-                    return MakeMoveTarget(SFK_PRISON_X, SFK_PRISON_Y, SFK_PRISON_Z, 2);
-
                 bool const isAlliance = bot->GetTeam() == ALLIANCE;
                 uint32 const prisonerEntry = isAlliance ? NPC_ASH : NPC_ADA;
                 uint32 const cellDoorEntry = isAlliance ? GO_ASH_CELL_DOOR : GO_ADA_CELL_DOOR;
                 uint32 const cellLeverEntry = isAlliance ? GO_ASH_CELL_LEVER : GO_ADA_CELL_LEVER;
+
+                // 1. If the prisoner escort already started (gossip flag cleared), follow them to GO_COURTYARD_DOOR
+                //    even after the 15-second Cell Door re-closes behind them.
+                CreatureList prisoners = FindCreaturesByEntry(bot, prisonerEntry, 75.0f, true);
+                if (!prisoners.empty() && !prisoners.front()->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP))
+                {
+                    Creature* prisoner = prisoners.front();
+                    if (HasAliveHostileWithinRange(ai, bot, 20.0f, 4.5f))
+                        return {};
+
+                    if (!bot->IsWithinDistInMap(prisoner, 12.0f))
+                        return MakeMoveTarget(prisoner->GetPositionX(), prisoner->GetPositionY(), prisoner->GetPositionZ(), 2);
+
+                    return MakeHoldTarget();
+                }
+
+                // Ignore 2nd-floor staircase landing mobs (Z = 87.1, dz = 5.9y above prison floor Z = 81.2) and
+                // entrance hall mobs (Z = 76.9, dz = 4.3y) while still requiring same-floor prison mobs to be cleared.
+                if (HasAliveHostileWithinRange(ai, bot, 25.0f, 4.0f))
+                    return {};
+
+                if (!HasClosedGameObjectNearby(bot, GO_COURTYARD_DOOR, SFK_PRISON_SCAN_RANGE))
+                    return MakeMoveTarget(SFK_PRISON_X, SFK_PRISON_Y, SFK_PRISON_Z, 2);
 
                 if (HasClosedGameObjectNearby(bot, cellDoorEntry, 55.0f))
                 {
@@ -1149,17 +1265,6 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
 
                 if (Creature* prisoner = FindNearestProgressNpc(ai, bot, { prisonerEntry }, 60.0f, true))
                     return MakeCreatureTarget(prisoner, 15);
-
-                // Prisoner escort already started (gossip flag cleared while walking to unlock GO_COURTYARD_DOOR).
-                CreatureList prisoners = FindCreaturesByEntry(bot, prisonerEntry, 70.0f, true);
-                if (!prisoners.empty())
-                {
-                    Creature* prisoner = prisoners.front();
-                    if (!bot->IsWithinDistInMap(prisoner, 12.0f))
-                        return MakeMoveTarget(prisoner->GetPositionX(), prisoner->GetPositionY(), prisoner->GetPositionZ(), 2);
-
-                    return MakeHoldTarget();
-                }
 
                 return {};
             }
@@ -2119,6 +2224,9 @@ bool ClassicDungeonProgressAction::Execute(Event& event)
 
         if (bot->IsMounted())
             ai->Unmount();
+
+        if (!bot->IsInCombat() && bot->IsShapeShifted())
+            bot->RemoveSpellsCausingAura(SPELL_AURA_MOD_SHAPESHIFT);
 
         sServerFacade.SetFacingTo(bot, creature);
 

@@ -116,6 +116,25 @@ namespace
                     inst->GetData(6 /* TYPE_VOIDWALKER */) < 4);
                 return holdForPrisoner || holdForVoidwalkers;
             }
+            case 36: // The Deadmines: Sneed eject (642 -> 643) & post-Gilnid Gunpowder/Cannon blast
+            {
+                if (inst->GetData(0 /* TYPE_RHAHKZOR */) == kEncDone &&
+                    inst->GetData(1 /* TYPE_SNEED */) != kEncDone)
+                {
+                    bool const shredderDeadNear =
+                        !HasCreatureEntryNearby(bot, 642 /* Sneed's Shredder */, 45.0f, true) &&
+                        HasCreatureEntryNearby(bot, 642 /* Sneed's Shredder */, 45.0f, false);
+                    bool const sneedAlive = HasCreatureEntryNearby(bot, 643 /* Sneed */, 250.0f, true);
+                    if (shredderDeadNear || sneedAlive)
+                        return true;
+                }
+                if (inst->GetData(2 /* TYPE_GILNID */) == kEncDone &&
+                    inst->GetData(3 /* TYPE_IRON_CLAD_DOOR */) != kEncDone)
+                {
+                    return true;
+                }
+                return false;
+            }
             case 48: // Blackfathom Deeps: 4-shrine Aku'mai wave event after Kelris
                 return inst->GetData(1 /* TYPE_KELRIS */) == kEncDone &&
                        inst->GetData(2 /* TYPE_SHRINE */) != kEncDone;
