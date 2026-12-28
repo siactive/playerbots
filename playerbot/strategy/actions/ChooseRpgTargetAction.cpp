@@ -101,8 +101,9 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
     for (auto target : possibleObjects)
         targets[target] = -1.0f;
 
-    //Add up to 5 random players.
-    for (uint32 i = 0; i < 5 && possiblePlayers.size(); i++)
+    //Add up to 5 random players (12 at capital duel gates so duelists spot each other and humans).
+    uint32 const maxPlayerSamples = (sPlayerbotAIConfig.capitalGateDuelsEnabled && RandomPlayerbotMgr::IsAtCapitalDuelGate(bot)) ? 12u : 5u;
+    for (uint32 i = 0; i < maxPlayerSamples && possiblePlayers.size(); i++)
     {
         auto p = possiblePlayers.begin();
         std::advance(p, urand(0, possiblePlayers.size() - 1));

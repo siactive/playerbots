@@ -18,10 +18,10 @@ bool GiveItemAction::Execute(Event& event)
     if (!receiver) return false;
 
     PlayerbotAI *receiverAi = receiver->GetPlayerbotAI();
-    if (!receiverAi)
+    if (!receiverAi && !sPlayerbotAIConfig.playerServicesEnabled)
         return false;
 
-    if (receiverAi->GetAiObjectContext()->GetValue<uint32>("item count", item)->Get())
+    if (receiverAi && receiverAi->GetAiObjectContext()->GetValue<uint32>("item count", item)->Get())
         return true;
 
     bool moved = false;
@@ -29,6 +29,9 @@ bool GiveItemAction::Execute(Event& event)
     for (std::list<Item*>::iterator j = items.begin(); j != items.end(); j++)
     {
         Item* item = *j;
+
+        if (!receiverAi && (!item->IsConjuredConsumable() || receiver->HasItemCount(item->GetEntry(), 1, false)))
+            continue;
 
         if (receiver->CanUseItem(item->GetProto()) != EQUIP_ERR_OK)
             continue;
@@ -46,13 +49,19 @@ bool GiveItemAction::Execute(Event& event)
 
             std::ostringstream out;
             out << "Got " << chat->formatItem(item, item->GetCount()) << " from " << bot->GetName();
-            receiverAi->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+            if (receiverAi)
+                receiverAi->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+            else
+                ai->Whisper("Here's " + chat->formatItem(item, item->GetCount()) + " for you!", receiver->GetName());
         }
         else
         {
             std::ostringstream out;
             out << "Cannot get " << chat->formatItem(item, item->GetCount()) << " from " << bot->GetName() << "- my bags are full";
-            receiverAi->TellPlayerNoFacing(requester, out.str());
+            if (receiverAi)
+                receiverAi->TellPlayerNoFacing(requester, out.str());
+            else
+                ai->Whisper("Tried to hand you " + chat->formatItem(item, item->GetCount()) + " but your bags are full!", receiver->GetName());
         }
     }
 

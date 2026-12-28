@@ -66,7 +66,7 @@ namespace ai
         bool isDead(uint32 instanceId); //For loaded grids check if the unit/object is unloaded/dead.
 
         uint16 IsPartOfAPool();
-        uint16 GetGameEventId();
+        int16 GetGameEventId();
         bool IsEventUnspawned();
 
         virtual std::string print();
@@ -107,7 +107,11 @@ namespace ai
         virtual void setAreaFlag(int16 flag) { areaFlag = flag; }
         virtual void FetchArea() { areaFlag = WorldPosition::getAreaFlag(); }
         virtual uint16 getAreaFlag() const override { return areaFlag.has_value() ? areaFlag.value() : WorldPosition::getAreaFlag(); }
+        void FetchGameEvent() { gameEventId = GetGameEventId(); }
+        int16 GetCachedGameEventId() const { return gameEventId; }
+        bool IsCachedEventUnspawned() const;
     private:
         std::optional<int16> areaFlag;
+        int16 gameEventId = 0;
     };
 }

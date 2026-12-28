@@ -238,7 +238,7 @@ bool RpgTaxiAction::IsSafeTaxiDestination(TaxiNodesEntry const* nodeTo, Player c
 
 bool RpgTaxiAction::Execute(Event& event)
 {
-    if (bot->IsTaxiFlying())
+    if (bot->IsTaxiFlying() || bot->IsInCombat() || bot->hasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL))
         return false;
 
     rpg->BeforeExecute();
@@ -290,7 +290,8 @@ bool RpgTaxiAction::Execute(Event& event)
 
     if (nodes.empty())
     {
-        sLog.outError("Bot %s - No flight paths available", bot->GetName());
+        sLog.outDetail("Bot %s - No flight paths available", bot->GetName());
+        rpg->AfterExecute(false, false, "rpg cancel");
         return false;
     }
 
@@ -305,12 +306,8 @@ bool RpgTaxiAction::Execute(Event& event)
     if (!nodeFrom || !nodeTo)
         return false;
 
-    Creature* flightMaster = bot->GetNPCIfCanInteractWith(guidP, UNIT_NPC_FLAG_FLIGHTMASTER);
-    if (!flightMaster)
-    {
-        sLog.outError("Bot %s cannot talk to flightmaster (%zu location available)", bot->GetName(), nodes.size());
-        return false;
-    }
+    if (bot->IsMoving())
+        ai->StopMoving();
 
     if (!bot->IsTaxiFlying())
         bot->OnTaxiFlightEject(true);
@@ -318,11 +315,20 @@ bool RpgTaxiAction::Execute(Event& event)
     ai->Unmount();
     ai->RemoveShapeshift();
 
+    Creature* flightMaster = bot->GetNPCIfCanInteractWith(guidP, UNIT_NPC_FLAG_FLIGHTMASTER);
+    if (!flightMaster)
+    {
+        sLog.outDetail("Bot %s cannot talk to flightmaster (%zu location available)", bot->GetName(), nodes.size());
+        rpg->AfterExecute(false, false, "rpg cancel");
+        return false;
+    }
+
     bool flew = bot->ActivateTaxiPathTo({ entry->from, entry->to }, flightMaster, 0, freeTaxi);
 
     if (!flew)
     {
-        sLog.outError("Bot %s cannot fly %u (%zu location available)", bot->GetName(), path, nodes.size());
+        sLog.outDetail("Bot %s cannot fly %u (%zu location available)", bot->GetName(), path, nodes.size());
+        rpg->AfterExecute(false, false, "rpg cancel");
         return false;
     }
 
@@ -341,6 +347,9 @@ bool RpgTaxiAction::Execute(Event& event)
 
 bool RpgDiscoverAction::Execute(Event& event)
 {
+    if (bot->IsTaxiFlying() || bot->IsInCombat() || bot->hasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL))
+        return false;
+
     rpg->BeforeExecute();
 
     GuidPosition guidP = rpg->guidP();
@@ -350,10 +359,19 @@ bool RpgDiscoverAction::Execute(Event& event)
     if (!node)
         return false;
 
+    if (bot->IsMoving())
+        ai->StopMoving();
+
+    ai->Unmount();
+    ai->RemoveShapeshift();
+
     Creature* flightMaster = bot->GetNPCIfCanInteractWith(guidP, UNIT_NPC_FLAG_FLIGHTMASTER);
 
     if (!flightMaster)
+    {
+        rpg->AfterExecute(false, false, "rpg cancel");
         return false;
+    }
 
     rpg->AfterExecute(true, true);
 
@@ -1244,16 +1262,61 @@ bool RpgDuelAction::isUseful()
     return true;
 }
 
+namespace
+{
+    std::mutex s_duelPairCooldownMutex;
+    std::unordered_map<uint64, time_t> s_duelPairCooldownUntil;
+
+    uint64 MakeDuelPairKey(uint32 a, uint32 b)
+    {
+        uint32 lo = std::min(a, b);
+        uint32 hi = std::max(a, b);
+        return (static_cast<uint64>(lo) << 32) | static_cast<uint64>(hi);
+    }
+}
+
+bool RpgDuelAction::IsDuelPairOnCooldown(uint32 guidA, uint32 guidB)
+{
+    std::lock_guard<std::mutex> lock(s_duelPairCooldownMutex);
+    auto it = s_duelPairCooldownUntil.find(MakeDuelPairKey(guidA, guidB));
+    if (it == s_duelPairCooldownUntil.end())
+        return false;
+    return time(nullptr) < it->second;
+}
+
+void RpgDuelAction::MarkDuelPairCooldown(uint32 guidA, uint32 guidB, uint32 cooldownSec)
+{
+    std::lock_guard<std::mutex> lock(s_duelPairCooldownMutex);
+    time_t const now = time(nullptr);
+    if (s_duelPairCooldownUntil.size() > 512)
+    {
+        for (auto it = s_duelPairCooldownUntil.begin(); it != s_duelPairCooldownUntil.end(); )
+        {
+            if (it->second <= now)
+                it = s_duelPairCooldownUntil.erase(it);
+            else
+                ++it;
+        }
+    }
+    s_duelPairCooldownUntil[MakeDuelPairKey(guidA, guidB)] = now + static_cast<time_t>(cooldownSec);
+}
+
 bool RpgDuelAction::Execute(Event& event)
 {
     GuidPosition guidP = AI_VALUE(GuidPosition, "rpg target");
 
     Player* player = guidP.GetPlayer();
 
-    if (!player)
-        return false;   
+    if (!player || bot->duel || player->duel)
+        return false;
 
-    return ai->DoSpecificAction("cast", Event("rpg action", chat->formatWorldobject(player) + " 7266"), true);
+    if (IsDuelPairOnCooldown(bot->GetGUIDLow(), player->GetGUIDLow()))
+        return false;
+
+    bool started = ai->DoSpecificAction("cast", Event("rpg action", chat->formatWorldobject(player) + " 7266"), true);
+    if (started)
+        MarkDuelPairCooldown(bot->GetGUIDLow(), player->GetGUIDLow(), 120);
+    return started;
 }
 
 bool RpgItemAction::Execute(Event& event)

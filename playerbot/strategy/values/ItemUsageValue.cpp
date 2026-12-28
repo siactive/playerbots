@@ -1010,7 +1010,12 @@ ItemUsage ItemUsageValue::Calculate()
                 // except low-skill Enchanters who need initial Strange Dust / Lesser Magic Essence to craft rods and level.
                 bool const lowSkillGreenDe = sPlayerbotAIConfig.professionProgressionFixes &&
                     proto->Quality == ITEM_QUALITY_UNCOMMON &&
-                    (bot->GetSkillValue(SKILL_ENCHANTING) < 75 || bot->GetItemCount(10940, false) < 5);
+                    (bot->GetSkillValue(SKILL_ENCHANTING) < 75 ||
+                     bot->GetItemCount(10940, false) < 5 ||
+                     (sPlayerbotAIConfig.livingEconomyOverhaul &&
+                      bot->GetSkillValue(SKILL_ENCHANTING) < 150 &&
+                      bot->GetItemCount(10940, false) < 10 &&
+                      proto->ItemLevel >= 5 && proto->ItemLevel <= 25));
                 if (proto->Bonding == BIND_WHEN_PICKED_UP || !item || !sRandomPlayerbotMgr.IsRandomBot(bot) ||
                     lowSkillGreenDe ||
                     AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::tradeskill) > proto->BuyPrice)

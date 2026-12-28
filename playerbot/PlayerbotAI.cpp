@@ -2554,6 +2554,13 @@ bool PlayerbotAI::IsAllowedCommand(std::string text)
         unsecuredCommands.insert("join");
         unsecuredCommands.insert("lfg");
         unsecuredCommands.insert("lfm");
+        unsecuredCommands.insert("water");
+        unsecuredCommands.insert("food");
+        unsecuredCommands.insert("portal");
+        unsecuredCommands.insert("enchant");
+        unsecuredCommands.insert("lockpick");
+        unsecuredCommands.insert("unlock");
+        unsecuredCommands.insert("ritual");
         unsecuredCommands.insert("guild invite");
         unsecuredCommands.insert("guild leave");
     }
@@ -3219,12 +3226,15 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
 
                 bool noDelay = isAiChat;
                 uint32 customMaxDelaySec = 0;
-                bool hasResponderCap = (sPlayerbotAIConfig.llmMaxChannelResponders || sPlayerbotAIConfig.llmMaxSayResponders || sPlayerbotAIConfig.llmMaxPartyResponders || sPlayerbotAIConfig.llmMaxBotToBotResponders);
+                bool hasResponderCap = (sPlayerbotAIConfig.llmMaxChannelResponders || sPlayerbotAIConfig.llmMaxGuildResponders || sPlayerbotAIConfig.llmMaxSayResponders || sPlayerbotAIConfig.llmMaxPartyResponders || sPlayerbotAIConfig.llmMaxBotToBotResponders);
+                std::string const llmChanKey = (msgtype == CHAT_MSG_GUILD) ? std::to_string(bot->GetGuildId()) : chanName;
 
                 if (isAiChat && !isFromFreeBot)
                 {
                     if (msgtype == CHAT_MSG_CHANNEL && !chanName.empty())
                         PlayerbotLLMInterface::TouchChannelActivity(msgtype, chanName, true);
+                    else if (msgtype == CHAT_MSG_GUILD && bot->GetGuildId())
+                        PlayerbotLLMInterface::TouchChannelActivity(CHAT_MSG_GUILD, llmChanKey, true);
                     else if (msgtype == CHAT_MSG_BATTLEGROUND || msgtype == CHAT_MSG_BATTLEGROUND_LEADER)
                         PlayerbotLLMInterface::TouchChannelActivity(CHAT_MSG_BATTLEGROUND, "", true);
 
@@ -3260,12 +3270,17 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
                         if (chanName.empty() || !ChannelHasRealPlayer(chanName))
                             return;
                     }
+                    else if (msgtype == CHAT_MSG_GUILD)
+                    {
+                        if (!GuildHasOnlineRealPlayer(bot->GetGuildId()))
+                            return;
+                    }
                     else if (!HasPlayerNearby())
                     {
                         return;
                     }
 
-                    if (!PlayerbotLLMInterface::CanBotJoinOrStartReplyWave(msgtype, chanName, guid1.GetCounter(), message, sPlayerbotAIConfig.llmBotToBotCooldownSec))
+                    if (!PlayerbotLLMInterface::CanBotJoinOrStartReplyWave(msgtype, llmChanKey, guid1.GetCounter(), message, sPlayerbotAIConfig.llmBotToBotCooldownSec))
                         return;
 
                     noDelay = false;
@@ -4693,6 +4708,95 @@ std::string PlayerbotAI::BuildAvBattleContextPrompt(Player const* bot)
     (void)bot;
     return "";
 #endif
+}
+
+bool PlayerbotAI::GuildHasOnlineRealPlayer(uint32 guildId)
+{
+    if (!guildId)
+        return false;
+
+    for (auto const& [guid, plr] : sRandomPlayerbotMgr.GetPlayers())
+    {
+        if (plr && plr->IsInWorld() && plr->GetGuildId() == guildId)
+            return true;
+    }
+
+    return false;
+}
+
+std::string PlayerbotAI::BuildGuildContextPrompt(Player const* bot)
+{
+    if (!bot)
+        return "";
+
+    uint32 const guildId = bot->GetGuildId();
+    if (!guildId)
+        return "";
+
+    Guild* guild = sGuildMgr.GetGuildById(guildId);
+    if (!guild)
+        return "";
+
+    static char const* kGuildVibes[] = {
+        "laid-back social leveling and dungeon crew",
+        "tight-knit banter-heavy guild that teases each other warmly",
+        "helpful alt-friendly crew always sharing bags, mats, and tips",
+        "scrappy PvP-minded guild eager for WSG, AB, and AV runs",
+        "curious Azeroth explorers who enjoy quests, lore, and dungeons",
+        "ambitious dungeon crawlers gearing up toward endgame raids",
+        "chill late-night grinders hanging out while questing",
+        "close-knit underdog guild growing stronger together"
+    };
+
+    char const* vibe = kGuildVibes[guildId % (sizeof(kGuildVibes) / sizeof(kGuildVibes[0]))];
+
+    int32 const rankId = guild->GetRank(bot->GetObjectGuid());
+    std::string const rankName = (rankId >= 0) ? guild->GetRankName(static_cast<uint32>(rankId)) : "";
+
+    uint32 onlineCount = 1; // include self
+    std::vector<std::string> sampleOnline;
+    sampleOnline.reserve(4);
+
+    auto collector = [&](Player* member)
+    {
+        if (!member || !member->IsInWorld())
+            return;
+        ++onlineCount;
+        if (sampleOnline.size() < 4 && (member->isRealPlayer() || (member->GetMap() && member->GetMap()->IsDungeon()) || sampleOnline.size() < 2))
+        {
+            WorldPosition pos(member);
+            std::string loc = pos.getAreaName();
+            if (loc.empty())
+                loc = "Azeroth";
+            sampleOnline.push_back(std::string(member->GetName()) + " (lvl " + std::to_string(member->GetLevel()) + " " + ChatHelper::formatClass(member->getClass()) + " in " + loc + ")");
+        }
+    };
+    guild->BroadcastWorker(collector, const_cast<Player*>(bot));
+
+    std::ostringstream oss;
+    oss << "Guild context: you belong to <" << guild->GetName() << ">";
+    if (!rankName.empty())
+        oss << " (rank: " << rankName << ")";
+    oss << ", vibe: " << vibe << ", " << onlineCount << " online";
+    std::string motd = guild->GetMOTD();
+    if (!motd.empty())
+    {
+        if (motd.size() > 110)
+            motd.resize(110);
+        oss << ", MOTD: \"" << motd << "\"";
+    }
+    if (!sampleOnline.empty())
+    {
+        oss << ", guildmates online include ";
+        for (size_t i = 0; i < sampleOnline.size(); ++i)
+        {
+            if (i > 0)
+                oss << ", ";
+            oss << sampleOnline[i];
+        }
+    }
+    oss << ". Weave guild details in naturally only when relevant.";
+    return oss.str();
 }
 
 bool PlayerbotAI::SayToGuild(std::string msg, bool likePlayer)
@@ -7806,8 +7910,8 @@ ActivePiorityType PlayerbotAI::GetPriorityType()
             return ActivePiorityType::PLAYER_FRIEND;
     }
 
-    // real guild always active if member+
-    if (IsInRealGuild())
+    // real guild always active if member+ (or any guild containing an online real player)
+    if (IsInRealGuild() || GuildHasOnlineRealPlayer(bot->GetGuildId()))
         return ActivePiorityType::PLAYER_GUILD;
 
     if (bot->IsBeingTeleported() || !bot->IsInWorld() || !bot->GetMap()->HasRealPlayers())
@@ -10298,7 +10402,7 @@ bool PlayerbotAI::HasPlayerRelation()
     if (HasRealPlayerMaster())
         return true;
 
-    if (IsInRealGuild())
+    if (IsInRealGuild() || GuildHasOnlineRealPlayer(bot->GetGuildId()))
         return true;
 
     if (IsPlayerFriend())

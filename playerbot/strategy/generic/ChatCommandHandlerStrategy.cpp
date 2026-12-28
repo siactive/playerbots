@@ -73,6 +73,13 @@ ChatCommandHandlerStrategy::ChatCommandHandlerStrategy(PlayerbotAI* ai) : PassTr
     supported.push_back("join");
     supported.push_back("lfg");
     supported.push_back("lfm");
+    supported.push_back("water");
+    supported.push_back("food");
+    supported.push_back("portal");
+    supported.push_back("enchant");
+    supported.push_back("lockpick");
+    supported.push_back("unlock");
+    supported.push_back("ritual");
     supported.push_back("spell");
     supported.push_back("rti");
     supported.push_back("order");

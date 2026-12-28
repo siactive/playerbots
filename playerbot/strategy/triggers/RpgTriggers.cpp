@@ -42,6 +42,14 @@ bool RpgTaxiTrigger::IsActive()
     if (!guidP.HasNpcFlag(UNIT_NPC_FLAG_FLIGHTMASTER))
         return false;
 
+    if (guidP.IsHostileTo(bot) || bot->IsTaxiFlying() || bot->IsInCombat() || bot->hasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL))
+        return false;
+
+    Creature* unit = guidP.GetCreature(bot->GetInstanceId());
+    if (!unit || !unit->IsAlive() || !unit->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_FLIGHTMASTER) ||
+        unit->GetVictim() || unit->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PET_IN_COMBAT | UNIT_FLAG_UNINTERACTIBLE))
+        return false;
+
     uint32 node = sObjectMgr.GetNearestTaxiNode(guidP.getX(), guidP.getY(), guidP.getZ(), guidP.getMapId(), bot->GetTeam());
 
     if (!node)
@@ -1101,6 +1109,9 @@ bool RpgDuelTrigger::IsActive()
 
     // caster or target already have requested duel
     if (bot->duel || player->duel || !player->GetSocial() || player->GetSocial()->HasIgnore(bot->GetObjectGuid()))
+        return false;
+
+    if (RpgDuelAction::IsDuelPairOnCooldown(bot->GetGUIDLow(), player->GetGUIDLow()))
         return false;
 
     AreaTableEntry const* targetAreaEntry = GetAreaEntryByAreaID(sServerFacade.GetAreaId(player));

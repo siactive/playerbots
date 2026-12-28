@@ -25,9 +25,10 @@ EntryGuidps EntryGuidpsValue::Calculate()
         if (creatureDataPair->second.id != 0)
         {
             AsyncGuidPosition aGuidP(creatureDataPair);
-            if (aGuidP.isValid() && !aGuidP.IsEventUnspawned())
+            if (aGuidP.isValid())
             {
                 aGuidP.FetchArea();
+                aGuidP.FetchGameEvent();
                 guidps[aGuidP.GetEntry()].push_back(aGuidP);
             }
             continue;
@@ -62,9 +63,10 @@ EntryGuidps EntryGuidpsValue::Calculate()
         for (uint32 sgCreatureEntry : candidateEntries)
         {
             AsyncGuidPosition aGuidP(GuidPosition(HIGHGUID_UNIT, sgCreatureEntry, creatureDataPair->first, basePos));
-            if (aGuidP.isValid() && !aGuidP.IsEventUnspawned())
+            if (aGuidP.isValid())
             {
                 aGuidP.FetchArea();
+                aGuidP.FetchGameEvent();
                 guidps[sgCreatureEntry].push_back(aGuidP);
             }
         }
@@ -73,9 +75,10 @@ EntryGuidps EntryGuidpsValue::Calculate()
     for (auto& goDataPair : WorldPosition().getGameObjectsNear())
     {
         AsyncGuidPosition aGuidP(goDataPair);
-        if (aGuidP.isValid() && !aGuidP.IsEventUnspawned())
+        if (aGuidP.isValid())
         {
             aGuidP.FetchArea();
+            aGuidP.FetchGameEvent();
             guidps[-((int32)aGuidP.GetEntry())].push_back(aGuidP);
         }
     }

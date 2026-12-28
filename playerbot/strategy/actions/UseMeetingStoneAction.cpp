@@ -78,6 +78,32 @@ bool SummonAction::Execute(Event& event)
     if (!requester || requester->IsBeingTeleported())
         return false;
 
+    // Warlock Ritual of Summoning (698): if requester specifies a party member name ('summon Bob')
+    // or is right beside the Warlock while targeting another party member, cast authentic Ritual of Summoning.
+    if (sPlayerbotAIConfig.playerServicesEnabled &&
+        bot->getClass() == CLASS_WARLOCK &&
+        bot->HasSpell(698) &&
+        bot->IsInGroup(requester))
+    {
+        std::string param = event.getParam();
+        while (!param.empty() && std::isspace(static_cast<unsigned char>(param.front())))
+            param.erase(param.begin());
+        while (!param.empty() && std::isspace(static_cast<unsigned char>(param.back())))
+            param.pop_back();
+
+        bool const hasTargetPartyMember = requester->GetSelectionGuid().IsPlayer() &&
+            requester->GetSelectionGuid() != bot->GetObjectGuid() &&
+            requester->GetSelectionGuid() != requester->GetObjectGuid() &&
+            bot->IsWithinDistInMap(requester, 35.0f);
+
+        if (!param.empty() || hasTargetPartyMember)
+        {
+            std::string summonCmd = param.empty() ? "summon" : ("summon " + param);
+            if (ai->DoSpecificAction("cast", Event("summon", summonCmd, requester), true))
+                return true;
+        }
+    }
+
     uint32 summonCost = (requester->GetSession()->GetSecurity() <= SEC_PLAYER && requester->isRealPlayer()) ? sPlayerbotAIConfig.botSummonCost : 0;
     bool canPaySummon = requester->GetMoney() >= summonCost;
     std::string summonCostText = "You need " + ChatHelper::formatMoney(summonCost) + " to summon me.";

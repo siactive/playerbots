@@ -23,6 +23,7 @@
 #include "Maps/SpawnManager.h"
 #include "Maps/MapPersistentStateMgr.h"
 #include "Maps/InstanceData.h"
+#include "GameEvents/GameEventMgr.h"
 
 using namespace ai;
 using namespace MaNGOS;
@@ -401,6 +402,34 @@ std::string EntryTravelDestination::GetShortName() const
     }
     return "none";
 };
+
+void TravelDestination::RecordPointEvent(int16 eventId)
+{
+    if (eventId == 0)
+    {
+        m_hasNonEventPoint = true;
+        return;
+    }
+
+    if (std::find(m_eventIds.begin(), m_eventIds.end(), eventId) == m_eventIds.end())
+        m_eventIds.push_back(eventId);
+}
+
+bool TravelDestination::HasActiveEventPoint() const
+{
+    if (m_hasNonEventPoint || m_eventIds.empty())
+        return true;
+
+    for (int16 eventId : m_eventIds)
+    {
+        if (eventId > 0 && sGameEventMgr.IsActiveEvent(static_cast<uint16>(eventId)))
+            return true;
+        if (eventId < 0 && !sGameEventMgr.IsActiveEvent(static_cast<uint16>(-eventId)))
+            return true;
+    }
+
+    return false;
+}
 
 std::string QuestTravelDestination::GetTitle() const {
     return ChatHelper::formatQuest(GetQuestTemplate());
@@ -1609,6 +1638,9 @@ bool TravelTarget::IsDestinationActive()
     if (!player->GetPlayerbotAI()) //No ai so clear target.
         return false;
 
+    if (!tDestination->HasActiveEventPoint())
+        return false;
+
     return tDestination->IsActive(player, PlayerTravelInfo(player));
 }
 
@@ -1727,6 +1759,15 @@ void TravelTarget::CheckStatus()
                     if (cond == "should travel named::pvp" || cond == "should travel named::pvp defense")
                     {
                         if (bot->GetGroup() || bot->InBattleGround())
+                        {
+                            forced = false;
+                            SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
+                            return;
+                        }
+                    }
+                    else if (cond == "should travel named::world event" || cond == "should travel named::duel gate")
+                    {
+                        if (bot->GetGroup() || bot->InBattleGround() || ai->HasRealPlayerMaster() || (statusTime != 0 && GetTimeLeft() <= 0))
                         {
                             forced = false;
                             SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
@@ -2249,6 +2290,7 @@ void TravelMgr::LoadQuestTravelTable()
                     for (auto tLoc : locs)
                     {
                         tLoc->AddPoint(&pointsMap.at(guidP.GetRawValue()));
+                        tLoc->RecordPointEvent(guidP.GetCachedGameEventId());
                     }
                 }
             }
@@ -2308,6 +2350,7 @@ void TravelMgr::LoadQuestTravelTable()
             for (auto tLoc : dests)
             {
                 tLoc->AddPoint(&pointsMap.at(guidP.GetRawValue()));
+                tLoc->RecordPointEvent(guidP.GetCachedGameEventId());
             }
         }       
     }     
@@ -3576,6 +3619,9 @@ DestinationList TravelMgr::GetDestinations(const PlayerTravelInfo& info, uint32 
     {
         for (TravelDestination* dest : destinations)
         {
+            if (!dest->HasActiveEventPoint())
+                continue;
+
             if (onlyPossible && !dest->IsPossible(info))
                 continue;
 
@@ -3922,6 +3968,12 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
         for (auto it = points.rbegin(); it != points.rend(); ++it)
         {
             WorldPosition* position = *it;
+            if (dest->HasEventGatedPoints())
+            {
+                if (AsyncGuidPosition const* asyncPos = dynamic_cast<AsyncGuidPosition const*>(position))
+                    if (asyncPos->IsCachedEventUnspawned())
+                        continue;
+            }
             if (!World::IsMapUnlockedByContentPhase(position->getMapId()))
                 continue;
 

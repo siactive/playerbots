@@ -159,7 +159,19 @@ bool QuestAction::ProcessQuests(WorldObject* questGiver)
 {
     ObjectGuid guid = questGiver->GetObjectGuid();
 
-    if (sServerFacade.GetDistance2d(bot, questGiver) > INTERACTION_DISTANCE && !sPlayerbotAIConfig.syncQuestWithPlayer)
+    bool const allowRemoteMasterSync = sPlayerbotAIConfig.syncQuestWithPlayer && ai->HasRealPlayerMaster();
+    bool outOfRange = false;
+    if (questGiver->GetTypeId() == TYPEID_GAMEOBJECT)
+    {
+        GameObject* go = static_cast<GameObject*>(questGiver);
+        outOfRange = !go->IsSpawned() || !go->IsWithinDistInMap(bot, go->GetInteractionDistance());
+    }
+    else
+    {
+        outOfRange = sServerFacade.GetDistance2d(bot, questGiver) > INTERACTION_DISTANCE;
+    }
+
+    if (outOfRange && !allowRemoteMasterSync)
     {
         Player* master = ai->GetMaster();
         if (!ai->GetMaster() || sServerFacade.GetDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
@@ -240,13 +252,21 @@ bool QuestAction::AcceptQuest(Player* requester, Quest const* quest, uint64 ques
                 if (!quest || !bot->IsInWorld())
                     return;
 
-                WorldPacket p(CMSG_QUESTGIVER_ACCEPT_QUEST);
-                uint32 unk1 = 0;
-                p << questGiver << questId << unk1;
-                p.rpos(0);
-                bot->GetSession()->HandleQuestgiverAcceptQuestOpcode(p);
+                ObjectGuid const qgGuid(questGiver);
+                GameObject* qgGo = qgGuid.IsGameObject() ? bot->GetMap()->GetGameObject(qgGuid) : nullptr;
+                bool const goCanInteract = !qgGuid.IsGameObject() ||
+                    (qgGo && qgGo->IsSpawned() && qgGo->IsWithinDistInMap(bot, qgGo->GetInteractionDistance()));
 
-                if (bot->CanAddQuest(quest, false) && bot->GetQuestStatus(questId) == QUEST_STATUS_NONE && sPlayerbotAIConfig.syncQuestWithPlayer)
+                if (goCanInteract)
+                {
+                    WorldPacket p(CMSG_QUESTGIVER_ACCEPT_QUEST);
+                    uint32 unk1 = 0;
+                    p << questGiver << questId << unk1;
+                    p.rpos(0);
+                    bot->GetSession()->HandleQuestgiverAcceptQuestOpcode(p);
+                }
+
+                if (bot->CanAddQuest(quest, false) && bot->GetQuestStatus(questId) == QUEST_STATUS_NONE && sPlayerbotAIConfig.syncQuestWithPlayer && bot->GetPlayerbotAI() && bot->GetPlayerbotAI()->HasRealPlayerMaster())
                     bot->AddQuest(quest, nullptr); //prevent double dbscript call if player is doing it
 
                 if (bot->GetQuestStatus(questId) == QUEST_STATUS_NONE || bot->GetQuestStatus(questId) == QUEST_STATUS_AVAILABLE)
@@ -263,13 +283,20 @@ bool QuestAction::AcceptQuest(Player* requester, Quest const* quest, uint64 ques
             return true;
         }
 
-        WorldPacket p(CMSG_QUESTGIVER_ACCEPT_QUEST);
-        uint32 unk1 = 0;
-        p << questGiver << questId << unk1;
-        p.rpos(0);
-        bot->GetSession()->HandleQuestgiverAcceptQuestOpcode(p);
+        GameObject* qgGo = ((ObjectGuid)questGiver).IsGameObject() ? ai->GetGameObject((ObjectGuid)questGiver) : nullptr;
+        bool const goCanInteract = !((ObjectGuid)questGiver).IsGameObject() ||
+            (qgGo && qgGo->IsSpawned() && qgGo->IsWithinDistInMap(bot, qgGo->GetInteractionDistance()));
 
-        if (bot->CanAddQuest(quest, false) && bot->GetQuestStatus(questId) == QUEST_STATUS_NONE && sPlayerbotAIConfig.syncQuestWithPlayer)
+        if (goCanInteract)
+        {
+            WorldPacket p(CMSG_QUESTGIVER_ACCEPT_QUEST);
+            uint32 unk1 = 0;
+            p << questGiver << questId << unk1;
+            p.rpos(0);
+            bot->GetSession()->HandleQuestgiverAcceptQuestOpcode(p);
+        }
+
+        if (bot->CanAddQuest(quest, false) && bot->GetQuestStatus(questId) == QUEST_STATUS_NONE && sPlayerbotAIConfig.syncQuestWithPlayer && ai->HasRealPlayerMaster())
         {
             Object* pObject = bot->GetObjectByTypeMask((ObjectGuid)questGiver, TYPEMASK_CREATURE_GAMEOBJECT_PLAYER_OR_ITEM);
             if (quest->HasQuestFlag(QUEST_FLAGS_PARTY_ACCEPT))

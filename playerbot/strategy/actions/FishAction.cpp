@@ -4,6 +4,7 @@
 #include "playerbot/TravelMgr.h"
 #include "TellLosAction.h"
 #include "EquipAction.h"
+#include "GameEvents/GameEventMgr.h"
 
 using namespace ai;
 
@@ -75,18 +76,25 @@ bool FishAction::isUseful()
             target->CheckStatus();
     }
 
-    WorldPosition fishSpot = AI_VALUE2(WorldPosition, "custom position", "fish spot");
-
-    if (!fishSpot)
-        return false;
-
     if (!AI_VALUE(bool, "can fish"))
         return false;
 
-    if (fishSpot.distance(bot) > 1.0f)
-        return false;
+    WorldPosition fishSpot = AI_VALUE2(WorldPosition, "custom position", "fish spot");
+    if (fishSpot && fishSpot.distance(bot) <= 1.0f)
+        return true;
 
-    return true;
+    if (sPlayerbotAIConfig.worldEventsEnabled && sGameEventMgr.IsActiveEvent(15))
+    {
+        std::list<GameObject*> objects = TellLosAction::GoGuidListToObjList(ai, AI_VALUE(std::list<ObjectGuid>, "nearest game objects no los"));
+        for (GameObject* obj : objects)
+        {
+            if (obj && (obj->GetEntry() == 180248 || obj->GetGoType() == GAMEOBJECT_TYPE_FISHINGHOLE) &&
+                obj->GetLootState() == GO_READY && bot->IsWithinDistInMap(obj, 20.0f))
+                return true;
+        }
+    }
+
+    return false;
 }
 
 bool FishAction::Execute(Event& event)
@@ -106,7 +114,38 @@ bool FishAction::Execute(Event& event)
 
     WorldPosition fishSpot = AI_VALUE2(WorldPosition, "custom position", "fish spot");
 
-    if (abs(fishSpot.getO() - bot->GetOrientation()) > 0.5)
+    // During Fishing Extravaganza (or whenever a fishing pool is right in front of us), face the pool directly.
+    GameObject* nearestPool = nullptr;
+    float bestPoolDist = 20.0f;
+    if (sPlayerbotAIConfig.worldEventsEnabled)
+    {
+        std::list<GameObject*> objects = TellLosAction::GoGuidListToObjList(ai, AI_VALUE(std::list<ObjectGuid>, "nearest game objects no los"));
+        for (GameObject* obj : objects)
+        {
+            if (!obj || obj->GetLootState() != GO_READY)
+                continue;
+            if (obj->GetEntry() != 180248 && obj->GetGoType() != GAMEOBJECT_TYPE_FISHINGHOLE)
+                continue;
+            float d = bot->GetDistance(obj);
+            if (d < bestPoolDist)
+            {
+                bestPoolDist = d;
+                nearestPool = obj;
+            }
+        }
+    }
+
+    if (nearestPool)
+    {
+        float desiredAngle = bot->GetAngle(nearestPool);
+        if (fabs(desiredAngle - bot->GetOrientation()) > 0.35f)
+        {
+            bot->SetFacingToObject(nearestPool);
+            SetDuration(100);
+            return true;
+        }
+    }
+    else if (fishSpot && abs(fishSpot.getO() - bot->GetOrientation()) > 0.5)
     {
         bot->SetFacingTo(fishSpot.getO());
         SetDuration(100);

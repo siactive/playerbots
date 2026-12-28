@@ -55,7 +55,7 @@ bool AcceptQuestAction::Execute(Event& event)
                 guid = go->GetObjectGuid().GetRawValue();
                 break;
             }
-            if (go && text == "*" && bot->GetDistance(go) <= INTERACTION_DISTANCE)
+            if (go && text == "*" && go->IsSpawned() && go->IsWithinDistInMap(bot, go->GetInteractionDistance()))
                 hasAccept |= QuestAction::ProcessQuests(go);
         }
     }

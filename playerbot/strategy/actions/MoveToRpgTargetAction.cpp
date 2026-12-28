@@ -158,9 +158,14 @@ bool MoveToRpgTargetAction::Execute(Event& event)
     {
         if (GameObject* go = ai->GetGameObject(guidP))
         {
-            if (go->GetGoType() == GAMEOBJECT_TYPE_MAILBOX)
+            uint32 const goType = go->GetGoType();
+            if (goType == GAMEOBJECT_TYPE_MAILBOX || goType == GAMEOBJECT_TYPE_QUESTGIVER)
                 distance = frand(0.15f, 0.45f);
         }
+    }
+    else if (guidP.HasNpcFlag(UNIT_NPC_FLAG_FLIGHTMASTER))
+    {
+        distance = frand(0.20f, 0.55f);
     }
 
     x += cos(angle) * INTERACTION_DISTANCE * distance;
@@ -294,10 +299,16 @@ bool MoveToRpgTargetAction::isUseful()
 
     GuidPosition rpgTarget = AI_VALUE(GuidPosition, "rpg target");
     GameObject* rpgGo = rpgTarget.IsGameObject() ? ai->GetGameObject(rpgTarget) : nullptr;
-    if (rpgGo && rpgGo->GetGoType() == GAMEOBJECT_TYPE_MAILBOX)
+    if (rpgGo && (rpgGo->GetGoType() == GAMEOBJECT_TYPE_MAILBOX || rpgGo->GetGoType() == GAMEOBJECT_TYPE_QUESTGIVER))
     {
         if (rpgGo->IsSpawned() && rpgGo->IsWithinDistInMap(bot, rpgGo->GetInteractionDistance()))
             return false;
+    }
+    else if (rpgTarget.HasNpcFlag(UNIT_NPC_FLAG_FLIGHTMASTER))
+    {
+        if (Creature* fm = rpgTarget.GetCreature(bot->GetInstanceId()))
+            if (fm->IsWithinDistInMap(bot, INTERACTION_DISTANCE))
+                return false;
     }
     else if (AI_VALUE2(float, "distance", "rpg target") < INTERACTION_DISTANCE)
         return false;

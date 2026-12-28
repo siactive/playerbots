@@ -160,6 +160,10 @@ namespace ai
 
 		virtual std::string GetShortName() const { return ""; };
 		using WorldWpSquare::ClosestMapId;
+
+		void RecordPointEvent(int16 eventId);
+		bool HasActiveEventPoint() const;
+		bool HasEventGatedPoints() const { return !m_eventIds.empty(); }
 	protected:
 		void SetExpireFast() { expireDelay = 60000; } //1 minute
 		void SetCooldownShort() { cooldownDelay = 1000; } //1 second
@@ -176,6 +180,9 @@ namespace ai
 
 		uint32 expireDelay = 300000; //5 minutes
 		uint32 cooldownDelay = 60000; //1 minute
+
+		bool m_hasNonEventPoint = false;
+		std::vector<int16> m_eventIds;
 	};
 
 	//A travel target that is always inactive and jumps to cooldown.

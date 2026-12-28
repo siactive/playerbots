@@ -96,6 +96,10 @@ void LootObject::Refresh(Player* bot, ObjectGuid guid, bool debug)
     GameObject* go = ai->GetGameObject(guid);
     if (go && sServerFacade.isSpawned(go) && !go->IsInUse())
     {
+        uint32 const goType = go->GetGoType();
+        if (goType != GAMEOBJECT_TYPE_CHEST && goType != GAMEOBJECT_TYPE_GOOBER)
+            return;
+
         bool isQuestItemOnly = false;
 
 #ifdef MANGOSBOT_TWO

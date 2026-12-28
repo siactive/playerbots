@@ -370,7 +370,24 @@ bool CastCustomSpellAction::CastSummonPlayer(Player* requester, std::string comm
                 {
                     if (membersAroundSummoner >= 3)
                     {
-                        // Preferred path: let the target accept a normal summon request. Only if it
+                        // Preferred authentic Classic path: cast real Ritual of Summoning (698) to spawn GO 36727
+                        // when enabled, learned, and a Soul Shard (6265) is available; party bots click the portal automatically.
+                        if (sPlayerbotAIConfig.playerServicesEnabled &&
+                            bot->HasSpell(698) &&
+                            (bot->HasItemCount(6265, 1) || ai->HasCheat(BotCheatMask::item)))
+                        {
+                            if (bot->IsMoving())
+                                ai->StopMoving();
+                            bot->SetSelectionGuid(target->GetObjectGuid());
+                            if (ai->CastSpell(698, target))
+                            {
+                                ai->TellPlayerNoFacing(requester, "Starting Ritual of Summoning for " + std::string(target->GetName()) + " — click the portal!", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+                                SetDuration(sPlayerbotAIConfig.globalCoolDown);
+                                return true;
+                            }
+                        }
+
+                        // Fallback path: let the target accept a normal summon request. Only if it
                         // cannot (dead / in combat) fall back to a thread-safe direct teleport.
                         if (!PlayerbotAI::SendSummonRequest(bot, target))
                         {

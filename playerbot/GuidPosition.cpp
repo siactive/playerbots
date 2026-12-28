@@ -236,7 +236,7 @@ uint16 GuidPosition::IsPartOfAPool()
     return 0;
 }
 
-uint16 GuidPosition::GetGameEventId()
+int16 GuidPosition::GetGameEventId()
 {
     if (uint16 pool_id = IsPartOfAPool())
     {
@@ -256,10 +256,22 @@ uint16 GuidPosition::GetGameEventId()
 
 bool GuidPosition::IsEventUnspawned()
 {
-    if (int16 event_id = GetGameEventId())
-        if (!sGameEventMgr.IsActiveEvent(event_id))
-            return true;
-    
+    int16 event_id = GetGameEventId();
+    if (event_id > 0)
+        return !sGameEventMgr.IsActiveEvent(static_cast<uint16>(event_id));
+    if (event_id < 0)
+        return sGameEventMgr.IsActiveEvent(static_cast<uint16>(-event_id));
+
+    return false;
+}
+
+bool AsyncGuidPosition::IsCachedEventUnspawned() const
+{
+    if (gameEventId > 0)
+        return !sGameEventMgr.IsActiveEvent(static_cast<uint16>(gameEventId));
+    if (gameEventId < 0)
+        return sGameEventMgr.IsActiveEvent(static_cast<uint16>(-gameEventId));
+
     return false;
 }
 

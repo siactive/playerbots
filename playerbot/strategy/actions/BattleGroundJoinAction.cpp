@@ -616,6 +616,8 @@ bool BGJoinAction::isUseful()
 
     bgList.clear();
     ratedList.clear();
+    std::vector<uint32> guildBgList;
+    uint32 const botGuildId = bot->GetGuildId();
 
     for (int i = BG_BRACKET_ID_FIRST; i < MAX_BATTLEGROUND_BRACKETS; ++i)
     {
@@ -649,9 +651,16 @@ bool BGJoinAction::isUseful()
                 continue;
 
             if (shouldJoinBg(queueTypeId, bracketId))
+            {
                 bgList.push_back(queueTypeId);
+                if (botGuildId && sRandomPlayerbotMgr.HasQueuedGuildPlayer(queueTypeId, bracketId, botGuildId))
+                    guildBgList.push_back(queueTypeId);
+            }
         }
     }
+
+    if (!guildBgList.empty())
+        bgList = std::move(guildBgList);
 
     if (!bgList.empty())
         return true;

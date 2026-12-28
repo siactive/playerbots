@@ -140,6 +140,7 @@ public:
         std::map<uint32, std::map<uint32, std::map<uint32, uint32> > > BgBots;
         std::map<uint32, std::map<uint32, std::map<uint32, uint32> > > VisualBots;
         std::map<uint32, std::map<uint32, std::map<uint32, uint32> > > BgPlayers;
+        std::map<uint32, std::map<uint32, std::set<uint32> > > BgPlayerGuilds;
         std::map<uint32, std::map<uint32, std::map<uint32, std::map<uint32, uint32> > > > ArenaBots;
         std::map<uint32, std::map<uint32, std::map<uint32, uint32> > > Rating;
         std::map<uint32, std::map<uint32, std::map<uint32, uint32> > > Supporters;
@@ -147,6 +148,7 @@ public:
         mutable std::shared_mutex m_bgStatsMutex;
         uint32 GetBgBotsCount(uint32 queueTypeId, uint32 bracketId, uint32 slot) const;
         uint32 GetBgPlayersCount(uint32 queueTypeId, uint32 bracketId, uint32 slot) const;
+        bool HasQueuedGuildPlayer(uint32 queueTypeId, uint32 bracketId, uint32 guildId) const;
         bool GetNeedBotsFlag(uint32 queueTypeId, uint32 bracketId, uint32 slot) const;
         uint32 GetArenaBotsCount(uint32 queueTypeId, uint32 bracketId, uint32 isRated, uint32 teamId) const;
         void AdjustBgBots(uint32 queueTypeId, uint32 bracketId, uint32 slot, int32 delta);
@@ -205,6 +207,8 @@ public:
         ai::CapitalDungeonLfmMgr& GetCapitalDungeonLfmMgr() { return capitalDungeonLfmMgr; }
         ai::CapitalDungeonLfmMgr const& GetCapitalDungeonLfmMgr() const { return capitalDungeonLfmMgr; }
 
+        static bool IsAtCapitalDuelGate(Player const* bot);
+
         // Thread-safe delayed packet delivery for async bot LLM chat (drained on World thread).
         void QueueDelayedBotPacket(uint32 botGuidLow, WorldPacket&& packet);
     protected:
@@ -245,6 +249,28 @@ public:
         std::map<uint64, time_t> ambientAvNextTime;
         std::map<uint64, uint32> lastAmbientSpeakerByAv;
         void ProcessAmbientAvChat();
+
+        std::map<uint32, time_t> ambientGuildNextTime;
+        std::map<uint32, uint32> lastAmbientSpeakerByGuild;
+        void ProcessAmbientGuildChat();
+
+        struct TimedBotAssignment
+        {
+            time_t expireAt = 0;
+            uint32 tag = 0;
+            bool addedStrategy = false;
+        };
+        time_t worldEventsNextCheck = 0;
+        std::map<uint32, TimedBotAssignment> worldEventAssignments;
+        void ProcessWorldEvents();
+
+        time_t capitalGateDuelsNextCheck = 0;
+        time_t capitalGateEmoteNextTime = 0;
+        std::map<uint32, TimedBotAssignment> capitalGateDuelAssignments;
+        void ProcessCapitalGateDuels();
+
+        time_t playerServicesNextTick = 0;
+        void ProcessPlayerServicesTick();
 
         ai::CapitalDungeonLfmMgr capitalDungeonLfmMgr;
 #ifdef GenerateBotTests

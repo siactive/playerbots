@@ -5,6 +5,7 @@
 #include "playerbot/PlayerbotFactory.h"
 #include "strategy/values/LastMovementValue.h"
 #include "strategy/actions/MovementActions.h"
+#include "strategy/actions/PlayerServiceAction.h"
 #include "Accounts/AccountMgr.h"
 #include "Globals/ObjectMgr.h"
 #include "Database/DatabaseEnv.h"
@@ -44,6 +45,7 @@
 #endif
 #include "Chat/ChannelMgr.h"
 #include "Guilds/GuildMgr.h"
+#include "GameEvents/GameEventMgr.h"
 #include "World/WorldState.h"
 #include "PlayerbotLoginMgr.h"
 #include "Entities/Transports.h"
@@ -994,11 +996,25 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     if (sPlayerbotAIConfig.capitalDungeonLfmEnabled)
         capitalDungeonLfmMgr.Update();
 
-    if (sPlayerbotAIConfig.llmEnabled > 0 && sPlayerbotAIConfig.llmAmbientGeneralMinSec > 0 && !players.empty())
+    if (sPlayerbotAIConfig.worldEventsEnabled)
+        ProcessWorldEvents();
+
+    if (sPlayerbotAIConfig.capitalGateDuelsEnabled)
+        ProcessCapitalGateDuels();
+
+    if (sPlayerbotAIConfig.playerServicesEnabled)
+        ProcessPlayerServicesTick();
+
+    if (sPlayerbotAIConfig.llmEnabled > 0 && !players.empty())
     {
-        ProcessAmbientGeneralChat();
-        if (sPlayerbotAIConfig.avEpicTactics)
-            ProcessAmbientAvChat();
+        if (sPlayerbotAIConfig.llmAmbientGeneralMinSec > 0)
+        {
+            ProcessAmbientGeneralChat();
+            if (sPlayerbotAIConfig.avEpicTactics)
+                ProcessAmbientAvChat();
+        }
+        if (sPlayerbotAIConfig.llmAmbientGuildMinSec > 0)
+            ProcessAmbientGuildChat();
     }
 
     if (time(nullptr) > (OfflineGroupBotsTimer + 5) && players.size())
@@ -1253,7 +1269,13 @@ void RandomPlayerbotMgr::ProcessAmbientGeneralChat()
         if (sPlayerbotAIConfig.llmPersonasEnabled && persona.empty())
             persona = PlayerbotLLMInterface::BuildBotPersonaPrompt(speaker->GetGUIDLow(), speaker->getRace(), speaker->getClass(), speaker->GetLevel(), true);
 
-        std::string topicPrompt = PlayerbotLLMInterface::BuildAmbientGeneralTopicPrompt(speaker->getClass(), speaker->GetLevel(), isCapitalCity);
+        bool const darkmoonActive = sGameEventMgr.IsActiveEvent(4) || sGameEventMgr.IsActiveEvent(5) ||
+            sGameEventMgr.IsActiveEvent(23) || sGameEventMgr.IsActiveEvent(26) || sGameEventMgr.IsActiveEvent(28) || sGameEventMgr.IsActiveEvent(37);
+        bool const fishingActive = sGameEventMgr.IsActiveEvent(14) || sGameEventMgr.IsActiveEvent(15) || sGameEventMgr.IsActiveEvent(34);
+        bool const winterVeilActive = sGameEventMgr.IsActiveEvent(2) || sGameEventMgr.IsActiveEvent(21);
+
+        std::string topicPrompt = PlayerbotLLMInterface::BuildAmbientGeneralTopicPrompt(
+            speaker->getClass(), speaker->GetLevel(), isCapitalCity, darkmoonActive, fishingActive, winterVeilActive);
 
         std::map<std::string, std::string> jsonFill;
         jsonFill["<pre prompt>"] = sPlayerbotAIConfig.llmAmbientGeneralPrompt + (persona.empty() ? "" : (" " + persona));
@@ -1457,6 +1479,593 @@ void RandomPlayerbotMgr::ProcessAmbientAvChat()
         PlayerbotAI::SendDelayedPacket(speaker->GetGUIDLow(), std::move(futPackets));
     }
 #endif
+}
+
+void RandomPlayerbotMgr::ProcessAmbientGuildChat()
+{
+    if (!sPlayerbotAIConfig.llmEnabled || !sPlayerbotAIConfig.llmAmbientGuildMinSec)
+        return;
+
+    if (players.empty() || sWorld.IsStopped() || sWorld.IsShutdowning())
+        return;
+
+    if (sPlayerbotAIConfig.llmBlockedReplyChannels.count(static_cast<uint32>(ChatChannelSource::SRC_GUILD)))
+        return;
+
+    std::set<uint32> activeGuildIds;
+    for (auto const& [guid, plr] : players)
+    {
+        if (!plr || !plr->IsInWorld())
+            continue;
+
+        if (uint32 gid = plr->GetGuildId())
+            activeGuildIds.insert(gid);
+    }
+
+    if (activeGuildIds.empty())
+        return;
+
+    const time_t now = time(nullptr);
+    const uint32 minSec = sPlayerbotAIConfig.llmAmbientGuildMinSec;
+    const uint32 maxSec = std::max(minSec, sPlayerbotAIConfig.llmAmbientGuildMaxSec);
+
+    bool const darkmoonActive = sGameEventMgr.IsActiveEvent(4) || sGameEventMgr.IsActiveEvent(5) ||
+        sGameEventMgr.IsActiveEvent(23) || sGameEventMgr.IsActiveEvent(26) || sGameEventMgr.IsActiveEvent(28) || sGameEventMgr.IsActiveEvent(37);
+    bool const fishingActive = sGameEventMgr.IsActiveEvent(14) || sGameEventMgr.IsActiveEvent(15) || sGameEventMgr.IsActiveEvent(34);
+    bool const winterVeilActive = sGameEventMgr.IsActiveEvent(2) || sGameEventMgr.IsActiveEvent(21);
+
+    for (uint32 guildId : activeGuildIds)
+    {
+        Guild* guild = sGuildMgr.GetGuildById(guildId);
+        if (!guild)
+            continue;
+
+        auto timerIt = ambientGuildNextTime.find(guildId);
+        if (timerIt == ambientGuildNextTime.end())
+        {
+            uint32 initMax = std::min<uint32>(90, maxSec);
+            uint32 initMin = std::min<uint32>(35, initMax);
+            ambientGuildNextTime[guildId] = now + urand(initMin, initMax);
+            continue;
+        }
+
+        if (now < timerIt->second)
+            continue;
+
+        std::string const guildChanKey = std::to_string(guildId);
+        if (PlayerbotLLMInterface::SecondsSinceChannelActivity(CHAT_MSG_GUILD, guildChanKey) < 90)
+        {
+            timerIt->second = now + urand(60, 120);
+            continue;
+        }
+
+        timerIt->second = now + urand(minSec, maxSec);
+
+        std::vector<Player*> candidates;
+        ForEachPlayerbot([&](Player* bot)
+        {
+            if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->IsBeingTeleported() || bot->InBattleGround())
+                return;
+
+            if (bot->GetGuildId() != guildId)
+                return;
+
+            PlayerbotAI* ai = bot->GetPlayerbotAI();
+            if (!ai || ai->HasRealPlayerMaster() || ai->HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT))
+                return;
+
+            if (!ai->HasStrategy("ai chat", BotState::BOT_STATE_NON_COMBAT) && sPlayerbotAIConfig.llmEnabled != 3)
+                return;
+
+            candidates.push_back(bot);
+        });
+
+        if (candidates.empty())
+            continue;
+
+        uint32 lastSpeaker = 0;
+        auto lastIt = lastAmbientSpeakerByGuild.find(guildId);
+        if (lastIt != lastAmbientSpeakerByGuild.end())
+            lastSpeaker = lastIt->second;
+
+        if (candidates.size() > 1 && lastSpeaker != 0)
+        {
+            candidates.erase(
+                std::remove_if(candidates.begin(), candidates.end(),
+                    [lastSpeaker](Player* b) { return b->GetGUIDLow() == lastSpeaker; }),
+                candidates.end());
+        }
+
+        Player* speaker = candidates[urand(0, candidates.size() - 1)];
+        lastAmbientSpeakerByGuild[guildId] = speaker->GetGUIDLow();
+
+        std::map<std::string, std::string> placeholders;
+        ChatReplyAction::GetAIChatPlaceholders(placeholders, speaker, speaker);
+        ChatReplyAction::GetAIChatPlaceholders(placeholders, speaker, "bot");
+        placeholders["<channel name>"] = "in guild chat";
+
+        PlayerbotAI* speakerAi = speaker->GetPlayerbotAI();
+        std::string persona = speakerAi->GetAiObjectContext()->GetValue<std::string>("manual saved string", "llmdefaultprompt")->Get();
+        if (sPlayerbotAIConfig.llmPersonasEnabled && persona.empty())
+            persona = PlayerbotLLMInterface::BuildBotPersonaPrompt(speaker->GetGUIDLow(), speaker->getRace(), speaker->getClass(), speaker->GetLevel(), true);
+
+        std::string const guildContext = PlayerbotAI::BuildGuildContextPrompt(speaker);
+        if (!guildContext.empty())
+            persona = persona.empty() ? guildContext : (persona + " " + guildContext);
+
+        bool const inDungeon = (speaker->GetMap() && speaker->GetMap()->IsDungeon());
+        std::string topicPrompt = PlayerbotLLMInterface::BuildAmbientGuildTopicPrompt(
+            speaker->getClass(), speaker->GetLevel(), inDungeon, guild->GetName(), darkmoonActive, fishingActive, winterVeilActive);
+
+        std::map<std::string, std::string> jsonFill;
+        jsonFill["<pre prompt>"] = sPlayerbotAIConfig.llmAmbientGuildPrompt + (persona.empty() ? "" : (" " + persona));
+        jsonFill["<prompt>"] = topicPrompt;
+        jsonFill["<post prompt>"] = sPlayerbotAIConfig.llmPostPrompt;
+        jsonFill["<context>"] = "";
+
+        for (auto& prompt : jsonFill)
+            prompt.second = PlayerbotTextMgr::GetReplacePlaceholders(prompt.second, placeholders);
+
+        for (auto& prompt : jsonFill)
+            prompt.second = PlayerbotLLMInterface::SanitizeForJson(prompt.second);
+
+        for (auto& placeholder : placeholders)
+            placeholder.second = PlayerbotLLMInterface::SanitizeForJson(placeholder.second);
+
+        std::string startPattern = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmResponseStartPattern, placeholders);
+        std::string endPattern = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmResponseEndPattern, placeholders);
+        std::string deletePattern = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmResponseDeletePattern, placeholders);
+        std::string splitPattern = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmResponseSplitPattern, placeholders);
+
+        std::string json = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmApiJson, jsonFill);
+        json = PlayerbotTextMgr::GetReplacePlaceholders(json, placeholders);
+
+        PlayerbotLLMInterface::TouchChannelActivity(CHAT_MSG_GUILD, guildChanKey, false);
+
+        bool debug = speakerAi->HasStrategy("debug llm", BotState::BOT_STATE_NON_COMBAT);
+        WorldPacket chatTemplate = ChatReplyAction::GetPacketTemplate(CMSG_MESSAGECHAT, CHAT_MSG_GUILD, speaker, nullptr);
+        WorldPacket emoteTemplate;
+        WorldPacket systemTemplate = ChatReplyAction::GetPacketTemplate(CMSG_MESSAGECHAT, CHAT_MSG_WHISPER, speaker, speaker);
+
+        futurePackets futPackets = std::async(std::launch::async, ChatReplyAction::GenerateResponsePackets,
+            json, chatTemplate, emoteTemplate, systemTemplate, startPattern, endPattern, deletePattern, splitPattern, debug, 0u);
+
+        PlayerbotAI::SendDelayedPacket(speaker->GetGUIDLow(), std::move(futPackets));
+    }
+}
+
+namespace
+{
+    struct DuelGateSpot
+    {
+        uint32 mapId;
+        float x;
+        float y;
+        float z;
+        Team team;
+        uint32 homeZoneA;
+        uint32 homeZoneB;
+    };
+
+    static DuelGateSpot const kDuelGateSpots[] = {
+        { 0, -9150.0f,  360.0f,  89.0f, ALLIANCE, 1519, 12 },   // Stormwind Main Gate (Elwynn Forest)
+        { 0, -5075.0f, -792.0f, 495.1f, ALLIANCE, 1537,  1 },   // Gates of Ironforge (Dun Morogh)
+        { 1,  1336.0f, -4372.0f, 26.2f, HORDE,    1637, 14 },   // Orgrimmar Front Gate (Durotar)
+    };
+
+    bool DispatchTemporaryTravelSpot(Player* bot, WorldPosition const& destPos, uint32 durationSec, std::string const& condTag)
+    {
+        if (!bot || !bot->GetPlayerbotAI() || !bot->GetPlayerbotAI()->GetAiObjectContext())
+            return false;
+
+        TravelTarget* target = bot->GetPlayerbotAI()->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
+        if (!target)
+            return false;
+
+        auto tempDest = TemporaryTravelDestination::Create(destPos, 0);
+        target->SetTarget(tempDest);
+        target->SetConditions({ condTag });
+        target->SetStatus(TravelStatus::TRAVEL_STATUS_TRAVEL);
+        target->SetExpireIn(durationSec * IN_MILLISECONDS);
+        target->SetForced(true);
+        return true;
+    }
+
+    void ClearTemporaryTravelIfTagged(Player* bot, std::string const& condTag)
+    {
+        if (!bot || !bot->GetPlayerbotAI() || !bot->GetPlayerbotAI()->GetAiObjectContext())
+            return;
+
+        TravelTarget* target = bot->GetPlayerbotAI()->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
+        if (!target)
+            return;
+
+        for (std::string const& c : target->GetConditions())
+        {
+            if (c == condTag)
+            {
+                target->SetForced(false);
+                sTravelMgr.SetNullTravelTarget(target);
+                return;
+            }
+        }
+    }
+}
+
+bool RandomPlayerbotMgr::IsAtCapitalDuelGate(Player const* bot)
+{
+    if (!bot || !bot->IsInWorld())
+        return false;
+
+    uint32 const mapId = bot->GetMapId();
+    for (DuelGateSpot const& spot : kDuelGateSpots)
+    {
+        if (spot.mapId != mapId)
+            continue;
+        float const dx = bot->GetPositionX() - spot.x;
+        float const dy = bot->GetPositionY() - spot.y;
+        if ((dx * dx + dy * dy) <= (55.0f * 55.0f))
+            return true;
+    }
+    return false;
+}
+
+void RandomPlayerbotMgr::ProcessWorldEvents()
+{
+    time_t const now = time(nullptr);
+    if (now < worldEventsNextCheck)
+        return;
+    worldEventsNextCheck = now + 60;
+
+    if (sWorld.IsStopped() || sWorld.IsShutdowning())
+        return;
+
+    bool const dmfElwynn = sGameEventMgr.IsActiveEvent(4);
+    bool const dmfMulgore = sGameEventMgr.IsActiveEvent(5);
+    bool const fishContest = sGameEventMgr.IsActiveEvent(15);
+    bool const fishAnnounceOrTurnin = sGameEventMgr.IsActiveEvent(14) || sGameEventMgr.IsActiveEvent(34);
+    bool const gurubashiActive = sGameEventMgr.IsActiveEvent(16);
+    bool const winterVeilActive = sGameEventMgr.IsActiveEvent(2) || sGameEventMgr.IsActiveEvent(21);
+
+    enum EventTag : uint32
+    {
+        EV_DMF_ELWYNN = 1,
+        EV_DMF_MULGORE = 2,
+        EV_FISH_CONTEST = 3,
+        EV_FISH_BOOTYBAY = 4,
+        EV_GURUBASHI = 5,
+        EV_WINTER_IF = 6,
+        EV_WINTER_ORG = 7
+    };
+
+    auto isEventStillRunning = [&](uint32 tag) -> bool
+    {
+        switch (tag)
+        {
+            case EV_DMF_ELWYNN:    return dmfElwynn;
+            case EV_DMF_MULGORE:   return dmfMulgore;
+            case EV_FISH_CONTEST:  return fishContest;
+            case EV_FISH_BOOTYBAY: return fishAnnounceOrTurnin && !fishContest;
+            case EV_GURUBASHI:     return gurubashiActive;
+            case EV_WINTER_IF:
+            case EV_WINTER_ORG:    return winterVeilActive;
+            default:               return false;
+        }
+    };
+
+    // Expire finished / invalid world-event assignments and count active slots per event tag.
+    std::map<uint32, uint32> activeCountByTag;
+    for (auto it = worldEventAssignments.begin(); it != worldEventAssignments.end(); )
+    {
+        Player* bot = GetPlayerBot(it->first);
+        bool const invalid = !bot || !bot->IsInWorld() || bot->GetGroup() || bot->InBattleGround() ||
+            (bot->GetPlayerbotAI() && bot->GetPlayerbotAI()->HasRealPlayerMaster()) ||
+            now >= it->second.expireAt || !isEventStillRunning(it->second.tag);
+
+        if (invalid)
+        {
+            if (bot && bot->IsInWorld() && bot->GetPlayerbotAI())
+            {
+                if (it->second.addedStrategy && it->second.tag == EV_FISH_CONTEST)
+                    bot->GetPlayerbotAI()->ChangeStrategy("-fish", BotState::BOT_STATE_NON_COMBAT);
+                ClearTemporaryTravelIfTagged(bot, "should travel named::world event");
+            }
+            it = worldEventAssignments.erase(it);
+        }
+        else
+        {
+            activeCountByTag[it->second.tag]++;
+            // Winter Veil festive emotes when hanging out near Greatfather Winter
+            if ((it->second.tag == EV_WINTER_IF || it->second.tag == EV_WINTER_ORG) &&
+                bot->IsAlive() && !bot->IsInCombat() && !bot->IsMoving() && urand(1, 100) <= 35)
+            {
+                static uint32 const kFestiveEmotes[] = { EMOTE_ONESHOT_CHEER, EMOTE_ONESHOT_APPLAUD, EMOTE_ONESHOT_DANCE };
+                bot->HandleEmoteCommand(kFestiveEmotes[urand(0, 2)]);
+            }
+            ++it;
+        }
+    }
+
+    if (!dmfElwynn && !dmfMulgore && !fishContest && !fishAnnounceOrTurnin && !gurubashiActive && !winterVeilActive)
+        return;
+
+    auto isEligible = [&](Player* bot) -> bool
+    {
+        if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->IsBeingTeleported() ||
+            bot->IsTaxiFlying() || bot->GetGroup() || bot->InBattleGround() || bot->InBattleGroundQueue() ||
+            bot->GetTrader() || bot->duel)
+            return false;
+        uint32 const guidLow = bot->GetGUIDLow();
+        if (worldEventAssignments.count(guidLow) || capitalGateDuelAssignments.count(guidLow))
+            return false;
+        PlayerbotAI* ai = bot->GetPlayerbotAI();
+        if (!ai || ai->HasRealPlayerMaster() || !ai->AllowActivity(TRAVEL_ACTIVITY) ||
+            ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT))
+            return false;
+        if (capitalDungeonLfmMgr.HasActiveDungeonCommitment(bot))
+            return false;
+        return true;
+    };
+
+    auto dispatchWave = [&](uint32 tag, uint32 cap, uint32 durationMin, uint32 durationMax,
+                            std::function<bool(Player*)> filter,
+                            std::function<WorldPosition(Player*)> spotPicker,
+                            bool addFishStrat = false)
+    {
+        uint32 cur = activeCountByTag[tag];
+        if (cur >= cap)
+            return;
+
+        std::vector<Player*> pool;
+        ForEachPlayerbot([&](Player* bot)
+        {
+            if (isEligible(bot) && filter(bot))
+                pool.push_back(bot);
+        });
+
+        if (pool.empty())
+            return;
+
+        std::shuffle(pool.begin(), pool.end(), *GetRandomGenerator());
+        uint32 const needed = cap - cur;
+        uint32 dispatched = 0;
+        for (Player* bot : pool)
+        {
+            if (dispatched >= needed)
+                break;
+
+            uint32 const dur = urand(durationMin, durationMax);
+            WorldPosition spot = spotPicker(bot);
+            if (!DispatchTemporaryTravelSpot(bot, spot, dur, "should travel named::world event"))
+                continue;
+
+            bool added = false;
+            if (addFishStrat && !bot->GetPlayerbotAI()->HasStrategy("fish", BotState::BOT_STATE_NON_COMBAT))
+            {
+                bot->GetPlayerbotAI()->ChangeStrategy("+fish", BotState::BOT_STATE_NON_COMBAT);
+                added = true;
+            }
+
+            worldEventAssignments[bot->GetGUIDLow()] = { now + static_cast<time_t>(dur), tag, added };
+            activeCountByTag[tag]++;
+            ++dispatched;
+        }
+    };
+
+    // 1. Darkmoon Faire (Elwynn / Mulgore)
+    if (dmfElwynn)
+    {
+        dispatchWave(EV_DMF_ELWYNN, 14, 600, 900,
+            [](Player* b) { return b->GetMapId() == 0 && b->GetLevel() >= 10 && (b->GetTeam() == ALLIANCE || b->GetLevel() >= 25); },
+            [](Player*) { return WorldPosition(0, -9535.0f + frand(-14.0f, 14.0f), 84.0f + frand(-14.0f, 14.0f), 59.0f, 0.0f); });
+    }
+    if (dmfMulgore)
+    {
+        dispatchWave(EV_DMF_MULGORE, 14, 600, 900,
+            [](Player* b) { return b->GetMapId() == 1 && b->GetLevel() >= 10 && (b->GetTeam() == HORDE || b->GetLevel() >= 25); },
+            [](Player*) { return WorldPosition(1, -1575.0f + frand(-14.0f, 14.0f), 141.0f + frand(-14.0f, 14.0f), -7.5f, 0.0f); });
+    }
+
+    // 2. Sunday STV Fishing Extravaganza
+    if (fishContest)
+    {
+        static float const kStvCoastSpots[][3] = {
+            { -12304.6f, 351.4f, 2.0f },
+            { -12538.4f,  10.4f, 2.0f },
+            { -13054.4f, 498.1f, 2.0f },
+            { -14344.7f,  53.7f, 2.0f },
+            { -14658.5f, 199.4f, 2.0f }
+        };
+        dispatchWave(EV_FISH_CONTEST, 16, 600, 900,
+            [](Player* b) { return b->GetMapId() == 0 && b->GetLevel() >= 30 && b->HasSkill(SKILL_FISHING); },
+            [](Player*)
+            {
+                uint32 idx = urand(0, 4);
+                return WorldPosition(0, kStvCoastSpots[idx][0], kStvCoastSpots[idx][1], kStvCoastSpots[idx][2], 0.0f);
+            },
+            true);
+    }
+    else if (fishAnnounceOrTurnin)
+    {
+        dispatchWave(EV_FISH_BOOTYBAY, 8, 360, 600,
+            [](Player* b) { return b->GetMapId() == 0 && b->GetLevel() >= 30 && b->HasSkill(SKILL_FISHING); },
+            [](Player*) { return WorldPosition(0, -14437.9f + frand(-5.0f, 5.0f), 474.4f + frand(-5.0f, 5.0f), 16.0f, 0.0f); });
+    }
+
+    // 3. Gurubashi Arena Chest (every 3h)
+    if (gurubashiActive)
+    {
+        dispatchWave(EV_GURUBASHI, 8, 360, 600,
+            [](Player* b) { return b->GetMapId() == 0 && b->GetLevel() >= 35; },
+            [](Player*) { return WorldPosition(0, -13215.0f + frand(-10.0f, 10.0f), 224.0f + frand(-10.0f, 10.0f), 21.8f, 0.0f); });
+    }
+
+    // 4. Feast of Winter Veil (Ironforge & Orgrimmar Greatfather Winter trees)
+    if (winterVeilActive)
+    {
+        dispatchWave(EV_WINTER_IF, 8, 360, 600,
+            [](Player* b) { return b->GetTeam() == ALLIANCE && b->GetZoneId() == 1537; },
+            [](Player*) { return WorldPosition(0, -4914.4f + frand(-8.0f, 8.0f), -976.1f + frand(-8.0f, 8.0f), 501.5f, 0.0f); });
+        dispatchWave(EV_WINTER_ORG, 8, 360, 600,
+            [](Player* b) { return b->GetTeam() == HORDE && b->GetZoneId() == 1637; },
+            [](Player*) { return WorldPosition(1, 1626.7f + frand(-8.0f, 8.0f), -4416.8f + frand(-8.0f, 8.0f), 15.6f, 0.0f); });
+    }
+}
+
+void RandomPlayerbotMgr::ProcessCapitalGateDuels()
+{
+    time_t const now = time(nullptr);
+    if (sWorld.IsStopped() || sWorld.IsShutdowning())
+        return;
+
+    // Lightweight spectator emotes (every 25s) when a live duel is happening at a capital gate.
+    if (now >= capitalGateEmoteNextTime)
+    {
+        capitalGateEmoteNextTime = now + 25;
+        std::vector<Player*> activeDuelists;
+        ForEachPlayerbot([&](Player* b)
+        {
+            if (b && b->IsInWorld() && b->duel && IsAtCapitalDuelGate(b))
+                activeDuelists.push_back(b);
+        });
+        for (auto const& [guidLow, plr] : players)
+        {
+            if (plr && plr->IsInWorld() && plr->duel && IsAtCapitalDuelGate(plr))
+                activeDuelists.push_back(plr);
+        }
+
+        if (!activeDuelists.empty())
+        {
+            uint32 emoted = 0;
+            for (auto const& [guidLow, assign] : capitalGateDuelAssignments)
+            {
+                if (emoted >= 2)
+                    break;
+                Player* spec = GetPlayerBot(guidLow);
+                if (!spec || !spec->IsInWorld() || !spec->IsAlive() || spec->IsInCombat() || spec->duel || !IsAtCapitalDuelGate(spec))
+                    continue;
+                for (Player* duelist : activeDuelists)
+                {
+                    if (duelist->GetMapId() == spec->GetMapId() && spec->IsWithinDistInMap(duelist, 35.0f))
+                    {
+                        static uint32 const kCheerEmotes[] = { EMOTE_ONESHOT_CHEER, EMOTE_ONESHOT_APPLAUD, EMOTE_ONESHOT_ROAR };
+                        spec->SetFacingToObject(duelist);
+                        spec->HandleEmoteCommand(kCheerEmotes[urand(0, 2)]);
+                        ++emoted;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    if (now < capitalGateDuelsNextCheck)
+        return;
+    capitalGateDuelsNextCheck = now + 45;
+
+    // Reap expired / invalid assignments (never strip mid-duel).
+    uint32 activePerSpot[3] = { 0, 0, 0 };
+    for (auto it = capitalGateDuelAssignments.begin(); it != capitalGateDuelAssignments.end(); )
+    {
+        Player* bot = GetPlayerBot(it->first);
+        bool const inActiveDuel = (bot && bot->IsInWorld() && bot->duel != nullptr);
+        bool const invalid = !bot || !bot->IsInWorld() || bot->GetGroup() || bot->InBattleGround() ||
+            (bot->GetPlayerbotAI() && bot->GetPlayerbotAI()->HasRealPlayerMaster()) ||
+            (!inActiveDuel && now >= it->second.expireAt);
+
+        if (invalid)
+        {
+            if (bot && bot->IsInWorld() && bot->GetPlayerbotAI())
+            {
+                if (it->second.addedStrategy)
+                    bot->GetPlayerbotAI()->ChangeStrategy("-start duel", BotState::BOT_STATE_NON_COMBAT);
+                ClearTemporaryTravelIfTagged(bot, "should travel named::duel gate");
+            }
+            it = capitalGateDuelAssignments.erase(it);
+        }
+        else
+        {
+            if (it->second.tag < 3)
+                activePerSpot[it->second.tag]++;
+            ++it;
+        }
+    }
+
+    // Target rotating crowd: SW Gate (5), IF Gate (4), Orgrimmar Front Gate (8) -> 6-10 bots/faction
+    static uint32 const kSpotCaps[3] = { 5, 4, 8 };
+
+    for (uint32 spotIdx = 0; spotIdx < 3; ++spotIdx)
+    {
+        if (activePerSpot[spotIdx] >= kSpotCaps[spotIdx])
+            continue;
+
+        DuelGateSpot const& spot = kDuelGateSpots[spotIdx];
+        std::vector<Player*> candidates;
+        ForEachPlayerbot([&](Player* bot)
+        {
+            if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->IsBeingTeleported() ||
+                bot->IsTaxiFlying() || bot->GetGroup() || bot->InBattleGround() || bot->InBattleGroundQueue() ||
+                bot->GetTrader() || bot->duel)
+                return;
+            if (bot->GetTeam() != spot.team || bot->GetLevel() < 10 || bot->GetMapId() != spot.mapId)
+                return;
+            uint32 const zone = bot->GetZoneId();
+            if (zone != spot.homeZoneA && zone != spot.homeZoneB)
+                return;
+            uint32 const guidLow = bot->GetGUIDLow();
+            if (capitalGateDuelAssignments.count(guidLow) || worldEventAssignments.count(guidLow))
+                return;
+            PlayerbotAI* ai = bot->GetPlayerbotAI();
+            if (!ai || ai->HasRealPlayerMaster() || !ai->AllowActivity(TRAVEL_ACTIVITY) ||
+                ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT))
+                return;
+            if (capitalDungeonLfmMgr.HasActiveDungeonCommitment(bot))
+                return;
+            candidates.push_back(bot);
+        });
+
+        if (candidates.empty())
+            continue;
+
+        std::shuffle(candidates.begin(), candidates.end(), *GetRandomGenerator());
+        uint32 const needed = kSpotCaps[spotIdx] - activePerSpot[spotIdx];
+        uint32 dispatched = 0;
+        for (Player* bot : candidates)
+        {
+            if (dispatched >= needed)
+                break;
+
+            uint32 const dur = urand(360, 720);
+            WorldPosition dest(spot.mapId, spot.x + frand(-15.0f, 15.0f), spot.y + frand(-15.0f, 15.0f), spot.z, 0.0f);
+            if (!DispatchTemporaryTravelSpot(bot, dest, dur, "should travel named::duel gate"))
+                continue;
+
+            bool added = false;
+            PlayerbotAI* ai = bot->GetPlayerbotAI();
+            if (!ai->HasStrategy("start duel", BotState::BOT_STATE_NON_COMBAT))
+            {
+                ai->ChangeStrategy("+start duel", BotState::BOT_STATE_NON_COMBAT);
+                added = true;
+            }
+
+            capitalGateDuelAssignments[bot->GetGUIDLow()] = { now + static_cast<time_t>(dur), spotIdx, added };
+            activePerSpot[spotIdx]++;
+            ++dispatched;
+        }
+    }
+}
+
+void RandomPlayerbotMgr::ProcessPlayerServicesTick()
+{
+    time_t const now = time(nullptr);
+    if (now < playerServicesNextTick)
+        return;
+    playerServicesNextTick = now + 1;
+
+    if (sWorld.IsStopped() || sWorld.IsShutdowning())
+        return;
+
+    ai::PlayerServiceAction::TickActiveServices();
 }
 
 void RandomPlayerbotMgr::OnZoneUnderAttack(Creature const* victim, Player const* attacker)
@@ -2450,6 +3059,21 @@ std::vector<uint32> RandomPlayerbotMgr::GetLfgDungeonsCopy(Team team) const
     return (it != LfgDungeons.end()) ? it->second : std::vector<uint32>{};
 }
 
+bool RandomPlayerbotMgr::HasQueuedGuildPlayer(uint32 queueTypeId, uint32 bracketId, uint32 guildId) const
+{
+    if (!guildId)
+        return false;
+
+    std::shared_lock<std::shared_mutex> lock(m_bgStatsMutex);
+    auto qIt = BgPlayerGuilds.find(queueTypeId);
+    if (qIt == BgPlayerGuilds.end())
+        return false;
+    auto bIt = qIt->second.find(bracketId);
+    if (bIt == qIt->second.end())
+        return false;
+    return bIt->second.count(guildId) > 0;
+}
+
 void RandomPlayerbotMgr::CheckBgQueue()
 {
     if (!BgCheckTimer)
@@ -2468,6 +3092,7 @@ void RandomPlayerbotMgr::CheckBgQueue()
 
     {
         std::unique_lock<std::shared_mutex> lock(m_bgStatsMutex);
+        BgPlayerGuilds.clear();
         for (int i = BG_BRACKET_ID_FIRST; i < MAX_BATTLEGROUND_BRACKETS; ++i)
         {
             for (int j = BATTLEGROUND_QUEUE_AV; j < MAX_BATTLEGROUND_QUEUE_TYPES; ++j)
@@ -2608,7 +3233,11 @@ void RandomPlayerbotMgr::CheckBgQueue()
                 if (player->GetPlayerbotAI())
                     BgBots[queueTypeId][bracketId][TeamId]++;
                 else
+                {
                     BgPlayers[queueTypeId][bracketId][TeamId]++;
+                    if (uint32 gid = player->GetGuildId())
+                        BgPlayerGuilds[queueTypeId][bracketId].insert(gid);
+                }
 
                 if (!player->IsInvitedForBattleGroundQueueType(queueTypeId) && (!player->InBattleGround() || player->GetBattleGround()->GetTypeId() != sServerFacade.BgTemplateId(queueTypeId)))
                 {

@@ -1805,6 +1805,10 @@ void CapitalDungeonLfmMgr::BroadcastPendingAds(time_t now)
         // Occasional local city /say if a real player is right next to the recruiter.
         if (sent && urand(1, 100) <= 20 && ai->HasPlayerNearby(sWorld.getConfig(CONFIG_FLOAT_LISTEN_RANGE_SAY)))
             ai->Say(msg.str());
+
+        // Cross-post to /g when the recruiter's guild has an online real player.
+        if (sent && bot->GetGuildId() && PlayerbotAI::GuildHasOnlineRealPlayer(bot->GetGuildId()) && (ad.channelCycle % 2 == 0))
+            ai->SayToGuild(msg.str());
     }
 }
 
@@ -1854,7 +1858,9 @@ void CapitalDungeonLfmMgr::WhisperEligibleHumansInCapitals(time_t now)
 
         CapitalLfmCampaign* bestCamp = nullptr;
         uint32 bestMembers = 0;
+        bool bestSameGuild = false;
         GroupRoleCounts bestCounts;
+        uint32 const hGuildId = human->GetGuildId();
 
         for (auto& [id, camp] : m_campaigns)
         {
@@ -1880,11 +1886,14 @@ void CapitalDungeonLfmMgr::WhisperEligibleHumansInCapitals(time_t now)
             if (!PlayerFitsNeededRole(human, counts, allowFlex))
                 continue;
 
-            // Prefer groups closer to full (3/5 or 4/5) so the player doesn't wait long.
-            if (!bestCamp || counts.members > bestMembers)
+            bool const sameGuild = (hGuildId != 0 && bot->GetGuildId() == hGuildId);
+
+            // Strongly prefer same-guild runs, then groups closer to full (3/5 or 4/5).
+            if (!bestCamp || (sameGuild && !bestSameGuild) || (sameGuild == bestSameGuild && counts.members > bestMembers))
             {
                 bestCamp = &camp;
                 bestMembers = counts.members;
+                bestSameGuild = sameGuild;
                 bestCounts = counts;
             }
         }
@@ -1901,9 +1910,18 @@ void CapitalDungeonLfmMgr::WhisperEligibleHumansInCapitals(time_t now)
         bestCamp->humanHoldUntil = std::max<time_t>(bestCamp->humanHoldUntil, now + 60);
 
         std::ostringstream oss;
-        oss << "Hey " << human->GetName() << ", we're putting together a " << bestCamp->displayName
-            << " run (" << bestCounts.members << "/5) and still need " << FormatClassRoleHint(human)
-            << ". Want in? Reply 'lfm join' (or 'lfm pass') and I'll pass you lead!";
+        if (bestSameGuild)
+        {
+            oss << "Hey " << human->GetName() << ", a few of us from the guild are putting together a " << bestCamp->displayName
+                << " run (" << bestCounts.members << "/5) and still need " << FormatClassRoleHint(human)
+                << ". Want in? Reply 'lfm join' (or 'lfm pass') and I'll pass you lead!";
+        }
+        else
+        {
+            oss << "Hey " << human->GetName() << ", we're putting together a " << bestCamp->displayName
+                << " run (" << bestCounts.members << "/5) and still need " << FormatClassRoleHint(human)
+                << ". Want in? Reply 'lfm join' (or 'lfm pass') and I'll pass you lead!";
+        }
 
         jobs.push_back({ bestCamp->leaderGuid, human->GetObjectGuid(), human->GetName(), oss.str() });
     }
@@ -2029,6 +2047,8 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
         float const sameContRadius = (campaignAge >= 150) ? -1.0f : (campaignAge >= 60 ? LFM_WIDE_RADIUS : LFM_NEAR_RADIUS);
         bool const allowCrossContinentAge = campaignAge >= 150;
 
+        uint32 const inviterGuildId = actualInviter->GetGuildId();
+
         for (Player* candidate : pool)
         {
             if (!candidate || candidate == actualInviter || candidate == recruiterBot)
@@ -2044,6 +2064,7 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
             if (lvl < slot.minLevel || lvl > slot.maxLevel)
                 continue;
 
+            bool const sameGuild = (inviterGuildId != 0 && candidate->GetGuildId() == inviterGuildId);
             bool const sameContinent = (candidate->GetMapId() == inviterMap);
             bool const candInCapital = IsPlayerInCapitalCity(candidate);
             uint32 const candZone = candidate->GetZoneId();
@@ -2051,7 +2072,7 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
 
             if (sameContinent)
             {
-                bool const nearby = (slot.hostZoneId && candZone == slot.hostZoneId) || candZone == inviterZone ||
+                bool const nearby = sameGuild || (slot.hostZoneId && candZone == slot.hostZoneId) || candZone == inviterZone ||
                     candInCapital || distToInviter <= LFM_NEAR_RADIUS;
                 if (!nearby && sameContRadius > 0.0f && distToInviter > sameContRadius)
                     continue;
@@ -2094,6 +2115,9 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
                 score = 60;
             else
                 score = 25;
+
+            if (sameGuild)
+                score += 40;
 
             if (slot.hostZoneId && candZone == slot.hostZoneId)
                 score += 80; // already right outside the dungeon
@@ -2773,11 +2797,13 @@ bool CapitalDungeonLfmMgr::HandleLfmStatus(Player* bot, Player* requester)
         uint32 members;
         std::string needed;
         bool levelMatch;
+        bool sameGuild;
     };
 
     std::vector<CampView> views;
     Team const team = requester->GetTeam();
     uint32 const reqLvl = requester->GetLevel();
+    uint32 const reqGuildId = requester->GetGuildId();
 
     {
         std::lock_guard<std::mutex> guard(m_mutex);
@@ -2795,7 +2821,8 @@ bool CapitalDungeonLfmMgr::HandleLfmStatus(Player* bot, Player* requester)
                 continue;
 
             bool match = (reqLvl >= camp.minLevel && reqLvl <= camp.maxLevel);
-            views.push_back({ leader->GetName(), camp.displayName, camp.minLevel, camp.maxLevel, counts.members, FormatNeededRoles(counts), match });
+            bool sameGuild = (reqGuildId != 0 && leader->GetGuildId() == reqGuildId);
+            views.push_back({ leader->GetName(), camp.displayName, camp.minLevel, camp.maxLevel, counts.members, FormatNeededRoles(counts), match, sameGuild });
         }
     }
 
@@ -2807,6 +2834,8 @@ bool CapitalDungeonLfmMgr::HandleLfmStatus(Player* bot, Player* requester)
 
     std::sort(views.begin(), views.end(), [](CampView const& a, CampView const& b)
     {
+        if (a.sameGuild != b.sameGuild)
+            return a.sameGuild > b.sameGuild;
         if (a.levelMatch != b.levelMatch)
             return a.levelMatch > b.levelMatch;
         if (a.members != b.members)
@@ -2823,7 +2852,7 @@ bool CapitalDungeonLfmMgr::HandleLfmStatus(Player* bot, Player* requester)
     {
         auto const& v = views[i];
         std::ostringstream line;
-        line << "  [" << v.displayName << " " << uint32(v.minLevel) << "-" << uint32(v.maxLevel) << "] "
+        line << "  " << (v.sameGuild ? "[Guild] " : "") << "[" << v.displayName << " " << uint32(v.minLevel) << "-" << uint32(v.maxLevel) << "] "
              << v.members << "/5 (need " << v.needed << ") - /w " << v.leaderName << " lfm join";
         ai->Whisper(line.str(), requester->GetName());
     }

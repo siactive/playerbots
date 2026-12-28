@@ -380,6 +380,7 @@ namespace ai
         Player* bestCandidate = nullptr;
         int bestScore = -1;
         float bestDist = std::numeric_limits<float>::max();
+        uint32 const botGuildId = bot->GetGuildId();
 
         for (Player* candidate : candidates)
         {
@@ -398,6 +399,9 @@ namespace ai
                 score = 60;
             else
                 score = (slotsRemaining <= 2) ? 10 : 30;
+
+            if (botGuildId && candidate->GetGuildId() == botGuildId)
+                score += 25;
 
             float const dist = (candidate->GetMapId() == bot->GetMapId())
                 ? sServerFacade.GetDistance2d(bot, candidate)

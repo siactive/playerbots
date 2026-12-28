@@ -170,6 +170,9 @@ public:
     uint32 capitalDungeonLfmPreformedLevelGrace = 0;
     uint32 capitalDungeonLfmEntryTimeoutSec = 0;
     bool autoGrantDungeonKeys = false;
+    bool worldEventsEnabled = false;
+    bool capitalGateDuelsEnabled = false;
+    bool playerServicesEnabled = false;
     bool enableMinimalMove;
     uint32 randomBotTeleportDistance;
     bool randomBotTeleportNearPlayer;
@@ -479,10 +482,10 @@ public:
     bool bExplicitDbStoreSave = false;
 
     //LM BEGIN
-    std::string llmApiEndpoint, llmApiKey, llmApiJson, llmPrePrompt, llmPreRpgPrompt, llmPrompt, llmPostPrompt, llmAmbientGeneralPrompt, llmResponseStartPattern, llmResponseEndPattern, llmResponseDeletePattern, llmResponseSplitPattern;
+    std::string llmApiEndpoint, llmApiKey, llmApiJson, llmPrePrompt, llmPreRpgPrompt, llmPrompt, llmPostPrompt, llmAmbientGeneralPrompt, llmAmbientGuildPrompt, llmResponseStartPattern, llmResponseEndPattern, llmResponseDeletePattern, llmResponseSplitPattern;
     uint32 llmEnabled, llmContextLength, llmBotToBotChatChance, llmGenerationTimeout, llmMaxSimultaniousGenerations, llmRpgAIChatChance;
-    uint32 llmMaxChannelResponders, llmMaxSayResponders, llmMaxPartyResponders, llmMinBotToBotResponders, llmMaxBotToBotResponders, llmBotToBotCooldownSec, llmTypingMsPerChar;
-    uint32 llmAmbientGeneralMinSec, llmAmbientGeneralMaxSec;
+    uint32 llmMaxChannelResponders, llmMaxGuildResponders, llmMaxSayResponders, llmMaxPartyResponders, llmMinBotToBotResponders, llmMaxBotToBotResponders, llmBotToBotCooldownSec, llmTypingMsPerChar;
+    uint32 llmAmbientGeneralMinSec, llmAmbientGeneralMaxSec, llmAmbientGuildMinSec, llmAmbientGuildMaxSec;
     bool llmGlobalContext, llmPersonasEnabled;
     ParsedUrl llmEndPointUrl;
     std::set<uint32> llmBlockedReplyChannels;

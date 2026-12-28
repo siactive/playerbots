@@ -158,6 +158,7 @@ AiPlayerbot.RandomBotAccountCount = 200
 # --- Local LLM Personas, Anti-Spam Responder Caps & Ambient /1 General Chat ---
 # AiPlayerbot.LLMPersonasEnabled = 0
 # AiPlayerbot.LLMMaxChannelResponders = 0
+# AiPlayerbot.LLMMaxGuildResponders = 0
 # AiPlayerbot.LLMMaxSayResponders = 0
 # AiPlayerbot.LLMMaxPartyResponders = 0
 # AiPlayerbot.LLMMinBotToBotResponders = 1
@@ -167,6 +168,9 @@ AiPlayerbot.RandomBotAccountCount = 200
 # AiPlayerbot.LLMAmbientGeneralMinSec = 0
 # AiPlayerbot.LLMAmbientGeneralMaxSec = 0
 # AiPlayerbot.LLMAmbientGeneralPrompt = "You are a real person playing World of Warcraft Classic (<expansion name>). Your character is <bot name>, a level <bot level> <bot gender> <bot race> <bot class> in <bot subzone>, <bot zone>. Post one brief, natural, unprompted remark or question in zone General chat (/1) based on the topic prompt. Sound like a normal WoW Classic player enjoying the game—never like an AI assistant, never overly theatrical, never trash WoW or compare it to other MMOs, never invent fake item or quest names, no hashtags, no roleplay asterisks, no wrapping quotes, and no name prefix. Follow your assigned personality, typing style, and reply length strictly."
+# AiPlayerbot.LLMAmbientGuildMinSec = 0
+# AiPlayerbot.LLMAmbientGuildMaxSec = 0
+# AiPlayerbot.LLMAmbientGuildPrompt = "You are a real person playing World of Warcraft Classic (<expansion name>) in guild <<bot guild>> (rank: <guild rank>). Your character is <bot name>, a level <bot level> <bot gender> <bot race> <bot class> currently in <bot subzone>, <bot zone>. Post one brief, natural, unprompted remark or question in Guild chat (/g) based on the topic prompt. Sound like a friendly, real Classic guildmate—never like an AI assistant, never overly theatrical, never invent fake item or quest names, no hashtags, no roleplay asterisks, no wrapping quotes, and no name prefix. Follow your assigned personality, typing style, and reply length strictly."
 
 # Limit random bot max level to online players max level + SyncLevelMaxAbove.
 # SyncLevelNoPlayer is the reference level used while no player is online.
@@ -1067,6 +1071,15 @@ AiPlayerbot.RandomBotCountChangeMaxInterval = 7200
 
 #(0-1) grant level-gated Classic dungeon keys (keyring keys + Mallet/Scepter/Seal) on login/level-up to autonomous random bots only; real players and player-owned alts are unaffected (C++ default 0 = upstream)
 # AiPlayerbot.AutoGrantDungeonKeys = 0
+
+#(0-1) enable autonomous Classic World Events participation (Darkmoon Faire, STV Fishing Extravaganza, Gurubashi Arena Chest, Winter Veil) (C++ default 0 = upstream)
+# AiPlayerbot.WorldEvents.Enabled = 0
+
+#(0-1) enable rotating capital-gate dueling crowds outside Stormwind, Ironforge, and Orgrimmar gates (C++ default 0 = upstream)
+# AiPlayerbot.CapitalGateDuels.Enabled = 0
+
+#(0-1) enable player-facing utility services via whisper/trade (Mage food/water/portals, Warlock Ritual of Summoning, Enchanter & Rogue non-traded slot services) (C++ default 0 = upstream)
+# AiPlayerbot.PlayerServices.Enabled = 0
 
 #(0-1) prevent bots from receiving Resurrection Sickness (15007) when reviving at a Spirit Healer and clear any stale aura on bot login; preserves 25% durability repair sink, corpse-run preference, and Blizzlike human player behavior (C++ default 0 = upstream)
 # AiPlayerbot.DisableBotResSickness = 0

@@ -126,6 +126,9 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
     }
 
     GameObject* go = ai->GetGameObject(lootObject.guid);
+    if (go && go->GetGoType() == GAMEOBJECT_TYPE_TRAP)
+        return false;
+
     if (go && sServerFacade.GetDistance2d(bot, go) > INTERACTION_DISTANCE)
         return false;
 
@@ -468,7 +471,7 @@ bool StoreLootAction::Execute(Event& event)
             )
 			continue;
 
-        if (loot->GetLootType() != LOOT_SKINNING && loot->GetLootType() != LOOT_INSIGNIA && !IsLootAllowed(itemQualifier, ai))
+        if (loot->GetLootType() != LOOT_SKINNING && loot->GetLootType() != LOOT_INSIGNIA && !guid.IsItem() && !IsLootAllowed(itemQualifier, ai))
             continue;
 
         if (AI_VALUE2(uint32, "stack space for item", itemid) < itemcount)

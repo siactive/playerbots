@@ -263,6 +263,9 @@ bool PlayerbotAIConfig::Initialize()
     capitalDungeonLfmPreformedLevelGrace = config.GetIntDefault("AiPlayerbot.CapitalDungeonLfm.PreformedLevelGrace", 0);
     capitalDungeonLfmEntryTimeoutSec = config.GetIntDefault("AiPlayerbot.CapitalDungeonLfm.EntryTimeoutSec", 0);
     autoGrantDungeonKeys = config.GetBoolDefault("AiPlayerbot.AutoGrantDungeonKeys", false);
+    worldEventsEnabled = config.GetBoolDefault("AiPlayerbot.WorldEvents.Enabled", false);
+    capitalGateDuelsEnabled = config.GetBoolDefault("AiPlayerbot.CapitalGateDuels.Enabled", false);
+    playerServicesEnabled = config.GetBoolDefault("AiPlayerbot.PlayerServices.Enabled", false);
     enableMinimalMove = config.GetBoolDefault("AiPlayerbot.EnableMinimalMove", true);
     
     randomBotTeleportDistance = config.GetIntDefault("AiPlayerbot.RandomBotTeleportDistance", 1000);
@@ -836,6 +839,7 @@ bool PlayerbotAIConfig::Initialize()
     llmRpgAIChatChance = config.GetIntDefault("AiPlayerbot.LLMRpgAIChatChance", 100);
     llmPersonasEnabled = config.GetBoolDefault("AiPlayerbot.LLMPersonasEnabled", false);
     llmMaxChannelResponders = config.GetIntDefault("AiPlayerbot.LLMMaxChannelResponders", 0);
+    llmMaxGuildResponders = config.GetIntDefault("AiPlayerbot.LLMMaxGuildResponders", 0);
     llmMaxSayResponders = config.GetIntDefault("AiPlayerbot.LLMMaxSayResponders", 0);
     llmMaxPartyResponders = config.GetIntDefault("AiPlayerbot.LLMMaxPartyResponders", 0);
     llmMinBotToBotResponders = config.GetIntDefault("AiPlayerbot.LLMMinBotToBotResponders", 1);
@@ -846,6 +850,10 @@ bool PlayerbotAIConfig::Initialize()
     llmAmbientGeneralMaxSec = config.GetIntDefault("AiPlayerbot.LLMAmbientGeneralMaxSec", 0);
     llmAmbientGeneralPrompt = config.GetStringDefault("AiPlayerbot.LLMAmbientGeneralPrompt",
         "You are a real person playing World of Warcraft Classic (<expansion name>). Your character is <bot name>, a level <bot level> <bot gender> <bot race> <bot class> in <bot subzone>, <bot zone>. Post one brief, natural, unprompted remark or question in zone General chat (/1) based on the topic prompt. Sound like a normal WoW Classic player enjoying the game—never like an AI assistant, never overly theatrical, never trash WoW or compare it to other MMOs, never invent fake item or quest names, no hashtags, no roleplay asterisks, no wrapping quotes, and no name prefix. Follow your assigned personality, typing style, and reply length strictly.");
+    llmAmbientGuildMinSec = config.GetIntDefault("AiPlayerbot.LLMAmbientGuildMinSec", 0);
+    llmAmbientGuildMaxSec = config.GetIntDefault("AiPlayerbot.LLMAmbientGuildMaxSec", 0);
+    llmAmbientGuildPrompt = config.GetStringDefault("AiPlayerbot.LLMAmbientGuildPrompt",
+        "You are a real person playing World of Warcraft Classic (<expansion name>) in guild <<bot guild>> (rank: <guild rank>). Your character is <bot name>, a level <bot level> <bot gender> <bot race> <bot class> currently in <bot subzone>, <bot zone>. Post one brief, natural, unprompted remark or question in Guild chat (/g) based on the topic prompt. Sound like a friendly, real Classic guildmate—never like an AI assistant, never overly theatrical, never invent fake item or quest names, no hashtags, no roleplay asterisks, no wrapping quotes, and no name prefix. Follow your assigned personality, typing style, and reply length strictly.");
 
     std::list<std::string> blockedChannels;
     LoadListString<std::list<std::string>>(config.GetStringDefault("AiPlayerbot.LLMBlockedReplyChannels", ""), blockedChannels);

@@ -209,9 +209,10 @@ void RpgPlayerStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         "rpg enchant",
         NextAction::array(0, new NextAction("rpg enchant", 1.029f), NULL)));
 
+    float const duelRelevance = sPlayerbotAIConfig.capitalGateDuelsEnabled ? 1.095f : 1.010f;
     triggers.push_back(new TriggerNode(
         "rpg duel",
-        NextAction::array(0, new NextAction("rpg duel", 1.010f), NULL)));
+        NextAction::array(0, new NextAction("rpg duel", duelRelevance), NULL)));
 }
 
 void RpgCraftStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

@@ -43,6 +43,7 @@
 #include "CastCustomSpellAction.h"
 #include "InviteToGroupAction.h"
 #include "LfmCommandAction.h"
+#include "PlayerServiceAction.h"
 #include "TellCastFailedAction.h"
 #include "RtiAction.h"
 #include "ReviveFromCorpseAction.h"
@@ -172,6 +173,13 @@ namespace ai
             creators["join"] = [](PlayerbotAI* ai) { return new JoinGroupAction(ai); };
             creators["lfg"] = [](PlayerbotAI* ai) { return new LfgAction(ai); };
             creators["lfm"] = [](PlayerbotAI* ai) { return new LfmCommandAction(ai); };
+            creators["water"] = [](PlayerbotAI* ai) { return new PlayerServiceAction(ai, "water"); };
+            creators["food"] = [](PlayerbotAI* ai) { return new PlayerServiceAction(ai, "food"); };
+            creators["portal"] = [](PlayerbotAI* ai) { return new PlayerServiceAction(ai, "portal"); };
+            creators["enchant"] = [](PlayerbotAI* ai) { return new PlayerServiceAction(ai, "enchant"); };
+            creators["lockpick"] = [](PlayerbotAI* ai) { return new PlayerServiceAction(ai, "lockpick"); };
+            creators["unlock"] = [](PlayerbotAI* ai) { return new PlayerServiceAction(ai, "unlock"); };
+            creators["ritual"] = [](PlayerbotAI* ai) { return new PlayerServiceAction(ai, "ritual"); };
             creators["spell"] = [](PlayerbotAI* ai) { return new TellSpellAction(ai); };
             creators["rti"] = [](PlayerbotAI* ai) { return new RtiAction(ai); };
             creators["order"] = [](PlayerbotAI* ai) { return new CombatOrderTargetAction(ai); };

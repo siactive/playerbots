@@ -44,7 +44,13 @@ namespace ai
         //Long range is possible?
         virtual bool isPossible() override { return rpg->guidP() && rpg->guidP().GetWorldObject(bot->GetInstanceId());}
         //Short range can we do the action now?
-        virtual bool isUseful() override { return rpg->InRange(); }
+        virtual bool isUseful() override
+        {
+            if (!rpg->InRange())
+                return false;
+            Creature* unit = rpg->guidP().GetCreature(bot->GetInstanceId());
+            return unit && unit->IsWithinDistInMap(bot, INTERACTION_DISTANCE);
+        }
 
         virtual bool Execute(Event& event) override { rpg->BeforeExecute();  bool doAction = ai->DoSpecificAction(ActionName(), ActionEvent(event), true); rpg->AfterExecute(doAction, true); DoDelay(); return doAction; }
 
@@ -114,6 +120,9 @@ namespace ai
         {
             if (!rpg->InRange() || ai->HasRealPlayerMaster())
                 return false;
+            Creature* unit = rpg->guidP().GetCreature(bot->GetInstanceId());
+            if (!unit || !unit->IsWithinDistInMap(bot, INTERACTION_DISTANCE))
+                return false;
             return sPlayerbotAIConfig.safeTravelAndGraduation ? !bot->GetGroup() : (bot->GetGroup() != nullptr);
         }
 
@@ -127,7 +136,13 @@ namespace ai
     public:
         RpgDiscoverAction(PlayerbotAI* ai, std::string name = "rpg discover") : RpgTaxiAction(ai,name) {}
 
-        virtual bool isUseful() override { return rpg->InRange(); }
+        virtual bool isUseful() override
+        {
+            if (!rpg->InRange())
+                return false;
+            Creature* unit = rpg->guidP().GetCreature(bot->GetInstanceId());
+            return unit && unit->IsWithinDistInMap(bot, INTERACTION_DISTANCE);
+        }
 
         virtual std::string GetRpgActionName() const override { return "discovering taxi paths from"; };
 
@@ -138,7 +153,20 @@ namespace ai
     {
     public:
         RpgStartQuestAction(PlayerbotAI* ai, std::string name = "rpg start quest") : RpgSubAction(ai, name) {}
-        virtual bool Execute(Event& event) override { rpg->BeforeExecute();  bool doAction = ai->DoSpecificAction(ActionName(), ActionEvent(event), true); rpg->AfterExecute(doAction, true, ""); DoDelay(); return doAction; }
+        virtual bool isUseful() override
+        {
+            if (!rpg->InRange())
+                return false;
+            GuidPosition gp = rpg->guidP();
+            if (gp.IsGameObject())
+            {
+                GameObject* go = ai->GetGameObject(gp);
+                if (!go || !go->IsSpawned() || !go->IsWithinDistInMap(bot, go->GetInteractionDistance()))
+                    return false;
+            }
+            return true;
+        }
+        virtual bool Execute(Event& event) override { if (bot->IsMoving()) ai->StopMoving(); rpg->BeforeExecute();  bool doAction = ai->DoSpecificAction(ActionName(), ActionEvent(event), true); rpg->AfterExecute(doAction, true, ""); DoDelay(); return doAction; }
 
         virtual std::string GetRpgActionName() const override { return "starting a quest at"; };
     private:
@@ -386,6 +414,9 @@ namespace ai
 
         virtual bool isUseful() override;
         virtual bool Execute(Event& event) override;
+
+        static bool IsDuelPairOnCooldown(uint32 guidA, uint32 guidB);
+        static void MarkDuelPairCooldown(uint32 guidA, uint32 guidB, uint32 cooldownSec = 120);
     };
 
     class RpgItemAction : public UseAction, public RpgEnabled

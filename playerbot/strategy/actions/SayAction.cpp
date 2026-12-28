@@ -3,6 +3,7 @@
 #include "SayAction.h"
 #include "playerbot/PlayerbotTextMgr.h"
 #include "Chat/ChannelMgr.h"
+#include "Guilds/GuildMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/AiFactory.h"
 #include <regex>
@@ -11,11 +12,11 @@
 
 using namespace ai;
 
-std::unordered_set<std::string> noReplyMsgs = { "all ?", "attack", "attack rti", "bank", "c", "co ?", "de ?", "dead ?", "do accept invitation", "faction", "flee", "follow", "give leader", "guard", "guild leave", "help", "home", "items", "join", "jump", "leave", "lfg", "lfm", "lfm accept", "lfm cancel", "lfm decline", "lfm info", "lfm join", "lfm list", "lfm no", "lfm pass", "lfm status", "lfm stop", "lfm yes", "loot", "los", "nc ?", "pet aggressive", "pet defensive", "pet passive", "pet follow", "pet stay", "pet attack", "pet dismiss", "pet call", "pull", "pull rti", "place totems", "quests", "quests co", "quests in", "quests all", "react ?", "release", "repair", "reset", "reset ai", "reset strats", "revive", "roll feedback", "rtsc", "rtsc cancel", "rtsc select", "skill", "spells", "stats", "stay", "summon", "talents", "talk", "trainer" "trainer learn", "u go", "who", "where" };
+std::unordered_set<std::string> noReplyMsgs = { "all ?", "attack", "attack rti", "bank", "c", "co ?", "de ?", "dead ?", "do accept invitation", "enchant", "faction", "flee", "follow", "food", "give leader", "guard", "guild leave", "help", "home", "items", "join", "jump", "leave", "lfg", "lfm", "lfm accept", "lfm cancel", "lfm decline", "lfm info", "lfm join", "lfm list", "lfm no", "lfm pass", "lfm status", "lfm stop", "lfm yes", "lockpick", "loot", "los", "nc ?", "pet aggressive", "pet defensive", "pet passive", "pet follow", "pet stay", "pet attack", "pet dismiss", "pet call", "portal", "pull", "pull rti", "place totems", "quests", "quests co", "quests in", "quests all", "react ?", "release", "repair", "reset", "reset ai", "reset strats", "revive", "ritual", "roll feedback", "rtsc", "rtsc cancel", "rtsc select", "skill", "spells", "stats", "stay", "summon", "talents", "talk", "trainer" "trainer learn", "u go", "unlock", "water", "who", "where" };
 
 std::unordered_set<std::string> noReplyMsgParts = {  };
 
-std::unordered_set<std::string> noReplyMsgStarts = { "@", "accept [", "accept |", "all +", "all -", "b [", "b |", "bank -", "bank [", "bank |", "boost target ", "buff target ", "cast ", "co +", "co -", "cs ", "d [", "d |", "dead +", "dead -", "destroy [", "destroy |", "drop ", "e [", "e |", "emote ", "faction ", "focus heal ", "follow target ", "go npc ", "go zone ", "items ", "jump ", "keep ", "mail ", "nc +", "nc -", "outfit ", "pet autocast ", "q [", "q |", "r [", "r |", "ra ", "range ", "react +", "react -", "repair [", "repair |", "revive target ", "rti ", "rtsc go ", "rtsc save ", "rtsc unsave ", "s [", "s |", "sendmail [", "sendmail |", "share [", "share |", "skill ", "skill unlearn ", "ss ", "t ", "talents ", "u [", "u |", " ue [", "ue |", "wait for attack time ", "avoid creature " };
+std::unordered_set<std::string> noReplyMsgStarts = { "@", "accept [", "accept |", "all +", "all -", "b [", "b |", "bank -", "bank [", "bank |", "boost target ", "buff target ", "cast ", "co +", "co -", "cs ", "d [", "d |", "dead +", "dead -", "destroy [", "destroy |", "drop ", "e [", "e |", "emote ", "enchant ", "faction ", "focus heal ", "follow target ", "go npc ", "go zone ", "items ", "jump ", "keep ", "mail ", "nc +", "nc -", "outfit ", "pet autocast ", "portal ", "q [", "q |", "r [", "r |", "ra ", "range ", "react +", "react -", "repair [", "repair |", "revive target ", "ritual ", "rti ", "rtsc go ", "rtsc save ", "rtsc unsave ", "s [", "s |", "sendmail [", "sendmail |", "share [", "share |", "skill ", "skill unlearn ", "ss ", "summon ", "t ", "talents ", "u [", "u |", " ue [", "ue |", "wait for attack time ", "avoid creature " };
 
 SayAction::SayAction(PlayerbotAI* ai) : Action(ai, "say"), Qualified()
 {
@@ -160,9 +161,28 @@ void ChatReplyAction::GetAIChatPlaceholders(std::map<std::string, std::string>& 
 
     if (unit->IsPlayer())
     {
+        Player* plr = static_cast<Player*>(unit);
         placeholders["<" + preFix + " type>"] = "player";
         placeholders["<" + preFix + " subname>"] = "";
         placeholders["<" + preFix + " gossip>"] = "";
+        std::string guildName, guildRank, guildMotd;
+        if (uint32 gid = plr->GetGuildId())
+        {
+            if (Guild* guild = sGuildMgr.GetGuildById(gid))
+            {
+                guildName = guild->GetName();
+                guildMotd = guild->GetMOTD();
+                int32 rankId = guild->GetRank(plr->GetObjectGuid());
+                if (rankId >= 0)
+                    guildRank = guild->GetRankName(static_cast<uint32>(rankId));
+            }
+        }
+        placeholders["<" + preFix + " guild>"] = guildName;
+        if (preFix == "bot")
+        {
+            placeholders["<guild rank>"] = guildRank;
+            placeholders["<guild motd>"] = guildMotd;
+        }
     }
     if (unit->IsCreature())
     {
@@ -539,6 +559,7 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
             std::string playerName = player->GetName();
             bool shouldGenerateLlm = false;
             uint32 slotIdx = 0;
+            std::string const llmChanKey = (type == CHAT_MSG_GUILD) ? std::to_string(bot->GetGuildId()) : chanName;
 
             if (player != bot)
             {
@@ -554,6 +575,9 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
                         uint32 maxResp = sPlayerbotAIConfig.llmMaxChannelResponders;
                         switch (chatChannelSource)
                         {
+                        case ChatChannelSource::SRC_GUILD:
+                            maxResp = sPlayerbotAIConfig.llmMaxGuildResponders ? sPlayerbotAIConfig.llmMaxGuildResponders : sPlayerbotAIConfig.llmMaxChannelResponders;
+                            break;
                         case ChatChannelSource::SRC_SAY:
                         case ChatChannelSource::SRC_YELL:
                         case ChatChannelSource::SRC_EMOTE:
@@ -576,7 +600,7 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
                         }
                         else
                         {
-                            shouldGenerateLlm = PlayerbotLLMInterface::TryClaimResponderSlot(type, chanName, guid1, msg, false, maxResp, maxResp, sPlayerbotAIConfig.llmBotToBotCooldownSec, slotIdx);
+                            shouldGenerateLlm = PlayerbotLLMInterface::TryClaimResponderSlot(type, llmChanKey, guid1, msg, false, maxResp, maxResp, sPlayerbotAIConfig.llmBotToBotCooldownSec, slotIdx);
                         }
                     }
                 }
@@ -596,17 +620,22 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
                         {
                             maxResp = sPlayerbotAIConfig.llmMaxSayResponders;
                         }
+                        else if (chatChannelSource == ChatChannelSource::SRC_GUILD
+                            && sPlayerbotAIConfig.llmMaxGuildResponders > 0 && sPlayerbotAIConfig.llmMaxGuildResponders < maxResp)
+                        {
+                            maxResp = sPlayerbotAIConfig.llmMaxGuildResponders;
+                        }
                         if (minResp > maxResp)
                             minResp = maxResp;
 
-                        shouldGenerateLlm = PlayerbotLLMInterface::TryClaimResponderSlot(type, chanName, guid1, msg, true, minResp, maxResp, sPlayerbotAIConfig.llmBotToBotCooldownSec, slotIdx);
+                        shouldGenerateLlm = PlayerbotLLMInterface::TryClaimResponderSlot(type, llmChanKey, guid1, msg, true, minResp, maxResp, sPlayerbotAIConfig.llmBotToBotCooldownSec, slotIdx);
                     }
                 }
             }
 
             if (shouldGenerateLlm)
             {
-                if (sPlayerbotAIConfig.llmMaxChannelResponders || sPlayerbotAIConfig.llmMaxSayResponders || sPlayerbotAIConfig.llmMaxPartyResponders || sPlayerbotAIConfig.llmMaxBotToBotResponders)
+                if (sPlayerbotAIConfig.llmMaxChannelResponders || sPlayerbotAIConfig.llmMaxGuildResponders || sPlayerbotAIConfig.llmMaxSayResponders || sPlayerbotAIConfig.llmMaxPartyResponders || sPlayerbotAIConfig.llmMaxBotToBotResponders)
                     context->GetValue<time_t>("last said", "chat")->Set(time(0) + urand(5, 25));
 
                 std::map<std::string, std::string> placeholders;
@@ -645,6 +674,13 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
                 std::string const avContext = PlayerbotAI::BuildAvBattleContextPrompt(bot);
                 if (!avContext.empty())
                     llmPromptCustom = llmPromptCustom.empty() ? avContext : (llmPromptCustom + " " + avContext);
+
+                if (chatChannelSource == ChatChannelSource::SRC_GUILD)
+                {
+                    std::string const guildContext = PlayerbotAI::BuildGuildContextPrompt(bot);
+                    if (!guildContext.empty())
+                        llmPromptCustom = llmPromptCustom.empty() ? guildContext : (llmPromptCustom + " " + guildContext);
+                }
 
                 std::map<std::string, std::string> jsonFill;
                 jsonFill["<pre prompt>"] = sPlayerbotAIConfig.llmPrePrompt + " " + llmPromptCustom;

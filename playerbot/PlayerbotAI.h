@@ -568,6 +568,8 @@ public:
     bool IsInCapitalCity();
     ChatChannelSource GetChatChannelSource(Player* bot, uint32 type, std::string channelName);
     static std::string BuildAvBattleContextPrompt(Player const* bot);
+    static std::string BuildGuildContextPrompt(Player const* bot);
+    static bool GuildHasOnlineRealPlayer(uint32 guildId);
     bool SayToGuild(std::string msg, bool likePlayer = false);
     bool SayToWorld(std::string msg);
     bool SayToGeneral(std::string msg);

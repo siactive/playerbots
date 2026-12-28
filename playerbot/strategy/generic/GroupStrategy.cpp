@@ -12,9 +12,9 @@ void GroupStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
 
     triggers.push_back(new TriggerNode(
         "random",
-        NextAction::array(0, new NextAction("invite guild", 4.0f), NULL)));
+        NextAction::array(0, new NextAction("invite guild", 4.5f), NULL)));
 
-    float const leaveRelevance = sPlayerbotAIConfig.safeTravelAndGraduation ? (ACTION_HIGH + 5.0f) : 4.0f;
+    float const leaveRelevance = sPlayerbotAIConfig.safeTravelAndGraduation ? (static_cast<float>(ACTION_HIGH) + 5.0f) : 4.0f;
 
     triggers.push_back(new TriggerNode(
         sPlayerbotAIConfig.safeTravelAndGraduation ? "random" : "seldom",
@@ -31,7 +31,7 @@ void GroupStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
 
 void GroupStrategy::InitDeadTriggers(std::list<TriggerNode*>& triggers)
 {
-    float const leaveRelevance = sPlayerbotAIConfig.safeTravelAndGraduation ? (ACTION_HIGH + 5.0f) : 4.0f;
+    float const leaveRelevance = sPlayerbotAIConfig.safeTravelAndGraduation ? (static_cast<float>(ACTION_HIGH) + 5.0f) : 4.0f;
 
     triggers.push_back(new TriggerNode(
         sPlayerbotAIConfig.safeTravelAndGraduation ? "random" : "seldom",

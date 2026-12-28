@@ -849,6 +849,7 @@ namespace
     std::unordered_map<std::string, time_t> s_channelLastActivity;
     std::atomic<size_t> s_lastAmbientOpenWorldTopic{ static_cast<size_t>(-1) };
     std::atomic<size_t> s_lastAmbientCityTopic{ static_cast<size_t>(-1) };
+    std::atomic<size_t> s_lastAmbientGuildTopic{ static_cast<size_t>(-1) };
 
     std::string MakeChanKey(uint32_t msgType, const std::string& chanName)
     {
@@ -958,8 +959,27 @@ std::string PlayerbotLLMInterface::BuildBotPersonaPrompt(uint32_t botGuidLow, ui
     return out.str();
 }
 
-std::string PlayerbotLLMInterface::BuildAmbientGeneralTopicPrompt(uint8_t cls, uint8_t level, bool isCapitalCity)
+std::string PlayerbotLLMInterface::BuildAmbientGeneralTopicPrompt(uint8_t cls, uint8_t level, bool isCapitalCity, bool darkmoonActive, bool fishingActive, bool winterVeilActive)
 {
+    std::vector<const char*> activeEventTopics;
+    if (darkmoonActive)
+        activeEventTopics.push_back("Mention casually that the Darkmoon Faire is in town and ask if anyone is heading over for Sayge's fortune buff or prizes.");
+    if (fishingActive)
+        activeEventTopics.push_back("Comment casually on the Stranglethorn Fishing Extravaganza going on right now or joke about racing for Tastyfish pools.");
+    if (winterVeilActive)
+        activeEventTopics.push_back("Drop a brief festive Feast of Winter Veil remark about Greatfather Winter, snowballs, or gifts in town.");
+
+    if (!activeEventTopics.empty())
+    {
+        thread_local std::mt19937 evRng(std::random_device{}());
+        std::uniform_int_distribution<int> evRoll(0, 99);
+        if (evRoll(evRng) < 25)
+        {
+            std::uniform_int_distribution<size_t> evPick(0, activeEventTopics.size() - 1);
+            return std::string("Topic: ") + activeEventTopics[evPick(evRng)] + " Write ONLY one short casual General chat line that naturally invites other players to respond.";
+        }
+    }
+
     static const char* kOpenWorldTopics[] = {
         "Ask casually in General chat where a local mob camp, cave, quest area, or landmark is near <bot subzone> in <bot zone> without inventing fake quest names.",
         "Grumble playfully about terrible quest item drop rates while farming mobs in <bot zone>.",
@@ -1015,6 +1035,64 @@ std::string PlayerbotLLMInterface::BuildAmbientGeneralTopicPrompt(uint8_t cls, u
     lastIdx.store(idx, std::memory_order_relaxed);
 
     return std::string("Topic: ") + pool[idx] + " Write ONLY one short casual General chat line that naturally invites other players to respond.";
+}
+
+std::string PlayerbotLLMInterface::BuildAmbientGuildTopicPrompt(uint8_t cls, uint8_t level, bool inDungeon, const std::string& guildName, bool darkmoonActive, bool fishingActive, bool winterVeilActive)
+{
+    (void)cls;
+    (void)level;
+    (void)guildName;
+
+    std::vector<const char*> eventTopics;
+    if (darkmoonActive)
+        eventTopics.push_back("Ask guild chat if anyone is heading over to the Darkmoon Faire right now for buffs or tickets.");
+    if (fishingActive)
+        eventTopics.push_back("Ask in guild chat if anyone is competing in the Stranglethorn Fishing Extravaganza today.");
+    if (winterVeilActive)
+        eventTopics.push_back("Wish the guild a casual Happy Winter Veil or mention checking out the holiday decorations in town.");
+
+    if (!eventTopics.empty())
+    {
+        thread_local std::mt19937 evRng(std::random_device{}());
+        std::uniform_int_distribution<int> evRoll(0, 99);
+        if (evRoll(evRng) < 25)
+        {
+            std::uniform_int_distribution<size_t> evPick(0, eventTopics.size() - 1);
+            return std::string("Topic: ") + eventTopics[evPick(evRng)] + " Write ONLY one short casual Guild chat (/g) line.";
+        }
+    }
+
+    if (inDungeon)
+    {
+        return "Topic: Drop a brief casual update in guild chat about how your current dungeon run in <bot zone> is going (pulls, loot, or boss progress). Write ONLY one short casual Guild chat (/g) line.";
+    }
+
+    static const char* kGuildTopics[] = {
+        "Say a quick casual hello in guild chat and ask what everyone is up to tonight.",
+        "Ask if anyone in the guild around level <bot level> wants to put a dungeon group together soon.",
+        "Mention casually what you are grinding or questing on in <bot zone> and joke about quest drop luck.",
+        "Ask guildmates for a quick tip or talent opinion for a level <bot level> <bot class>.",
+        "Ask if any crafter in the guild needs spare cloth, leather, herbs, or ore you picked up in <bot zone>.",
+        "Mention getting a nice gear upgrade or hitting level <bot level> and how much smoother fights feel.",
+        "Grumble playfully in guild chat about saving up gold for a mount or expensive class training.",
+        "Ask if anyone in guild wants to queue up for a battleground together later.",
+        "Joke briefly about barely surviving a messy pull or running back from the graveyard in <bot zone>.",
+        "Ask what zone guildmates like leveling in next around level <bot level>.",
+        "Comment casually on AH prices or trying to level your profession while hanging out in <bot zone>.",
+        "Ask if any guildmate needs a hand with an elite quest or tough area nearby."
+    };
+
+    const size_t poolSize = sizeof(kGuildTopics) / sizeof(kGuildTopics[0]);
+    thread_local std::mt19937 rng(std::random_device{}());
+    std::uniform_int_distribution<size_t> dist(0, poolSize - 1);
+
+    size_t idx = dist(rng);
+    size_t prev = s_lastAmbientGuildTopic.load(std::memory_order_relaxed);
+    if (poolSize > 1 && idx == prev)
+        idx = (idx + 1 + (dist(rng) % (poolSize - 1))) % poolSize;
+    s_lastAmbientGuildTopic.store(idx, std::memory_order_relaxed);
+
+    return std::string("Topic: ") + kGuildTopics[idx] + " Write ONLY one short casual Guild chat (/g) line that naturally invites guildmates to reply.";
 }
 
 bool PlayerbotLLMInterface::TryClaimResponderSlot(uint32_t msgType, const std::string& chanName, uint32_t senderGuidLow, const std::string& msg, bool isFromBot, uint32_t minResponders, uint32_t maxResponders, uint32_t botToBotCooldownSec, uint32_t& outSlotIndex)

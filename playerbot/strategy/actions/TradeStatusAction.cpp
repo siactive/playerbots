@@ -9,6 +9,7 @@
 #include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "SetCraftAction.h"
+#include "PlayerServiceAction.h"
 
 using namespace ai;
 
@@ -26,6 +27,10 @@ bool TradeStatusAction::Execute(Event& event)
         if (trader == master || bot->IsInGroup(trader))
         {
             shouldTrade = ai->GetSecurity()->CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false, trader);
+        }
+        else if (PlayerServiceAction::IsServiceProviderOrPending(bot, trader))
+        {
+            shouldTrade = true;
         }
     }
 
@@ -45,6 +50,15 @@ bool TradeStatusAction::Execute(Event& event)
 
     if (status == TRADE_STATUS_TRADE_ACCEPT || (status == TRADE_STATUS_BACK_TO_TRADE && trader->GetTradeData() && trader->GetTradeData()->IsAccepted()))
     {
+        // If the real player dropped an item in TRADE_SLOT_NONTRADED (enchant/lockbox) and clicked Accept before the 1s tick fired, cast the service spell first.
+        if (sPlayerbotAIConfig.playerServicesEnabled && !trader->GetPlayerbotAI() &&
+            bot->GetTradeData() && bot->GetTradeData()->GetSpell() == 0 &&
+            trader->GetTradeData() && trader->GetTradeData()->GetItem(TRADE_SLOT_NONTRADED) != nullptr)
+        {
+            if (PlayerServiceAction::TryFulfillTradeService(bot, trader))
+                return true;
+        }
+
         WorldPacket p(CMSG_ACCEPT_TRADE, 4);
         p << uint32(trader->GetTradeData()->GetServerStateIndex()); // the version of the trader's offer the bot accepts
 
@@ -134,6 +148,13 @@ void TradeStatusAction::BeginTrade()
     WorldPacket p;
     bot->GetSession()->HandleBeginTradeOpcode(p);
 
+    Player* master = GetMaster();
+    if (sPlayerbotAIConfig.playerServicesEnabled && trader != master && !bot->IsInGroup(trader))
+    {
+        if (PlayerServiceAction::HandleTradeBegin(bot, trader))
+            return;
+    }
+
     ListItemsVisitor visitor;
     ai->InventoryIterateItems(&visitor, IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
 
@@ -197,6 +218,17 @@ bool TradeStatusAction::CheckTrade()
             }
         }
         return isGettingItem;
+    }
+
+    if (sPlayerbotAIConfig.playerServicesEnabled && !trader->GetPlayerbotAI() &&
+        trader != GetMaster() && !bot->IsInGroup(trader))
+    {
+        if (PlayerServiceAction::IsValidServiceTradeAccept(bot, trader))
+        {
+            ai->PlaySound(TEXTEMOTE_THANK);
+            return true;
+        }
+        return false;
     }
 
     if (!sRandomPlayerbotMgr.IsRandomBot(bot))

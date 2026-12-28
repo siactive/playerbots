@@ -1511,7 +1511,7 @@ bool UseRandomRecipeAction::Execute(Event& event)
 
 bool OpenRandomItemAction::isUseful()
 {
-    return !bot->IsInCombat() && !ai->HasActivePlayerMaster() && !bot->InBattleGround();
+    return !bot->IsInCombat() && !ai->HasActivePlayerMaster() && !bot->InBattleGround() && AI_VALUE(uint8, "bag space") < 90;
 }
 
 bool OpenRandomItemAction::Execute(Event& event)
