@@ -49,6 +49,9 @@ void AutoLearnSpellAction::LearnSpells(std::ostringstream* out)
 
     if (sPlayerbotAIConfig.autoLearnWeaponSkills)
         LearnWeaponSkills(bot, out);
+
+    if (sPlayerbotAIConfig.autoGrantDungeonKeys)
+        SyncDungeonKeyItems(bot, out);
 #endif
 
     if (!ai->HasActivePlayerMaster()) //Hunter spells for pets.
@@ -440,6 +443,80 @@ void AutoLearnSpellAction::SyncArtisanSecondaryProfessions(Player* bot, std::ost
         {
             if (SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(s.spellId))
                 *out << "|cffffffff|Hspell:" << spellInfo->Id << "|h[" << spellInfo->SpellName[LOCALE_enUS] << "]|h|r (" << spellInfo->Id << "), ";
+        }
+    }
+#else
+    (void)bot;
+    (void)out;
+#endif
+}
+
+void AutoLearnSpellAction::SyncDungeonKeyItems(Player* bot, std::ostringstream* out)
+{
+#ifdef MANGOSBOT_ZERO
+    if (!sPlayerbotAIConfig.autoGrantDungeonKeys || !bot)
+        return;
+
+    PlayerbotAI* ai = bot->GetPlayerbotAI();
+    if (!ai || ai->IsRealPlayer() || ai->HasRealPlayerMaster())
+        return;
+
+    struct DungeonKeyReq
+    {
+        uint8 minLevel;
+        uint32 itemId;
+    };
+
+    static constexpr DungeonKeyReq kDungeonKeys[] = {
+        { 28,  6893 }, // Workshop Key (Gnomeregan - Keyring)
+        { 34,  7146 }, // The Scarlet Key (SM Arm/Cath + Strat Bastion - Keyring)
+        { 44,  9240 }, // Mallet of Zul'Farrak (ZF Gahz'rilla - 1 bag slot)
+        { 48, 17191 }, // Scepter of Celebras (Maraudon Inner - 1 bag slot)
+        { 52, 11000 }, // Shadowforge Key (BRD - Keyring)
+        { 55, 18249 }, // Crescent Key (Dire Maul W/N - Keyring)
+        { 56, 12344 }, // Seal of Ascension (UBRS - 1 bag slot)
+        { 56, 13704 }, // Skeleton Key (Scholomance - Keyring)
+        { 56, 12382 }, // Key to the City (Stratholme - Keyring)
+        { 56, 18266 }, // Gordok Courtyard Key (DM North - Keyring)
+        { 56, 18268 }, // Gordok Inner Door Key (DM North - Keyring)
+        { 56, 13873 }, // Viewing Room Key (Scholo failsafe; door still gated on Rattlegore DONE - Keyring)
+    };
+
+    for (DungeonKeyReq const& k : kDungeonKeys)
+    {
+        if (bot->GetLevel() < k.minLevel)
+            continue;
+
+        bool alreadyHas = bot->HasItemCount(k.itemId, 1, true);
+        if (!alreadyHas)
+        {
+            for (uint8 slot = KEYRING_SLOT_START; slot < KEYRING_SLOT_END; ++slot)
+            {
+                if (Item* keyItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                {
+                    if (keyItem->GetEntry() == k.itemId)
+                    {
+                        alreadyHas = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (alreadyHas)
+            continue;
+
+        ItemPrototype const* itemP = sObjectMgr.GetItemPrototype(k.itemId);
+        if (!itemP)
+            continue;
+
+        ItemPosCountVec dest;
+        if (bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, k.itemId, 1) == EQUIP_ERR_OK)
+        {
+            if (bot->StoreNewItem(dest, k.itemId, true))
+            {
+                if (out)
+                    *out << "Got [" << itemP->Name1 << "], ";
+            }
         }
     }
 #else

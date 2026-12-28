@@ -5481,6 +5481,124 @@ void TravelNodeMap::loadNodeStore()
             ensureBidirLink(dmGreenskin, dmVanCleef);
         }
 
+        // 5. Blackfathom Deeps (map 48): connect isolated Lady Sarevess & Old Serra'kis nodes to main graph.
+        TravelNode* bfdEntrance = findNodeNear(48, -150.2f,  106.6f, -39.8f, 15.0f);
+        TravelNode* bfdHub      = findNodeNear(48, -570.4f,    0.9f, -47.1f, 15.0f);
+        TravelNode* bfdGelihast = findNodeNear(48, -412.7f,   40.9f, -48.1f, 15.0f);
+        TravelNode* bfdGhamoora = findNodeNear(48, -442.4f,  211.8f, -52.6f, 15.0f);
+        TravelNode* bfdSarevess = findNodeNear(48, -299.9f,  413.8f, -57.1f, 15.0f);
+        TravelNode* bfdSerrakis = findNodeNear(48, -746.7f, -169.4f, -50.6f, 15.0f);
+        TravelNode* bfdKelris   = findNodeNear(48, -818.8f, -155.6f, -25.8f, 15.0f);
+        if (bfdSarevess)
+        {
+            if (bfdGhamoora)
+                ensureBidirLink(bfdSarevess, bfdGhamoora);
+            if (bfdEntrance)
+                ensureBidirLink(bfdSarevess, bfdEntrance);
+        }
+        if (bfdSerrakis)
+        {
+            bool linkedSerrakis = false;
+            if (bfdHub)
+                linkedSerrakis = ensureBidirLink(bfdSerrakis, bfdHub) || linkedSerrakis;
+            if (bfdKelris)
+                linkedSerrakis = ensureBidirLink(bfdSerrakis, bfdKelris) || linkedSerrakis;
+            if (!linkedSerrakis && bfdGelihast)
+                ensureBidirLink(bfdSerrakis, bfdGelihast);
+        }
+
+        // 6. Zul'Farrak (map 209): connect isolated Oro Eyegouge to pyramid top & prune stray 129.6y Mesa Elevator vertical links.
+        TravelNode* zfOro    = findNodeNear(209, 1889.6f, 1298.0f, 48.3f, 15.0f);
+        TravelNode* zfWeegli = findNodeNear(209, 1881.1f, 1297.4f, 48.4f, 15.0f);
+        TravelNode* zfExec   = findNodeNear(209, 1886.8f, 1289.9f, 46.0f, 15.0f);
+        if (zfOro)
+        {
+            if (zfWeegli)
+                ensureBidirLink(zfOro, zfWeegli);
+            if (zfExec)
+                ensureBidirLink(zfOro, zfExec);
+        }
+        if (auto zfMapIt = m_map_nodes.find(209); zfMapIt != m_map_nodes.end())
+        {
+            std::vector<TravelNode*> strayElevators;
+            for (TravelNode* n : zfMapIt->second)
+            {
+                if (n && n->getName() == "Mesa Elevator")
+                    strayElevators.push_back(n);
+            }
+            for (TravelNode* elev : strayElevators)
+            {
+                for (TravelNode* other : zfMapIt->second)
+                {
+                    if (!other || other == elev)
+                        continue;
+                    if (elev->hasLinkTo(other))
+                    {
+                        elev->removeLinkTo(other, true);
+                        ++removedHazardLinks;
+                    }
+                    if (other->hasLinkTo(elev))
+                    {
+                        other->removeLinkTo(elev, true);
+                        ++removedHazardLinks;
+                    }
+                }
+            }
+        }
+
+        // 7. Sunken Temple (map 109): add 3 upper-balcony (z = -67) ring nodes for the 6 Atal'ai Defenders.
+        TravelNode* stEntrance = findNodeNear(109, -315.9f, 100.2f, -131.8f, 15.0f);
+        TravelNode* stHub      = findNodeNear(109, -455.4f,  76.5f,  -93.4f, 15.0f);
+        if (stHub)
+        {
+            TravelNode* stBalcEast  = ensureNode(109, "ST Balcony East",  -406.2f, 131.4f, -67.2f);
+            TravelNode* stBalcNorth = ensureNode(109, "ST Balcony North", -467.2f, 166.6f, -67.0f);
+            TravelNode* stBalcWest  = ensureNode(109, "ST Balcony West",  -526.2f, 129.1f, -67.0f);
+            ensureBidirLink(stBalcEast, stBalcNorth);
+            ensureBidirLink(stBalcNorth, stBalcWest);
+            ensureBidirLink(stHub, stBalcEast);
+            ensureBidirLink(stHub, stBalcWest);
+            if (stEntrance)
+                ensureBidirLink(stEntrance, stBalcEast);
+        }
+
+        // 8. Scholomance (map 289): connect isolated Jandice Barov and add Gandling Hall node.
+        TravelNode* scholoHub       = findNodeNear(289, 191.3f,  83.5f, 104.3f, 15.0f);
+        TravelNode* scholoBlackwood = findNodeNear(289, 200.2f, 150.8f, 109.9f, 15.0f);
+        TravelNode* scholoJandice   = findNodeNear(289, 268.2f,  73.6f,  95.9f, 15.0f);
+        TravelNode* scholoRavenian  = findNodeNear(289, 103.3f,  -1.7f,  75.2f, 15.0f);
+        TravelNode* scholoIllucia   = findNodeNear(289, 266.0f,   0.9f,  75.3f, 15.0f);
+        TravelNode* scholoAlexei    = findNodeNear(289, 178.7f, -91.0f,  70.9f, 15.0f);
+        if (scholoJandice)
+        {
+            if (scholoHub)
+                ensureBidirLink(scholoJandice, scholoHub);
+            if (scholoBlackwood)
+                ensureBidirLink(scholoJandice, scholoBlackwood);
+        }
+        if (scholoRavenian || scholoIllucia || scholoAlexei)
+        {
+            TravelNode* scholoGandling = ensureNode(289, "Gandling Hall", 180.7f, -5.4f, 75.5f);
+            if (scholoRavenian)
+                ensureBidirLink(scholoGandling, scholoRavenian);
+            if (scholoIllucia)
+                ensureBidirLink(scholoGandling, scholoIllucia);
+            if (scholoAlexei)
+                ensureBidirLink(scholoGandling, scholoAlexei);
+        }
+
+        // 9. Stratholme (map 329): add Stratholme Front Exit node bridging the two Front Entrance nodes.
+        TravelNode* stratFront1 = findNodeNear(329, 3392.8f, -3364.4f, 143.0f, 10.0f);
+        TravelNode* stratFront2 = findNodeNear(329, 3392.9f, -3395.0f, 143.1f, 10.0f);
+        if (stratFront1 || stratFront2)
+        {
+            TravelNode* stratFrontExit = ensureNode(329, "Stratholme Front Exit", 3392.9f, -3379.0f, 143.1f, 8.0f);
+            if (stratFront1)
+                ensureBidirLink(stratFrontExit, stratFront1);
+            if (stratFront2)
+                ensureBidirLink(stratFrontExit, stratFront2);
+        }
+
         if (addedDungeonNodes || addedDungeonLinks || removedHazardLinks)
         {
             hasToSave = true;

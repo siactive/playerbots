@@ -169,6 +169,7 @@ public:
     bool capitalDungeonLfmDispatchFullParties = false;
     uint32 capitalDungeonLfmPreformedLevelGrace = 0;
     uint32 capitalDungeonLfmEntryTimeoutSec = 0;
+    bool autoGrantDungeonKeys = false;
     bool enableMinimalMove;
     uint32 randomBotTeleportDistance;
     bool randomBotTeleportNearPlayer;

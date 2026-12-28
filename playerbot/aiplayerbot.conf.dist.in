@@ -980,7 +980,7 @@ AiPlayerbot.FleeingEnabled = 1
 #AiPlayerbot.EnableOffSpecStrategies = 1
 
 # Quest items to leave (do not destroy)
-#AiPlayerbot.RandomBotQuestItems = 6948,5175,5176,5177,5178,16309,12382,13704,11000
+#AiPlayerbot.RandomBotQuestItems = 6948,5175,5176,5177,5178,16309,12382,13704,11000,22754,7146,6893,18249,12344,9240,11885,13873,17191,8444,18266,18268,11602,11140,11078,10460,10465,7733,13302,13303,13304,13305,13306,13307
 
 # (Alt) bots will never sell or destroy epic or greater quality items.
 # AiPlayerbot.BotsSaveEpics = 1
@@ -1064,6 +1064,9 @@ AiPlayerbot.RandomBotCountChangeMaxInterval = 7200
 # AiPlayerbot.CapitalDungeonLfm.PreformedLevelGrace = 0
 # (0 = disabled) release Dispatched slot if squad has not entered the dungeon after this many seconds, with an equal re-dispatch cooldown
 # AiPlayerbot.CapitalDungeonLfm.EntryTimeoutSec = 0
+
+#(0-1) grant level-gated Classic dungeon keys (keyring keys + Mallet/Scepter/Seal) on login/level-up to autonomous random bots only; real players and player-owned alts are unaffected (C++ default 0 = upstream)
+# AiPlayerbot.AutoGrantDungeonKeys = 0
 
 #(0-1) allow non-guild random bots to play in Master Loot / Free-For-All / Rare+ threshold groups led by normal players without forcing +passive,+stay (C++ default 0 = upstream)
 # AiPlayerbot.AllowNonGuildMasterLoot = 0

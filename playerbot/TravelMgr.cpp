@@ -10,9 +10,14 @@
 #include "MotionGenerators/PathFinder.h"
 #include "TravelNode.h"
 #include "PlayerbotAI.h"
+#include "RandomPlayerbotMgr.h"
+#include "CapitalDungeonLfmMgr.h"
 #include "AiFactory.h"
 #include "BotTests.h"
 #include "Globals/ObjectAccessor.h"
+#include "Grids/CellImpl.h"
+#include "Grids/GridNotifiers.h"
+#include "Grids/GridNotifiersImpl.h"
 #include "Chat/Channel.h"
 #include "Maps/SpawnGroupDefines.h"
 #include "Maps/SpawnManager.h"
@@ -24,6 +29,38 @@ using namespace MaNGOS;
 
 namespace
 {
+    struct TravelGoEntryRangeCheck
+    {
+        WorldObject const* center;
+        uint32 entry;
+        float range;
+
+        bool operator()(GameObject* go) const
+        {
+            if (!go || go->GetEntry() != entry || !sServerFacade.isSpawned(go))
+                return false;
+
+            return center->IsWithinDistInMap(go, range);
+        }
+    };
+
+    bool HasClosedGameObjectInInstance(Player const* bot, uint32 entry, float range)
+    {
+        if (!bot || !entry || ai::IsInParallelBotSense())
+            return false;
+
+        GameObjectList gos;
+        TravelGoEntryRangeCheck check{ bot, entry, range };
+        MaNGOS::GameObjectListSearcher<TravelGoEntryRangeCheck> searcher(gos, check);
+        Cell::VisitAllObjects(bot, searcher, range);
+        for (GameObject* go : gos)
+        {
+            if (go && go->GetGoState() != GO_STATE_ACTIVE)
+                return true;
+        }
+        return false;
+    }
+
     bool IsDungeonProgressionEntryLocked(Player* bot, uint32 closestMapId, int32 entry)
     {
         if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || !bot->GetMap() ||
@@ -34,7 +71,9 @@ namespace
         if (!inst)
             return false;
 
-        constexpr uint32 kEncDone = 3; // DONE
+        constexpr uint32 kEncNotStarted = 0; // NOT_STARTED
+        constexpr uint32 kEncDone = 3;       // DONE
+        constexpr uint32 kEncSpecial = 4;    // SPECIAL
         uint32 const mapId = bot->GetMapId();
 
         if (mapId == 36) // The Deadmines
@@ -60,6 +99,103 @@ namespace
                 return true;
 
             if (entry == 4275 && inst->GetData(4 /*TYPE_NANDOS*/) != kEncDone)
+                return true;
+        }
+        else if (mapId == 48) // Blackfathom Deeps
+        {
+            if (entry == 4829 /*Aku'mai*/ && inst->GetData(2 /*TYPE_SHRINE*/) != kEncDone)
+                return true;
+        }
+        else if (mapId == 47) // Razorfen Kraul
+        {
+            if (entry == 4422 /*Agathelos the Raging*/ && inst->GetData(1 /*TYPE_AGATHELOS*/) != kEncDone)
+                return true;
+        }
+        else if (mapId == 189) // Scarlet Monastery
+        {
+            if (entry == 3977 /*High Inquisitor Whitemane*/ &&
+                inst->GetData(1 /*TYPE_MOGRAINE_AND_WHITE_EVENT*/) == kEncNotStarted)
+                return true;
+        }
+        else if (mapId == 70) // Uldaman
+        {
+            if (entry == 2748 /*Archaedas*/ && inst->GetData(1 /*TYPE_ALTAR_EVENT*/) != kEncDone)
+                return true;
+        }
+        else if (mapId == 209) // Zul'Farrak
+        {
+            if (entry == 7267 /*Chief Ukorz Sandscalp*/ || entry == 7797 /*Ruuzlu*/)
+            {
+                if (inst->GetData(8 /*TYPE_PYRAMID_EVENT*/) != kEncDone)
+                    return true;
+                if (HasClosedGameObjectInInstance(bot, 146084 /*GO_END_DOOR*/, 250.0f))
+                    return true;
+            }
+        }
+        else if (mapId == 109) // Sunken Temple
+        {
+            if ((entry == 5710 /*Jammal'an*/ || entry == 5711 /*Ogom*/) &&
+                inst->GetData(1 /*TYPE_PROTECTORS*/) != kEncDone)
+                return true;
+            if (entry == 5709 /*Shade of Eranikus*/ &&
+                inst->GetData(2 /*TYPE_JAMMALAN*/) != kEncDone)
+                return true;
+        }
+        else if (mapId == 230) // Blackrock Depths
+        {
+            if (entry == 9938 /*Magmus*/ && inst->GetData(5 /*TYPE_LYCEUM*/) != kEncDone)
+                return true;
+            if ((entry == 9019 /*Emperor Dagran Thaurissan*/ || entry == 8929 /*Moira*/ || entry == 10076 /*High Priestess*/) &&
+                inst->GetData(6 /*TYPE_IRON_HALL*/) != kEncDone)
+                return true;
+        }
+        else if (mapId == 229) // Blackrock Spire
+        {
+            if (entry == 9816 /*Pyroguard Emberseer*/ && inst->GetData(0 /*TYPE_ROOM_EVENT*/) != kEncDone)
+                return true;
+            if ((entry == 10430 /*The Beast*/ || entry == 10363 /*General Drakkisath*/) &&
+                (inst->GetData(1 /*TYPE_EMBERSEER*/) != kEncDone || inst->GetData(3 /*TYPE_STADIUM*/) != kEncDone))
+                return true;
+        }
+        else if (mapId == 429) // Dire Maul
+        {
+            if (entry == 11492 /*Alzzin the Wildshaper*/ && inst->GetData(2 /*TYPE_IRONBARK*/) != kEncDone)
+                return true;
+            if (entry == 11496 /*Immol'thar*/ &&
+                (inst->GetData(6 /*TYPE_PYLON_1*/) != kEncDone ||
+                 inst->GetData(7 /*TYPE_PYLON_2*/) != kEncDone ||
+                 inst->GetData(8 /*TYPE_PYLON_3*/) != kEncDone ||
+                 inst->GetData(9 /*TYPE_PYLON_4*/) != kEncDone ||
+                 inst->GetData(10 /*TYPE_PYLON_5*/) != kEncDone))
+                return true;
+            if (entry == 11486 /*Prince Tortheldrin*/ && inst->GetData(4 /*TYPE_IMMOLTHAR*/) != kEncDone)
+                return true;
+        }
+        else if (mapId == 289) // Scholomance
+        {
+            if ((entry == 10508 /*Ras Frostwhisper*/ ||
+                 entry == 10502 /*Lady Illucia Barov*/ || entry == 10504 /*Lord Alexei Barov*/ ||
+                 entry == 10505 /*Instructor Malicia*/ || entry == 10507 /*The Ravenian*/ ||
+                 entry == 10901 /*Lorekeeper Polkelt*/ || entry == 11261 /*Doctor Theolen Krastinov*/) &&
+                inst->GetData(1 /*TYPE_RATTLEGORE*/) != kEncDone)
+                return true;
+            if (entry == 1853 /*Darkmaster Gandling*/ &&
+                (inst->GetData(3 /*TYPE_MALICIA*/) != kEncDone ||
+                 inst->GetData(4 /*TYPE_THEOLEN*/) != kEncDone ||
+                 inst->GetData(5 /*TYPE_POLKELT*/) != kEncDone ||
+                 inst->GetData(6 /*TYPE_RAVENIAN*/) != kEncDone ||
+                 inst->GetData(7 /*TYPE_ALEXEI_BAROV*/) != kEncDone ||
+                 inst->GetData(8 /*TYPE_ILLUCIA_BAROV*/) != kEncDone))
+                return true;
+        }
+        else if (mapId == 329) // Stratholme
+        {
+            if (entry == 10440 /*Baron Rivendare*/ &&
+                (inst->GetData(1 /*TYPE_BARONESS*/) != kEncSpecial ||
+                 inst->GetData(2 /*TYPE_NERUB*/) != kEncSpecial ||
+                 inst->GetData(3 /*TYPE_PALLID*/) != kEncSpecial ||
+                 inst->GetData(4 /*TYPE_RAMSTEIN*/) != kEncDone ||
+                 inst->GetData(8 /*TYPE_BLACK_GUARDS*/) != kEncDone))
                 return true;
         }
 
@@ -146,7 +282,7 @@ PlayerTravelInfo::PlayerTravelInfo(Player* player)
             {
                 matchedDedHeal = true;
             }
-            else if (member->GetLevel() < 50)
+            else
             {
                 uint8 const cls = member->getClass();
                 bool const canFT = (cls == CLASS_WARRIOR ||
@@ -197,6 +333,12 @@ PlayerTravelInfo::PlayerTravelInfo(Player* player)
     }
 
     focusList = AI_VALUE(focusQuestTravelList, "focus travel target");
+
+    {
+        std::string dummyOrderName;
+        sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().GetActiveDungeonOrder(
+            player->GetGUIDLow(), activeDungeonOrderMapId, dummyOrderName, &activeDungeonOrderWingId);
+    }
 
     for (auto& [valueName, value] : boolValues)
         value = AI_VALUE(bool, valueName);
@@ -852,13 +994,29 @@ bool BossTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     const MapEntry* mapEntry = ClosetMapEntry(info.GetPosition());
 
     bool const inSameDungeon = mapEntry && mapEntry->IsDungeon() && info.GetPosition().getMapId() == mapEntry->MapID;
-    int32 const maxLevelDelta = inSameDungeon ? 5 : 3;
+    int32 const maxLevelDelta = inSameDungeon ? 6 : 3;
 
     if ((int32)cInfo->MaxLevel > info.GetLevel() + maxLevelDelta)
         return false;
     
     if (mapEntry)
     {
+        if (mapEntry->MapID == 229 && !info.IsInRaid() && info.GetActiveDungeonOrderWingId() != 2 &&
+            CapitalDungeonLfmMgr::IsUbrsBoss(GetEntry()))
+            return false;
+
+        if (inSameDungeon)
+        {
+            uint8 const physWing = CapitalDungeonLfmMgr::InferPhysicalDungeonWing(
+                mapEntry->MapID, info.GetPosition().getX(), info.GetPosition().getY());
+            if (physWing != 0 && !CapitalDungeonLfmMgr::IsBossInDungeonWing(mapEntry->MapID, physWing, GetEntry()))
+                return false;
+        }
+
+        if (info.GetActiveDungeonOrderMapId() == mapEntry->MapID && info.GetActiveDungeonOrderWingId() != 0 &&
+            !CapitalDungeonLfmMgr::IsBossInDungeonWing(mapEntry->MapID, info.GetActiveDungeonOrderWingId(), GetEntry()))
+            return false;
+
         if (info.IsInRaid())
         {
             const bool isUbrs10 = (mapEntry->MapID == 229 && info.GetGroupSize() <= 10);
@@ -971,8 +1129,19 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
             return false;
     }
 
-    // Enforce in-dungeon door/progression order inside Deadmines and Shadowfang Keep so squads
-    // unlock progression doors before targeting bosses behind them (avoiding closed-door VMap LOS breaks).
+    // Enforce physical wing scoping if bot's live position is inside SM (189) or Dire Maul (429).
+    if (bot->IsInWorld() && !bot->IsBeingTeleported() &&
+        (bot->GetMapId() == 189 || bot->GetMapId() == 429) &&
+        ClosestMapId(WorldPosition(bot)) == bot->GetMapId())
+    {
+        uint8 const livePhysWing = CapitalDungeonLfmMgr::InferPhysicalDungeonWing(
+            bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY());
+        if (livePhysWing != 0 && !CapitalDungeonLfmMgr::IsBossInDungeonWing(bot->GetMapId(), livePhysWing, GetEntry()))
+            return false;
+    }
+
+    // Enforce in-dungeon door/progression order across Classic dungeons so squads unlock
+    // progression doors and clear prerequisite bosses before targeting locked/immune bosses.
     if (IsDungeonProgressionEntryLocked(bot, ClosestMapId(WorldPosition(bot)), GetEntry()))
         return false;
 
@@ -981,15 +1150,34 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
     if (reaction >= REP_NEUTRAL)
     {
         bool allowNeutralDungeonBoss = false;
-        if (reaction == REP_NEUTRAL)
+        MapEntry const* bossMap = ClosetMapEntry(WorldPosition(bot));
+        int32 const bossEntry = GetEntry();
+        if (bossMap && bossMap->IsDungeon())
         {
-            CreatureInfo const* cInfo = ObjectMgr::GetCreatureTemplate(GetEntry());
-            MapEntry const* bossMap = ClosetMapEntry(WorldPosition(bot));
-            if (cInfo && bossMap && bossMap->IsDungeon() &&
-                cInfo->NpcFlags == 0 && cInfo->LootId > 0 &&
-                (cInfo->UnitFlags & (UNIT_FLAG_IMMUNE_TO_PLAYER | UNIT_FLAG_NOT_ATTACKABLE_1 | UNIT_FLAG_UNTARGETABLE | UNIT_FLAG_UNINTERACTIBLE | UNIT_FLAG_IMMUNE)) == 0)
+            // Explicitly allow triggered/scripted dungeon bosses whose template faction is friendly/neutral-gossip:
+            // - Witch Doctor Zum'rah (7271, ZF): turns hostile at < 9y LOS
+            // - Prince Tortheldrin (11486, DM West): turns hostile once Immol'thar (TYPE_IMMOLTHAR == DONE) dies
+            // - Vectus (10432) & Marduk Blackpool (10433, Scholomance): neutral fac=15 with NpcFlags=1
+            if ((bossMap->MapID == 209 && bossEntry == 7271) ||
+                (bossMap->MapID == 289 && (bossEntry == 10432 || bossEntry == 10433)))
             {
                 allowNeutralDungeonBoss = true;
+            }
+            else if (bossMap->MapID == 429 && bossEntry == 11486 &&
+                     bot->IsInWorld() && bot->GetMapId() == 429 &&
+                     bot->GetMap() && bot->GetMap()->GetInstanceData() &&
+                     bot->GetMap()->GetInstanceData()->GetData(4 /*TYPE_IMMOLTHAR*/) == 3 /*DONE*/)
+            {
+                allowNeutralDungeonBoss = true;
+            }
+            else if (reaction == REP_NEUTRAL)
+            {
+                CreatureInfo const* cInfo = ObjectMgr::GetCreatureTemplate(bossEntry);
+                if (cInfo && cInfo->NpcFlags == 0 && cInfo->LootId > 0 &&
+                    (cInfo->UnitFlags & (UNIT_FLAG_IMMUNE_TO_PLAYER | UNIT_FLAG_NOT_ATTACKABLE_1 | UNIT_FLAG_UNTARGETABLE | UNIT_FLAG_UNINTERACTIBLE | UNIT_FLAG_IMMUNE)) == 0)
+                {
+                    allowNeutralDungeonBoss = true;
+                }
             }
         }
 
@@ -1021,8 +1209,11 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
                     {
                         if (creature->IsAlive())
                         {
-                            bool const isAttackable = !creature->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PLAYER | UNIT_FLAG_SPAWNING | UNIT_FLAG_NOT_ATTACKABLE_1 | UNIT_FLAG_UNTARGETABLE | UNIT_FLAG_UNINTERACTIBLE)
-                                && bot->CanAttack(creature);
+                            bool const isApproachTriggerBoss = (GetEntry() == 7271 /*Witch Doctor Zum'rah*/ &&
+                                !creature->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SPAWNING | UNIT_FLAG_UNTARGETABLE | UNIT_FLAG_UNINTERACTIBLE));
+                            bool const isAttackable = isApproachTriggerBoss ||
+                                (!creature->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PLAYER | UNIT_FLAG_SPAWNING | UNIT_FLAG_NOT_ATTACKABLE_1 | UNIT_FLAG_UNTARGETABLE | UNIT_FLAG_UNINTERACTIBLE)
+                                && bot->CanAttack(creature));
                             if (isAttackable)
                                 return 1;
 
@@ -3557,6 +3748,11 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
     if (areaLevel <= 0)
         return false;
 
+    // Scarlet Monastery (189) shares one AreaTable zone (796, level 35) across 4 wings starting at lvl 30 (SM GY/Lib);
+    // per-boss MaxLevel deltas in BossTravelDestination::IsPossible still gate higher wings (Armory/Cathedral).
+    if (position.getMapId() == 189 && areaLevel > 30)
+        areaLevel = 30;
+
     if (!position.isOverworld() && !info.HasRealPlayer())
     {
         // Autonomous bot-only dungeon travel requires a balanced 4-5 man squad (Tank + Healer;
@@ -3574,8 +3770,11 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
             return false;
         }
 
+        int32 const orderGrace = (info.GetActiveDungeonOrderMapId() == position.getMapId())
+            ? static_cast<int32>(sPlayerbotAIConfig.capitalDungeonLfmPreformedLevelGrace)
+            : 0;
         int32 const eliteSlack = 0;
-        int32 dungeonBotLevel = static_cast<int32>(info.GetLevel()) + (canFightElite ? eliteSlack : 0);
+        int32 dungeonBotLevel = static_cast<int32>(info.GetLevel()) + (canFightElite ? eliteSlack : 0) + orderGrace;
         if (!canFightElite)
             areaLevel += 10;
 

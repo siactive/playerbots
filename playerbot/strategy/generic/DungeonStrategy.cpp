@@ -25,11 +25,13 @@ namespace
         MAP_SHADOWFANG_KEEP   = 33,
         MAP_DEADMINES         = 36,
         MAP_WAILING_CAVERNS   = 43,
+        MAP_RAZORFEN_KRAUL    = 47,
         MAP_BLACKFATHOM_DEEPS = 48,
         MAP_ULDAMAN           = 70,
         MAP_GNOMEREGAN        = 90,
         MAP_SUNKEN_TEMPLE     = 109,
         MAP_RAZORFEN_DOWNS    = 129,
+        MAP_SCARLET_MONASTERY = 189,
         MAP_ZULFARRAK         = 209,
         MAP_BLACKROCK_SPIRE   = 229,
         MAP_BLACKROCK_DEPTHS  = 230,
@@ -100,11 +102,13 @@ namespace
             case MAP_SHADOWFANG_KEEP:
             case MAP_DEADMINES:
             case MAP_WAILING_CAVERNS:
+            case MAP_RAZORFEN_KRAUL:
             case MAP_BLACKFATHOM_DEEPS:
             case MAP_ULDAMAN:
             case MAP_GNOMEREGAN:
             case MAP_SUNKEN_TEMPLE:
             case MAP_RAZORFEN_DOWNS:
+            case MAP_SCARLET_MONASTERY:
             case MAP_ZULFARRAK:
             case MAP_BLACKROCK_SPIRE:
             case MAP_BLACKROCK_DEPTHS:
@@ -123,11 +127,50 @@ namespace
         {
             case MAP_GNOMEREGAN:
             case MAP_SUNKEN_TEMPLE:
+            case MAP_BLACKROCK_DEPTHS:
             case MAP_SCHOLOMANCE:
                 return true;
             default:
                 return false;
         }
+    }
+
+    struct OverworldDungeonDoorSpot
+    {
+        uint32 mapId;
+        float x;
+        float y;
+        float z;
+        uint8 count;
+        uint32 entries[2];
+    };
+
+    // O(1) coordinate check for the 9 Classic overworld locked dungeon entrance doors (Maps 0 & 1).
+    OverworldDungeonDoorSpot const* FindOverworldLockedDoorSpot(Player const* bot)
+    {
+        if (!bot)
+            return nullptr;
+
+        uint32 const mapId = bot->GetMapId();
+        if (mapId != 0 && mapId != 1)
+            return nullptr;
+
+        static constexpr OverworldDungeonDoorSpot kSpots[] = {
+            { 0, -4861.0f,   740.5f, 249.4f, 1, {  90566,      0 } }, // Gnomeregan Workshop Door
+            { 0,  2897.2f,  -822.7f, 160.3f, 2, { 101850, 101851 } }, // Scarlet Monastery Cathedral & Armory Doors
+            { 0,  1267.6f, -2567.4f,  94.1f, 1, { 174626,      0 } }, // Scholomance Entrance Door
+            { 0,  3185.5f, -4039.1f, 107.8f, 1, { 175369,      0 } }, // Stratholme Service Entrance Door
+            { 1, -3789.8f,  1249.8f, 160.3f, 2, { 177188, 177189 } }, // Dire Maul Arena Locked Doors
+            { 1, -3520.1f,  1098.1f, 161.0f, 1, { 177192,      0 } }, // Dire Maul East/North Locked Door
+            { 1, -4076.4f,    85.4f,  59.8f, 1, { 177198,      0 } }, // Dire Maul South Locked Door
+        };
+
+        for (OverworldDungeonDoorSpot const& spot : kSpots)
+        {
+            if (spot.mapId == mapId && bot->IsWithinDist3d(spot.x, spot.y, spot.z, 65.0f))
+                return &spot;
+        }
+        return nullptr;
     }
 
     bool IsBearForm(Player const* player)
@@ -693,7 +736,7 @@ namespace
         if (!ai || !bot || !go || go->GetGoType() != GAMEOBJECT_TYPE_SUMMONING_RITUAL)
             return false;
 
-        if (bot->IsShapeShifted() || !IsUsableProgressGameObject(bot, go))
+        if (!IsUsableProgressGameObject(bot, go))
             return false;
 
         uint32 const required = std::max<uint32>(1, go->GetGOInfo()->summoningRitual.reqParticipants);
@@ -728,7 +771,7 @@ namespace
             if (!memberAi || memberAi->IsRealPlayer())
                 continue;
 
-            if (member->IsShapeShifted() || !IsUsableProgressGameObject(member, go))
+            if (!IsUsableProgressGameObject(member, go))
                 continue;
 
             candidates.push_back(member);
@@ -781,13 +824,17 @@ namespace
         return bestGo;
     }
 
-    GameObject* FindNearestLockOpenableGameObject(PlayerbotAI* ai, Player* bot, std::initializer_list<uint32> entries, float maxRange)
+    GameObject* FindNearestLockOpenableGameObject(PlayerbotAI* ai, Player* bot, uint32 const* entries, size_t count, float maxRange)
     {
         GameObject* bestGo = nullptr;
         float bestDist = maxRange;
 
-        for (uint32 entry : entries)
+        for (size_t i = 0; i < count; ++i)
         {
+            uint32 const entry = entries[i];
+            if (!entry)
+                continue;
+
             for (GameObject* go : FindGameObjectsByEntry(bot, entry, maxRange))
             {
                 if (!IsDesignatedLockOpener(ai, bot, go, maxRange))
@@ -803,6 +850,11 @@ namespace
         }
 
         return bestGo;
+    }
+
+    GameObject* FindNearestLockOpenableGameObject(PlayerbotAI* ai, Player* bot, std::initializer_list<uint32> entries, float maxRange)
+    {
+        return FindNearestLockOpenableGameObject(ai, bot, entries.begin(), entries.size(), maxRange);
     }
 
     GameObject* FindNearestRitualGameObject(PlayerbotAI* ai, Player* bot, std::initializer_list<uint32> entries, float maxRange)
@@ -900,6 +952,10 @@ namespace
                 if (mapId == 33 && (target->GetEntry() == 3849 || target->GetEntry() == 3850))
                     continue;
 
+                // Ignore petrified statues (e.g. Uldaman Stone Keepers / Archaedas vault guardians) that cannot aggro yet.
+                if (target->HasAura(10255 /*SPELL_STONED*/))
+                    continue;
+
                 return true;
             }
         }
@@ -943,11 +999,7 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
         return {};
 
     Map* map = bot->GetMap();
-    if (!map || !map->IsDungeon())
-        return {};
-
-    uint32 const mapId = map->GetId();
-    if (!IsSupportedClassicDungeonMap(mapId))
+    if (!map)
         return {};
 
     AiObjectContext* context = ai->GetAiObjectContext();
@@ -957,10 +1009,31 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
     if (AI_VALUE2(time_t, "manual time", "classic dungeon progress") > time(nullptr))
         return {};
 
-    InstanceData* inst = map->GetInstanceData();
-    bool const wcEscortActive = (mapId == MAP_WAILING_CAVERNS && inst && inst->GetData(4) == ENC_IN_PROGRESS);
+    if (!map->IsDungeon())
+    {
+        OverworldDungeonDoorSpot const* spot = FindOverworldLockedDoorSpot(bot);
+        if (!spot)
+            return {};
 
-    if (!wcEscortActive && !AI_VALUE(bool, "group ready"))
+        if (GameObject* door = FindNearestLockOpenableGameObject(ai, bot, spot->entries, spot->count, 65.0f))
+            return MakeGoTarget(door, 10);
+
+        return {};
+    }
+
+    uint32 const mapId = map->GetId();
+    if (!IsSupportedClassicDungeonMap(mapId))
+        return {};
+
+    InstanceData* inst = map->GetInstanceData();
+    bool const activeEventBypass =
+        (mapId == MAP_WAILING_CAVERNS && inst && inst->GetData(4) == ENC_IN_PROGRESS) ||
+        (mapId == MAP_GNOMEREGAN && inst && inst->GetData(1) == ENC_IN_PROGRESS) ||
+        (mapId == MAP_ZULFARRAK && inst && inst->GetData(8) == ENC_IN_PROGRESS) ||
+        (mapId == MAP_DIRE_MAUL && inst && bot->GetPositionY() < -100.0f && inst->GetData(1) == ENC_DONE && inst->GetData(2) != ENC_DONE) ||
+        (mapId == MAP_STRATHOLME && inst && (inst->GetData(4) == ENC_IN_PROGRESS || inst->GetData(4) == ENC_SPECIAL || (inst->GetData(4) == ENC_DONE && inst->GetData(8) != ENC_DONE)));
+
+    if (!activeEventBypass && !AI_VALUE(bool, "group ready"))
         return {};
 
     switch (mapId)
@@ -1164,8 +1237,40 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
 
             return {};
         }
+        case MAP_RAZORFEN_KRAUL:
+        {
+            constexpr uint32 TYPE_AGATHELOS = 1;
+            constexpr uint32 GO_AGATHELOS_WARD = 21099;
+            constexpr uint32 NPC_WARD_KEEPER = 4625;
+
+            if (!IsLeaderOrSolo(ai, bot))
+                return {};
+
+            if (inst && inst->GetData(TYPE_AGATHELOS) == ENC_DONE)
+                return {};
+
+            if (HasClosedGameObjectNearby(bot, GO_AGATHELOS_WARD, 90.0f) && !HasAliveHostileWithinRange(ai, bot, 25.0f))
+            {
+                Creature* nearestKeeper = nullptr;
+                float bestDist = 120.0f;
+                for (Creature* keeper : FindCreaturesByEntry(bot, NPC_WARD_KEEPER, 120.0f, true))
+                {
+                    float const d = bot->GetDistance(keeper, true, DIST_CALC_NONE);
+                    if (!nearestKeeper || d < bestDist)
+                    {
+                        nearestKeeper = keeper;
+                        bestDist = d;
+                    }
+                }
+                if (nearestKeeper && bestDist > 15.0f)
+                    return MakeMoveTarget(nearestKeeper->GetPositionX(), nearestKeeper->GetPositionY(), nearestKeeper->GetPositionZ(), 2);
+            }
+
+            return {};
+        }
         case MAP_BLACKFATHOM_DEEPS:
         {
+            constexpr uint32 GO_PORTAL_DOOR = 21117;
             constexpr uint32 GO_SHRINE_1 = 21118;
             constexpr uint32 GO_SHRINE_2 = 21119;
             constexpr uint32 GO_SHRINE_3 = 21120;
@@ -1174,17 +1279,26 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
             constexpr uint32 TYPE_KELRIS = 1;
             constexpr uint32 TYPE_SHRINE = 2;
             constexpr uint32 TYPE_AQUANIS = 3;
+            constexpr float BFD_KELRIS_X = -818.8f;
+            constexpr float BFD_KELRIS_Y = -155.6f;
+            constexpr float BFD_KELRIS_Z = -25.8f;
 
             if (!IsLeaderOrSolo(ai, bot))
                 return {};
 
-            if (HasAliveHostileWithinRange(ai, bot, CLASSIC_PROGRESS_SCAN_RANGE))
+            if (HasAliveHostileWithinRange(ai, bot, 25.0f))
                 return {};
 
-            if (!inst || (inst->GetData(TYPE_KELRIS) == ENC_DONE && inst->GetData(TYPE_SHRINE) != ENC_DONE))
+            if (inst && inst->GetData(TYPE_KELRIS) == ENC_DONE && inst->GetData(TYPE_SHRINE) != ENC_DONE)
             {
                 if (GameObject* shrine = FindNearestProgressGameObject(bot, { GO_SHRINE_1, GO_SHRINE_2, GO_SHRINE_3, GO_SHRINE_4 }, CLASSIC_PROGRESS_SCAN_RANGE))
-                    return MakeGoTarget(shrine, 15);
+                    return MakeGoTarget(shrine, 10);
+
+                if (bot->GetDistance(BFD_KELRIS_X, BFD_KELRIS_Y, BFD_KELRIS_Z) > 25.0f)
+                    return MakeMoveTarget(BFD_KELRIS_X, BFD_KELRIS_Y, BFD_KELRIS_Z, 2);
+
+                if (HasClosedGameObjectNearby(bot, GO_PORTAL_DOOR, 80.0f))
+                    return MakeHoldTarget();
             }
 
             if (!inst || inst->GetData(TYPE_AQUANIS) == ENC_NOT_STARTED)
@@ -1195,26 +1309,112 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
 
             return {};
         }
+        case MAP_GNOMEREGAN:
+        {
+            constexpr uint32 TYPE_GRUBBIS = 1;
+            constexpr uint32 GO_WORKSHOP_DOOR = 90858;
+            constexpr uint32 NPC_BLASTMASTER_SHORTFUSE = 7998;
+
+            if (GameObject* door = FindNearestLockOpenableGameObject(ai, bot, { GO_WORKSHOP_DOOR }, 55.0f))
+                return MakeGoTarget(door, 10);
+
+            if (!IsLeaderOrSolo(ai, bot))
+                return {};
+
+            uint32 const grubbisState = inst ? inst->GetData(TYPE_GRUBBIS) : ENC_NOT_STARTED;
+            if ((grubbisState == ENC_NOT_STARTED || grubbisState == ENC_FAIL) && !HasAliveHostileWithinRange(ai, bot, 25.0f))
+            {
+                if (Creature* emi = FindNearestProgressNpc(ai, bot, { NPC_BLASTMASTER_SHORTFUSE }, 35.0f, true))
+                    return MakeCreatureTarget(emi, 15);
+            }
+            else if (grubbisState == ENC_IN_PROGRESS)
+            {
+                CreatureList emis = FindCreaturesByEntry(bot, NPC_BLASTMASTER_SHORTFUSE, 120.0f, true);
+                if (!emis.empty())
+                {
+                    Creature* emi = emis.front();
+                    if (HasAliveHostileThreateningNpc(ai, bot, emi, 25.0f))
+                        return {};
+
+                    if (!bot->IsWithinDistInMap(emi, 12.0f))
+                        return MakeMoveTarget(emi->GetPositionX(), emi->GetPositionY(), emi->GetPositionZ(), 2);
+
+                    return MakeHoldTarget();
+                }
+            }
+
+            return {};
+        }
+        case MAP_SCARLET_MONASTERY:
+        {
+            constexpr uint32 GO_HEROD_DOOR = 101854;
+            constexpr uint32 GO_CHAPEL_DOOR = 104591;
+            constexpr uint32 GO_FAIRBANKS_SECRET_DOOR = 97700;
+            constexpr uint32 GO_FAIRBANKS_TORCH = 97701;
+
+            if (GameObject* herodDoor = FindNearestLockOpenableGameObject(ai, bot, { GO_HEROD_DOOR }, 55.0f))
+                return MakeGoTarget(herodDoor, 10);
+
+            if (IsLeaderOrSolo(ai, bot) && !HasAliveHostileWithinRange(ai, bot, 25.0f))
+            {
+                if (HasClosedGameObjectNearby(bot, GO_CHAPEL_DOOR, 45.0f))
+                {
+                    if (GameObject* chapelDoor = FindNearestProgressGameObject(bot, { GO_CHAPEL_DOOR }, 45.0f))
+                        return MakeGoTarget(chapelDoor, 10);
+                }
+
+                if (HasClosedGameObjectNearby(bot, GO_FAIRBANKS_SECRET_DOOR, 45.0f))
+                {
+                    if (GameObject* torch = FindNearestProgressGameObject(bot, { GO_FAIRBANKS_TORCH }, 45.0f))
+                        return MakeGoTarget(torch, 10);
+                }
+            }
+
+            return {};
+        }
         case MAP_ULDAMAN:
         {
             constexpr uint32 GO_ALTAR_OF_THE_KEEPERS = 130511;
             constexpr uint32 GO_ALTAR_OF_ARCHAEDAS = 133234;
             constexpr uint32 TYPE_ALTAR_EVENT = 1;
             constexpr uint32 TYPE_ARCHAEDAS = 2;
+            constexpr float ULD_KEEPERS_ALTAR_X = 104.8f;
+            constexpr float ULD_KEEPERS_ALTAR_Y = 272.5f;
+            constexpr float ULD_KEEPERS_ALTAR_Z = -26.5f;
+            constexpr float ULD_ARCHAEDAS_ALTAR_X = 96.5f;
+            constexpr float ULD_ARCHAEDAS_ALTAR_Y = 269.1f;
+            constexpr float ULD_ARCHAEDAS_ALTAR_Z = -52.1f;
 
-            if (HasAliveHostileWithinRange(ai, bot, CLASSIC_PROGRESS_SCAN_RANGE))
+            if (HasAliveHostileWithinRange(ai, bot, 25.0f))
                 return {};
 
-            if (!inst || inst->GetData(TYPE_ALTAR_EVENT) == ENC_NOT_STARTED)
+            uint32 const altarState = inst ? inst->GetData(TYPE_ALTAR_EVENT) : ENC_NOT_STARTED;
+            if (altarState == ENC_NOT_STARTED)
             {
                 if (GameObject* altar = FindNearestRitualGameObject(ai, bot, { GO_ALTAR_OF_THE_KEEPERS }, CLASSIC_PROGRESS_SCAN_RANGE))
                     return MakeGoTarget(altar, 12);
+
+                if (IsLeaderOrSolo(ai, bot) &&
+                    bot->IsWithinDist3d(ULD_KEEPERS_ALTAR_X, ULD_KEEPERS_ALTAR_Y, ULD_KEEPERS_ALTAR_Z, 150.0f) &&
+                    !bot->IsWithinDist3d(ULD_KEEPERS_ALTAR_X, ULD_KEEPERS_ALTAR_Y, ULD_KEEPERS_ALTAR_Z, 15.0f))
+                    return MakeMoveTarget(ULD_KEEPERS_ALTAR_X, ULD_KEEPERS_ALTAR_Y, ULD_KEEPERS_ALTAR_Z, 2);
+            }
+            else if (altarState == ENC_IN_PROGRESS)
+            {
+                if (IsLeaderOrSolo(ai, bot) &&
+                    bot->IsWithinDist3d(ULD_KEEPERS_ALTAR_X, ULD_KEEPERS_ALTAR_Y, ULD_KEEPERS_ALTAR_Z, 65.0f))
+                    return MakeHoldTarget();
             }
 
-            if (!inst || inst->GetData(TYPE_ARCHAEDAS) == ENC_NOT_STARTED || inst->GetData(TYPE_ARCHAEDAS) == ENC_FAIL)
+            if (altarState == ENC_DONE && (!inst || inst->GetData(TYPE_ARCHAEDAS) == ENC_NOT_STARTED || inst->GetData(TYPE_ARCHAEDAS) == ENC_FAIL))
             {
                 if (GameObject* altar = FindNearestRitualGameObject(ai, bot, { GO_ALTAR_OF_ARCHAEDAS }, CLASSIC_PROGRESS_SCAN_RANGE))
                     return MakeGoTarget(altar, 12);
+
+                if (IsLeaderOrSolo(ai, bot) &&
+                    bot->IsWithinDist3d(ULD_ARCHAEDAS_ALTAR_X, ULD_ARCHAEDAS_ALTAR_Y, ULD_ARCHAEDAS_ALTAR_Z, 150.0f) &&
+                    !bot->IsWithinDist3d(ULD_ARCHAEDAS_ALTAR_X, ULD_ARCHAEDAS_ALTAR_Y, ULD_ARCHAEDAS_ALTAR_Z, 15.0f))
+                    return MakeMoveTarget(ULD_ARCHAEDAS_ALTAR_X, ULD_ARCHAEDAS_ALTAR_Y, ULD_ARCHAEDAS_ALTAR_Z, 2);
             }
 
             return {};
@@ -1299,11 +1499,15 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
             if (inst && inst->GetData(TYPE_TUTEN_KASH) == ENC_DONE)
                 return {};
 
-            if (HasAliveHostileWithinRange(ai, bot, CLASSIC_PROGRESS_SCAN_RANGE))
+            if (HasAliveHostileWithinRange(ai, bot, 25.0f))
                 return {};
 
-            if (GameObject* gong = FindNearestProgressGameObject(bot, { GO_GONG }, CLASSIC_PROGRESS_SCAN_RANGE))
-                return MakeGoTarget(gong, 12);
+            if (GameObject* gong = FindNearestProgressGameObject(bot, { GO_GONG }, 90.0f))
+                return MakeGoTarget(gong, 10);
+
+            if (inst && inst->GetData(TYPE_TUTEN_KASH) == ENC_IN_PROGRESS &&
+                !FindGameObjectsByEntry(bot, GO_GONG, 35.0f, true).empty())
+                return MakeHoldTarget();
 
             return {};
         }
@@ -1318,26 +1522,61 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
             constexpr uint32 GO_TROLL_CAGE_5 = 141074;
             constexpr uint32 GO_GONG = 141832;
             constexpr uint32 GO_END_DOOR = 146084;
+            constexpr uint32 NPC_SANDFURY_EXECUTIONER = 7274;
             constexpr uint32 NPC_WEEGLI_BLASTFUSE = 7607;
+            constexpr float ZF_PYRAMID_TOP_X = 1886.8f;
+            constexpr float ZF_PYRAMID_TOP_Y = 1295.0f;
+            constexpr float ZF_PYRAMID_TOP_Z = 48.3f;
+            constexpr float ZF_END_DOOR_X = 1854.5f;
+            constexpr float ZF_END_DOOR_Y = 1142.9f;
+            constexpr float ZF_END_DOOR_Z = 16.1f;
 
-            if (!inst || inst->GetData(TYPE_PYRAMID_EVENT) == ENC_NOT_STARTED)
+            uint32 const pyramidState = inst ? inst->GetData(TYPE_PYRAMID_EVENT) : ENC_NOT_STARTED;
+            if (pyramidState == ENC_NOT_STARTED)
             {
                 if (!HasAliveHostileWithinRange(ai, bot, 25.0f))
                 {
                     if (GameObject* cage = FindNearestLockOpenableGameObject(ai, bot, { GO_TROLL_CAGE_1, GO_TROLL_CAGE_2, GO_TROLL_CAGE_3, GO_TROLL_CAGE_4, GO_TROLL_CAGE_5 }, CLASSIC_PROGRESS_SCAN_RANGE))
                         return MakeGoTarget(cage, 10);
+
+                    // Once Sandfury Executioner is dead, walk leader to pyramid top to unlock the cages.
+                    if (IsLeaderOrSolo(ai, bot) &&
+                        HasClosedGameObjectNearby(bot, GO_TROLL_CAGE_1, 160.0f) &&
+                        FindCreaturesByEntry(bot, NPC_SANDFURY_EXECUTIONER, 160.0f, true).empty() &&
+                        !bot->IsWithinDist3d(ZF_PYRAMID_TOP_X, ZF_PYRAMID_TOP_Y, ZF_PYRAMID_TOP_Z, 15.0f))
+                    {
+                        return MakeMoveTarget(ZF_PYRAMID_TOP_X, ZF_PYRAMID_TOP_Y, ZF_PYRAMID_TOP_Z, 2);
+                    }
                 }
             }
-
-            if (IsLeaderOrSolo(ai, bot) && inst && inst->GetData(TYPE_PYRAMID_EVENT) == ENC_DONE && HasClosedGameObjectNearby(bot, GO_END_DOOR, 120.0f))
+            else if (pyramidState == ENC_IN_PROGRESS)
             {
-                if (Creature* weegli = FindNearestProgressNpc(ai, bot, { NPC_WEEGLI_BLASTFUSE }, CLASSIC_PROGRESS_SCAN_RANGE, true))
-                    return MakeCreatureTarget(weegli, 10);
+                if (IsLeaderOrSolo(ai, bot) && !HasAliveHostileWithinRange(ai, bot, 25.0f))
+                {
+                    if (!bot->IsWithinDist3d(ZF_PYRAMID_TOP_X, ZF_PYRAMID_TOP_Y, ZF_PYRAMID_TOP_Z, 20.0f))
+                        return MakeMoveTarget(ZF_PYRAMID_TOP_X, ZF_PYRAMID_TOP_Y, ZF_PYRAMID_TOP_Z, 2);
+
+                    return MakeHoldTarget();
+                }
+            }
+            else if (pyramidState == ENC_DONE && HasClosedGameObjectNearby(bot, GO_END_DOOR, 250.0f))
+            {
+                if (IsLeaderOrSolo(ai, bot) && !HasAliveHostileWithinRange(ai, bot, 25.0f))
+                {
+                    if (Creature* weegli = FindNearestProgressNpc(ai, bot, { NPC_WEEGLI_BLASTFUSE }, 80.0f, true))
+                        return MakeCreatureTarget(weegli, 10);
+
+                    if (!bot->IsWithinDist3d(ZF_END_DOOR_X, ZF_END_DOOR_Y, ZF_END_DOOR_Z, 20.0f))
+                        return MakeMoveTarget(ZF_END_DOOR_X, ZF_END_DOOR_Y, ZF_END_DOOR_Z, 2);
+
+                    if (!FindCreaturesByEntry(bot, NPC_WEEGLI_BLASTFUSE, 250.0f, true).empty())
+                        return MakeHoldTarget();
+                }
             }
 
             if (!inst || inst->GetData(TYPE_GAHZRILLA) == ENC_NOT_STARTED || inst->GetData(TYPE_GAHZRILLA) == ENC_FAIL)
             {
-                if (!HasAliveHostileWithinRange(ai, bot, CLASSIC_PROGRESS_SCAN_RANGE))
+                if (!HasAliveHostileWithinRange(ai, bot, 25.0f))
                 {
                     if (GameObject* gong = FindNearestLockOpenableGameObject(ai, bot, { GO_GONG }, CLASSIC_PROGRESS_SCAN_RANGE))
                         return MakeGoTarget(gong, 15);
@@ -1386,7 +1625,7 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
                     }
                 }
 
-                if (!emberseerStarted && !HasAliveHostileWithinRange(ai, bot, CLASSIC_PROGRESS_SCAN_RANGE))
+                if (!emberseerStarted && !HasAliveHostileWithinRange(ai, bot, 25.0f))
                 {
                     if (GameObject* altar = FindNearestRitualGameObject(ai, bot, { GO_BLACKROCK_ALTAR }, CLASSIC_PROGRESS_SCAN_RANGE))
                         return MakeGoTarget(altar, 15);
@@ -1395,9 +1634,15 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
 
             if (IsLeaderOrSolo(ai, bot))
             {
+                if (inst && (inst->GetData(TYPE_FLAMEWREATH) == ENC_IN_PROGRESS || inst->GetData(TYPE_STADIUM) == ENC_IN_PROGRESS) &&
+                    !HasAliveHostileWithinRange(ai, bot, 25.0f))
+                {
+                    return MakeHoldTarget();
+                }
+
                 if (!inst || inst->GetData(TYPE_FLAMEWREATH) == ENC_NOT_STARTED || inst->GetData(TYPE_FLAMEWREATH) == ENC_FAIL)
                 {
-                    if (!HasAliveHostileWithinRange(ai, bot, CLASSIC_PROGRESS_SCAN_RANGE))
+                    if (!HasAliveHostileWithinRange(ai, bot, 25.0f))
                     {
                         if (GameObject* fatherFlame = FindNearestProgressGameObject(bot, { GO_FATHER_FLAME }, CLASSIC_PROGRESS_SCAN_RANGE))
                             return MakeGoTarget(fatherFlame, 30);
@@ -1411,7 +1656,7 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
                         if (atStadium->mapid == mapId &&
                             bot->IsWithinDist3d(atStadium->x, atStadium->y, atStadium->z, 50.0f) &&
                             std::fabs(bot->GetPositionZ() - atStadium->z) <= 15.0f &&
-                            !HasAliveHostileWithinRange(ai, bot, 35.0f))
+                            !HasAliveHostileWithinRange(ai, bot, 25.0f))
                         {
                             return MakeAreaTriggerTarget(AREATRIGGER_STADIUM, atStadium->x, atStadium->y, atStadium->z, 15);
                         }
@@ -1426,6 +1671,10 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
             constexpr uint32 NPC_DOOMREL = 9039;
             constexpr uint32 NPC_RIBBLY_SCREWSPIGGOT = 9543;
             constexpr uint32 GO_SHADOW_LOCK = 161460;
+            constexpr uint32 GO_LYCEUM_DOOR = 170558;
+            constexpr uint32 GO_GARRISON_DOOR_1 = 170559;
+            constexpr uint32 GO_GARRISON_DOOR_2 = 170560;
+            constexpr uint32 GO_EAST_GARRISON_DOOR = 170570;
             constexpr uint32 GO_BAR_ALE_MUG = 165738;
             constexpr uint32 GO_BAR_ROASTED_BOAR = 165739;
             constexpr uint32 GO_BAR_DOOR = 170571;
@@ -1437,8 +1686,10 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
             constexpr uint32 TYPE_PLUGGER = 12;
             constexpr float LYCEUM_BRAZIER_SCAN_RANGE = 90.0f;
 
-            if (GameObject* shadowLock = FindNearestLockOpenableGameObject(ai, bot, { GO_SHADOW_LOCK }, CLASSIC_PROGRESS_SCAN_RANGE))
-                return MakeGoTarget(shadowLock, 10);
+            if (GameObject* shadowDoor = FindNearestLockOpenableGameObject(ai, bot,
+                { GO_SHADOW_LOCK, GO_LYCEUM_DOOR, GO_GARRISON_DOOR_1, GO_GARRISON_DOOR_2, GO_EAST_GARRISON_DOOR },
+                CLASSIC_PROGRESS_SCAN_RANGE))
+                return MakeGoTarget(shadowDoor, 10);
 
             if (HasClosedGameObjectNearby(bot, GO_BAR_DOOR, 70.0f))
             {
@@ -1479,27 +1730,118 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
         }
         case MAP_SCHOLOMANCE:
         {
+            constexpr uint32 TYPE_RATTLEGORE = 1;
+            constexpr uint32 TYPE_MALICIA = 3;
+            constexpr uint32 TYPE_THEOLEN = 4;
+            constexpr uint32 TYPE_POLKELT = 5;
+            constexpr uint32 TYPE_RAVENIAN = 6;
+            constexpr uint32 TYPE_ALEXEI_BAROV = 7;
+            constexpr uint32 TYPE_ILLUCIA_BAROV = 8;
+            constexpr uint32 TYPE_GANDLING = 9;
             constexpr uint32 GO_VIEWING_ROOM_DOOR = 175167;
+            constexpr float SCHOLO_VIEW_DOOR_X = 174.4f;
+            constexpr float SCHOLO_VIEW_DOOR_Y = 77.9f;
+            constexpr float SCHOLO_VIEW_DOOR_Z = 104.8f;
+            constexpr float SCHOLO_GANDLING_X = 180.7f;
+            constexpr float SCHOLO_GANDLING_Y = -5.4f;
+            constexpr float SCHOLO_GANDLING_Z = 75.5f;
 
-            if (GameObject* door = FindNearestLockOpenableGameObject(ai, bot, { GO_VIEWING_ROOM_DOOR }, CLASSIC_PROGRESS_SCAN_RANGE))
+            if (GameObject* door = FindNearestLockOpenableGameObject(ai, bot, { GO_VIEWING_ROOM_DOOR }, 60.0f))
                 return MakeGoTarget(door, 10);
+
+            if (IsLeaderOrSolo(ai, bot) && inst && !HasAliveHostileWithinRange(ai, bot, 25.0f))
+            {
+                if (inst->GetData(TYPE_RATTLEGORE) == ENC_DONE &&
+                    HasClosedGameObjectNearby(bot, GO_VIEWING_ROOM_DOOR, 120.0f) &&
+                    !bot->IsWithinDist3d(SCHOLO_VIEW_DOOR_X, SCHOLO_VIEW_DOOR_Y, SCHOLO_VIEW_DOOR_Z, 12.0f))
+                {
+                    return MakeMoveTarget(SCHOLO_VIEW_DOOR_X, SCHOLO_VIEW_DOOR_Y, SCHOLO_VIEW_DOOR_Z, 2);
+                }
+
+                bool const allSixDone =
+                    inst->GetData(TYPE_MALICIA) == ENC_DONE &&
+                    inst->GetData(TYPE_THEOLEN) == ENC_DONE &&
+                    inst->GetData(TYPE_POLKELT) == ENC_DONE &&
+                    inst->GetData(TYPE_RAVENIAN) == ENC_DONE &&
+                    inst->GetData(TYPE_ALEXEI_BAROV) == ENC_DONE &&
+                    inst->GetData(TYPE_ILLUCIA_BAROV) == ENC_DONE;
+                if (allSixDone && inst->GetData(TYPE_GANDLING) != ENC_DONE &&
+                    !bot->IsWithinDist3d(SCHOLO_GANDLING_X, SCHOLO_GANDLING_Y, SCHOLO_GANDLING_Z, 15.0f))
+                {
+                    return MakeMoveTarget(SCHOLO_GANDLING_X, SCHOLO_GANDLING_Y, SCHOLO_GANDLING_Z, 2);
+                }
+            }
 
             return {};
         }
         case MAP_STRATHOLME:
         {
+            constexpr uint32 TYPE_BARONESS = 1;
+            constexpr uint32 TYPE_NERUB = 2;
+            constexpr uint32 TYPE_PALLID = 3;
+            constexpr uint32 TYPE_RAMSTEIN = 4;
+            constexpr uint32 TYPE_BLACK_GUARDS = 8;
             constexpr uint32 TYPE_POSTMASTER = 9;
+            constexpr uint32 NPC_THUZADIN_ACOLYTE = 10399;
             constexpr uint32 GO_GAUNTLET_GATE1 = 175357;
             constexpr uint32 GO_SERVICE_ENTRANCE = 175368;
+            constexpr uint32 GO_LOCKED_GATE_1 = 175352;
+            constexpr uint32 GO_LOCKED_GATE_2 = 175353;
+            constexpr uint32 GO_LOCKED_GATE_3 = 175356;
+            constexpr uint32 GO_BASTION_DOOR_1 = 175967;
+            constexpr uint32 GO_BASTION_DOOR_2 = 175968;
+            constexpr uint32 GO_FESTIVAL_GATE = 176194;
             constexpr uint32 GO_POSTBOX_MARKET_ROW = 176346;
             constexpr uint32 GO_POSTBOX_CRUSADERS = 176349;
             constexpr uint32 GO_POSTBOX_FESTIVAL = 176350;
             constexpr uint32 GO_POSTBOX_ELDERS = 176351;
             constexpr uint32 GO_POSTBOX_KINGS = 176352;
             constexpr uint32 GO_POSTBOX_FRAS = 176353;
+            constexpr float STRAT_SLAUGHTER_X = 4033.0f;
+            constexpr float STRAT_SLAUGHTER_Y = -3431.0f;
+            constexpr float STRAT_SLAUGHTER_Z = 119.1f;
 
-            if (GameObject* gate = FindNearestLockOpenableGameObject(ai, bot, { GO_SERVICE_ENTRANCE, GO_GAUNTLET_GATE1 }, CLASSIC_PROGRESS_SCAN_RANGE))
+            if (GameObject* gate = FindNearestLockOpenableGameObject(ai, bot,
+                { GO_SERVICE_ENTRANCE, GO_GAUNTLET_GATE1, GO_LOCKED_GATE_1, GO_LOCKED_GATE_2, GO_LOCKED_GATE_3, GO_BASTION_DOOR_1, GO_BASTION_DOOR_2, GO_FESTIVAL_GATE },
+                55.0f))
                 return MakeGoTarget(gate, 10);
+
+            if (IsLeaderOrSolo(ai, bot) && inst && !HasAliveHostileWithinRange(ai, bot, 25.0f))
+            {
+                // After killing a Ziggurat boss (DONE but not yet SPECIAL), move inside the opened Ziggurat to clear its 5 Thuzadin Acolytes.
+                if (inst->GetData(TYPE_BARONESS) == ENC_DONE ||
+                    inst->GetData(TYPE_NERUB) == ENC_DONE ||
+                    inst->GetData(TYPE_PALLID) == ENC_DONE)
+                {
+                    Creature* nearestAcolyte = nullptr;
+                    float bestDist = 100.0f;
+                    for (Creature* acolyte : FindCreaturesByEntry(bot, NPC_THUZADIN_ACOLYTE, 100.0f, true))
+                    {
+                        if (acolyte->GetPositionZ() > 165.0f) // skip hidden announcer acolyte above map
+                            continue;
+                        float const d = bot->GetDistance(acolyte, true, DIST_CALC_NONE);
+                        if (!nearestAcolyte || d < bestDist)
+                        {
+                            nearestAcolyte = acolyte;
+                            bestDist = d;
+                        }
+                    }
+                    if (nearestAcolyte && bestDist > 12.0f)
+                        return MakeMoveTarget(nearestAcolyte->GetPositionX(), nearestAcolyte->GetPositionY(), nearestAcolyte->GetPositionZ(), 2);
+                }
+
+                // Hold in Slaughter Square through Abomination waves, Ramstein, Mindless Undead, and the 60s Black Guards wave.
+                uint32 const ramstein = inst->GetData(TYPE_RAMSTEIN);
+                if ((ramstein == ENC_IN_PROGRESS || ramstein == ENC_SPECIAL ||
+                    (ramstein == ENC_DONE && inst->GetData(TYPE_BLACK_GUARDS) != ENC_DONE)) &&
+                    bot->IsWithinDist3d(STRAT_SLAUGHTER_X, STRAT_SLAUGHTER_Y, STRAT_SLAUGHTER_Z, 120.0f))
+                {
+                    if (!bot->IsWithinDist3d(STRAT_SLAUGHTER_X, STRAT_SLAUGHTER_Y, STRAT_SLAUGHTER_Z, 20.0f))
+                        return MakeMoveTarget(STRAT_SLAUGHTER_X, STRAT_SLAUGHTER_Y, STRAT_SLAUGHTER_Z, 2);
+
+                    return MakeHoldTarget();
+                }
+            }
 
             if (!inst || inst->GetData(TYPE_POSTMASTER) != ENC_DONE)
             {
@@ -1521,16 +1863,46 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
             constexpr uint32 TYPE_ZEVRIM = 1;
             constexpr uint32 TYPE_IRONBARK = 2;
             constexpr uint32 NPC_IRONBARK_REDEEMED = 14241;
+            constexpr uint32 GO_CONSERVATORY_DOOR = 176907;
+            constexpr uint32 GO_GORDOK_INNER_DOOR = 177217;
+            constexpr uint32 GO_GORDOK_COURTYARD_DOOR = 177219;
+            constexpr uint32 GO_WARPWOOD_DOOR = 177221;
             constexpr uint32 GO_NORTH_LIBRARY_DOOR = 179549;
             constexpr uint32 GO_WEST_LIBRARY_DOOR = 179550;
+            constexpr float DM_IRONBARK_X = -72.2f;
+            constexpr float DM_IRONBARK_Y = -283.3f;
+            constexpr float DM_IRONBARK_Z = -57.7f;
 
-            if (GameObject* door = FindNearestLockOpenableGameObject(ai, bot, { GO_WEST_LIBRARY_DOOR, GO_NORTH_LIBRARY_DOOR }, CLASSIC_PROGRESS_SCAN_RANGE))
+            if (GameObject* door = FindNearestLockOpenableGameObject(ai, bot,
+                { GO_WEST_LIBRARY_DOOR, GO_NORTH_LIBRARY_DOOR, GO_GORDOK_COURTYARD_DOOR, GO_GORDOK_INNER_DOOR, GO_WARPWOOD_DOOR },
+                55.0f))
                 return MakeGoTarget(door, 10);
 
-            if (IsLeaderOrSolo(ai, bot) && inst && inst->GetData(TYPE_ZEVRIM) == ENC_DONE && inst->GetData(TYPE_IRONBARK) != ENC_DONE)
+            if (IsLeaderOrSolo(ai, bot) && bot->GetPositionY() < -100.0f &&
+                inst && inst->GetData(TYPE_ZEVRIM) == ENC_DONE && inst->GetData(TYPE_IRONBARK) != ENC_DONE)
             {
-                if (Creature* ironbark = FindNearestProgressNpc(ai, bot, { NPC_IRONBARK_REDEEMED }, CLASSIC_PROGRESS_SCAN_RANGE, true))
-                    return MakeCreatureTarget(ironbark, 15);
+                if (!HasAliveHostileWithinRange(ai, bot, 25.0f))
+                {
+                    if (Creature* ironbark = FindNearestProgressNpc(ai, bot, { NPC_IRONBARK_REDEEMED }, 55.0f, true))
+                        return MakeCreatureTarget(ironbark, 15);
+
+                    CreatureList ironbarks = FindCreaturesByEntry(bot, NPC_IRONBARK_REDEEMED, 200.0f, true);
+                    if (!ironbarks.empty())
+                    {
+                        Creature* ironbark = ironbarks.front();
+                        if (!bot->IsWithinDistInMap(ironbark, 12.0f))
+                            return MakeMoveTarget(ironbark->GetPositionX(), ironbark->GetPositionY(), ironbark->GetPositionZ(), 2);
+
+                        return MakeHoldTarget();
+                    }
+
+                    if (HasClosedGameObjectNearby(bot, GO_CONSERVATORY_DOOR, 200.0f) &&
+                        bot->IsWithinDist3d(DM_IRONBARK_X, DM_IRONBARK_Y, DM_IRONBARK_Z, 200.0f) &&
+                        !bot->IsWithinDist3d(DM_IRONBARK_X, DM_IRONBARK_Y, DM_IRONBARK_Z, 15.0f))
+                    {
+                        return MakeMoveTarget(DM_IRONBARK_X, DM_IRONBARK_Y, DM_IRONBARK_Z, 2);
+                    }
+                }
             }
 
             return {};
@@ -1546,8 +1918,18 @@ bool ClassicDungeonProgressTrigger::IsActive()
         return false;
 
     Map* map = bot->GetMap();
-    if (!map || !map->IsDungeon() || !IsSupportedClassicDungeonMap(map->GetId()))
+    if (!map)
         return false;
+
+    if (!map->IsDungeon())
+    {
+        if (!FindOverworldLockedDoorSpot(bot))
+            return false;
+    }
+    else if (!IsSupportedClassicDungeonMap(map->GetId()))
+    {
+        return false;
+    }
 
     time_t const now = time(nullptr);
     if (nextIdleScanTime > now)
@@ -1570,8 +1952,18 @@ bool ClassicDungeonProgressAction::isUseful()
         return false;
 
     Map* map = bot->GetMap();
-    if (!map || !map->IsDungeon() || !IsSupportedClassicDungeonMap(map->GetId()))
+    if (!map)
         return false;
+
+    if (!map->IsDungeon())
+    {
+        if (!FindOverworldLockedDoorSpot(bot))
+            return false;
+    }
+    else if (!IsSupportedClassicDungeonMap(map->GetId()))
+    {
+        return false;
+    }
 
     return AI_VALUE2(time_t, "manual time", "classic dungeon progress") <= time(nullptr);
 }
@@ -1695,7 +2087,7 @@ bool ClassicDungeonProgressAction::Execute(Event& event)
         }
         else
         {
-            if (!bot->IsInCombat() && bot->IsShapeShifted() && go->GetGoType() != GAMEOBJECT_TYPE_SUMMONING_RITUAL)
+            if (!bot->IsInCombat() && bot->IsShapeShifted())
                 bot->RemoveSpellsCausingAura(SPELL_AURA_MOD_SHAPESHIFT);
 
             sServerFacade.SetFacingTo(bot, go);
@@ -1881,6 +2273,45 @@ ClassicDungeonCombatTarget ClassicDungeonCombatAction::FindCombatTarget(Playerbo
 
             return {};
         }
+        case MAP_BLACKROCK_DEPTHS:
+        {
+            constexpr uint32 TYPE_LYCEUM = 5;
+            constexpr uint32 GO_SHADOWFORGE_BRAZIER_1 = 174744;
+            constexpr uint32 GO_SHADOWFORGE_BRAZIER_2 = 174745;
+            constexpr float BRAZIER_COMBAT_SCAN_RANGE = 65.0f;
+
+            if (inst->GetData(TYPE_LYCEUM) == ENC_DONE)
+                return {};
+
+            if (PlayerbotAI::IsTank(bot) || IsBearForm(bot))
+                return {};
+
+            GameObject* bestBrazier = nullptr;
+            float bestDist = BRAZIER_COMBAT_SCAN_RANGE;
+            for (uint32 brazierEntry : { GO_SHADOWFORGE_BRAZIER_1, GO_SHADOWFORGE_BRAZIER_2 })
+            {
+                for (GameObject* brazier : FindGameObjectsByEntry(bot, brazierEntry, BRAZIER_COMBAT_SCAN_RANGE))
+                {
+                    if (!IsUsableProgressGameObject(bot, brazier))
+                        continue;
+
+                    if (!FindKeyItemForLock(bot, brazier))
+                        continue;
+
+                    float const dist = bot->GetDistance(brazier, true, DIST_CALC_NONE);
+                    if (!bestBrazier || dist < bestDist)
+                    {
+                        bestBrazier = brazier;
+                        bestDist = dist;
+                    }
+                }
+            }
+
+            if (bestBrazier)
+                return { bestBrazier, nullptr, 6 };
+
+            return {};
+        }
         case MAP_SCHOLOMANCE:
         {
             constexpr uint32 TYPE_GANDLING = 9;
@@ -1970,6 +2401,10 @@ bool ClassicDungeonCombatTrigger::IsActive()
             break;
         case MAP_SUNKEN_TEMPLE:
             if (inst->GetData(4) != ENC_IN_PROGRESS)
+                return false;
+            break;
+        case MAP_BLACKROCK_DEPTHS:
+            if (inst->GetData(5) == ENC_DONE || !FindInventoryItemByEntry(bot, 11885 /*Shadowforge Torch*/))
                 return false;
             break;
         case MAP_SCHOLOMANCE:

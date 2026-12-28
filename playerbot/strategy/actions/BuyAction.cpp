@@ -99,25 +99,36 @@ bool BuyAction::Execute(Event& event)
                 for (uint32 n = 0; n < 10; ++n) //Buy 10 times or until no longer usefull/possible 
                 {
                     ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", tItem->item);
+                    bool const isReserveShield = sPlayerbotAIConfig.livingEconomyOverhaul &&
+                        proto->Class == ITEM_CLASS_ARMOR &&
+                        proto->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD &&
+                        ItemUsageValue::NeedsReserveTankShield(bot, proto);
 
                     uint32 moneyKey = 0;
                     bool usageAllowed = true;
-                    switch (usage)
+                    if (isReserveShield)
                     {
-                        case ItemUsage::ITEM_USAGE_EQUIP:
-                            moneyKey = (uint32)NeedMoneyFor::gear;
-                            break;
-                        case ItemUsage::ITEM_USAGE_USE: moneyKey = (uint32)NeedMoneyFor::consumables; break;
-                        case ItemUsage::ITEM_USAGE_SKILL: moneyKey = (uint32)NeedMoneyFor::tradeskill; break;
-                        case ItemUsage::ITEM_USAGE_AMMO: moneyKey = (uint32)NeedMoneyFor::ammo; break;
-                        case ItemUsage::ITEM_USAGE_QUEST:
-                        case ItemUsage::ITEM_USAGE_FORCE_NEED:
-                        case ItemUsage::ITEM_USAGE_FORCE_GREED: moneyKey = (uint32)NeedMoneyFor::anything; break;
-                        case ItemUsage::ITEM_USAGE_AH:
-                            usageAllowed = canFlipAH;
-                            moneyKey = (uint32)NeedMoneyFor::anything;
-                            break;
-                        default: usageAllowed = false; break;
+                        moneyKey = (uint32)NeedMoneyFor::gear;
+                    }
+                    else
+                    {
+                        switch (usage)
+                        {
+                            case ItemUsage::ITEM_USAGE_EQUIP:
+                                moneyKey = (uint32)NeedMoneyFor::gear;
+                                break;
+                            case ItemUsage::ITEM_USAGE_USE: moneyKey = (uint32)NeedMoneyFor::consumables; break;
+                            case ItemUsage::ITEM_USAGE_SKILL: moneyKey = (uint32)NeedMoneyFor::tradeskill; break;
+                            case ItemUsage::ITEM_USAGE_AMMO: moneyKey = (uint32)NeedMoneyFor::ammo; break;
+                            case ItemUsage::ITEM_USAGE_QUEST:
+                            case ItemUsage::ITEM_USAGE_FORCE_NEED:
+                            case ItemUsage::ITEM_USAGE_FORCE_GREED: moneyKey = (uint32)NeedMoneyFor::anything; break;
+                            case ItemUsage::ITEM_USAGE_AH:
+                                usageAllowed = canFlipAH;
+                                moneyKey = (uint32)NeedMoneyFor::anything;
+                                break;
+                            default: usageAllowed = false; break;
+                        }
                     }
                     if (!usageAllowed)
                         break;
@@ -125,7 +136,7 @@ bool BuyAction::Execute(Event& event)
                     // Gold affordability 
                     uint32 money = 0;
                     uint32 skillMaxHeld = std::max<uint32>(1u, proto->GetMaxStackSize());
-                    if (usage == ItemUsage::ITEM_USAGE_EQUIP)
+                    if (usage == ItemUsage::ITEM_USAGE_EQUIP || isReserveShield)
                     {
                         RESET_AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::gear);
                         RESET_AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::mount);
@@ -196,9 +207,12 @@ bool BuyAction::Execute(Event& event)
                     }
 
                     bool didBuy = false;
-                    didBuy = BuyItem(requester, tItems, vendorguid, proto, bought, usage);
+                    ItemUsage const reportUsage = (isReserveShield && usage != ItemUsage::ITEM_USAGE_EQUIP)
+                        ? ItemUsage::ITEM_USAGE_NONE
+                        : usage;
+                    didBuy = BuyItem(requester, tItems, vendorguid, proto, bought, reportUsage);
                     if (!didBuy)
-                        didBuy = BuyItem(requester, vItems, vendorguid, proto, bought, usage);
+                        didBuy = BuyItem(requester, vItems, vendorguid, proto, bought, reportUsage);
 
                     result |= didBuy;
                     boughtFromVendor |= didBuy;
@@ -209,10 +223,11 @@ bool BuyAction::Execute(Event& event)
                     RESET_AI_VALUE2(std::list<Item*>, "inventory items", ChatHelper::formatItem(proto));
                     RESET_AI_VALUE(std::vector<MountValue>, "mount list");
 
-                    if (usage == ItemUsage::ITEM_USAGE_EQUIP || usage == ItemUsage::ITEM_USAGE_BAD_EQUIP) //Equip upgrades and stop buying this time. 
+                    if (usage == ItemUsage::ITEM_USAGE_EQUIP || usage == ItemUsage::ITEM_USAGE_BAD_EQUIP || isReserveShield) //Equip upgrades and stop buying this time. 
                     {
                         RESET_AI_VALUE2(ItemUsage, "item usage", tItem->item);
-                        ai->DoSpecificAction("equip upgrades", event, true);
+                        if (!isReserveShield || PlayerbotAI::IsTank(bot))
+                            ai->DoSpecificAction("equip upgrades", event, true);
                         break;
                     }
 

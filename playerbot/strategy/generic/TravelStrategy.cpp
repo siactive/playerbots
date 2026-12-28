@@ -3,6 +3,7 @@
 #include "TravelStrategy.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/ServerFacade.h"
 #include "Grids/CellImpl.h"
 #include "Grids/GridNotifiers.h"
 #include "Grids/GridNotifiersImpl.h"
@@ -42,6 +43,134 @@ namespace
         Cell::VisitAllObjects(bot, searcher, range);
         return !result.empty();
     }
+
+    struct TravelGoEntryRangeCheck
+    {
+        WorldObject const* center;
+        uint32 entry;
+        float range;
+        bool closedOnly;
+
+        bool operator()(GameObject* go) const
+        {
+            if (!go || go->GetEntry() != entry || !sServerFacade.isSpawned(go))
+                return false;
+
+            if (closedOnly && go->GetGoState() == GO_STATE_ACTIVE)
+                return false;
+
+            return center->IsWithinDistInMap(go, range);
+        }
+    };
+
+    bool HasGameObjectEntryNearby(Player const* bot, uint32 entry, float range, bool closedOnly)
+    {
+        if (!bot || !entry)
+            return false;
+
+        GameObjectList result;
+        TravelGoEntryRangeCheck check{ bot, entry, range, closedOnly };
+        MaNGOS::GameObjectListSearcher<TravelGoEntryRangeCheck> searcher(result, check);
+        Cell::VisitAllObjects(bot, searcher, range);
+        return !result.empty();
+    }
+
+    bool ShouldHoldDungeonTravelForEvent(Player* bot)
+    {
+        if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || !bot->GetMap() || !bot->GetMap()->IsDungeon())
+            return false;
+
+        InstanceData* inst = bot->GetMap()->GetInstanceData();
+        if (!inst)
+            return false;
+
+        constexpr uint32 kEncNotStarted = 0;
+        constexpr uint32 kEncInProgress = 1;
+        constexpr uint32 kEncDone = 3;
+        constexpr uint32 kEncSpecial = 4;
+
+        switch (bot->GetMapId())
+        {
+            case 43: // Wailing Caverns: Disciple of Naralex escort
+            {
+                uint32 const discipleState = inst->GetData(4);
+                uint32 const mutanusState = inst->GetData(5);
+                if ((discipleState == kEncSpecial || discipleState == kEncInProgress) &&
+                    mutanusState != kEncDone)
+                {
+                    bool const skipForVerdan = (discipleState == kEncSpecial) &&
+                        bot->GetPositionZ() > -45.0f &&
+                        HasCreatureEntryNearby(bot, 5775 /* Verdan the Everliving */, 120.0f, true);
+                    bool const deadDisciplePresent = (discipleState == kEncInProgress) &&
+                        !HasCreatureEntryNearby(bot, 3678 /* Disciple of Naralex */, 200.0f, true) &&
+                        HasCreatureEntryNearby(bot, 3678 /* Disciple of Naralex */, 200.0f, false);
+                    return !skipForVerdan && !deadDisciplePresent;
+                }
+                return false;
+            }
+            case 33: // Shadowfang Keep: Prisoner door unlock / Fenrus Voidwalker spawn
+            {
+                bool const holdForPrisoner = (inst->GetData(2 /* TYPE_RETHILGORE */) == kEncDone &&
+                    inst->GetData(1 /* TYPE_FREE_NPC */) != kEncDone);
+                bool const holdForVoidwalkers = (inst->GetData(3 /* TYPE_FENRUS */) == kEncDone &&
+                    inst->GetData(6 /* TYPE_VOIDWALKER */) < 4);
+                return holdForPrisoner || holdForVoidwalkers;
+            }
+            case 48: // Blackfathom Deeps: 4-shrine Aku'mai wave event after Kelris
+                return inst->GetData(1 /* TYPE_KELRIS */) == kEncDone &&
+                       inst->GetData(2 /* TYPE_SHRINE */) != kEncDone;
+            case 90: // Gnomeregan: Blastmaster Emi Shortfuse Grubbis escort
+                return inst->GetData(1 /* TYPE_GRUBBIS */) == kEncInProgress;
+            case 129: // Razorfen Downs: Tuten'kash 3-wave gong event
+                return inst->GetData(0 /* TYPE_TUTEN_KASH */) == kEncInProgress;
+            case 70: // Uldaman: Stone Keepers & Archaedas awakening events
+                return inst->GetData(1 /* TYPE_ALTAR_EVENT */) == kEncInProgress ||
+                       inst->GetData(2 /* TYPE_ARCHAEDAS */) == kEncInProgress ||
+                       inst->GetData(2 /* TYPE_ARCHAEDAS */) == kEncSpecial;
+            case 209: // Zul'Farrak: Pyramid defense & Weegli blasting GO_END_DOOR
+            {
+                uint32 const pyramid = inst->GetData(8 /* TYPE_PYRAMID_EVENT */);
+                if (pyramid == kEncInProgress)
+                    return true;
+                if (pyramid == kEncDone &&
+                    HasGameObjectEntryNearby(bot, 146084 /* GO_END_DOOR */, 250.0f, true) &&
+                    HasCreatureEntryNearby(bot, 7607 /* Weegli Blastfuse */, 250.0f, true))
+                    return true;
+                return false;
+            }
+            case 109: // Sunken Temple: mid-sequence Atal'alarion lower statue ring
+                return inst->GetData(0 /* TYPE_ATALARION */) == kEncNotStarted &&
+                       bot->GetPositionZ() < -140.0f &&
+                       HasGameObjectEntryNearby(bot, 148883 /* GO_ATALAI_LIGHT */, 110.0f, false);
+            case 230: // Blackrock Depths: Ring of Law / Tomb of the Seven
+                return inst->GetData(1 /* TYPE_RING_OF_LAW */) == kEncInProgress ||
+                       inst->GetData(4 /* TYPE_TOMB_OF_SEVEN */) == kEncInProgress;
+            case 229: // Blackrock Spire: Solakar Flamewreath / Rend Stadium
+                return inst->GetData(2 /* TYPE_FLAMEWREATH */) == kEncInProgress ||
+                       inst->GetData(3 /* TYPE_STADIUM */) == kEncInProgress;
+            case 429: // Dire Maul East: Ironbark walking to open Conservatory Door
+                return bot->GetPositionY() < -100.0f &&
+                       inst->GetData(1 /* TYPE_ZEVRIM */) == kEncDone &&
+                       inst->GetData(2 /* TYPE_IRONBARK */) != kEncDone;
+            case 289: // Scholomance: Gandling spawned after all 6 room bosses die
+                return inst->GetData(3 /* TYPE_MALICIA */) == kEncDone &&
+                       inst->GetData(4 /* TYPE_THEOLEN */) == kEncDone &&
+                       inst->GetData(5 /* TYPE_POLKELT */) == kEncDone &&
+                       inst->GetData(6 /* TYPE_RAVENIAN */) == kEncDone &&
+                       inst->GetData(7 /* TYPE_ALEXEI_BAROV */) == kEncDone &&
+                       inst->GetData(8 /* TYPE_ILLUCIA_BAROV */) == kEncDone &&
+                       inst->GetData(9 /* TYPE_GANDLING */) != kEncDone;
+            case 329: // Stratholme: Slaughter Square Ramstein / Undead / 60s Black Guards wave
+            {
+                uint32 const ramstein = inst->GetData(4 /* TYPE_RAMSTEIN */);
+                return ramstein == kEncInProgress ||
+                       ramstein == kEncSpecial ||
+                       (ramstein == kEncDone && inst->GetData(8 /* TYPE_BLACK_GUARDS */) != kEncDone);
+            }
+            default:
+                return false;
+        }
+    }
 }
 
 float TravelActionMultiplier::GetValue(Action* action)
@@ -67,63 +196,17 @@ float TravelActionMultiplier::GetValue(Action* action)
         return 0.0f;
     }
 
-    // Keep Wailing Caverns squads inside the instance while the Disciple of Naralex escort is ready or active.
-    if (Player* bot = ai->GetBot())
+    // Keep dungeon squads inside/in-place during active Classic progression events, escorts, and wave timers.
+    if (ShouldHoldDungeonTravelForEvent(ai->GetBot()))
     {
-        if (bot->IsInWorld() && !bot->IsBeingTeleported() && bot->GetMapId() == 43)
+        if (name.find("request") == 0 ||
+            name == "choose travel target" ||
+            name == "choose group travel target" ||
+            name == "refresh travel target" ||
+            name == "travel" ||
+            name == "move to travel target")
         {
-            if (InstanceData* inst = bot->GetMap()->GetInstanceData())
-            {
-                uint32 const discipleState = inst->GetData(4);
-                uint32 const mutanusState = inst->GetData(5);
-                if ((discipleState == 4 /* SPECIAL */ || discipleState == 1 /* IN_PROGRESS */) &&
-                    mutanusState != 3 /* DONE */)
-                {
-                    bool const skipForVerdan = (discipleState == 4 /* SPECIAL */) &&
-                        bot->GetPositionZ() > -45.0f &&
-                        HasCreatureEntryNearby(bot, 5775 /* Verdan the Everliving */, 120.0f, true);
-                    bool const deadDisciplePresent = (discipleState == 1 /* IN_PROGRESS */) &&
-                        !HasCreatureEntryNearby(bot, 3678 /* Disciple of Naralex */, 200.0f, true) &&
-                        HasCreatureEntryNearby(bot, 3678 /* Disciple of Naralex */, 200.0f, false);
-
-                    if (!skipForVerdan && !deadDisciplePresent)
-                    {
-                        if (name.find("request") == 0 ||
-                            name == "choose travel target" ||
-                            name == "choose group travel target" ||
-                            name == "refresh travel target" ||
-                            name == "travel" ||
-                            name == "move to travel target")
-                        {
-                            return 0.0f;
-                        }
-                    }
-                }
-            }
-        }
-        else if (bot->IsInWorld() && !bot->IsBeingTeleported() && bot->GetMapId() == 33)
-        {
-            // Hold Shadowfang Keep travel while prisoner courtyard-door unlock or Fenrus Voidwalker spawn is pending.
-            if (InstanceData* inst = bot->GetMap()->GetInstanceData())
-            {
-                bool const holdForPrisoner = (inst->GetData(2 /* TYPE_RETHILGORE */) == 3 /* DONE */ &&
-                    inst->GetData(1 /* TYPE_FREE_NPC */) != 3 /* DONE */);
-                bool const holdForVoidwalkers = (inst->GetData(3 /* TYPE_FENRUS */) == 3 /* DONE */ &&
-                    inst->GetData(6 /* TYPE_VOIDWALKER */) < 4);
-
-                if (holdForPrisoner || holdForVoidwalkers)
-                {
-                    if (name.find("request") == 0 ||
-                        name == "choose travel target" ||
-                        name == "choose group travel target" ||
-                        name == "refresh travel target" ||
-                        name == "travel" ||
-                        name == "move to travel target")
-                    {
-                        return 0.0f;
-                    }
-                }
-            }
+            return 0.0f;
         }
     }
 

@@ -79,6 +79,36 @@ uint32 VendorHasUsefulItemValue::GetSpecialEquipVendorBudget(PlayerbotAI* ai, It
         proto->RequiredLevel <= bot->GetLevel() &&
         bot->CanUseItem(proto) == EQUIP_ERR_OK &&
         sRandomItemMgr.ShouldEquipWeaponForPlayer(bot, sRandomItemMgr.GetPlayerSpecId(bot), proto);
+    bool const isReserveTankShield =
+        proto->Class == ITEM_CLASS_ARMOR &&
+        proto->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD &&
+        ItemUsageValue::NeedsReserveTankShield(bot, proto);
+
+    if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+        !ai->HasCheat(BotCheatMask::gold) &&
+        isReserveTankShield)
+    {
+        AiObjectContext* context = ai->GetAiObjectContext();
+        uint32 const lvl = bot->GetLevel();
+        bool const activeTank = PlayerbotAI::IsTank(bot);
+        bool const mountGuardOk = activeTank || lvl < 38 ||
+            (context && AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount) == 0);
+        if (mountGuardOk && context)
+        {
+            uint32 const rawMoney = bot->GetMoney();
+            uint32 const repairNeed = AI_VALUE(uint32, "max repair cost");
+            uint32 const ammoNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
+            uint32 const spellNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::spells);
+            uint32 const reserve = repairNeed + ammoNeed + std::min<uint32>(spellNeed, rawMoney / 3u);
+            if (rawMoney > reserve)
+            {
+                uint32 const spare = rawMoney - reserve;
+                uint32 const slice = (spare * 50u) / 100u;
+                uint32 const cap = lvl < 16 ? 1500u : (lvl < 25 ? 5000u : (lvl < 38 ? 17000u : 45000u));
+                budget = std::max<uint32>(budget, std::min<uint32>(slice, cap));
+            }
+        }
+    }
 
     if (sPlayerbotAIConfig.livingEconomyOverhaul &&
         !ai->HasCheat(BotCheatMask::gold) &&
@@ -379,6 +409,12 @@ bool VendorHasUsefulItemValue::HasUsefulEquipUpgrade(PlayerbotAI* ai, uint32 ven
             ItemUsage const usage = AI_VALUE2(ItemUsage, "item usage", vendorItem->item);
             if (usage == ItemUsage::ITEM_USAGE_EQUIP)
                 return true;
+
+            if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+                proto->Class == ITEM_CLASS_ARMOR &&
+                proto->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD &&
+                ItemUsageValue::NeedsReserveTankShield(bot, proto))
+                return true;
         }
     }
 
@@ -448,10 +484,14 @@ bool VendorHasUsefulItemValue::Calculate()
             }
 
             ItemUsage usage = AI_VALUE2_LAZY(ItemUsage, "item usage", vendorItem->item);
+            bool const isReserveShield = sPlayerbotAIConfig.livingEconomyOverhaul &&
+                proto->Class == ITEM_CLASS_ARMOR &&
+                proto->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD &&
+                ItemUsageValue::NeedsReserveTankShield(bot, proto);
 
-            auto moneyIt = freeMoney.find(usage);
+            auto moneyIt = freeMoney.find(isReserveShield ? ItemUsage::ITEM_USAGE_EQUIP : usage);
             uint32 budgetMoney = moneyIt != freeMoney.end() ? moneyIt->second : 0;
-            if (usage == ItemUsage::ITEM_USAGE_EQUIP)
+            if (usage == ItemUsage::ITEM_USAGE_EQUIP || isReserveShield)
                 budgetMoney = GetSpecialEquipVendorBudget(ai, proto, price, freeMoney[ItemUsage::ITEM_USAGE_EQUIP], freeMountMoney, freeMoney[ItemUsage::ITEM_USAGE_AMMO]);
             else if (usage == ItemUsage::ITEM_USAGE_SKILL)
                 budgetMoney = GetSpecialTradeskillVendorBudget(ai, proto, price, freeMoney[ItemUsage::ITEM_USAGE_SKILL]);

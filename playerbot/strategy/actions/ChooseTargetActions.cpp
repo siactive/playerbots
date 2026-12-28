@@ -273,25 +273,34 @@ bool SelectNewTargetAction::Execute(Event& event)
     bot->SetSelectionGuid(ObjectGuid());
     ai->InterruptSpell();
     bot->AttackStop();
-    // Stop pet attacking
+    // Stop pet attacking without overwriting an explicit COMMAND_STAY order
     Pet* pet = bot->GetPet();
     if (pet)
     {
         UnitAI* creatureAI = ((Creature*)pet)->AI();
         if (creatureAI)
         {
-            // Send pet action packet
-            const ObjectGuid& petGuid = pet->GetObjectGuid();
-            const ObjectGuid& targetGuid = ObjectGuid();
-            const uint8 flag = ACT_COMMAND;
-            const uint32 spellId = COMMAND_FOLLOW;
-            const uint32 command = (flag << 24) | spellId;
+            CharmInfo* charmInfo = pet->GetCharmInfo();
+            if (charmInfo && charmInfo->HasCommandState(COMMAND_STAY))
+            {
+                if (!creatureAI->GetCombatScriptStatus())
+                    pet->AttackStop(true, true);
+            }
+            else
+            {
+                // Send pet action packet
+                const ObjectGuid& petGuid = pet->GetObjectGuid();
+                const ObjectGuid& targetGuid = ObjectGuid();
+                const uint8 flag = ACT_COMMAND;
+                const uint32 spellId = COMMAND_FOLLOW;
+                const uint32 command = (flag << 24) | spellId;
 
-            WorldPacket data(CMSG_PET_ACTION);
-            data << petGuid;
-            data << command;
-            data << targetGuid;
-            bot->GetSession()->HandlePetAction(data);
+                WorldPacket data(CMSG_PET_ACTION);
+                data << petGuid;
+                data << command;
+                data << targetGuid;
+                bot->GetSession()->HandlePetAction(data);
+            }
         }
     }
 

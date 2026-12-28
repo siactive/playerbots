@@ -285,24 +285,44 @@ bool NeedsMainhandWeaponValue::Calculate()
     if (!sPlayerbotAIConfig.livingEconomyOverhaul)
         return false;
 
-    Item* mh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
-    if (mh && ItemUsageValue::IsRealCombatMainhand(mh->GetProto()))
-        return false;
-
     if (!bot->IsAlive() || bot->IsStunned() || bot->IsNonMeleeSpellCasted(false) ||
         bot->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION))
         return false;
 
+    Item* mh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
     if (mh && mh->GetProto()->Class == ITEM_CLASS_WEAPON &&
         mh->GetProto()->SubClass == ITEM_SUBCLASS_WEAPON_FISHING_POLE)
         return false;
 
-    std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", "inventory");
-    for (Item* item : items)
+    if (!mh || !ItemUsageValue::IsRealCombatMainhand(mh->GetProto()))
     {
-        if (item && ItemUsageValue::IsRealCombatMainhand(item->GetProto()) &&
-            bot->CanUseItem(item->GetProto()) == EQUIP_ERR_OK)
-            return true;
+        std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", "inventory");
+        for (Item* item : items)
+        {
+            if (item && ItemUsageValue::IsRealCombatMainhand(item->GetProto()) &&
+                bot->CanUseItem(item->GetProto()) == EQUIP_ERR_OK)
+                return true;
+        }
+        return false;
+    }
+
+    // Active Warrior/Paladin tanks without an equipped shield swap into their reserve 1H + shield automatically
+    // (covers flex-tank promotion via LFM, newly looted/bought/mailed shields, etc.).
+    if ((bot->getClass() == CLASS_WARRIOR || bot->getClass() == CLASS_PALADIN) &&
+        PlayerbotAI::IsTank(bot) && bot->HasSkill(SKILL_SHIELD))
+    {
+        Item* oh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
+        bool const hasEquippedShield = oh &&
+            ItemUsageValue::IsUsableTankShieldProto(bot, oh->GetProto()) &&
+            !(oh->GetUInt32Value(ITEM_FIELD_DURABILITY) == 0 && oh->GetUInt32Value(ITEM_FIELD_MAXDURABILITY) > 0);
+        if (!hasEquippedShield &&
+            ItemUsageValue::FindBestReserveTankShield(bot, false, true) != nullptr &&
+            ItemUsageValue::FindBestReserveTankOneHand(bot, true, true) != nullptr)
+        {
+            bool const wearing2H = (mh->GetProto()->InventoryType == INVTYPE_2HWEAPON);
+            if (!wearing2H || AI_VALUE(uint8, "bag space") < 100)
+                return true;
+        }
     }
 
     return false;

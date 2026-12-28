@@ -200,6 +200,304 @@ bool ItemUsageValue::IsRealCombatMainhand(ItemPrototype const* proto)
          proto->InventoryType == INVTYPE_2HWEAPON);
 }
 
+static bool IsReserveTankClass(Player const* bot)
+{
+    return bot && (bot->getClass() == CLASS_WARRIOR || bot->getClass() == CLASS_PALADIN);
+}
+
+static bool IsInventoryItemBroken(Item const* item)
+{
+    return item &&
+        item->GetUInt32Value(ITEM_FIELD_DURABILITY) == 0 &&
+        item->GetUInt32Value(ITEM_FIELD_MAXDURABILITY) > 0;
+}
+
+static uint32 ScoreReserveTankShieldProto(ItemPrototype const* proto, int32 randomPropertyId)
+{
+    if (!proto)
+        return 0u;
+
+    uint32 score = proto->Armor + proto->Block * 20u + proto->Quality * 40u + proto->ItemLevel * 10u;
+    for (uint8 i = 0; i < MAX_ITEM_PROTO_STATS; ++i)
+    {
+        int32 const val = proto->ItemStat[i].ItemStatValue;
+        if (val <= 0)
+            continue;
+        switch (proto->ItemStat[i].ItemStatType)
+        {
+            case ITEM_MOD_STAMINA:
+                score += static_cast<uint32>(val) * 12u;
+                break;
+            case ITEM_MOD_STRENGTH:
+            case ITEM_MOD_AGILITY:
+                score += static_cast<uint32>(val) * 6u;
+                break;
+            case ITEM_MOD_INTELLECT:
+                score += static_cast<uint32>(val) * 4u;
+                break;
+            default:
+                break;
+        }
+    }
+    if (randomPropertyId != 0)
+        score += 40u;
+    return score;
+}
+
+static uint32 ScoreReserveTankOneHandProto(ItemPrototype const* proto, int32 randomPropertyId)
+{
+    if (!proto)
+        return 0u;
+
+    float dps = 0.0f;
+    if (proto->Delay > 0)
+    {
+        for (int i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
+        {
+            if (proto->Damage[i].DamageMax == 0)
+                break;
+            dps += (proto->Damage[i].DamageMin + proto->Damage[i].DamageMax) / (proto->Delay / 1000.0f) / 2.0f;
+        }
+    }
+    uint32 score = static_cast<uint32>(dps * 10.0f) + proto->Quality * 30u + proto->ItemLevel * 5u;
+    if (randomPropertyId != 0)
+        score += 25u;
+    return score;
+}
+
+bool ItemUsageValue::IsUsableTankShieldProto(Player* bot, ItemPrototype const* proto)
+{
+    return IsReserveTankClass(bot) && proto &&
+        proto->Class == ITEM_CLASS_ARMOR &&
+        proto->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD &&
+        proto->Quality >= ITEM_QUALITY_NORMAL &&
+        proto->Armor > 0 &&
+        bot->CanUseItem(proto) == EQUIP_ERR_OK;
+}
+
+bool ItemUsageValue::IsUsableTankOneHandProto(Player* bot, ItemPrototype const* proto)
+{
+    if (!IsReserveTankClass(bot) || !proto ||
+        proto->Class != ITEM_CLASS_WEAPON ||
+        proto->SubClass == ITEM_SUBCLASS_WEAPON_FISHING_POLE ||
+        proto->SubClass == ITEM_SUBCLASS_WEAPON_MISC ||
+        proto->Quality < ITEM_QUALITY_NORMAL ||
+        (proto->InventoryType != INVTYPE_WEAPON && proto->InventoryType != INVTYPE_WEAPONMAINHAND))
+        return false;
+
+    if (bot->getClass() == CLASS_PALADIN)
+    {
+        if (proto->SubClass != ITEM_SUBCLASS_WEAPON_SWORD &&
+            proto->SubClass != ITEM_SUBCLASS_WEAPON_AXE &&
+            proto->SubClass != ITEM_SUBCLASS_WEAPON_MACE)
+            return false;
+    }
+    else
+    {
+        if (proto->SubClass != ITEM_SUBCLASS_WEAPON_SWORD &&
+            proto->SubClass != ITEM_SUBCLASS_WEAPON_AXE &&
+            proto->SubClass != ITEM_SUBCLASS_WEAPON_MACE &&
+            proto->SubClass != ITEM_SUBCLASS_WEAPON_DAGGER &&
+            proto->SubClass != ITEM_SUBCLASS_WEAPON_FIST)
+            return false;
+    }
+
+    return bot->CanUseItem(proto) == EQUIP_ERR_OK;
+}
+
+Item* ItemUsageValue::FindBestReserveTankShield(Player* bot, bool includeEquipped, bool ignoreBroken)
+{
+    if (!IsReserveTankClass(bot))
+        return nullptr;
+
+    Item* best = nullptr;
+    bool bestBroken = true;
+    uint32 bestScore = 0u;
+    uint32 bestIlvl = 0u;
+    uint32 bestQual = 0u;
+
+    auto consider = [&](Item* item)
+    {
+        if (!item)
+            return;
+        ItemPrototype const* proto = item->GetProto();
+        if (!IsUsableTankShieldProto(bot, proto))
+            return;
+        bool const broken = IsInventoryItemBroken(item);
+        if (ignoreBroken && broken)
+            return;
+        uint32 const score = ScoreReserveTankShieldProto(proto, item->GetItemRandomPropertyId());
+        if (!best ||
+            (bestBroken && !broken) ||
+            (bestBroken == broken &&
+             (score > bestScore ||
+              (score == bestScore && proto->ItemLevel > bestIlvl) ||
+              (score == bestScore && proto->ItemLevel == bestIlvl && proto->Quality > bestQual))))
+        {
+            best = item;
+            bestBroken = broken;
+            bestScore = score;
+            bestIlvl = proto->ItemLevel;
+            bestQual = proto->Quality;
+        }
+    };
+
+    if (includeEquipped)
+        consider(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND));
+
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        consider(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+
+    for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+    {
+        Item* bagItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag);
+        if (!bagItem || !bagItem->IsBag())
+            continue;
+        Bag* pBag = static_cast<Bag*>(bagItem);
+        for (uint8 slot = 0; slot < pBag->GetBagSize(); ++slot)
+            consider(pBag->GetItemByPos(slot));
+    }
+
+    return best;
+}
+
+Item* ItemUsageValue::FindBestReserveTankOneHand(Player* bot, bool includeEquipped, bool ignoreBroken)
+{
+    if (!IsReserveTankClass(bot))
+        return nullptr;
+
+    Item* best = nullptr;
+    bool bestBroken = true;
+    uint32 bestScore = 0u;
+    uint32 bestIlvl = 0u;
+    uint32 bestQual = 0u;
+
+    auto consider = [&](Item* item)
+    {
+        if (!item)
+            return;
+        ItemPrototype const* proto = item->GetProto();
+        if (!IsUsableTankOneHandProto(bot, proto))
+            return;
+        bool const broken = IsInventoryItemBroken(item);
+        if (ignoreBroken && broken)
+            return;
+        uint32 const score = ScoreReserveTankOneHandProto(proto, item->GetItemRandomPropertyId());
+        if (!best ||
+            (bestBroken && !broken) ||
+            (bestBroken == broken &&
+             (score > bestScore ||
+              (score == bestScore && proto->ItemLevel > bestIlvl) ||
+              (score == bestScore && proto->ItemLevel == bestIlvl && proto->Quality > bestQual))))
+        {
+            best = item;
+            bestBroken = broken;
+            bestScore = score;
+            bestIlvl = proto->ItemLevel;
+            bestQual = proto->Quality;
+        }
+    };
+
+    if (includeEquipped)
+        consider(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND));
+
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        consider(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+
+    for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+    {
+        Item* bagItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag);
+        if (!bagItem || !bagItem->IsBag())
+            continue;
+        Bag* pBag = static_cast<Bag*>(bagItem);
+        for (uint8 slot = 0; slot < pBag->GetBagSize(); ++slot)
+            consider(pBag->GetItemByPos(slot));
+    }
+
+    return best;
+}
+
+bool ItemUsageValue::NeedsReserveTankShield(Player* bot, ItemPrototype const* candidateProto)
+{
+    if (!IsReserveTankClass(bot) || bot->GetLevel() < 10 || !bot->HasSkill(SKILL_SHIELD))
+        return false;
+
+    Item* bestOwned = FindBestReserveTankShield(bot, true, false);
+    bool const missingShield = (bestOwned == nullptr);
+    bool const outdatedShield = bestOwned && (bestOwned->GetProto()->ItemLevel + 16u < bot->GetLevel());
+    if (!missingShield && !outdatedShield)
+        return false;
+
+    if (!candidateProto)
+        return true;
+
+    if (!IsUsableTankShieldProto(bot, candidateProto))
+        return false;
+
+    // Require a level-appropriate shield so higher-level bots do not buy lowbie Elwynn/Durotar bucklers.
+    if (candidateProto->ItemLevel + 12u < bot->GetLevel())
+        return false;
+
+    if (bestOwned)
+    {
+        ItemPrototype const* ownedProto = bestOwned->GetProto();
+        if (candidateProto->ItemLevel < ownedProto->ItemLevel + 6u)
+            return false;
+        if (ScoreReserveTankShieldProto(candidateProto, 0) <= ScoreReserveTankShieldProto(ownedProto, bestOwned->GetItemRandomPropertyId()))
+            return false;
+    }
+
+    return true;
+}
+
+bool ItemUsageValue::IsReserveTankShieldToKeep(ItemQualifier& itemQualifier, Player* bot)
+{
+    if (!IsReserveTankClass(bot))
+        return false;
+
+    ItemPrototype const* proto = itemQualifier.GetProto();
+    if (!proto || proto->Class != ITEM_CLASS_ARMOR || proto->SubClass != ITEM_SUBCLASS_ARMOR_SHIELD)
+        return false;
+
+    // Only mark shields already in inventory as KEEP so loot/rolls on unowned drops still work normally.
+    if (!CurrentItem(proto, bot))
+        return false;
+
+    // Already wearing a usable, non-broken shield in offhand -> no need to reserve a second one in bags.
+    Item* equippedOh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
+    if (equippedOh && IsUsableTankShieldProto(bot, equippedOh->GetProto()) && !IsInventoryItemBroken(equippedOh))
+        return false;
+
+    Item* bestBagShield = FindBestReserveTankShield(bot, false, false);
+    return bestBagShield &&
+        bestBagShield->GetProto()->ItemId == proto->ItemId &&
+        bestBagShield->GetItemRandomPropertyId() == itemQualifier.GetRandomPropertyId();
+}
+
+bool ItemUsageValue::IsReserveTankOneHandToKeep(ItemQualifier& itemQualifier, Player* bot)
+{
+    if (!IsReserveTankClass(bot))
+        return false;
+
+    ItemPrototype const* proto = itemQualifier.GetProto();
+    if (!proto || proto->Class != ITEM_CLASS_WEAPON ||
+        (proto->InventoryType != INVTYPE_WEAPON && proto->InventoryType != INVTYPE_WEAPONMAINHAND))
+        return false;
+
+    // Only keep a backup 1H in bags when currently wielding a 2H weapon so the bot has a 1H+shield swap set.
+    Item* equippedMh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+    if (!equippedMh || equippedMh->GetProto()->InventoryType != INVTYPE_2HWEAPON)
+        return false;
+
+    if (!CurrentItem(proto, bot))
+        return false;
+
+    Item* bestBagOneHand = FindBestReserveTankOneHand(bot, false, false);
+    return bestBagOneHand &&
+        bestBagOneHand->GetProto()->ItemId == proto->ItemId &&
+        bestBagOneHand->GetItemRandomPropertyId() == itemQualifier.GetRandomPropertyId();
+}
+
 static bool IsUnlimitedVendorItem(ItemPrototype const* proto)
 {
     return proto &&
@@ -382,6 +680,10 @@ ItemUsage ItemUsageValue::Calculate()
     //KEEP SHAMAN TOTEMS (Earth, Fire, Water, Air)
     if (bot->getClass() == CLASS_SHAMAN &&
         (proto->ItemId == 5175 || proto->ItemId == 5176 || proto->ItemId == 5177 || proto->ItemId == 5178))
+        return ItemUsage::ITEM_USAGE_KEEP;
+
+    //KEEP PROTECTED QUEST/DUNGEON KEY ITEMS (e.g. Seal of Ascension, Mallet, Scepter, Shadowforge Torch, Executioner's Key)
+    if (proto->Class != ITEM_CLASS_KEY && sPlayerbotAIConfig.IsInRandomQuestItemList(proto->ItemId))
         return ItemUsage::ITEM_USAGE_KEEP;
 
 #ifdef MANGOSBOT_ZERO
@@ -665,6 +967,10 @@ ItemUsage ItemUsageValue::Calculate()
     ItemUsage equip = QueryItemUsageForEquip(itemQualifier, bot);
     if (equip != ItemUsage::ITEM_USAGE_NONE)
         return equip;
+
+    // Keep 1 reserve shield (and 1 reserve 1H when wearing a 2H) in Warrior/Paladin bags for group tanking.
+    if (IsReserveTankShieldToKeep(itemQualifier, bot) || IsReserveTankOneHandToKeep(itemQualifier, bot))
+        return ItemUsage::ITEM_USAGE_KEEP;
 
 #ifdef MANGOSBOT_TWO
     if (proto->Class == ITEM_CLASS_GLYPH)
@@ -988,6 +1294,25 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         }
     }
 
+    // Allow active shield-using specs (e.g. Warrior/Paladin switched to +protection while holding a 2H)
+    // to evaluate shields as real equip upgrades so they can buy/roll/equip them cleanly.
+    if (result == EQUIP_ERR_CANT_EQUIP_WITH_TWOHANDED &&
+        itemProto->InventoryType == INVTYPE_SHIELD &&
+        IsReserveTankClass(bot) &&
+        sRandomItemMgr.ShouldEquipWeaponForPlayer(bot, sRandomItemMgr.GetPlayerSpecId(bot), itemProto))
+    {
+        bool const uniqueOk = !items.empty()
+            ? (!items.front()->HasTemporaryLoot() &&
+               !items.front()->IsBindedNotWith(bot) &&
+               bot->CanEquipUniqueItem(items.front(), EQUIPMENT_SLOT_OFFHAND) == EQUIP_ERR_OK)
+            : (bot->CanEquipUniqueItem(itemProto, EQUIPMENT_SLOT_OFFHAND) == EQUIP_ERR_OK);
+        if (uniqueOk)
+        {
+            dest = ((INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_OFFHAND);
+            result = EQUIP_ERR_OK;
+        }
+    }
+
     if (result != EQUIP_ERR_OK)
         return ItemUsage::ITEM_USAGE_NONE;
 
@@ -1181,6 +1506,14 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         shouldEquip = true;
     }
 
+    if (!oldItem &&
+        slot == EQUIPMENT_SLOT_OFFHAND &&
+        newAllowedForSpec &&
+        IsUsableTankShieldProto(bot, itemProto))
+    {
+        shouldEquip = true;
+    }
+
     //No item equiped
     if (!oldItem)
     {
@@ -1257,8 +1590,14 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
             offSpecBetter = itemProto->Quality > oldItemProto->Quality;
 
         // Spec-allowed shields / holdables are never replaced by off-spec weapons; spec weapons only when outleveled by 10+.
-        bool oldIsRealSpecGear = oldAllowedForSpec &&
-            (oldItemProto->Class != ITEM_CLASS_WEAPON || itemProto->ItemLevel <= oldItemProto->ItemLevel + 10);
+        // Active Warrior/Paladin tanks holding a usable 1H with a shield available never swap to an off-spec 2H.
+        bool const protKeepOneHand = itemProto->InventoryType == INVTYPE_2HWEAPON &&
+            IsReserveTankClass(bot) &&
+            PlayerbotAI::IsTank(bot) &&
+            oldAllowedForSpec &&
+            FindBestReserveTankShield(bot, true, true) != nullptr;
+        bool oldIsRealSpecGear = protKeepOneHand || (oldAllowedForSpec &&
+            (oldItemProto->Class != ITEM_CLASS_WEAPON || itemProto->ItemLevel <= oldItemProto->ItemLevel + 10));
 
         if (!offSpecBetter || oldIsRealSpecGear)
             return ItemUsage::ITEM_USAGE_NONE;

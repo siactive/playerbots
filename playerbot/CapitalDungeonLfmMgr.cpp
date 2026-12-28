@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <random>
 #include <sstream>
+#include <tuple>
 #include <unordered_set>
 
 using namespace ai;
@@ -115,7 +116,7 @@ namespace
             return false;
         if (PlayerbotAI::IsTank(player, false))
             return true;
-        if (!allowFlexTank || player->GetLevel() >= 50)
+        if (!allowFlexTank)
             return false;
         if (player->getClass() == CLASS_WARRIOR)
             return true;
@@ -277,7 +278,7 @@ namespace
             return false;
         if (PlayerbotAI::IsHeal(player, false))
             return true;
-        if (!allowFlexHealer || player->GetLevel() >= 50 || PlayerbotAI::IsTank(player, false))
+        if (!allowFlexHealer || PlayerbotAI::IsTank(player, false))
             return false;
         uint8 const cls = player->getClass();
         return cls == CLASS_PRIEST || cls == CLASS_PALADIN || cls == CLASS_SHAMAN || cls == CLASS_DRUID;
@@ -448,28 +449,147 @@ const std::vector<ClassicDungeonSpec>& CapitalDungeonLfmMgr::GetDungeonCatalog()
     static const std::vector<ClassicDungeonSpec> catalog =
     {
 #ifdef MANGOSBOT_ZERO
-        { 389, 2437, 15, 20, HORDE,    1,          "RFC",       "Ragefire Chasm",        1637 }, // Orgrimmar
-        {  36, 1581, 19, 25, 0,        0,          "DM",        "Deadmines",               40 }, // Westfall
-        {  43,  718, 19, 26, 0,        1,          "WC",        "Wailing Caverns",         17 }, // The Barrens
-        {  33,  209, 23, 29, 0,        0,          "SFK",       "Shadowfang Keep",        130 }, // Silverpine Forest
-        {  34,  717, 24, 30, ALLIANCE, 0,          "Stockade",  "The Stockade",          1519 }, // Stormwind City
-        {  48,  719, 24, 30, 0,        1,          "BFD",       "Blackfathom Deeps",      331 }, // Ashenvale
-        {  90,  133, 29, 36, 0,        0,          "Gnomer",    "Gnomeregan",               1 }, // Dun Morogh
-        {  47,  491, 30, 36, 0,        1,          "RFK",       "Razorfen Kraul",          17 }, // The Barrens
-        { 189,  796, 32, 44, 0,        0,          "SM",        "Scarlet Monastery",       85 }, // Tirisfal Glades
-        { 129,  722, 38, 45, 0,        1,          "RFD",       "Razorfen Downs",          17 }, // The Barrens
-        {  70, 1337, 41, 48, 0,        0,          "Uldaman",   "Uldaman",                  3 }, // Badlands
-        { 209,  976, 45, 52, 0,        1,          "ZF",        "Zul'Farrak",             440 }, // Tanaris
-        { 349, 2100, 47, 55, 0,        1,          "Mara",      "Maraudon",               405 }, // Desolace
-        { 109, 1417, 51, 58, 0,        0,          "ST",        "Sunken Temple",            8 }, // Swamp of Sorrows
-        { 230, 1584, 54, 60, 0,        0,          "BRD",       "Blackrock Depths",        46 }, // Burning Steppes
-        { 229, 1583, 57, 60, 0,        0,          "LBRS",      "Lower Blackrock Spire",   46 }, // Burning Steppes
-        { 429, 2557, 56, 60, 0,        1,          "Dire Maul", "Dire Maul",              357 }, // Feralas
-        { 289, 2057, 58, 60, 0,        0,          "Scholo",    "Scholomance",             28 }, // Western Plaguelands
-        { 329, 2017, 58, 60, 0,        0,          "Strat",     "Stratholme",             139 }, // Eastern Plaguelands
+        { 389, 0, 2437, 15, 20, HORDE,    1, "RFC",        "Ragefire Chasm",                 1637 }, // Orgrimmar
+        {  36, 0, 1581, 19, 25, 0,        0, "DM",         "Deadmines",                        40 }, // Westfall
+        {  43, 0,  718, 19, 26, 0,        1, "WC",         "Wailing Caverns",                  17 }, // The Barrens
+        {  33, 0,  209, 23, 29, 0,        0, "SFK",        "Shadowfang Keep",                 130 }, // Silverpine Forest
+        {  34, 0,  717, 24, 30, ALLIANCE, 0, "Stockade",   "The Stockade",                   1519 }, // Stormwind City
+        {  48, 0,  719, 24, 30, 0,        1, "BFD",        "Blackfathom Deeps",               331 }, // Ashenvale
+        {  90, 0,  133, 29, 36, 0,        0, "Gnomer",     "Gnomeregan",                        1 }, // Dun Morogh
+        {  47, 0,  491, 30, 36, 0,        1, "RFK",        "Razorfen Kraul",                   17 }, // The Barrens
+        { 189, 1,  796, 30, 36, 0,        0, "SM GY",      "Scarlet Monastery (Graveyard)",    85 }, // Tirisfal Glades
+        { 189, 2,  796, 33, 39, 0,        0, "SM Lib",     "Scarlet Monastery (Library)",      85 }, // Tirisfal Glades
+        { 189, 3,  796, 36, 42, 0,        0, "SM Arm",     "Scarlet Monastery (Armory)",       85 }, // Tirisfal Glades
+        { 189, 4,  796, 38, 44, 0,        0, "SM Cath",    "Scarlet Monastery (Cathedral)",    85 }, // Tirisfal Glades
+        { 129, 0,  722, 38, 45, 0,        1, "RFD",        "Razorfen Downs",                   17 }, // The Barrens
+        {  70, 0, 1337, 41, 48, 0,        0, "Uldaman",    "Uldaman",                           3 }, // Badlands
+        { 209, 0,  976, 45, 52, 0,        1, "ZF",         "Zul'Farrak",                      440 }, // Tanaris
+        { 349, 1, 2100, 46, 52, 0,        1, "Mara Outer", "Maraudon (Outer)",                405 }, // Desolace
+        { 349, 2, 2100, 48, 55, 0,        1, "Mara Inner", "Maraudon (Inner)",                405 }, // Desolace
+        { 109, 0, 1417, 51, 58, 0,        0, "ST",         "Sunken Temple",                     8 }, // Swamp of Sorrows
+        { 230, 0, 1584, 54, 60, 0,        0, "BRD",        "Blackrock Depths",                 46 }, // Burning Steppes
+        { 229, 1, 1583, 55, 60, 0,        0, "LBRS",       "Lower Blackrock Spire",            46 }, // Burning Steppes (UBRS wing 2 is 10-man raid only)
+        { 429, 1, 2557, 55, 60, 0,        1, "DM East",    "Dire Maul (East)",                357 }, // Feralas
+        { 429, 2, 2557, 57, 60, 0,        1, "DM West",    "Dire Maul (West)",                357 }, // Feralas
+        { 429, 3, 2557, 57, 60, 0,        1, "DM North",   "Dire Maul (North)",               357 }, // Feralas
+        { 289, 0, 2057, 58, 60, 0,        0, "Scholo",     "Scholomance",                      28 }, // Western Plaguelands
+        { 329, 1, 2017, 57, 60, 0,        0, "Strat Live", "Stratholme (Live)",               139 }, // Eastern Plaguelands
+        { 329, 2, 2017, 57, 60, 0,        0, "Strat UD",   "Stratholme (Undead)",             139 }, // Eastern Plaguelands
 #endif
     };
     return catalog;
+}
+
+bool CapitalDungeonLfmMgr::IsUbrsBoss(int32 entry)
+{
+    switch (entry)
+    {
+        case 9816:  // Pyroguard Emberseer
+        case 10264: // Solakar Flamewreath
+        case 10899: // Goraluk Anvilcrack
+        case 10509: // Jed Runewatcher
+        case 10339: // Gyth
+        case 10429: // Warchief Rend Blackhand
+        case 10430: // The Beast
+        case 10363: // General Drakkisath
+        case 16042: // Lord Valthalak
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool CapitalDungeonLfmMgr::IsBossInDungeonWing(uint32 mapId, uint8 wingId, int32 entry)
+{
+    if (wingId == 0)
+        return true;
+
+    switch (mapId)
+    {
+        case 189: // Scarlet Monastery
+            switch (wingId)
+            {
+                case 1: // Graveyard
+                    return entry == 3983 || entry == 4543 || entry == 3980 || entry == 6488 || entry == 6490;
+                case 2: // Library
+                    return entry == 3974 || entry == 6487;
+                case 3: // Armory
+                    return entry == 3975;
+                case 4: // Cathedral
+                    return entry == 4542 || entry == 3976 || entry == 3977;
+                default:
+                    return true;
+            }
+        case 349: // Maraudon
+            switch (wingId)
+            {
+                case 1: // Outer (Orange / Purple)
+                    return entry == 13282 || entry == 12258 || entry == 12236 || entry == 12225 || entry == 12237;
+                case 2: // Inner (Princess / Falls)
+                    return entry == 12203 || entry == 13601 || entry == 13596 || entry == 12201;
+                default:
+                    return true;
+            }
+        case 229: // Blackrock Spire
+            if (wingId == 1) // LBRS
+                return !IsUbrsBoss(entry);
+            if (wingId == 2) // UBRS
+                return IsUbrsBoss(entry);
+            return true;
+        case 429: // Dire Maul
+            switch (wingId)
+            {
+                case 1: // East
+                    return entry == 14354 || entry == 13280 || entry == 11490 || entry == 11491 ||
+                           entry == 14241 || entry == 11492 || entry == 14327 || entry == 14349 || entry == 16097;
+                case 2: // West
+                    return entry == 11489 || entry == 11488 || entry == 11487 || entry == 11467 ||
+                           entry == 11496 || entry == 11486 || entry == 14506;
+                case 3: // North
+                    return entry == 14326 || entry == 14322 || entry == 14321 || entry == 14323 ||
+                           entry == 14325 || entry == 14324 || entry == 11501;
+                default:
+                    return true;
+            }
+        case 329: // Stratholme
+            switch (wingId)
+            {
+                case 1: // Live (Scarlet)
+                    return entry == 10558 || entry == 10516 || entry == 11143 || entry == 10808 ||
+                           entry == 11032 || entry == 10997 || entry == 10811 || entry == 10812 ||
+                           entry == 10813 || entry == 10809 || entry == 10393 || entry == 16101 || entry == 16102;
+                case 2: // Undead (Baron)
+                    return entry == 10435 || entry == 10436 || entry == 10437 || entry == 10438 ||
+                           entry == 10439 || entry == 10440 || entry == 10809 || entry == 10393;
+                default:
+                    return true;
+            }
+        default:
+            return true;
+    }
+}
+
+uint8 CapitalDungeonLfmMgr::InferPhysicalDungeonWing(uint32 mapId, float x, float y)
+{
+    if (mapId == 189) // Scarlet Monastery: 4 physically disconnected wings
+    {
+        if (x < 400.0f)
+            return 2; // Library
+        if (x > 1400.0f && y < 0.0f)
+            return 3; // Armory
+        if (x > 1500.0f && y > 900.0f)
+            return 1; // Graveyard
+        if (x >= 750.0f && x <= 1450.0f && y > 900.0f)
+            return 4; // Cathedral
+        return 0;
+    }
+    if (mapId == 429) // Dire Maul: East (y < -100) isolated; West (x < 220) vs North (x >= 220)
+    {
+        if (y < -100.0f)
+            return 1; // East
+        return (x < 220.0f) ? 2 : 3; // West vs North
+    }
+    return 0;
 }
 
 const ClassicDungeonSpec* CapitalDungeonLfmMgr::FindDungeonByMapId(uint32 mapId)
@@ -765,6 +885,14 @@ bool CapitalDungeonLfmMgr::BotHasIncompleteDungeonQuest(Player* bot, uint32 mapI
     if (!bot || !spec || !spec->meetingStoneAreaId)
         return false;
 
+    uint32 altZoneOrSort = 0;
+    if (mapId == 47)      // Razorfen Kraul quests use ZoneOrSort 1717 (AreaTable sub-zone)
+        altZoneOrSort = 1717;
+    else if (mapId == 70) // Uldaman quests use ZoneOrSort 1517
+        altZoneOrSort = 1517;
+    else if (mapId == 209) // Zul'Farrak quests use ZoneOrSort 978
+        altZoneOrSort = 978;
+
     for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
     {
         uint32 questId = bot->GetQuestSlotQuestId(slot);
@@ -779,8 +907,12 @@ bool CapitalDungeonLfmMgr::BotHasIncompleteDungeonQuest(Player* bot, uint32 mapI
             continue;
 
         int32 zoneOrSort = qInfo->GetZoneOrSort();
-        if (zoneOrSort > 0 && static_cast<uint32>(zoneOrSort) == spec->meetingStoneAreaId)
-            return true;
+        if (zoneOrSort > 0)
+        {
+            uint32 const uZone = static_cast<uint32>(zoneOrSort);
+            if (uZone == spec->meetingStoneAreaId || (altZoneOrSort != 0 && uZone == altZoneOrSort))
+                return true;
+        }
     }
 
     return false;
@@ -840,7 +972,7 @@ void CapitalDungeonLfmMgr::ClearGroupOrdersLocked(Group* group, ObjectGuid fallb
         m_dungeonOrders.erase(slot.guid.GetCounter());
 }
 
-bool CapitalDungeonLfmMgr::GetActiveDungeonOrder(uint32 botGuidLow, uint32& outMapId, std::string& outDungeonName) const
+bool CapitalDungeonLfmMgr::GetActiveDungeonOrder(uint32 botGuidLow, uint32& outMapId, std::string& outDungeonName, uint8* outWingId) const
 {
     std::lock_guard<std::mutex> guard(m_mutex);
     auto it = m_dungeonOrders.find(botGuidLow);
@@ -852,6 +984,8 @@ bool CapitalDungeonLfmMgr::GetActiveDungeonOrder(uint32 botGuidLow, uint32& outM
 
     outMapId = it->second.mapId;
     outDungeonName = it->second.dungeonName;
+    if (outWingId)
+        *outWingId = it->second.wingId;
     return true;
 }
 
@@ -1254,7 +1388,7 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
     uint32 const maxPerDungeon = std::max<uint32>(1, sPlayerbotAIConfig.capitalDungeonLfmMaxPerDungeon);
 
     std::map<Team, uint32> activeByTeam;
-    std::map<std::pair<Team, uint32>, uint32> activeByDungeon;
+    std::map<std::tuple<Team, uint32, uint8>, uint32> activeByDungeon;
     std::unordered_set<uint32> busyLeaderGuids;
     std::unordered_set<uint32> busyGroupIds;
 
@@ -1269,11 +1403,11 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
             if (camp.state == CapitalLfmState::Recruiting || camp.state == CapitalLfmState::HumanLeading)
             {
                 activeByTeam[camp.team]++;
-                activeByDungeon[{ camp.team, camp.mapId }]++;
+                activeByDungeon[{ camp.team, camp.mapId, camp.wingId }]++;
             }
             else if (camp.state == CapitalLfmState::Dispatched)
             {
-                activeByDungeon[{ camp.team, camp.mapId }]++;
+                activeByDungeon[{ camp.team, camp.mapId, camp.wingId }]++;
             }
         }
         for (auto const& [guidLow, until] : m_leaderDispatchCooldownUntil)
@@ -1424,7 +1558,7 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
                         continue;
                 }
 
-                uint32 curForDungeon = activeByDungeon[{ team, spec.mapId }];
+                uint32 curForDungeon = activeByDungeon[{ team, spec.mapId, spec.wingId }];
                 if (curForDungeon >= maxPerDungeon)
                     continue;
 
@@ -1471,6 +1605,7 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
             camp.leaderGuid = leader->GetObjectGuid();
             camp.groupId = leader->GetGroup() ? leader->GetGroup()->GetId() : 0;
             camp.mapId = chosen->mapId;
+            camp.wingId = chosen->wingId;
             camp.meetingStoneAreaId = chosen->meetingStoneAreaId;
             camp.minLevel = chosen->minLevel;
             camp.maxLevel = chosen->maxLevel;
@@ -1496,10 +1631,11 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
                     if (existing.team == team && (existing.state == CapitalLfmState::Recruiting || existing.state == CapitalLfmState::HumanLeading))
                     {
                         ++countTeam;
-                        if (existing.mapId == camp.mapId)
+                        if (existing.mapId == camp.mapId && existing.wingId == camp.wingId)
                             ++countDungeon;
                     }
-                    else if (existing.team == team && existing.state == CapitalLfmState::Dispatched && existing.mapId == camp.mapId)
+                    else if (existing.team == team && existing.state == CapitalLfmState::Dispatched &&
+                             existing.mapId == camp.mapId && existing.wingId == camp.wingId)
                     {
                         ++countDungeon;
                     }
@@ -2053,7 +2189,7 @@ void CapitalDungeonLfmMgr::DispatchReadySquads(time_t now)
             if (fullReady || timeoutReady)
             {
                 time_t orderExpire = now + sPlayerbotAIConfig.capitalDungeonLfmOrderDurationSec;
-                CapitalDungeonOrder order{ camp.mapId, group->GetId(), camp.displayName, orderExpire };
+                CapitalDungeonOrder order{ camp.mapId, camp.wingId, group->GetId(), camp.displayName, orderExpire };
                 m_dungeonOrders[camp.leaderGuid.GetCounter()] = order;
                 for (auto const& slot : group->GetMemberSlots())
                 {
@@ -2137,7 +2273,7 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
 
     std::unordered_set<uint32> busyLeaderGuids;
     std::unordered_set<uint32> busyGroupIds;
-    std::map<std::pair<Team, uint32>, std::unordered_set<uint32>> activeRunGroupsByDungeon;
+    std::map<std::tuple<Team, uint32, uint8>, std::unordered_set<uint32>> activeRunGroupsByDungeon;
 
     {
         std::lock_guard<std::mutex> guard(m_mutex);
@@ -2147,7 +2283,7 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
             if (camp.groupId)
                 busyGroupIds.insert(camp.groupId);
             if (camp.state == CapitalLfmState::Dispatched && camp.groupId)
-                activeRunGroupsByDungeon[{ camp.team, camp.mapId }].insert(camp.groupId);
+                activeRunGroupsByDungeon[{ camp.team, camp.mapId, camp.wingId }].insert(camp.groupId);
         }
         for (auto const& [guidLow, order] : m_dungeonOrders)
         {
@@ -2158,7 +2294,7 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
             {
                 busyGroupIds.insert(order.groupId);
                 if (Player* p = sObjectMgr.GetPlayer(ObjectGuid(HIGHGUID_PLAYER, guidLow)))
-                    activeRunGroupsByDungeon[{ p->GetTeam(), order.mapId }].insert(order.groupId);
+                    activeRunGroupsByDungeon[{ p->GetTeam(), order.mapId, order.wingId }].insert(order.groupId);
             }
         }
         for (auto const& [guidLow, until] : m_leaderDispatchCooldownUntil)
@@ -2202,7 +2338,7 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
         if (busyGroupIds.count(grp->GetId()))
             return;
 
-        GroupRoleCounts const counts = InspectRoleCounts(bot, grp, bot->GetLevel() < 50);
+        GroupRoleCounts const counts = InspectRoleCounts(bot, grp, bot->GetLevel() <= 55);
         if (counts.members != 5 || !counts.hasTank || !counts.hasHealer || counts.hasHuman)
             return;
 
@@ -2296,7 +2432,7 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
                         continue;
                 }
 
-                uint32 const curRuns = static_cast<uint32>(activeRunGroupsByDungeon[{ team, spec.mapId }].size());
+                uint32 const curRuns = static_cast<uint32>(activeRunGroupsByDungeon[{ team, spec.mapId, spec.wingId }].size());
                 if (curRuns >= maxPerDungeon)
                     continue;
 
@@ -2374,13 +2510,14 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
             NormalizeDungeonSquadFollowers(grp, leader);
 
             time_t const orderExpire = now + sPlayerbotAIConfig.capitalDungeonLfmOrderDurationSec;
-            CapitalDungeonOrder order{ chosen->mapId, grp->GetId(), chosen->displayName, orderExpire };
+            CapitalDungeonOrder order{ chosen->mapId, chosen->wingId, grp->GetId(), chosen->displayName, orderExpire };
 
             CapitalLfmCampaign camp;
             camp.team = team;
             camp.leaderGuid = leader->GetObjectGuid();
             camp.groupId = grp->GetId();
             camp.mapId = chosen->mapId;
+            camp.wingId = chosen->wingId;
             camp.meetingStoneAreaId = chosen->meetingStoneAreaId;
             camp.minLevel = chosen->minLevel;
             camp.maxLevel = chosen->maxLevel;

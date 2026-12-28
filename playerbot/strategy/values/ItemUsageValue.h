@@ -160,6 +160,13 @@ namespace ai
         static bool IsMiningSmeltSpell(uint32 spellId);
         static bool IsZeroStatNoveltyHoldable(ItemPrototype const* proto, int32 randomPropertyId = 0);
         static bool IsRealCombatMainhand(ItemPrototype const* proto);
+        static bool IsUsableTankShieldProto(Player* bot, ItemPrototype const* proto);
+        static bool IsUsableTankOneHandProto(Player* bot, ItemPrototype const* proto);
+        static Item* FindBestReserveTankShield(Player* bot, bool includeEquipped = true, bool ignoreBroken = false);
+        static Item* FindBestReserveTankOneHand(Player* bot, bool includeEquipped = true, bool ignoreBroken = false);
+        static bool NeedsReserveTankShield(Player* bot, ItemPrototype const* candidateProto = nullptr);
+        static bool IsReserveTankShieldToKeep(ItemQualifier& itemQualifier, Player* bot);
+        static bool IsReserveTankOneHandToKeep(ItemQualifier& itemQualifier, Player* bot);
 
         /*
         * Median buyout price for current listings of the item on AH

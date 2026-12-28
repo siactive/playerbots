@@ -277,6 +277,15 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
         Item* curMh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
         bool const isBareHanded = !curMh || !ItemUsageValue::IsRealCombatMainhand(curMh->GetProto());
 
+        auto isReserveTankShieldBuy = [&](ItemPrototype const* p) -> bool
+        {
+            return sPlayerbotAIConfig.livingEconomyOverhaul && p &&
+                p->Class == ITEM_CLASS_ARMOR &&
+                p->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD &&
+                p->Quality >= ITEM_QUALITY_UNCOMMON &&
+                ItemUsageValue::NeedsReserveTankShield(bot, p);
+        };
+
         auto getAhBuyBudget = [&](ItemUsage u, ItemPrototype const* buyProto = nullptr) -> uint32
         {
             auto it = freeMoney.find(u);
@@ -317,8 +326,10 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                     (u == ItemUsage::ITEM_USAGE_EQUIP || u == ItemUsage::ITEM_USAGE_BAD_EQUIP) &&
                     (buyProto->Class == ITEM_CLASS_ARMOR || buyProto->Class == ITEM_CLASS_WEAPON) &&
                     buyProto->Quality >= ITEM_QUALITY_UNCOMMON;
+                bool const isReserveTankShield = isReserveTankShieldBuy(buyProto) &&
+                    (u == ItemUsage::ITEM_USAGE_EQUIP || u == ItemUsage::ITEM_USAGE_BAD_EQUIP);
 
-                if (useSkillSlice || useDeBootstrapSlice || isBagUpgrade || isHunterRangedUpgrade || isCasterWandUpgrade || isBareHandedMainhand || isGreenGearUpgrade)
+                if (useSkillSlice || useDeBootstrapSlice || isBagUpgrade || isHunterRangedUpgrade || isCasterWandUpgrade || isBareHandedMainhand || isGreenGearUpgrade || isReserveTankShield)
                 {
                     uint32 const reserve = AI_VALUE(uint32, "max repair cost") + AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
                     uint32 const rawMoney = bot->GetMoney();
@@ -328,7 +339,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                         uint32 const lvl = bot->GetLevel();
 #ifdef MANGOSBOT_ZERO
                         if (sPlayerbotAIConfig.livingEconomyOverhaul && lvl >= 36 &&
-                            (useSkillSlice || useDeBootstrapSlice || isGreenGearUpgrade))
+                            (useSkillSlice || useDeBootstrapSlice || isGreenGearUpgrade || (isReserveTankShield && !PlayerbotAI::IsTank(bot))))
                         {
                             uint32 const mountNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount);
                             if (mountNeed > 0)
@@ -375,6 +386,12 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                                     budget = std::max<uint32>(budget, std::min<uint32>(hunterSlice, levelCap));
                                 }
                             }
+                        }
+                        else if (isReserveTankShield)
+                        {
+                            uint32 const shieldSlice = (spare * 45u) / 100u;
+                            uint32 const levelCap = lvl < 20 ? 2000u : (lvl < 30 ? 6000u : (lvl < 40 ? 15000u : 40000u));
+                            budget = std::max<uint32>(budget, std::min<uint32>(shieldSlice, levelCap));
                         }
                         else if (isGreenGearUpgrade && lvl < 38)
                         {
@@ -444,6 +461,9 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 continue;
 
             usage = AI_VALUE2(ItemUsage, "item usage", ItemQualifier(auction).GetQualifier());
+            bool const isReserveShield = isReserveTankShieldBuy(proto);
+            if (isReserveShield && usage != ItemUsage::ITEM_USAGE_EQUIP && usage != ItemUsage::ITEM_USAGE_BAD_EQUIP)
+                usage = ItemUsage::ITEM_USAGE_EQUIP;
 
             if (freeMoney.find(usage) == freeMoney.end() || totalCost > getAhBuyBudget(usage, proto))
                 continue;
@@ -459,6 +479,8 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 else
                 {
                     power = sRandomItemMgr.GetLiveStatWeight(bot, auction->itemTemplate);
+                    if (isReserveShield)
+                        power = std::max<uint32>(power, 800u);
                     if (sPlayerbotAIConfig.livingEconomyOverhaul &&
                         (bot->getClass() == CLASS_PRIEST || bot->getClass() == CLASS_MAGE || bot->getClass() == CLASS_WARLOCK) &&
                         proto->Class == ITEM_CLASS_WEAPON &&
@@ -574,7 +596,22 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 break;
             }
 
-            uint32 scoredPower = static_cast<uint32>((static_cast<uint64>(power) * 1000ull) / (static_cast<uint64>(totalCost) + 1ull));
+            uint32 scoredPower = 0u;
+            if (sPlayerbotAIConfig.livingEconomyOverhaul && auction->itemCount > 1 &&
+                (usage == ItemUsage::ITEM_USAGE_SKILL ||
+                 usage == ItemUsage::ITEM_USAGE_USE ||
+                 usage == ItemUsage::ITEM_USAGE_AMMO ||
+                 usage == ItemUsage::ITEM_USAGE_AH ||
+                 usage == ItemUsage::ITEM_USAGE_VENDOR))
+            {
+                // Score stackable listings by per-unit cost so fair stacks aren't ranked behind overpriced 1-stacks.
+                uint64 const count64 = static_cast<uint64>(auction->itemCount);
+                scoredPower = static_cast<uint32>((static_cast<uint64>(power) * 1000ull * count64) / (static_cast<uint64>(totalCost) + count64));
+            }
+            else
+            {
+                scoredPower = static_cast<uint32>((static_cast<uint64>(power) * 1000ull) / (static_cast<uint64>(totalCost) + 1ull));
+            }
             if (sPlayerbotAIConfig.livingEconomyOverhaul &&
                 (usage == ItemUsage::ITEM_USAGE_EQUIP || usage == ItemUsage::ITEM_USAGE_BAD_EQUIP))
             {
@@ -616,6 +653,10 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 continue;
 
             usage = AI_VALUE2(ItemUsage, "item usage", ItemQualifier(auction).GetQualifier());
+            ItemPrototype const* bidProto = sObjectMgr.GetItemPrototype(auction->itemTemplate);
+            bool const isReserveShieldBid = isReserveTankShieldBuy(bidProto);
+            if (isReserveShieldBid && usage != ItemUsage::ITEM_USAGE_EQUIP && usage != ItemUsage::ITEM_USAGE_BAD_EQUIP)
+                usage = ItemUsage::ITEM_USAGE_EQUIP;
 
             if (sPlayerbotAIConfig.livingEconomyOverhaul && usage == ItemUsage::ITEM_USAGE_SKILL && skillBuys >= 3u)
                 continue;
@@ -638,8 +679,6 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 //if bid price < 30% of buyout, then might as well (50/50) chance consider bid price directly
                 price = currentBidPrice;
             }
-
-            ItemPrototype const* bidProto = sObjectMgr.GetItemPrototype(auction->itemTemplate);
 
             if (sPlayerbotAIConfig.livingEconomyOverhaul && bidProto &&
                 (usage == ItemUsage::ITEM_USAGE_EQUIP || usage == ItemUsage::ITEM_USAGE_BAD_EQUIP) &&
@@ -668,9 +707,9 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             freeMoney[ItemUsage::ITEM_USAGE_AMMO] = (uint32)NeedMoneyFor::ammo;
             freeMoney[ItemUsage::ITEM_USAGE_QUEST] = freeMoney[ItemUsage::ITEM_USAGE_AH] = freeMoney[ItemUsage::ITEM_USAGE_VENDOR] = freeMoney[ItemUsage::ITEM_USAGE_FORCE_NEED] = freeMoney[ItemUsage::ITEM_USAGE_FORCE_GREED] = (uint32)NeedMoneyFor::anything;
          
-            ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", ItemQualifier(auction).GetQualifier());
+            ItemUsage reportUsage = isReserveShieldBid ? ItemUsage::ITEM_USAGE_EQUIP : AI_VALUE2(ItemUsage, "item usage", ItemQualifier(auction).GetQualifier());
 
-            std::string reason = ItemUsageValue::ReasonForNeed(usage, auction, auction->itemCount, bot);            
+            std::string reason = ItemUsageValue::ReasonForNeed(reportUsage, auction, auction->itemCount, bot);            
 
             bidItems = BidItem(requester, auction, price, auctioneer, price == currentBuyoutPrice, reason);
 
@@ -678,10 +717,10 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             {
                 totalcount++;
                 queuedBids += price;
-                if (usage == ItemUsage::ITEM_USAGE_SKILL)
+                if (reportUsage == ItemUsage::ITEM_USAGE_SKILL)
                     ++skillBuys;
                 if (sPlayerbotAIConfig.livingEconomyOverhaul && bidProto &&
-                    (usage == ItemUsage::ITEM_USAGE_EQUIP || usage == ItemUsage::ITEM_USAGE_BAD_EQUIP))
+                    (reportUsage == ItemUsage::ITEM_USAGE_EQUIP || reportUsage == ItemUsage::ITEM_USAGE_BAD_EQUIP))
                     boughtEquipSlots.insert(bidProto->InventoryType);
             }
 

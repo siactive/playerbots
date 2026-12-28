@@ -317,7 +317,9 @@ bool PullEndAction::Execute(Event& event)
             {
                 creatureAI->SetReactState(strategy->GetPetReactState());
                 Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
-                if (creatureAI->GetReactState() != REACT_PASSIVE && target)
+                CharmInfo* charmInfo = pet->GetCharmInfo();
+                if (creatureAI->GetReactState() != REACT_PASSIVE && target &&
+                    (!charmInfo || !charmInfo->HasCommandState(COMMAND_STAY)))
                     creatureAI->AttackStart(target);
             }
         }

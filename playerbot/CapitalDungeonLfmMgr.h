@@ -26,6 +26,7 @@ namespace ai
     struct ClassicDungeonSpec
     {
         uint32 mapId;
+        uint8 wingId;          // 0 = whole dungeon; 1..4 = wing on shared map (SM/Mara/BRS/DM/Strat)
         uint32 meetingStoneAreaId;
         uint8 minLevel;
         uint8 maxLevel;
@@ -44,6 +45,7 @@ namespace ai
         ObjectGuid humanLeaderGuid; // Set once a human replies 'lfm join'
         uint32 groupId = 0;
         uint32 mapId = 0;
+        uint8 wingId = 0;
         uint32 meetingStoneAreaId = 0;
         uint8 minLevel = 0;
         uint8 maxLevel = 0;
@@ -72,6 +74,7 @@ namespace ai
     struct CapitalDungeonOrder
     {
         uint32 mapId = 0;
+        uint8 wingId = 0;
         uint32 groupId = 0;
         std::string dungeonName;
         time_t expiresAt = 0;
@@ -86,7 +89,12 @@ namespace ai
         void Update();
 
         // Thread-safe query for TravelValues / ChooseTravelTargetAction (safe from MapThreads & SenseThreads).
-        bool GetActiveDungeonOrder(uint32 botGuidLow, uint32& outMapId, std::string& outDungeonName) const;
+        bool GetActiveDungeonOrder(uint32 botGuidLow, uint32& outMapId, std::string& outDungeonName, uint8* outWingId = nullptr) const;
+
+        // Shared multi-wing helpers for SM (189), Maraudon (349), BRS (229), Dire Maul (429), and Stratholme (329).
+        static bool IsUbrsBoss(int32 entry);
+        static bool IsBossInDungeonWing(uint32 mapId, uint8 wingId, int32 entry);
+        static uint8 InferPhysicalDungeonWing(uint32 mapId, float x, float y);
 
         // Thread-safe query for BG guards & wipe-resilience checks (safe from MapThreads & WorldThread).
         // Returns true if bot or its group holds an active non-expired CapitalDungeonOrder or active LFM campaign.

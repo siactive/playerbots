@@ -351,6 +351,11 @@ bool CastPetSpellAction::isPossible()
     Unit* pet = ai->GetUnit(AI_VALUE(ObjectGuid, "pet target"));
     if (pet && ai->IsSafe(pet))
     {
+        // Do not pull a staying pet off its stay spot to cast offensive spells (allow friendly/self casts like Sacrifice).
+        if (CharmInfo* charmInfo = pet->GetCharmInfo())
+            if (charmInfo->HasCommandState(COMMAND_STAY) && !sServerFacade.IsFriendlyTo(bot, spellTarget))
+                return false;
+
         const uint32& spellId = GetSpellID();
         if (pet->HasSpell(spellId) && pet->IsSpellReady(spellId))
         {

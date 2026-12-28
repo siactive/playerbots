@@ -115,6 +115,8 @@ bool AttackAction::Attack(Player* requester, Unit* target)
 
         WaitForAttackStrategy* strategy = WaitForAttackStrategy::Get(ai);
         bool isWaitingForAttack = false;
+        const bool botStayOutOfRange = ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT) &&
+            AI_VALUE2(float, "distance", "current target") >= ai->GetRange("spell");
         Pet* pet = bot->GetPet();
         if (strategy)
         {
@@ -124,8 +126,8 @@ bool AttackAction::Attack(Player* requester, Unit* target)
                 UnitAI* creatureAI = ((Creature*)pet)->AI();
                 if (creatureAI)
                 {
-                    // Don't send the pet to attack if the bot is waiting for attack
-                    if (!isWaitingForAttack && (!ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT) || AI_VALUE2(float, "distance", "current target") < ai->GetRange("spell")))
+                    // Don't send the pet to attack if the bot is waiting for attack or staying out of range
+                    if (!isWaitingForAttack && !botStayOutOfRange)
                     {
                         // Reset the pet state if no master
                         if (creatureAI->GetReactState() == REACT_PASSIVE && !ai->GetMaster())
@@ -133,33 +135,28 @@ bool AttackAction::Attack(Player* requester, Unit* target)
                         else 
                             PetAttack(requester, target);
                     }
-                    else
+                    else if (isWaitingForAttack)
                     {
-                        if (!isWaitingForAttack)
-                            PetAttack(requester, target);
-                        else
-                        {
-                            strategy->SetPetReactState(creatureAI->GetReactState() != REACT_PASSIVE ? creatureAI->GetReactState() : REACT_PASSIVE);
-                            creatureAI->SetReactState(REACT_PASSIVE);
+                        strategy->SetPetReactState(creatureAI->GetReactState() != REACT_PASSIVE ? creatureAI->GetReactState() : REACT_PASSIVE);
+                        creatureAI->SetReactState(REACT_PASSIVE);
 
-                            // Send pet action packet
-                            const ObjectGuid& petGuid = pet->GetObjectGuid();
-                            const uint8 flag = ACT_REACTION;
-                            const uint32 spellId = REACT_PASSIVE;
-                            const uint32 data = (flag << 24) | spellId;
+                        // Send pet action packet
+                        const ObjectGuid& petGuid = pet->GetObjectGuid();
+                        const uint8 flag = ACT_REACTION;
+                        const uint32 spellId = REACT_PASSIVE;
+                        const uint32 data = (flag << 24) | spellId;
 
-                            WorldPacket packet(CMSG_PET_ACTION);
-                            packet << petGuid;
-                            packet << data;
-                            packet << uint64(0);
-                            bot->GetSession()->HandlePetAction(packet);
-                            bot->PetSpellInitialize();
-                        }
+                        WorldPacket packet(CMSG_PET_ACTION);
+                        packet << petGuid;
+                        packet << data;
+                        packet << uint64(0);
+                        bot->GetSession()->HandlePetAction(packet);
+                        bot->PetSpellInitialize();
                     }
                 }
             }
         }
-        else
+        else if (!botStayOutOfRange)
             PetAttack(requester, target);
 
         if (ai->CanMove() && !sServerFacade.IsInFront(bot, target, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT))
@@ -224,6 +221,11 @@ bool AttackAction::PetAttack(Player* requester, Unit* target)
     Unit* ccTarget = ai->GetUnit(AI_VALUE(ObjectGuid, "rti cc target"));
     if (pet && (!ccTarget || (ccTarget && target->GetObjectGuid() != ccTarget->GetObjectGuid())))
     {
+        // Respect explicit pet stay command; manual "pet attack" still goes through SetPetAction.
+        if (CharmInfo* charmInfo = pet->GetCharmInfo())
+            if (charmInfo->HasCommandState(COMMAND_STAY))
+                return false;
+
         constexpr uint32 PET_IMP = 416;
         constexpr uint32 PHASE_SHIFT = 4511;
         if (!(bot->getClass() == CLASS_WARLOCK &&

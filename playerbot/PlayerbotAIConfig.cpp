@@ -206,7 +206,7 @@ bool PlayerbotAIConfig::Initialize()
 
     randomBotMapsAsString = config.GetStringDefault("AiPlayerbot.RandomBotMaps", "0,1,530,571");
     LoadList<std::vector<uint32> >(randomBotMapsAsString, randomBotMaps);
-    LoadList<std::list<uint32> >(config.GetStringDefault("AiPlayerbot.RandomBotQuestItems", "6948,5175,5176,5177,5178,16309,12382,13704,11000,22754,7146,6893,18249,12344,9240,11885,13873"), randomBotQuestItems);
+    LoadList<std::list<uint32> >(config.GetStringDefault("AiPlayerbot.RandomBotQuestItems", "6948,5175,5176,5177,5178,16309,12382,13704,11000,22754,7146,6893,18249,12344,9240,11885,13873,17191,8444,18266,18268,11602,11140,11078,10460,10465,7733,13302,13303,13304,13305,13306,13307"), randomBotQuestItems);
     LoadList<std::list<uint32> >(config.GetStringDefault("AiPlayerbot.RandomBotSpellIds", "54197"), randomBotSpellIds);
 	LoadList<std::list<uint32> >(config.GetStringDefault("AiPlayerbot.PvpProhibitedZoneIds", "2255,656,2361,2362,2363,976,35,2268,3425,392,541,1446,3828,3712,3738,3565,3539,3623,4152,3988,4658,4284,4418,4436,4275,4323"), pvpProhibitedZoneIds);
 
@@ -262,6 +262,7 @@ bool PlayerbotAIConfig::Initialize()
     capitalDungeonLfmDispatchFullParties = config.GetBoolDefault("AiPlayerbot.CapitalDungeonLfm.DispatchFullParties", false);
     capitalDungeonLfmPreformedLevelGrace = config.GetIntDefault("AiPlayerbot.CapitalDungeonLfm.PreformedLevelGrace", 0);
     capitalDungeonLfmEntryTimeoutSec = config.GetIntDefault("AiPlayerbot.CapitalDungeonLfm.EntryTimeoutSec", 0);
+    autoGrantDungeonKeys = config.GetBoolDefault("AiPlayerbot.AutoGrantDungeonKeys", false);
     enableMinimalMove = config.GetBoolDefault("AiPlayerbot.EnableMinimalMove", true);
     
     randomBotTeleportDistance = config.GetIntDefault("AiPlayerbot.RandomBotTeleportDistance", 1000);

@@ -1138,11 +1138,13 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
     else if (travelName == "dungeon lfm")
     {
         uint32 dungeonMapId = 0;
+        uint8 dungeonWingId = 0;
         std::string dungeonName;
-        if (!sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().GetActiveDungeonOrder(bot->GetGUIDLow(), dungeonMapId, dungeonName))
+        if (!sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().GetActiveDungeonOrder(bot->GetGUIDLow(), dungeonMapId, dungeonName, &dungeonWingId))
             return false;
 
-        ai->TellDebug(ai->GetMaster(), "Capital Dungeon LFM target: " + dungeonName + " (map " + std::to_string(dungeonMapId) + ")", "debug travel");
+        ai->TellDebug(ai->GetMaster(), "Capital Dungeon LFM target: " + dungeonName + " (map " + std::to_string(dungeonMapId) +
+            (dungeonWingId ? (" wing " + std::to_string(dungeonWingId)) : "") + ")", "debug travel");
 
         PlayerTravelInfo travelInfo(bot);
         if (bot->GetGroup() && bot->GetGroup()->GetMembersCount() >= 4 &&
@@ -1152,12 +1154,15 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             travelInfo.AllowDungeonLfmBoss();
         }
 
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [travelInfo = std::move(travelInfo), center, dungeonMapId]()
+        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [travelInfo = std::move(travelInfo), center, dungeonMapId, dungeonWingId]()
             {
                 PartitionedTravelList list;
                 for (auto& destination : sTravelMgr.GetDestinations(travelInfo, (uint32)TravelDestinationPurpose::Boss, {}, false, 1000000.0f))
                 {
                     if (!destination || destination->ClosestMapId(center) != dungeonMapId)
+                        continue;
+
+                    if (dungeonWingId != 0 && !CapitalDungeonLfmMgr::IsBossInDungeonWing(dungeonMapId, dungeonWingId, destination->GetEntry()))
                         continue;
 
                     std::list<uint8> chancesToGoFar = { 10, 50, 90 };

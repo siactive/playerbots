@@ -1870,7 +1870,8 @@ void PlayerbotAI::HandleCommands()
 
         std::string command = holder.GetCommand();
         Player* owner = holder.GetOwner();
-        if (!helper.ParseChatCommand(command, owner) && holder.GetType() == CHAT_MSG_WHISPER)
+        bool const handled = helper.ParseChatCommand(command, owner);
+        if (!handled && holder.GetType() == CHAT_MSG_WHISPER)
         {
             //ostringstream out; out << "Unknown command " << command;
             //TellPlayer(out);
@@ -1878,6 +1879,11 @@ void PlayerbotAI::HandleCommands()
         }
 
         chatCommands.pop();
+        // Dispatch one handled chat command per reaction cycle so multi-line macros execute in
+        // FIFO order and strategy changes (e.g. follow/stay -> Init() -> queue.Clear()) never
+        // wipe subsequent commands queued in the same tick.
+        if (handled)
+            break;
     }
 
     for (std::list<ChatCommandHolder>::iterator i = delayed.begin(); i != delayed.end(); ++i)

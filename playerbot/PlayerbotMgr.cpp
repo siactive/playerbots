@@ -457,6 +457,9 @@ void PlayerbotHolder::OnBotLogin(Player * const bot)
         AutoLearnSpellAction::SyncArtisanSecondaryProfessions(bot);
     }
 
+    if (sPlayerbotAIConfig.autoGrantDungeonKeys && !ai->IsRealPlayer() && !ai->HasRealPlayerMaster())
+        AutoLearnSpellAction::SyncDungeonKeyItems(bot);
+
     Player* master = ai->GetMaster();
     if (!master && sPlayerbotAIConfig.IsFreeAltBot(bot))
     {

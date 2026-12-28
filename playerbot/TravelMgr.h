@@ -60,6 +60,8 @@ namespace ai
 		bool HasDungeonRoles(bool allowFlexTank = false) const { return (hasTank && hasHealer) || (allowFlexTank && hasFlexDungeonRoles); }
 		bool HasRealPlayer() const { return hasRealPlayer; }
 		uint32 GetMoney() const { return money; }
+		uint32 GetActiveDungeonOrderMapId() const { return activeDungeonOrderMapId; }
+		uint8 GetActiveDungeonOrderWingId() const { return activeDungeonOrderWingId; }
 
 		bool HasFocusQuest() const {return !focusList.empty();}
 		bool IsFocusQuest(uint32 questId) const { return focusList.find(questId) != focusList.end(); }
@@ -98,6 +100,8 @@ namespace ai
 		bool hasFlexDungeonRoles = false;
 		bool hasRealPlayer = false;
 		uint32 money = 0;
+		uint32 activeDungeonOrderMapId = 0;
+		uint8 activeDungeonOrderWingId = 0;
 
 		focusQuestTravelList focusList = {};
 
