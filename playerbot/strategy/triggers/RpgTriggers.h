@@ -162,6 +162,8 @@ namespace ai
     {
     public:
         RpgHomeBindTrigger(PlayerbotAI* ai, std::string name = "rpg home bind") : RpgTrigger(ai, name) {}
+        static bool IsCurrentHomeBindStale(Player* bot);
+        static bool IsGoodHomeBindTarget(Player* bot, WorldPosition const& currentBind, WorldPosition const& candidateInn);
         virtual bool IsActive() override;
     };
 

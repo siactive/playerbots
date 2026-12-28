@@ -11,6 +11,9 @@ namespace ai
 		TrainerAction(PlayerbotAI* ai) : ChatCommandAction(ai, "trainer") {}
         virtual bool Execute(Event& event) override;
         static bool IsAllowedInitialPrimaryProfession(Player* bot, TrainerSpell const* tSpell);
+        static bool IsArtisanEnchantingProxyTrainer(uint32 trainerEntry);
+        static void AppendArtisanEnchantingProxySpells(Player* bot, uint32 trainerEntry, TrainerSpellMap& trainerSpells);
+        static bool IsDeferredUtilityClassSpellDuringMountSave(Player* bot, TrainerSpell const* tSpell);
 
     private:
         typedef void (TrainerAction::*TrainerSpellAction)(uint32, ObjectGuid trainerGuid, uint32 spellId, TrainerSpell const*, std::ostringstream& msg, NeedMoneyFor budgetType);

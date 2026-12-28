@@ -16,6 +16,7 @@ namespace ai
         static void LearnWeaponSkills(Player* bot, std::ostringstream* out = nullptr);
         static void SyncShamanTotemItems(Player* bot, std::ostringstream* out = nullptr);
         static void SyncArtisanSecondaryProfessions(Player* bot, std::ostringstream* out = nullptr);
+        static void SyncPrimaryProfessionSpecializations(Player* bot, std::ostringstream* out = nullptr);
         static void SyncDungeonKeyItems(Player* bot, std::ostringstream* out = nullptr);
 
     private: 

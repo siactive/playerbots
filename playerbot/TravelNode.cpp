@@ -383,9 +383,12 @@ float TravelNodePath::getCost(Unit* unit, uint32 cGold)
             }
 
             if (sPlayerbotAIConfig.safeTravelAndGraduation &&
-                bot->GetLevel() < DEFAULT_MAX_LEVEL &&
-                endAreaLevel > static_cast<int32>(bot->GetLevel()) + 5)
-                return -1;
+                bot->GetLevel() < DEFAULT_MAX_LEVEL)
+            {
+                int32 const maxFlightDelta = (bot->GetLevel() >= 35) ? 10 : 5;
+                if (endAreaLevel > static_cast<int32>(bot->GetLevel()) + maxFlightDelta)
+                    return -1;
+            }
 
             TaxiPathEntry const* taxiPath = sTaxiPathStore.LookupEntry(pathObject);
 
@@ -617,9 +620,12 @@ float TravelNodePath::getCostSnapshot(const TravelPathRequest& req, uint32 cGold
             }
 
             if (sPlayerbotAIConfig.safeTravelAndGraduation &&
-                req.botLevel < DEFAULT_MAX_LEVEL &&
-                endAreaLevel > static_cast<int32>(req.botLevel) + 5)
-                return -1;
+                req.botLevel < DEFAULT_MAX_LEVEL)
+            {
+                int32 const maxFlightDelta = (req.botLevel >= 35) ? 10 : 5;
+                if (endAreaLevel > static_cast<int32>(req.botLevel) + maxFlightDelta)
+                    return -1;
+            }
 
             TaxiPathEntry const* taxiPath = sTaxiPathStore.LookupEntry(pathObject);
             if (!taxiPath)

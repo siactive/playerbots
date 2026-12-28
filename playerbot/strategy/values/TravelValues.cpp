@@ -1275,6 +1275,9 @@ bool ShouldTravelNamedValue::Calculate()
         if (AI_VALUE2(uint32, "train cost", trainerType) == 0) //Has nothing to train
             return false;
 
+        if (name == "trainer mount" && AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount) == 0)
+            return false;
+
         if (!AI_VALUE2(bool, "has all money for", (uint32)budgetType))
             return false;
 

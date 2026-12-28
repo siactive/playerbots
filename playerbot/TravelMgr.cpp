@@ -3851,6 +3851,7 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
             ((static_cast<uint32>(dest->GetPurpose()) & kRoutineHomeZoneFilteredPurposes) != 0);
 
         bool bypassAreaLevelForBookVendor = false;
+        bool bypassAreaLevelForArtisanTrainer = false;
 #ifdef MANGOSBOT_ZERO
         if (sPlayerbotAIConfig.livingEconomyOverhaul &&
             purposeFlag == static_cast<uint32>(TravelDestinationPurpose::Vendor) &&
@@ -3866,6 +3867,42 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
                 case 13476: // Balai Lok'Wein (Expert First Aid, Brackenwall Village)
                 case 2805:  // Deneb Walker (Expert First Aid, Stromgarde Keep)
                     bypassAreaLevelForBookVendor = true;
+                    break;
+                default:
+                    break;
+            }
+        }
+        else if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+            purposeFlag == static_cast<uint32>(TravelDestinationPurpose::Trainer) &&
+            !entries.empty() &&
+            info.GetLevel() >= 35)
+        {
+            // Classic overworld Artisan primary profession trainers (reqlevel 35) sit in lvl 38-45 towns
+            // (Booty Bay, Gadgetzan, Feathermoon, Camp Mojache, Aerie Peak, Stonard, Theramore).
+            switch (dest->GetEntry())
+            {
+                case 2836:  // Brikk Keencraft (Artisan BS, Booty Bay)
+                case 8736:  // Buzzek Bracketswing (Artisan Eng, Gadgetzan)
+                case 1386:  // Rogvar (Artisan Alch, Stonard)
+                case 7948:  // Kylanna Windwhisper (Artisan Alch, Feathermoon)
+                case 11097: // Drakk Stonehand (Artisan LW, Aerie Peak)
+                case 7870:  // Caryssia Moonhunter (Artisan LW, Feathermoon)
+                case 11098: // Hahrana Ironhide (Artisan LW, Camp Mojache)
+                case 11052: // Timothy Worthington (Artisan Tailor, Theramore)
+                case 2399:  // Daryl Stack (Artisan Tailor, Tarren Mill)
+                    bypassAreaLevelForArtisanTrainer = true;
+                    break;
+                // Specialization trainers (lvl 40+)
+                case 7866:  // Peter Galen (Dragonscale LW, Azshara)
+                case 7867:  // Thorkaf Dragoneye (Dragonscale LW, Badlands)
+                case 7868:  // Sarah Tanner (Elemental LW, Searing Gorge)
+                case 7869:  // Brumn Winterhoof (Elemental LW, Arathi)
+                case 7871:  // Se'Jib (Tribal LW, STV)
+                case 7406:  // Oglethorpe Obnoticus (Gnomish Eng, Booty Bay)
+                case 8126:  // Nixx Sprocketspring (Goblin Eng, Gadgetzan)
+                case 8738:  // Vazario Linkgrease (Goblin Eng, Ratchet)
+                    if (info.GetLevel() >= 40)
+                        bypassAreaLevelForArtisanTrainer = true;
                     break;
                 default:
                     break;
@@ -3891,7 +3928,7 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
             if (skipOppositeHomeZone && IsOppositeFactionHomeZone(*position, info.GetTeam()))
                 continue;
 
-            if (!bypassAreaLevelForBookVendor && !IsLocationLevelValid(*position, info))
+            if (!bypassAreaLevelForBookVendor && !bypassAreaLevelForArtisanTrainer && !IsLocationLevelValid(*position, info))
                 continue;
 
             float distance = position->distance(center);

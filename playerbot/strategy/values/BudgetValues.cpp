@@ -262,8 +262,6 @@ uint32 MoneyNeededForValue::Calculate()
         uint32 maxMountSpeed = 0;
         uint32 maxFlyMountSpeed = 0;
 
-        moneyWanted = AI_VALUE2(uint32, "train cost", TRAINER_TYPE_MOUNTS);
-
         for (auto& mount : AI_VALUE(std::vector<MountValue>, "mount list"))
         {
             if (mount.GetSpeed(false) > maxMountSpeed)
@@ -278,10 +276,35 @@ uint32 MoneyNeededForValue::Calculate()
         const uint8 epicRidingLevel = 60;
         const uint8 basicFlyingRidingLevel = 0;
         const uint8 EpicFlyingRidingLevel = 0;
-        const uint32 basicMountCost = 80 * GOLD;
-        const uint32 epicMountCost = 1000 * GOLD;
+        // Patch 1.12.1 ClassicDB riding prices: Apprentice Riding (33389) = 90g + 60% mount = 10g (100g total);
+        // Journeyman Riding (33392) = 900g + 100% mount = 100g (1000g total).
+        const uint32 basicMountCost = 10 * GOLD;
+        const uint32 epicMountCost = 100 * GOLD;
         const uint32 flyingMountCost = 0;
         const uint32 epicFlyingMountCost = 0;
+
+        bool const classHasFreeMount = sPlayerbotAIConfig.autoLearnQuestSpells &&
+            (bot->getClass() == CLASS_PALADIN || bot->getClass() == CLASS_WARLOCK);
+        if (classHasFreeMount)
+            return 0;
+
+        moneyWanted = AI_VALUE2(uint32, "train cost", TRAINER_TYPE_MOUNTS);
+
+        if (sPlayerbotAIConfig.livingEconomyOverhaul && maxMountSpeed < 59 &&
+            level >= 30 && level < basicRidingLevel)
+        {
+            // Progressive savings ramp toward 100g total (90g Apprentice Riding + 10g mount): 10g @30 -> 100g @39
+            moneyWanted += ((level - 29u) * (100u * GOLD)) / 10u;
+        }
+        if (sPlayerbotAIConfig.livingEconomyOverhaul && sPlayerbotAIConfig.smartQuestMilestones &&
+            maxMountSpeed >= 59 && maxMountSpeed < 99 &&
+            level >= 55 && level < epicRidingLevel)
+        {
+            // Progressive savings ramp toward 1000g total (900g Journeyman Riding + 100g mount): 150g @55 -> 750g @59
+            moneyWanted += (level - 54u) * (150u * GOLD);
+        }
+#else
+        moneyWanted = AI_VALUE2(uint32, "train cost", TRAINER_TYPE_MOUNTS);
 #endif
 #ifdef MANGOSBOT_ONE
         const uint8 basicRidingLevel = 30;
@@ -304,31 +327,14 @@ uint32 MoneyNeededForValue::Calculate()
         const uint32 epicFlyingMountCost = 80 * GOLD;
 #endif
 
-#ifdef MANGOSBOT_ZERO
-        if (sPlayerbotAIConfig.livingEconomyOverhaul && maxMountSpeed < 59 &&
-            bot->getClass() != CLASS_PALADIN && bot->getClass() != CLASS_WARLOCK &&
-            level >= 30 && level < basicRidingLevel)
-        {
-            moneyWanted += ((level - 29u) * basicMountCost) / 10u;
-        }
-        if (sPlayerbotAIConfig.livingEconomyOverhaul && sPlayerbotAIConfig.smartQuestMilestones &&
-            maxMountSpeed >= 59 && maxMountSpeed < 99 &&
-            bot->getClass() != CLASS_PALADIN && bot->getClass() != CLASS_WARLOCK &&
-            level >= 55 && level < epicRidingLevel)
-        {
-            // Progressive savings ramp toward 1000g epic mount: 150g @55 -> 300g @56 -> 450g @57 -> 600g @58 -> 750g @59
-            moneyWanted += (level - 54u) * (150u * GOLD);
-        }
-#endif
-
         if (level >= basicRidingLevel && maxMountSpeed < 59)
                 moneyWanted += basicMountCost;
         if (level >= epicRidingLevel && maxMountSpeed < 99)
                 moneyWanted += epicMountCost;
-        if (level >= flyingMountCost && maxFlyMountSpeed < 99)
-                moneyWanted += basicFlyingRidingLevel;
-        if(level >= epicFlyingMountCost && maxFlyMountSpeed < 279)
-                moneyWanted += EpicFlyingRidingLevel;
+        if (basicFlyingRidingLevel > 0 && level >= basicFlyingRidingLevel && maxFlyMountSpeed < 99)
+                moneyWanted += flyingMountCost;
+        if (EpicFlyingRidingLevel > 0 && level >= EpicFlyingRidingLevel && maxFlyMountSpeed < 279)
+                moneyWanted += epicFlyingMountCost;
         //todo Wotlk frozen weather flying.
         break;
     }
@@ -368,6 +374,15 @@ bool HasAllMoneyForValue::Calculate()
 
     if (ai->HasActivePlayerMaster())
         needMoney = AI_VALUE2(uint32, "money needed for", getQualifier());
+    else if (sPlayerbotAIConfig.livingEconomyOverhaul && !getQualifier().empty() && NeedMoneyFor(stoi(getQualifier())) == NeedMoneyFor::mount)
+    {
+        // Never let a 36-47g backlog of untrained class spells block buying Riding or a Mount once 100g/1000g is saved.
+        needMoney =
+            AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::repair) +
+            AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo) +
+            AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ah) +
+            AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount);
+    }
     else
         needMoney = AI_VALUE2(uint32, "total money needed for", getQualifier());
 
@@ -411,6 +426,15 @@ uint32 FreeMoneyForValue::Calculate()
     if (ai->HasActivePlayerMaster())
         return money;
 
+    if (sPlayerbotAIConfig.livingEconomyOverhaul && !getQualifier().empty() && NeedMoneyFor(stoi(getQualifier())) == NeedMoneyFor::mount)
+    {
+        uint32 const essentialReserve =
+            AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::repair) +
+            AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo) +
+            AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ah);
+        return money > essentialReserve ? (money - essentialReserve) : 0u;
+    }
+
     if (sPlayerbotAIConfig.livingEconomyOverhaul && !getQualifier().empty() && NeedMoneyFor(stoi(getQualifier())) == NeedMoneyFor::skilltraining)
     {
         uint32 const repairAndAmmo =
@@ -418,14 +442,18 @@ uint32 FreeMoneyForValue::Calculate()
             AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
 
         // When any profession is hard-capped (75/75, 150/150, 225/225), never let a cumulative
-        // class-spell backlog starve the Journeyman/Expert/Artisan rank-up.
+        // class-spell or mount backlog starve the Journeyman/Expert/Artisan rank-up.
         if (HasCappedTrainableSkill(bot))
             return money > repairAndAmmo ? (money - repairAndAmmo) : 0;
 
         uint32 const spellsReserve = std::min<uint32>(
             AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::spells),
             money / 2u);
-        uint32 const essentialReserve = repairAndAmmo + spellsReserve;
+        uint32 essentialReserve = repairAndAmmo + spellsReserve;
+#ifdef MANGOSBOT_ZERO
+        if (bot->GetLevel() >= 32)
+            essentialReserve += AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount);
+#endif
         return money > essentialReserve ? (money - essentialReserve) : 0;
     }
 

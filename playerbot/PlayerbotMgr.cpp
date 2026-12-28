@@ -457,6 +457,9 @@ void PlayerbotHolder::OnBotLogin(Player * const bot)
         AutoLearnSpellAction::SyncArtisanSecondaryProfessions(bot);
     }
 
+    if (sPlayerbotAIConfig.professionProgressionFixes && !ai->IsRealPlayer() && !ai->HasRealPlayerMaster())
+        AutoLearnSpellAction::SyncPrimaryProfessionSpecializations(bot);
+
     if (sPlayerbotAIConfig.autoGrantDungeonKeys && !ai->IsRealPlayer() && !ai->HasRealPlayerMaster())
         AutoLearnSpellAction::SyncDungeonKeyItems(bot);
 

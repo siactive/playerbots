@@ -2,6 +2,7 @@
 #include "playerbot/ChatHelper.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "BudgetValues.h"
+#include "VendorValues.h"
 #include "SharedValueContext.h"
 #include "Spells/Spell.h"
 
@@ -294,52 +295,61 @@ std::string MountListValue::Format()
 
 uint32 MountSkillTypeValue::Calculate()
 {
-#ifdef MANGOSBOT_ZERO
-    switch (bot->getRace())
-    {
-    case RACE_HUMAN:
-        return SKILL_RIDING_HORSE;
-    case RACE_ORC:
-        return SKILL_RIDING_WOLF;
-        break;
-    case RACE_NIGHTELF:
-        return SKILL_RIDING_TIGER;
-        break;
-    case RACE_DWARF:
-        return SKILL_RIDING_RAM;
-        break;
-    case RACE_TROLL:
-        return SKILL_RIDING_RAPTOR;
-        break;
-    case RACE_GNOME:
-        return SKILL_RIDING_MECHANOSTRIDER;
-        break;
-    case RACE_UNDEAD:
-        return SKILL_RIDING_UNDEAD_HORSE;
-        break;
-    case RACE_TAUREN:
-        return SKILL_RIDING_KODO;
-        break;
-    default:
-        return SKILL_RIDING;
-        break;
-    }
-#else
+    // Classic 1.12.1 uses unified SKILL_RIDING (762) for Apprentice (75) and Journeyman (150) Riding.
     return SKILL_RIDING;
-#endif
 }
 
 std::vector<int32> AvailableMountVendors::Calculate()
 {
     std::vector<int32> mountVendors;
     std::vector<MountValue> mountList = GAI_VALUE(std::vector<MountValue>, "full mount list");
-    
+
+#ifdef MANGOSBOT_ZERO
+    auto isRacialOrAllowedClassicMountVendor = [this](int32 vendorEntry, CreatureInfo const* cInfo) -> bool
+    {
+        if (!cInfo)
+            return false;
+
+        // Check racial home mount vendor match first (avoids cross-race Exalted rep lockouts and Rank-11 PvP mounts).
+        switch (bot->getRace())
+        {
+            case RACE_HUMAN:    if (vendorEntry == 384 || vendorEntry == 1460) return true; break;
+            case RACE_DWARF:    if (vendorEntry == 1261) return true; break;
+            case RACE_NIGHTELF: if (vendorEntry == 4730) return true; break;
+            case RACE_GNOME:    if (vendorEntry == 7955) return true; break;
+            case RACE_ORC:      if (vendorEntry == 3362) return true; break;
+            case RACE_UNDEAD:   if (vendorEntry == 4731) return true; break;
+            case RACE_TAUREN:   if (vendorEntry == 3685) return true; break;
+            case RACE_TROLL:    if (vendorEntry == 7952) return true; break;
+            default: break;
+        }
+
+        // Cross-race standard mount vendors require Exalted with their home faction.
+        switch (vendorEntry)
+        {
+            case 384: case 1460: return bot->GetReputationRank(72)  >= REP_EXALTED; // Stormwind
+            case 1261:           return bot->GetReputationRank(47)  >= REP_EXALTED; // Ironforge
+            case 4730:           return bot->GetReputationRank(69)  >= REP_EXALTED; // Darnassus
+            case 7955:           return bot->GetReputationRank(54)  >= REP_EXALTED; // Gnomeregan Exiles
+            case 3362:           return bot->GetReputationRank(76)  >= REP_EXALTED; // Orgrimmar
+            case 4731:           return bot->GetReputationRank(68)  >= REP_EXALTED; // Undercity
+            case 3685:           return bot->GetReputationRank(81)  >= REP_EXALTED; // Thunder Bluff
+            case 7952:           return bot->GetReputationRank(530) >= REP_EXALTED; // Darkspear Trolls
+            default:             return true; // PvP/special vendors filtered by CanBotBuyVendorItem below
+        }
+    };
+#endif
+
     for (auto& mount : mountList)
     {
         if (!mount.IsItem())
             continue;
 
-        uint32 itemId = mount.GetItemProto()->ItemId;
+        ItemPrototype const* proto = mount.GetItemProto();
+        if (!proto)
+            continue;
+
+        uint32 itemId = proto->ItemId;
 
         ItemUsage usage = AI_VALUE2_LAZY(ItemUsage, "item usage", itemId);
 
@@ -347,8 +357,40 @@ std::vector<int32> AvailableMountVendors::Calculate()
             continue;
 
         for (auto& vendor : GAI_VALUE2(std::list<int32>, "item vendor list", itemId))
-            if(std::find(mountVendors.begin(), mountVendors.end(), vendor) == mountVendors.end())
+        {
+#ifdef MANGOSBOT_ZERO
+            if (sPlayerbotAIConfig.livingEconomyOverhaul)
+            {
+                CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(vendor);
+                if (!cInfo || !isRacialOrAllowedClassicMountVendor(vendor, cInfo))
+                    continue;
+
+                FactionTemplateEntry const* botFte = bot->GetFactionTemplateEntry();
+                FactionTemplateEntry const* npcFte = sFactionTemplateStore.LookupEntry(cInfo->Faction);
+                if (botFte && npcFte && botFte->IsHostileTo(*npcFte))
+                    continue;
+
+                VendorItem const* matchedItem = nullptr;
+                auto findVendorItem = [itemId](VendorItemData const* list) -> VendorItem const*
+                {
+                    if (!list)
+                        return nullptr;
+                    for (VendorItem const* vi : list->m_items)
+                        if (vi && vi->item == itemId)
+                            return vi;
+                    return nullptr;
+                };
+                matchedItem = findVendorItem(sObjectMgr.GetNpcVendorItemList(vendor));
+                if (!matchedItem && cInfo->VendorTemplateId)
+                    matchedItem = findVendorItem(sObjectMgr.GetNpcVendorTemplateItemList(cInfo->VendorTemplateId));
+
+                if (!matchedItem || !VendorHasUsefulItemValue::CanBotBuyVendorItem(bot, cInfo, matchedItem, proto))
+                    continue;
+            }
+#endif
+            if (std::find(mountVendors.begin(), mountVendors.end(), vendor) == mountVendors.end())
                 mountVendors.push_back(vendor);
+        }
     }
 
     return mountVendors;
@@ -356,7 +398,10 @@ std::vector<int32> AvailableMountVendors::Calculate()
 
 bool CanTrainMountValue::Calculate()
 {
-    if (bot->GetSkill(AI_VALUE(uint32, "mount skilltype"), true, true) >= bot->GetSkill(AI_VALUE(uint32, "mount skilltype"), true, true, true))
+    if (AI_VALUE2(uint32, "train cost", TRAINER_TYPE_MOUNTS) == 0)
+        return false;
+
+    if (AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount) == 0)
         return false;
 
     if (!AI_VALUE2(bool, "has all money for", (uint32)NeedMoneyFor::mount))

@@ -16,6 +16,7 @@
 #include "Grids/GridNotifiers.h"
 #include "Grids/GridNotifiersImpl.h"
 #include "Grids/CellImpl.h"
+#include <shared_mutex>
 
 using namespace ai;
 
@@ -413,6 +414,7 @@ bool RpgTrainTrigger::IsActive()
         trainer_spells.insert(cSpells->spellList.begin(), cSpells->spellList.end());
     if (tSpells)
         trainer_spells.insert(tSpells->spellList.begin(), tSpells->spellList.end());
+    TrainerAction::AppendArtisanEnchantingProxySpells(bot, guidP.GetEntry(), trainer_spells);
 
     for (TrainerSpellMap::const_iterator itr = trainer_spells.begin(); itr != trainer_spells.end(); ++itr)
     {
@@ -430,6 +432,10 @@ bool RpgTrainTrigger::IsActive()
 
         if (cInfo->TrainerType == TRAINER_TYPE_TRADESKILLS &&
             !TrainerAction::IsAllowedInitialPrimaryProfession(bot, tSpell))
+            continue;
+
+        if (cInfo->TrainerType == TRAINER_TYPE_CLASS &&
+            TrainerAction::IsDeferredUtilityClassSpellDuringMountSave(bot, tSpell))
             continue;
 
         uint32 spellId = tSpell->spell;
@@ -555,6 +561,128 @@ bool RpgHealTrigger::IsActive()
     return true;
 }
 
+namespace
+{
+    struct HomeBindAreaMeta
+    {
+        uint32 areaId = 0;
+        int32 areaLevel = 0;
+        bool isCapital = false;
+    };
+
+    HomeBindAreaMeta ResolveHomeBindAreaMeta(WorldPosition const& pos)
+    {
+        HomeBindAreaMeta meta;
+        uint32 const mapId = pos.getMapId();
+        if (!sMapStore.LookupEntry(mapId) || !MaNGOS::IsValidMapCoord(pos.getX(), pos.getY(), pos.getZ()))
+            return meta;
+
+        // Quantize to 16-yard cells (~65 Classic inns total) for lock-free/shared_mutex SenseThreads lookups.
+        int64 const qx = static_cast<int64>(std::floor(pos.getX() / 16.0f)) + 524288LL;
+        int64 const qy = static_cast<int64>(std::floor(pos.getY() / 16.0f)) + 524288LL;
+        uint64 const key = (static_cast<uint64>(mapId & 0xFFFFu) << 40) |
+                           ((static_cast<uint64>(qx) & 0xFFFFFu) << 20) |
+                           (static_cast<uint64>(qy) & 0xFFFFFu);
+
+        static std::shared_mutex s_homeBindAreaMutex;
+        static std::unordered_map<uint64, HomeBindAreaMeta> s_homeBindAreaCache;
+
+        {
+            std::shared_lock<std::shared_mutex> readLock(s_homeBindAreaMutex);
+            auto it = s_homeBindAreaCache.find(key);
+            if (it != s_homeBindAreaCache.end())
+                return it->second;
+        }
+
+        std::unique_lock<std::shared_mutex> writeLock(s_homeBindAreaMutex);
+        auto it = s_homeBindAreaCache.find(key);
+        if (it != s_homeBindAreaCache.end())
+            return it->second;
+
+        uint16 const areaFlag = sTerrainMgr.GetAreaFlag(mapId, pos.getX(), pos.getY(), pos.getZ());
+        if (AreaTableEntry const* area = GetAreaEntryByAreaFlagAndMap(areaFlag, mapId))
+        {
+            meta.areaId = area->ID;
+            meta.isCapital = (area->flags & AREA_FLAG_CAPITAL) != 0;
+            if (!meta.isCapital && area->zone)
+            {
+                if (AreaTableEntry const* parentArea = GetAreaEntryByAreaID(area->zone))
+                    meta.isCapital = (parentArea->flags & AREA_FLAG_CAPITAL) != 0;
+            }
+
+            int32 resolvedLevel = sTravelMgr.GetAreaLevel(area->ID);
+            if (resolvedLevel <= 0 && area->zone)
+                resolvedLevel = sTravelMgr.GetAreaLevel(area->zone);
+            if (resolvedLevel > 0)
+                meta.areaLevel = resolvedLevel;
+        }
+
+        s_homeBindAreaCache.emplace(key, meta);
+        return meta;
+    }
+}
+
+bool RpgHomeBindTrigger::IsCurrentHomeBindStale(Player* bot)
+{
+    if (!bot || bot->GetLevel() < 12)
+        return false;
+
+    float hx = 0.0f, hy = 0.0f, hz = 0.0f;
+    uint32 hmap = 0;
+    bot->GetHomebindLocation(hx, hy, hz, hmap);
+    if (hx == 0.0f && hy == 0.0f)
+        return true;
+
+    HomeBindAreaMeta const cur = ResolveHomeBindAreaMeta(WorldPosition(hmap, hx, hy, hz));
+    int32 const botLvl = static_cast<int32>(bot->GetLevel());
+    if (!cur.isCapital && cur.areaLevel > 0 && cur.areaLevel + 8 < botLvl)
+        return true;
+
+    if (botLvl >= 50 && !cur.isCapital && cur.areaLevel < 45)
+        return true;
+
+    return false;
+}
+
+bool RpgHomeBindTrigger::IsGoodHomeBindTarget(Player* bot, WorldPosition const& currentBind, WorldPosition const& candidateInn)
+{
+    if (!bot)
+        return false;
+
+    if (sPlayerbotAIConfig.avoidOppositeFactionHomeZones &&
+        TravelMgr::IsOppositeFactionHomeZone(candidateInn, bot->GetTeam()))
+        return false;
+
+    HomeBindAreaMeta const cand = ResolveHomeBindAreaMeta(candidateInn);
+    HomeBindAreaMeta const cur = ResolveHomeBindAreaMeta(currentBind);
+    int32 const botLvl = static_cast<int32>(bot->GetLevel());
+
+    // Never re-bind to a low-level starter inn once the bot has outleveled it (stops Goldshire/Razor Hill/Brill downgrades).
+    if (botLvl >= 12 && !cand.isCapital && cand.areaLevel > 0 && cand.areaLevel + 8 < botLvl)
+        return false;
+
+    // Never re-bind to a dangerously high-level inn far above the bot's bracket.
+    if (botLvl < static_cast<int32>(DEFAULT_MAX_LEVEL) && !cand.isCapital && cand.areaLevel > botLvl + 6)
+        return false;
+
+    // At 50+, prefer anchoring to a capital city or >= 45 endgame hub.
+    if (botLvl >= 50 && !cand.isCapital && cand.areaLevel < 45)
+        return false;
+
+    // Upgrade immediately when the current bind is stale (e.g. lvl 5 starter town or pre-50 hub at lvl 50+).
+    if (IsCurrentHomeBindStale(bot))
+        return true;
+
+    // Otherwise require meaningful distance and avoid downgrading from a higher-level regional hub to a lower one.
+    if (currentBind.fDist(bot) < 500.0f)
+        return false;
+
+    if (!cand.isCapital && cur.areaLevel > 0 && cand.areaLevel > 0 && cand.areaLevel + 3 < cur.areaLevel)
+        return false;
+
+    return true;
+}
+
 bool RpgHomeBindTrigger::IsActive()
 {
     GuidPosition guidP(getGuidP());
@@ -575,6 +703,15 @@ bool RpgHomeBindTrigger::IsActive()
     //Do not update if there's almost not change.
     if (newBind.fDist(currentBind) < INTERACTION_DISTANCE * 2) 
         return false;
+
+    if (sPlayerbotAIConfig.safeTravelAndGraduation && !ai->HasRealPlayerMaster())
+    {
+        if (!IsGoodHomeBindTarget(bot, currentBind, newBind))
+            return false;
+
+        if (IsCurrentHomeBindStale(bot))
+            return true;
+    }
 
     //Update if the new bind is closer to the group leaders bind than the old one.
     if (bot->GetGroup() && !ai->IsGroupLeader() && ai->GetGroupMaster() && ai->GetGroupMaster()->GetPlayerbotAI())

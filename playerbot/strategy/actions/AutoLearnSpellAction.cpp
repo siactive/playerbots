@@ -241,6 +241,7 @@ void AutoLearnSpellAction::LearnQuestSpells(std::ostringstream* out)
 
     SyncShamanTotemItems(bot, out);
     SyncArtisanSecondaryProfessions(bot, out);
+    SyncPrimaryProfessionSpecializations(bot, out);
 }
 
 void AutoLearnSpellAction::LearnDroppedSpells(std::ostringstream* out)
@@ -444,6 +445,81 @@ void AutoLearnSpellAction::SyncArtisanSecondaryProfessions(Player* bot, std::ost
             if (SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(s.spellId))
                 *out << "|cffffffff|Hspell:" << spellInfo->Id << "|h[" << spellInfo->SpellName[LOCALE_enUS] << "]|h|r (" << spellInfo->Id << "), ";
         }
+    }
+#else
+    (void)bot;
+    (void)out;
+#endif
+}
+
+void AutoLearnSpellAction::SyncPrimaryProfessionSpecializations(Player* bot, std::ostringstream* out)
+{
+#ifdef MANGOSBOT_ZERO
+    if (!sPlayerbotAIConfig.professionProgressionFixes || !bot || bot->GetLevel() < 40)
+        return;
+
+    PlayerbotAI* ai = bot->GetPlayerbotAI();
+    if (!ai || ai->IsRealPlayer() || ai->HasRealPlayerMaster() || !sRandomPlayerbotMgr.IsFreeBot(bot))
+        return;
+
+    auto detRoll = [bot](uint64 salt, uint32 mod) -> uint32
+    {
+        uint64 z = (static_cast<uint64>(bot->GetGUIDLow()) ^ salt) + 0x9e3779b97f4a7c15ULL;
+        z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+        z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+        z = z ^ (z >> 31);
+        return static_cast<uint32>(z % mod);
+    };
+
+    auto grantSpec = [bot, out](uint32 spellId)
+    {
+        if (!spellId || bot->HasSpell(spellId))
+            return;
+        bot->learnSpell(spellId, false);
+        if (out && bot->HasSpell(spellId))
+        {
+            if (SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(spellId))
+                *out << "|cffffffff|Hspell:" << spellInfo->Id << "|h[" << spellInfo->SpellName[LOCALE_enUS] << "]|h|r (" << spellInfo->Id << "), ";
+        }
+    };
+
+    // Blacksmithing (164): Armorsmith (9788) vs Weaponsmith (9787) at lvl 40 / skill 225,
+    // plus Master Sword/Hammer/Axesmith (17039/17040/17041) for Weaponsmiths at lvl 45 / skill 250.
+    if (bot->HasSkill(SKILL_BLACKSMITHING) && bot->GetSkillValuePure(SKILL_BLACKSMITHING) >= 225)
+    {
+        if (!bot->HasSpell(9788) && !bot->HasSpell(9787))
+        {
+            bool const preferArmor = ai->IsTank(bot) || detRoll(0x42535350ULL, 100u) < 40u;
+            grantSpec(preferArmor ? 9788u : 9787u);
+        }
+        if (bot->HasSpell(9787) && bot->GetLevel() >= 45 && bot->GetSkillValuePure(SKILL_BLACKSMITHING) >= 250 &&
+            !bot->HasSpell(17039) && !bot->HasSpell(17040) && !bot->HasSpell(17041))
+        {
+            static constexpr uint32 kWeaponMasters[3] = { 17039u, 17040u, 17041u };
+            grantSpec(kWeaponMasters[detRoll(0x574d5350ULL, 3u)]);
+        }
+    }
+
+    // Leatherworking (165): Dragonscale (10656), Elemental (10658), Tribal (10660) at lvl 40 / skill 225.
+    if (bot->HasSkill(SKILL_LEATHERWORKING) && bot->GetSkillValuePure(SKILL_LEATHERWORKING) >= 225 &&
+        !bot->HasSpell(10656) && !bot->HasSpell(10658) && !bot->HasSpell(10660))
+    {
+        uint32 const r = detRoll(0x4c575350ULL, 100u);
+        uint32 lwSpec = 10658u;
+        if (bot->getClass() == CLASS_HUNTER || bot->getClass() == CLASS_SHAMAN)
+            lwSpec = (r < 65u) ? 10656u : 10658u;
+        else if (bot->getClass() == CLASS_ROGUE || bot->getClass() == CLASS_DRUID)
+            lwSpec = (r < 50u) ? 10658u : 10660u;
+        else
+            lwSpec = (r < 34u) ? 10656u : ((r < 67u) ? 10658u : 10660u);
+        grantSpec(lwSpec);
+    }
+
+    // Engineering (202): Gnomish Engineer (20219) vs Goblin Engineer (20222) at lvl 40 / skill 225.
+    if (bot->HasSkill(SKILL_ENGINEERING) && bot->GetSkillValuePure(SKILL_ENGINEERING) >= 225 &&
+        !bot->HasSpell(20219) && !bot->HasSpell(20222))
+    {
+        grantSpec(detRoll(0x454e4753ULL, 2u) == 0u ? 20219u : 20222u);
     }
 #else
     (void)bot;

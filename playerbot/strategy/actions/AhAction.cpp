@@ -338,8 +338,8 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                         uint32 spare = rawMoney - reserve;
                         uint32 const lvl = bot->GetLevel();
 #ifdef MANGOSBOT_ZERO
-                        if (sPlayerbotAIConfig.livingEconomyOverhaul && lvl >= 36 &&
-                            (useSkillSlice || useDeBootstrapSlice || isGreenGearUpgrade || (isReserveTankShield && !PlayerbotAI::IsTank(bot))))
+                        if (sPlayerbotAIConfig.livingEconomyOverhaul && lvl >= 32 &&
+                            (useSkillSlice || useDeBootstrapSlice || isBagUpgrade || isGreenGearUpgrade || (isReserveTankShield && !PlayerbotAI::IsTank(bot))))
                         {
                             uint32 const mountNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount);
                             if (mountNeed > 0)

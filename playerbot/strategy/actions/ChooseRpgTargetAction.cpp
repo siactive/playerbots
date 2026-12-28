@@ -12,6 +12,7 @@
 #include "playerbot/strategy/values/TravelValues.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
 #include "playerbot/strategy/values/CraftValues.h"
+#include "playerbot/strategy/triggers/RpgTriggers.h"
 #include <iomanip>
 
 using namespace ai;
@@ -161,6 +162,8 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
     bool const wantsBank = livingEco && (AI_VALUE(bool, "should bank deposit") || AI_VALUE(bool, "should bank withdraw"));
     bool const wantsTradeTrain = livingEco && AI_VALUE2(bool, "should travel named", "trainer trade");
     bool const wantsBgMarkTurnin = livingEco && AI_VALUE2(bool, "should travel named", "bg mark turnin");
+    bool const wantsHomeBind = sPlayerbotAIConfig.safeTravelAndGraduation && !ai->HasRealPlayerMaster() &&
+        RpgHomeBindTrigger::IsCurrentHomeBindStale(bot);
     std::set<int32> tradeTrainerEntries;
     if (wantsTradeTrain)
     {
@@ -191,13 +194,14 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
         bool const isNeededTradeTrainer = wantsTradeTrain &&
             guidP.HasNpcFlag(UNIT_NPC_FLAG_TRAINER) &&
             tradeTrainerEntries.count(int32(guidP.GetEntry())) > 0;
-        bool const isNeededServiceHub = livingEco && (
+        bool const isNeededServiceHub = (livingEco && (
             (wantsMail && guidP.isGoType(GAMEOBJECT_TYPE_MAILBOX)) ||
             (wantsAh && guidP.HasNpcFlag(UNIT_NPC_FLAG_AUCTIONEER)) ||
             (wantsBank && guidP.HasNpcFlag(UNIT_NPC_FLAG_BANKER)) ||
             (wantsBgMarkTurnin && (guidP.GetEntry() == 15351 || guidP.GetEntry() == 15350)) ||
             isNeededTradeTrainer ||
-            isNeededFocusGo);
+            isNeededFocusGo)) ||
+            (wantsHomeBind && guidP.HasNpcFlag(UNIT_NPC_FLAG_INNKEEPER));
 
         //Stop to save peformance.
         if (checked >= maxCheck && !isEffectiveTravelTarget && !isNeededServiceHub)

@@ -192,8 +192,40 @@ void CleanQuestLogAction::DropQuestType(Player* requester, uint8 &numQuest, uint
 
         if (bot->GetQuestStatus(questId) != QUEST_STATUS_FAILED)
         {
-            if (quest->GetRequiredClasses()) //Do not drop class specific quests
-                continue;
+            if (quest->GetRequiredClasses()) //Do not drop class specific quests (unless obsolete starter quest whose spell is already learned)
+            {
+                bool allowObsoleteStarterClassDrop = false;
+                if (sPlayerbotAIConfig.safeTravelAndGraduation &&
+                    sPlayerbotAIConfig.autoLearnQuestSpells &&
+                    !ai->HasRealPlayerMaster() &&
+                    bot->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE &&
+                    !bot->CanRewardQuest(quest, false) &&
+                    bot->GetQuestLevelForPlayer(quest) + 8 <= bot->GetLevel())
+                {
+                    auto alreadyKnowsRewardSpell = [this](uint32 spellId) -> bool
+                    {
+                        if (!spellId)
+                            return true;
+                        if (bot->HasSpell(spellId))
+                            return true;
+                        if (SpellEntry const* sp = sServerFacade.LookupSpellInfo(spellId))
+                        {
+                            for (int j = 0; j < MAX_EFFECT_INDEX; ++j)
+                            {
+                                if (sp->Effect[j] == SPELL_EFFECT_LEARN_SPELL && sp->EffectTriggerSpell[j] && bot->HasSpell(sp->EffectTriggerSpell[j]))
+                                    return true;
+                            }
+                        }
+                        return false;
+                    };
+
+                    if (alreadyKnowsRewardSpell(quest->GetRewSpell()) && alreadyKnowsRewardSpell(quest->GetRewSpellCast()))
+                        allowObsoleteStarterClassDrop = true;
+                }
+
+                if (!allowObsoleteStarterClassDrop)
+                    continue;
+            }
 
             if (sPlayerbotAIConfig.smartQuestMilestones)
             {

@@ -91,7 +91,7 @@ uint32 VendorHasUsefulItemValue::GetSpecialEquipVendorBudget(PlayerbotAI* ai, It
         AiObjectContext* context = ai->GetAiObjectContext();
         uint32 const lvl = bot->GetLevel();
         bool const activeTank = PlayerbotAI::IsTank(bot);
-        bool const mountGuardOk = activeTank || lvl < 38 ||
+        bool const mountGuardOk = activeTank || lvl < 32 ||
             (context && AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount) == 0);
         if (mountGuardOk && context)
         {
@@ -219,13 +219,17 @@ uint32 VendorHasUsefulItemValue::GetSpecialTradeskillVendorBudget(PlayerbotAI* a
         return 0u;
 
     uint32 const rawMoney = bot->GetMoney();
-    uint32 const reserve = AI_VALUE(uint32, "max repair cost") +
+    uint32 const lvl = bot->GetLevel();
+    uint32 reserve = AI_VALUE(uint32, "max repair cost") +
         AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
+#ifdef MANGOSBOT_ZERO
+    if (lvl >= 32u)
+        reserve += AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount);
+#endif
     if (rawMoney <= reserve)
         return freeTradeskillMoney;
 
     uint32 const spare = rawMoney - reserve;
-    uint32 const lvl = bot->GetLevel();
     uint32 const levelCap = (lvl < 20u) ? 500u : ((lvl < 40u) ? 2500u : 10000u);
     return std::max<uint32>(freeTradeskillMoney, std::min<uint32>(spare / 3u, levelCap));
 }

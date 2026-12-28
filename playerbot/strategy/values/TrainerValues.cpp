@@ -160,6 +160,10 @@ std::vector<TrainerSpell const*> TrainableSpellsValue::Calculate()
                     !TrainerAction::IsAllowedInitialPrimaryProfession(bot, trainerSpell))
                     continue;
 
+                if (trainerType == TRAINER_TYPE_CLASS &&
+                    TrainerAction::IsDeferredUtilityClassSpellDuringMountSave(bot, trainerSpell))
+                    continue;
+
                 //Skip initial profession training.
 #ifdef MANGOSBOT_ZERO
                 uint32 learnedSpellId = trainerSpell->learnedSpell;
@@ -290,22 +294,86 @@ std::vector<int32> AvailableTrainersValue::Calculate()
 
                 for (auto& trainer : trainers)
                 {
-                    if (isCappedSkillRankUp &&
-                        std::find(cappedSkillTrainers.begin(), cappedSkillTrainers.end(), trainer) == cappedSkillTrainers.end())
-                        cappedSkillTrainers.push_back(trainer);
+                    auto emitTrainer = [&](int32 candidateEntry)
+                    {
+#ifdef MANGOSBOT_ZERO
+                        // Skip lvl-1 starter-valley class trainers once bots leave the starter zone (lvl 10+).
+                        if (trainerType == TRAINER_TYPE_CLASS &&
+                            sPlayerbotAIConfig.safeTravelAndGraduation &&
+                            bot->GetLevel() >= 10)
+                        {
+                            switch (candidateEntry)
+                            {
+                                case 198: case 375: case 459: case 911: case 915: case 925:     // Northshire Abbey
+                                case 837: case 895: case 912: case 916: case 926: case 944:     // Coldridge Valley
+                                case 2119: case 2122: case 2123: case 2124: case 2126:          // Deathknell
+                                case 3059: case 3060: case 3061: case 3062:                     // Camp Narache
+                                case 3153: case 3154: case 3155: case 3156: case 3157:          // Valley of Trials
+                                case 3707: case 5884:                                           // Valley of Trials (Troll)
+                                case 3593: case 3594: case 3595: case 3596: case 3597:          // Shadowglen
+                                    return;
+                                default:
+                                    break;
+                            }
+                        }
 
-                    if (isOwnedPrimaryProfessionSpell &&
-                        std::find(primaryProfessionTrainers.begin(), primaryProfessionTrainers.end(), trainer) == primaryProfessionTrainers.end())
-                        primaryProfessionTrainers.push_back(trainer);
+                        if (trainerType == TRAINER_TYPE_TRADESKILLS &&
+                            (sPlayerbotAIConfig.professionProgressionFixes || sPlayerbotAIConfig.livingEconomyOverhaul))
+                        {
+                            // Meilosh (Timbermaw Hold) is Unfriendly/Hostile by default until Friendly Timbermaw rep.
+                            if (candidateEntry == 11557 && bot->GetReputationRank(576) < REP_FRIENDLY)
+                                return;
+
+                            if (CreatureInfo const* tcInfo = sCreatureStorage.LookupEntry<CreatureInfo>(candidateEntry))
+                            {
+                                FactionTemplateEntry const* botFte = bot->GetFactionTemplateEntry();
+                                FactionTemplateEntry const* npcFte = sFactionTemplateStore.LookupEntry(tcInfo->Faction);
+                                if (botFte && npcFte && botFte->IsHostileTo(*npcFte))
+                                    return;
+                            }
+                        }
+#endif
+                        if (isCappedSkillRankUp &&
+                            std::find(cappedSkillTrainers.begin(), cappedSkillTrainers.end(), candidateEntry) == cappedSkillTrainers.end())
+                            cappedSkillTrainers.push_back(candidateEntry);
+
+                        if (isOwnedPrimaryProfessionSpell &&
+                            std::find(primaryProfessionTrainers.begin(), primaryProfessionTrainers.end(), candidateEntry) == primaryProfessionTrainers.end())
+                            primaryProfessionTrainers.push_back(candidateEntry);
 
 #ifdef MANGOSBOT_ZERO
-                    if (filterAffordableTradeskills && TeachesWeaponSkill(trainerSpell) &&
-                        std::find(weaponSkillTrainers.begin(), weaponSkillTrainers.end(), trainer) == weaponSkillTrainers.end())
-                        weaponSkillTrainers.push_back(trainer);
+                        if (filterAffordableTradeskills && TeachesWeaponSkill(trainerSpell) &&
+                            std::find(weaponSkillTrainers.begin(), weaponSkillTrainers.end(), candidateEntry) == weaponSkillTrainers.end())
+                            weaponSkillTrainers.push_back(candidateEntry);
 #endif
 
-                    if (std::find(retTrainers.begin(), retTrainers.end(), trainer) == retTrainers.end())
-                        retTrainers.push_back(trainer);
+                        if (std::find(retTrainers.begin(), retTrainers.end(), candidateEntry) == retTrainers.end())
+                            retTrainers.push_back(candidateEntry);
+                    };
+
+#ifdef MANGOSBOT_ZERO
+                    // Annora (11073) only exists inside Uldaman (map 70). For autonomous bots, proxy her
+                    // 200+ Enchanting spells to their faction's capital/overworld Enchanting trainers.
+                    if (trainer == 11073 && trainerType == TRAINER_TYPE_TRADESKILLS &&
+                        sPlayerbotAIConfig.professionProgressionFixes &&
+                        sRandomPlayerbotMgr.IsFreeBot(bot) && !ai->HasActivePlayerMaster())
+                    {
+                        if (bot->GetTeam() == ALLIANCE)
+                        {
+                            static constexpr int32 kAllyEnchProxies[] = { 1317, 5157, 4213, 11072 };
+                            for (int32 proxy : kAllyEnchProxies)
+                                emitTrainer(proxy);
+                        }
+                        else
+                        {
+                            static constexpr int32 kHordeEnchProxies[] = { 3345, 4616, 3011, 11074 };
+                            for (int32 proxy : kHordeEnchProxies)
+                                emitTrainer(proxy);
+                        }
+                        continue;
+                    }
+#endif
+                    emitTrainer(trainer);
                 }
             }
         }

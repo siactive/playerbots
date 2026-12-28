@@ -158,6 +158,150 @@ bool TrainerAction::IsAllowedInitialPrimaryProfession(Player* bot, TrainerSpell 
     return grantedSkill == pref1 || grantedSkill == pref2;
 }
 
+bool TrainerAction::IsArtisanEnchantingProxyTrainer(uint32 trainerEntry)
+{
+#ifdef MANGOSBOT_ZERO
+    switch (trainerEntry)
+    {
+        case 1317:  // Lucan Cordell (Stormwind)
+        case 5157:  // Gimble Thistlefuzz (Ironforge)
+        case 4213:  // Taladan (Darnassus)
+        case 11072: // Kitta Firewind (Elwynn Forest)
+        case 7949:  // Xylinnia Starshine (Feralas)
+        case 3345:  // Godan (Orgrimmar)
+        case 4616:  // Lavinia Crowe (Undercity)
+        case 3011:  // Teg Dawnstrider (Thunder Bluff)
+        case 11074: // Hgarth (Stonetalon Mountains)
+            return true;
+        default:
+            return false;
+    }
+#else
+    (void)trainerEntry;
+    return false;
+#endif
+}
+
+void TrainerAction::AppendArtisanEnchantingProxySpells(Player* bot, uint32 trainerEntry, TrainerSpellMap& trainerSpells)
+{
+#ifdef MANGOSBOT_ZERO
+    if (!sPlayerbotAIConfig.professionProgressionFixes || !bot || !IsArtisanEnchantingProxyTrainer(trainerEntry))
+        return;
+
+    PlayerbotAI* ai = bot->GetPlayerbotAI();
+    if (!ai || ai->IsRealPlayer() || ai->HasActivePlayerMaster() || !sRandomPlayerbotMgr.IsFreeBot(bot))
+        return;
+
+    // Master Enchanter Annora (11073) only exists inside Uldaman (map 70).
+    // For autonomous random bots only, expose her 200+ Artisan Enchanting spells
+    // at normal capital/overworld Enchanting trainers while charging full authentic copper cost.
+    TrainerSpellData const* annoraSpells = sObjectMgr.GetNpcTrainerSpells(11073);
+    if (!annoraSpells)
+        return;
+
+    for (auto const& kv : annoraSpells->spellList)
+    {
+        TrainerSpell const& tSpell = kv.second;
+        if (tSpell.reqSkill == SKILL_ENCHANTING && tSpell.reqSkillValue >= 200)
+            trainerSpells.emplace(kv.first, tSpell);
+    }
+#else
+    (void)bot;
+    (void)trainerEntry;
+    (void)trainerSpells;
+#endif
+}
+
+bool TrainerAction::IsDeferredUtilityClassSpellDuringMountSave(Player* bot, TrainerSpell const* tSpell)
+{
+#ifdef MANGOSBOT_ZERO
+    if (!sPlayerbotAIConfig.livingEconomyOverhaul || !bot || !tSpell)
+        return false;
+
+    PlayerbotAI* ai = bot->GetPlayerbotAI();
+    if (!ai || ai->IsRealPlayer() || ai->HasActivePlayerMaster() || !sRandomPlayerbotMgr.IsFreeBot(bot) || ai->HasCheat(BotCheatMask::gold))
+        return false;
+
+    uint32 const lvl = bot->GetLevel();
+    if (lvl < 32u || lvl > 40u)
+        return false;
+
+    // Paladins and Warlocks receive class mounts at 40 without saving 100g.
+    if (bot->getClass() == CLASS_PALADIN || bot->getClass() == CLASS_WARLOCK)
+        return false;
+
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (!context || AI_VALUE(uint32, "max mount speed") >= 59u)
+        return false;
+
+    uint32 learnedSpellId = tSpell->learnedSpell ? tSpell->learnedSpell : tSpell->spell;
+    if (SpellEntry const* teachInfo = sServerFacade.LookupSpellInfo(tSpell->spell))
+    {
+        for (int j = 0; j < MAX_EFFECT_INDEX; ++j)
+        {
+            if (teachInfo->Effect[j] == SPELL_EFFECT_LEARN_SPELL && teachInfo->EffectTriggerSpell[j])
+            {
+                learnedSpellId = teachInfo->EffectTriggerSpell[j];
+                break;
+            }
+        }
+    }
+
+    // Strictly non-combat Classic utility spells deferred while saving for a lvl 40 mount (100g),
+    // automatically re-enabled the moment the bot acquires its 60% mount.
+    switch (learnedSpellId)
+    {
+        // Hunter tracking / sight / beast utility
+        case 19883: // Track Humanoids
+        case 6197:  // Eagle Eye
+        case 1002:  // Eyes of the Beast
+        case 1513:  // Scare Beast R1
+        case 14326: // Scare Beast R2
+        case 19884: // Track Undead
+        case 1462:  // Beast Lore
+        case 19885: // Track Hidden
+        case 19880: // Track Elementals
+        case 19878: // Track Demons
+        case 19882: // Track Giants
+        // Rogue non-combat utility
+        case 921:   // Pick Pocket
+        case 1725:  // Distract
+        case 2836:  // Detect Traps
+        case 1842:  // Disarm Trap
+        case 1860:  // Safe Fall
+        // Priest non-combat utility
+        case 453:   // Mind Soothe R1
+        case 8192:  // Mind Soothe R2
+        case 2096:  // Mind Vision R1
+        case 1706:  // Levitate
+        // Shaman non-combat utility
+        case 131:   // Water Breathing
+        case 6196:  // Far Sight
+        case 546:   // Water Walking
+        case 556:   // Astral Recall
+        case 6495:  // Sentry Totem
+        // Mage non-combat / situational utility
+        case 604:   // Dampen Magic R1
+        case 8450:  // Dampen Magic R2
+        case 8451:  // Dampen Magic R3
+        case 130:   // Slow Fall
+        case 2855:  // Detect Magic
+        case 1008:  // Amplify Magic R1
+        case 8455:  // Amplify Magic R2
+        // Druid non-combat utility
+        case 2908:  // Soothe Animal R1
+        case 8955:  // Soothe Animal R2
+            return true;
+        default:
+            return false;
+    }
+#else
+    (void)bot;
+    (void)tSpell;
+    return false;
+#endif
+}
+
 void TrainerAction::Learn(uint32 cost, ObjectGuid trainerGuid, uint32 spellId, TrainerSpell const* tSpell, std::ostringstream& msg, NeedMoneyFor budgetType)
 {
     if (!tSpell)
@@ -238,6 +382,7 @@ bool TrainerAction::Iterate(Player* requester, Creature* creature, TrainerSpellA
         trainer_spells.insert(cSpells->spellList.begin(), cSpells->spellList.end());
     if (tSpells)
         trainer_spells.insert(tSpells->spellList.begin(), tSpells->spellList.end());
+    AppendArtisanEnchantingProxySpells(bot, creature->GetEntry(), trainer_spells);
 
     NeedMoneyFor budgetType = NeedMoneyFor::spells;
     if (sPlayerbotAIConfig.livingEconomyOverhaul && creature->GetCreatureInfo())
@@ -273,6 +418,10 @@ bool TrainerAction::Iterate(Player* requester, Creature* creature, TrainerSpellA
 
         if (creature->GetCreatureInfo()->TrainerType == TRAINER_TYPE_TRADESKILLS &&
             !IsAllowedInitialPrimaryProfession(bot, tSpell))
+            continue;
+
+        if (creature->GetCreatureInfo()->TrainerType == TRAINER_TYPE_CLASS &&
+            IsDeferredUtilityClassSpellDuringMountSave(bot, tSpell))
             continue;
 
         uint32 spellId = tSpell->spell;
