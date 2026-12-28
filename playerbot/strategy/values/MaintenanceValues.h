@@ -182,8 +182,26 @@ namespace ai
         CanFightBossValue(PlayerbotAI* ai) : BoolCalculatedValue(ai, "can fight boss", 2) {}
         virtual bool Calculate() override
         {
+            Group* grp = bot->GetGroup();
+            if (grp && grp->IsRaidGroup())
+            {
+                bool const inRaidMap = bot->IsInWorld() && bot->GetMap() && bot->GetMap()->IsRaid();
+                bool const hasRaidOrder = sPlayerbotAIConfig.capitalRaidLfmEnabled &&
+                    sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot);
+                if (inRaidMap || hasRaidOrder)
+                {
+                    if (bot->InBattleGround() || !AI_VALUE(bool, "can fight equal"))
+                        return false;
+                    Player* leader = ai->GetGroupMaster();
+                    if (leader && leader != bot && leader->IsInWorld() &&
+                        (leader->InBattleGround() || leader->IsDead()))
+                        return false;
+                    return grp->GetMembersCount() >= 10;
+                }
+            }
+
             const bool inDungeon = bot->IsInWorld() && bot->GetMap() && bot->GetMap()->IsDungeon();
-            return bot->GetGroup() && bot->GetGroup()->GetMembersCount() > 3 && AI_VALUE2(bool, "group and", "can fight equal") && AI_VALUE2(bool, "group and", "following party") && (inDungeon || !AI_VALUE2(bool, "group or", "should sell,can sell"));
+            return grp && grp->GetMembersCount() > 3 && AI_VALUE2(bool, "group and", "can fight equal") && AI_VALUE2(bool, "group and", "following party") && (inDungeon || !AI_VALUE2(bool, "group or", "should sell,can sell"));
         };
     };        
 

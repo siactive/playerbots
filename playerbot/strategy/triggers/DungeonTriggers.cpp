@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "DungeonTriggers.h"
+#include "Maps/BotSenseState.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/AiObjectContext.h"
@@ -175,7 +176,7 @@ std::list<ObjectGuid> CloseToCreatureHazardTrigger::GetPossibleHazards()
     std::list<Unit*> creatures;
     MaNGOS::AllCreaturesOfEntryInRangeCheck u_check(bot, creatureID, hazardRadius);
     MaNGOS::UnitListSearcher<MaNGOS::AllCreaturesOfEntryInRangeCheck> searcher(creatures, u_check);
-    Cell::VisitAllObjects(bot, searcher, hazardRadius);
+    Cell::VisitAllObjects(bot, searcher, hazardRadius, ai::IsInParallelBotSense());
     for (Unit* unit : creatures)
     {
         possibleHazards.push_back(unit->GetObjectGuid());
@@ -227,7 +228,7 @@ bool CloseToCreatureTrigger::IsActive()
         std::list<Unit*> creatures;
         MaNGOS::AllCreaturesOfEntryInRangeCheck u_check(bot, creatureID, range);
         MaNGOS::UnitListSearcher<MaNGOS::AllCreaturesOfEntryInRangeCheck> searcher(creatures, u_check);
-        Cell::VisitAllObjects(bot, searcher, range);
+        Cell::VisitAllObjects(bot, searcher, range, ai::IsInParallelBotSense());
         for (Unit* unit : creatures)
         {
             Creature* creature = (Creature*)unit;
@@ -264,7 +265,7 @@ bool CloseToSpecificCreaturesTrigger::IsActive()
             std::list<Unit*> creatures;
             MaNGOS::AllCreaturesOfEntryInRangeCheck u_check(bot, creatureToCheck, range);
             MaNGOS::UnitListSearcher<MaNGOS::AllCreaturesOfEntryInRangeCheck> searcher(creatures, u_check);
-            Cell::VisitAllObjects(bot, searcher, range);
+            Cell::VisitAllObjects(bot, searcher, range, ai::IsInParallelBotSense());
             for (Unit* unit : creatures)
             {
                 Creature* creature = (Creature*)unit;

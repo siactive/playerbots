@@ -370,7 +370,8 @@ namespace ai
         bool const capOverworldGroup = sPlayerbotAIConfig.safeTravelAndGraduation &&
             !WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&
             !(bot->GetMap() && bot->GetMap()->IsDungeon()) &&
-            !sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot);
+            !sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot) &&
+            !sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot);
         if (capOverworldGroup)
             maxMembers = std::min<uint32>(maxMembers, 3u);
 
@@ -518,6 +519,10 @@ namespace ai
             if (player->IsBeingTeleported() || player->IsDead())
                 continue;
 
+            if ((sPlayerbotAIConfig.capitalDungeonLfmEnabled && sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(player)) ||
+                (sPlayerbotAIConfig.capitalRaidLfmEnabled && sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(player)))
+                continue;
+
             PlayerbotAI* botAi = player->GetPlayerbotAI();
 
             if (!botAi && sServerFacade.GetDistance2d(bot, player) > sPlayerbotAIConfig.spellDistance)
@@ -604,6 +609,10 @@ namespace ai
         if (bot->InBattleGroundQueue())
             return false;
 
+        if (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
+            sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot))
+            return false;
+
         GrouperType grouperType = ai->GetGrouperType();
 
         if (grouperType == GrouperType::SOLO || grouperType == GrouperType::MEMBER)
@@ -627,7 +636,8 @@ namespace ai
             bool const capOverworldGroup = sPlayerbotAIConfig.safeTravelAndGraduation &&
                 !WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&
                 !(bot->GetMap() && bot->GetMap()->IsDungeon()) &&
-                !sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot);
+                !sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot) &&
+                !sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot);
             if (capOverworldGroup)
                 maxMembers = std::min<uint32>(maxMembers, 3u);
 
@@ -681,6 +691,10 @@ namespace ai
                 continue;
 
             if (player->IsBeingTeleported())
+                continue;
+
+            if ((sPlayerbotAIConfig.capitalDungeonLfmEnabled && sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(player)) ||
+                (sPlayerbotAIConfig.capitalRaidLfmEnabled && sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(player)))
                 continue;
 
             if (sPlayerbotAIConfig.safeTravelAndGraduation)

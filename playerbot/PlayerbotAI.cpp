@@ -7656,6 +7656,57 @@ GrouperType PlayerbotAI::GetGrouperType()
    return GrouperType::RAIDER_MAX;
 }
 
+bool PlayerbotAI::IsEligibleRaidLeader()
+{
+    if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsDead())
+        return false;
+
+    if (bot->GetLevel() < DEFAULT_MAX_LEVEL)
+        return false;
+
+    if (bot->InBattleGround() || bot->InBattleGroundQueue() || bot->IsBeingTeleported() || bot->IsTaxiFlying() || bot->IsInCombat())
+        return false;
+
+    if (HasRealPlayerMaster() || !sRandomPlayerbotMgr.IsRandomBot(bot))
+        return false;
+
+    if (!AllowActivity(TRAVEL_ACTIVITY))
+        return false;
+
+    if (bot->HasAura(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS))
+        return false;
+
+    if (GetGrouperType() == GrouperType::SOLO)
+        return false;
+
+    uint32 totalMax = 0;
+    uint32 totalCur = 0;
+    for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+    {
+        Item const* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        if (!item)
+            continue;
+        uint32 maxDur = item->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
+        if (!maxDur)
+            continue;
+        totalMax += maxDur;
+        totalCur += item->GetUInt32Value(ITEM_FIELD_DURABILITY);
+    }
+    if (totalMax > 0 && (totalCur * 100u / totalMax) <= 60u)
+        return false;
+
+    if (aiObjectContext && aiObjectContext->GetValue<uint8>("bag space")->Get() >= 80)
+        return false;
+
+    if (sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot))
+        return false;
+
+    if (sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot))
+        return false;
+
+    return true;
+}
+
 GuilderType PlayerbotAI::GetGuilderType()
 {
     AiObjectContext* context = GetAiObjectContext();

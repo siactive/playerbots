@@ -755,6 +755,7 @@ public:
     uint32 GetFixedBotNumber(BotTypeNumber typeNumber, uint32 maxNum = 100, float cyclePerMin = 1, bool ignoreGuid = false); 
 
     GrouperType GetGrouperType();
+    bool IsEligibleRaidLeader();
     GuilderType GetGuilderType();
     uint32 GetMaxPreferedGuildSize();
 

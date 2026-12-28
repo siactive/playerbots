@@ -151,6 +151,11 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         newTarget.SetForced(true);
         newTarget.SetRelevance(std::max<uint32>(targetRelevance, 198u));
     }
+    else if (AI_VALUE2(std::string, "manual string", "future travel condition") == "should travel named::raid lfm")
+    {
+        newTarget.SetForced(true);
+        newTarget.SetRelevance(std::max<uint32>(targetRelevance, 198u));
+    }
     else
     {
         newTarget.SetRelevance(targetRelevance);
@@ -1177,6 +1182,44 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             }
         );
     }
+    else if (travelName == "raid lfm")
+    {
+        uint32 raidMapId = 0;
+        std::string raidName;
+        if (!sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().GetActiveRaidOrder(bot->GetGUIDLow(), raidMapId, raidName))
+            return false;
+
+        ai->TellDebug(ai->GetMaster(), "Capital Raid LFM target: " + raidName + " (map " + std::to_string(raidMapId) + ")", "debug travel");
+
+        PlayerTravelInfo travelInfo(bot);
+        uint32 const minZoneIn = sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().GetMinZoneInForMap(raidMapId);
+        if (bot->GetGroup() && bot->GetGroup()->IsRaidGroup() &&
+            bot->GetGroup()->GetMembersCount() >= minZoneIn &&
+            AI_VALUE(bool, "can fight equal"))
+        {
+            travelInfo.AllowRaidLfmBoss();
+        }
+
+        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [travelInfo = std::move(travelInfo), center, raidMapId]()
+            {
+                PartitionedTravelList list;
+                for (auto& destination : sTravelMgr.GetDestinations(travelInfo, (uint32)TravelDestinationPurpose::Boss, {}, false, 1000000.0f))
+                {
+                    if (!destination || destination->ClosestMapId(center) != raidMapId)
+                        continue;
+
+                    std::list<uint8> chancesToGoFar = { 10, 50, 90 };
+                    WorldPosition* point = destination->GetNextPoint(center, chancesToGoFar);
+                    if (!point)
+                        continue;
+
+                    list[0].push_back(TravelPoint(destination, point, point->distance(center)));
+                }
+
+                return list;
+            }
+        );
+    }
     else if (travelName == "guild meeting")
     {
         // Parse guild MOTD for the meeting time.
@@ -1758,6 +1801,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         travelName == "guild meeting" ? "should travel named::guild meeting" :
         travelName == "guild order" ? "should travel named::guild order" :
         travelName == "dungeon lfm" ? "should travel named::dungeon lfm" :
+        travelName == "raid lfm" ? "should travel named::raid lfm" :
         travelName == "pvp vendor" ? "should travel named::pvp vendor" :
         travelName == "skill book vendor" ? "should travel named::skill book vendor" :
         travelName == "bg mark turnin" ? "should travel named::bg mark turnin" :
@@ -1815,6 +1859,33 @@ bool RequestNamedTravelTargetAction::isUseful()
 			for (auto& cond : travelTarget->GetConditions())
 				if (cond == "should travel named::dungeon lfm")
 					return false; // Already traveling to the recruited dungeon.
+
+		if (AI_VALUE2(bool, "no active travel destinations", travelName))
+			return false;
+
+		if (!AI_VALUE(bool, "can move around"))
+			return false;
+
+		return true;
+	}
+
+	if (travelName == "raid lfm")
+	{
+		if (bot->InBattleGround() || !bot->GetGroup() || !bot->GetGroup()->IsRaidGroup() ||
+			(bot->GetMap() && bot->GetMap()->IsRaid()) || ai->HasRealPlayerMaster())
+			return false;
+
+		if (!ai->AllowActivity(TRAVEL_ACTIVITY))
+			return false;
+
+		TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
+		if (travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_PREPARE)
+			return false;
+
+		if (travelTarget->IsActive())
+			for (auto& cond : travelTarget->GetConditions())
+				if (cond == "should travel named::raid lfm")
+					return false;
 
 		if (AI_VALUE2(bool, "no active travel destinations", travelName))
 			return false;
@@ -1883,6 +1954,8 @@ bool RequestNamedTravelTargetAction::isAllowed() const
     else if (name == "guild order")
         return true;
     else if (name == "dungeon lfm")
+        return true;
+    else if (name == "raid lfm")
         return true;
     else if (name == "mount")
     {

@@ -75,6 +75,7 @@
 #include "UseConsumableAction.h"
 #include "WorldBuffTravelActions.h"
 
+#include "WorldBossActions.h"
 #include "OnyxiasLairDungeonActions.h"
 #include "MoltenCoreDungeonActions.h"
 #include "BlackwingLairDungeonActions.h"
@@ -381,6 +382,14 @@ namespace ai
             creators["use quest item"] = [](PlayerbotAI* ai) { return new UseQuestItemAction(ai); };
             creators["move to"] = [](PlayerbotAI* ai) { return new MoveToAction(ai); };
 
+            // World Boss Actions
+            creators["kazzak decurse"] = [](PlayerbotAI* ai) { return new KazzakMarkDecurseAction(ai); };
+            creators["kazzak dispel twisted reflection"] = [](PlayerbotAI* ai) { return new KazzakTwistedReflectionDispelAction(ai); };
+            creators["kazzak recall pet"] = [](PlayerbotAI* ai) { return new KazzakPetRecallAction(ai); };
+            creators["azuregos reflect shoot"] = [](PlayerbotAI* ai) { return new AzuregosReflectShootAction(ai); };
+            creators["azuregos tank reengage"] = [](PlayerbotAI* ai) { return new AzuregosTankReengageAction(ai); };
+            creators["emerald dragon flank"] = [](PlayerbotAI* ai) { return new EmeraldDragonFlankAction(ai); };
+
             // Dungeon Actions
             creators["enable onyxias lair strategy"] = [](PlayerbotAI* ai) { return new OnyxiasLairEnableDungeonStrategyAction(ai); };
             creators["disable onyxias lair strategy"] = [](PlayerbotAI* ai) { return new OnyxiasLairDisableDungeonStrategyAction(ai); };
@@ -398,10 +407,35 @@ namespace ai
             // Dungeon Boss Actions
             creators["enable onyxia fight strategy"] = [](PlayerbotAI* ai) { return new OnyxiaEnableFightStrategyAction(ai); };
             creators["disable onyxia fight strategy"] = [](PlayerbotAI* ai) { return new OnyxiaDisableFightStrategyAction(ai); };
+            creators["onyxia phase 1 tank position"] = [](PlayerbotAI* ai) { return new OnyxiaPhase1TankPositionAction(ai); };
+            creators["onyxia flank position"] = [](PlayerbotAI* ai) { return new OnyxiaFlankPositionAction(ai); };
+            creators["onyxia whelp focus"] = [](PlayerbotAI* ai) { return new OnyxiaWhelpFocusAction(ai); };
+            creators["onyxia fireball spread"] = [](PlayerbotAI* ai) { return new OnyxiaFireballSpreadAction(ai); };
+            creators["onyxia dodge deep breath"] = [](PlayerbotAI* ai) { return new OnyxiaDodgeDeepBreathAction(ai); };
+            creators["onyxia fear counter"] = [](PlayerbotAI* ai) { return new OnyxiaFearCounterAction(ai); };
+            creators["onyxia phase 3 taunt"] = [](PlayerbotAI* ai) { return new OnyxiaPhase3TauntAction(ai); };
 
             creators["enable magmadar fight strategy"] = [](PlayerbotAI* ai) { return new MagmadarEnableFightStrategyAction(ai); };
             creators["disable magmadar fight strategy"] = [](PlayerbotAI* ai) { return new MagmadarDisableFightStrategyAction(ai); };
             creators["move away from magmadar"] = [](PlayerbotAI* ai) { return new MagmadarMoveAwayAction(ai); };
+            creators["magmadar tranquilizing shot"] = [](PlayerbotAI* ai) { return new MagmadarTranquilizingShotAction(ai); };
+            creators["magmadar panic counter"] = [](PlayerbotAI* ai) { return new MagmadarPanicCounterAction(ai); };
+
+            creators["enable geddon fight strategy"] = [](PlayerbotAI* ai) { return new GeddonEnableFightStrategyAction(ai); };
+            creators["disable geddon fight strategy"] = [](PlayerbotAI* ai) { return new GeddonDisableFightStrategyAction(ai); };
+            creators["geddon living bomb"] = [](PlayerbotAI* ai) { return new GeddonLivingBombAction(ai); };
+            creators["move away from geddon inferno"] = [](PlayerbotAI* ai) { return new GeddonInfernoMoveAwayAction(ai); };
+            creators["geddon ignite mana dispel"] = [](PlayerbotAI* ai) { return new GeddonIgniteManaDispelAction(ai); };
+            creators["geddon armageddon"] = [](PlayerbotAI* ai) { return new GeddonArmageddonAction(ai); };
+
+            creators["majordomo summon"] = [](PlayerbotAI* ai) { return new MajordomoSummonAction(ai); };
+
+            creators["enable ragnaros fight strategy"] = [](PlayerbotAI* ai) { return new RagnarosEnableFightStrategyAction(ai); };
+            creators["disable ragnaros fight strategy"] = [](PlayerbotAI* ai) { return new RagnarosDisableFightStrategyAction(ai); };
+            creators["ragnaros wrath snapback"] = [](PlayerbotAI* ai) { return new RagnarosWrathSnapbackAction(ai); };
+            creators["ragnaros off tank stagger"] = [](PlayerbotAI* ai) { return new RagnarosOffTankStaggerAction(ai); };
+            creators["move away from ragnaros flame"] = [](PlayerbotAI* ai) { return new RagnarosFlameSpreadAction(ai); };
+            creators["ragnaros focus sons of flame"] = [](PlayerbotAI* ai) { return new RagnarosSonsOfFlameAction(ai); };
 
             creators["move away from hazard"] = [](PlayerbotAI* ai) { return new MoveAwayFromHazard(ai); };
             creators["move to mc rune"] = [](PlayerbotAI* ai) { return new MoveToMCRuneAction(ai); };

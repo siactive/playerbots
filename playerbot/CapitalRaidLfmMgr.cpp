@@ -1,0 +1,2378 @@
+#include "playerbot/playerbot.h"
+#include "CapitalRaidLfmMgr.h"
+
+#include "BattleGround/BattleGround.h"
+#include "BattleGround/BattleGroundMgr.h"
+#include "Chat/Channel.h"
+#include "Chat/ChannelMgr.h"
+#include "Globals/ObjectMgr.h"
+#include "Groups/Group.h"
+#include "Server/DBCStores.h"
+#include "World/World.h"
+#include "playerbot/BroadcastHelper.h"
+#include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/RandomPlayerbotMgr.h"
+#include "playerbot/ServerFacade.h"
+#include "playerbot/TravelMgr.h"
+#include "playerbot/strategy/generic/WorldBuffTravelStrategy.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <random>
+#include <sstream>
+#include <unordered_set>
+
+using namespace ai;
+
+namespace
+{
+    constexpr uint32 ITEM_AQUAL_QUINTESSENCE   = 17333;
+    constexpr uint32 ITEM_ETERNAL_QUINTESSENCE = 22754;
+
+    bool HasGoodRaidDurability(Player const* player)
+    {
+        if (!player)
+            return false;
+
+        uint32 totalMax = 0;
+        uint32 totalCur = 0;
+        for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+        {
+            Item const* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+            if (!item)
+                continue;
+
+            uint32 maxDur = item->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
+            if (!maxDur)
+                continue;
+
+            totalMax += maxDur;
+            totalCur += item->GetUInt32Value(ITEM_FIELD_DURABILITY);
+        }
+
+        if (!totalMax)
+            return true;
+
+        return (totalCur * 100u / totalMax) > 60u;
+    }
+
+    bool IsEligibleRaidBotBase(Player* bot)
+    {
+        if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsDead())
+            return false;
+
+        if (bot->GetLevel() < DEFAULT_MAX_LEVEL)
+            return false;
+
+        if (bot->IsBeingTeleported() || bot->InBattleGround() || bot->InBattleGroundQueue())
+            return false;
+
+        if (bot->IsTaxiFlying() || bot->IsInCombat())
+            return false;
+
+        if (bot->HasAura(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS))
+            return false;
+
+        PlayerbotAI* ai = bot->GetPlayerbotAI();
+        if (!ai || !sRandomPlayerbotMgr.IsRandomBot(bot) || ai->HasRealPlayerMaster())
+            return false;
+
+        if (!ai->AllowActivity(TRAVEL_ACTIVITY))
+            return false;
+
+        Map const* map = bot->GetMap();
+        if (!map || map->IsDungeon() || map->IsBattleGround())
+            return false;
+
+        if (bot->GetMapId() != 0 && bot->GetMapId() != 1)
+            return false;
+
+        if (!HasGoodRaidDurability(bot))
+            return false;
+
+        return true;
+    }
+
+    std::string FormatClassRoleHint(Player* player)
+    {
+        if (PlayerbotAI::IsTank(player, false))
+            return "a Tank";
+        if (PlayerbotAI::IsHeal(player, false))
+            return "a Healer";
+        return "DPS";
+    }
+
+    uint32 CountWorldBuffsOnPlayer(Player* player)
+    {
+        if (!player)
+            return 0;
+
+        uint32 count = 0;
+        if (player->HasAura(WorldBuffTravelSpells::SPELL_RALLYING_CRY))
+            ++count;
+        if (player->HasAura(WorldBuffTravelSpells::SPELL_SPIRIT_OF_ZANDALAR))
+            ++count;
+        if (player->HasAura(WorldBuffTravelSpells::SPELL_SONGFLOWER))
+            ++count;
+        if (HasAllDMTributeBuffs(player))
+            ++count;
+        if (player->GetTeam() == HORDE && player->HasAura(WorldBuffTravelSpells::SPELL_WARCHIEFS_BLESSING))
+            ++count;
+        return count;
+    }
+
+    void StripWorldBuffTravelAndClearForcedTarget(Player* member)
+    {
+        if (!member || !member->IsInWorld() || member->isRealPlayer())
+            return;
+
+        PlayerbotAI* mAi = member->GetPlayerbotAI();
+        if (!mAi || mAi->HasRealPlayerMaster())
+            return;
+
+        if (mAi->HasStrategy("wbuff travel", BotState::BOT_STATE_NON_COMBAT))
+            mAi->ChangeStrategy("-wbuff travel", BotState::BOT_STATE_NON_COMBAT);
+
+        if (AiObjectContext* ctx = mAi->GetAiObjectContext())
+        {
+            ctx->GetValue<uint8>("world buff travel step")->Set(static_cast<uint8>(WorldBuffTravelStep::STEP_DONE));
+            if (TravelTarget* tt = ctx->GetValue<TravelTarget*>("travel target")->Get())
+            {
+                tt->SetForced(false);
+                sTravelMgr.SetNullTravelTarget(tt);
+            }
+            ctx->ClearValues("no active travel destinations");
+        }
+    }
+
+    void EnsureBotMcQuintessence(Player* leader, uint32 mapId)
+    {
+        if (mapId != 409 || !leader || !leader->IsInWorld() || leader->isRealPlayer())
+            return;
+
+        PlayerbotAI* lAi = leader->GetPlayerbotAI();
+        if (!lAi || lAi->HasRealPlayerMaster())
+            return;
+
+        if (!leader->HasItemCount(ITEM_ETERNAL_QUINTESSENCE, 1) &&
+            !leader->HasItemCount(ITEM_AQUAL_QUINTESSENCE, 1))
+        {
+            leader->StoreNewItemInBestSlots(ITEM_ETERNAL_QUINTESSENCE, 1);
+            sLog.outDetail("CapitalRaidLfm: Granted Eternal Quintessence (%u) to MC raid leader <%s>",
+                ITEM_ETERNAL_QUINTESSENCE, leader->GetName());
+        }
+    }
+
+    // WorldThread-only helper (must be called OUTSIDE m_mutex).
+    // Promotes a Tank to raid leader for autonomous bot-only raids so a Tank leads pulls
+    // and sets MainTank + Assistant roles on the raid frame.
+    Player* PromoteRaidTankLeaderIfBotOnly(Group* group, Player* currentLeader)
+    {
+        if (!group || !currentLeader || !currentLeader->IsInWorld())
+            return currentLeader;
+
+        for (auto const& slot : group->GetMemberSlots())
+        {
+            Player* m = sObjectMgr.GetPlayer(slot.guid);
+            if (!m)
+                continue;
+            if (m->isRealPlayer())
+                return currentLeader;
+            if (PlayerbotAI* mAi = m->GetPlayerbotAI())
+                if (mAi->HasRealPlayerMaster())
+                    return currentLeader;
+        }
+
+        if (PlayerbotAI::IsTank(currentLeader, false))
+            return currentLeader;
+
+        auto tankScore = [](Player const* p) -> uint32
+        {
+            uint32 score = p->GetLevel() * 10u;
+            if (p->getClass() == CLASS_WARRIOR)
+                score += 300;
+            else if (p->getClass() == CLASS_DRUID)
+                score += 200;
+            else if (p->getClass() == CLASS_PALADIN)
+                score += 100;
+            return score;
+        };
+
+        Player* bestTank = nullptr;
+        for (auto const& slot : group->GetMemberSlots())
+        {
+            Player* m = sObjectMgr.GetPlayer(slot.guid);
+            if (!m || !m->IsInWorld() || !m->IsAlive() || m->IsDead())
+                continue;
+            if (m->IsBeingTeleported() || m->InBattleGround() || m->IsTaxiFlying())
+                continue;
+
+            PlayerbotAI* mAi = m->GetPlayerbotAI();
+            if (!mAi || !mAi->AllowActivity(TRAVEL_ACTIVITY))
+                continue;
+            if (!PlayerbotAI::IsTank(m, false))
+                continue;
+
+            if (!bestTank || tankScore(m) > tankScore(bestTank))
+                bestTank = m;
+        }
+
+        if (!bestTank || bestTank == currentLeader)
+            return currentLeader;
+
+        group->ChangeLeader(bestTank->GetObjectGuid());
+
+        for (auto const& slot : group->GetMemberSlots())
+        {
+            Player* m = sObjectMgr.GetPlayer(slot.guid);
+            if (!m || !m->IsInWorld())
+                continue;
+
+            PlayerbotAI* mAi = m->GetPlayerbotAI();
+            if (!mAi)
+                continue;
+
+            mAi->SetMaster(bestTank);
+            mAi->ResetStrategies();
+            if (m == bestTank)
+            {
+                mAi->ChangeStrategy("-follow,-wander,-lfg,-bg", BotState::BOT_STATE_NON_COMBAT);
+                if (AiObjectContext* ctx = mAi->GetAiObjectContext())
+                {
+                    if (TravelTarget* tt = ctx->GetValue<TravelTarget*>("travel target")->Get())
+                        sTravelMgr.SetNullTravelTarget(tt);
+                }
+            }
+            else
+            {
+                if (sRandomPlayerbotMgr.IsFreeBot(m))
+                {
+                    std::string moveStrat = mAi->GetDefaultMovementStrategy();
+                    if (moveStrat != "follow" && moveStrat != "wander")
+                        moveStrat = "follow";
+                    mAi->ChangeStrategy("+" + moveStrat, BotState::BOT_STATE_NON_COMBAT);
+                }
+                mAi->ChangeStrategy("-lfg,-bg", BotState::BOT_STATE_NON_COMBAT);
+            }
+            mAi->Reset();
+        }
+
+        return bestTank;
+    }
+
+    void ConfigureRaidRolesAndFollowers(Group* group, Player* leader)
+    {
+        if (!group || !leader || !leader->IsInWorld())
+            return;
+
+        bool hasHumanOrAlt = false;
+        ObjectGuid mainTankGuid;
+        ObjectGuid assistantGuid;
+
+        for (auto const& slot : group->GetMemberSlots())
+        {
+            Player* m = sObjectMgr.GetPlayer(slot.guid);
+            if (!m)
+                continue;
+            if (m->isRealPlayer())
+                hasHumanOrAlt = true;
+            if (PlayerbotAI* mAi = m->GetPlayerbotAI())
+                if (mAi->HasRealPlayerMaster())
+                    hasHumanOrAlt = true;
+
+            if (PlayerbotAI::IsTank(m, false))
+            {
+                if (mainTankGuid.IsEmpty() || m == leader)
+                    mainTankGuid = m->GetObjectGuid();
+                else if (assistantGuid.IsEmpty())
+                    assistantGuid = m->GetObjectGuid();
+            }
+            else if (assistantGuid.IsEmpty() && PlayerbotAI::IsHeal(m, false) && m != leader)
+            {
+                assistantGuid = m->GetObjectGuid();
+            }
+        }
+
+        if (group->IsRaidGroup())
+        {
+            if (!mainTankGuid.IsEmpty())
+                group->SetMainTank(mainTankGuid);
+            if (!assistantGuid.IsEmpty())
+                group->SetAssistant(assistantGuid, true);
+        }
+
+        if (hasHumanOrAlt)
+            return;
+
+        for (auto const& slot : group->GetMemberSlots())
+        {
+            Player* m = sObjectMgr.GetPlayer(slot.guid);
+            if (!m || !m->IsInWorld())
+                continue;
+
+            PlayerbotAI* mAi = m->GetPlayerbotAI();
+            if (!mAi)
+                continue;
+
+            if (m == leader)
+            {
+                mAi->ChangeStrategy("-stay,-guard,-follow,-wander,-lfg,-bg", BotState::BOT_STATE_NON_COMBAT);
+                if (AiObjectContext* ctx = mAi->GetAiObjectContext())
+                {
+                    if (TravelTarget* tt = ctx->GetValue<TravelTarget*>("travel target")->Get())
+                    {
+                        bool isRaidLfmTarget = false;
+                        for (auto const& cond : tt->GetConditions())
+                        {
+                            if (cond == "should travel named::raid lfm")
+                            {
+                                isRaidLfmTarget = true;
+                                break;
+                            }
+                        }
+                        if (!isRaidLfmTarget)
+                        {
+                            tt->SetForced(false);
+                            sTravelMgr.SetNullTravelTarget(tt);
+                        }
+                    }
+                    ctx->ClearValues("no active travel destinations");
+                }
+            }
+            else
+            {
+                mAi->SetMaster(leader);
+                mAi->ChangeStrategy("-stay,-guard,-lfg,-bg", BotState::BOT_STATE_NON_COMBAT);
+                if (!mAi->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) &&
+                    !mAi->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT))
+                {
+                    std::string moveStrat = mAi->GetDefaultMovementStrategy();
+                    if (moveStrat != "follow" && moveStrat != "wander")
+                        moveStrat = "follow";
+                    mAi->ChangeStrategy("+" + moveStrat, BotState::BOT_STATE_NON_COMBAT);
+                }
+            }
+        }
+    }
+}
+
+const std::vector<ClassicRaidSpec>& CapitalRaidLfmMgr::GetRaidCatalog()
+{
+    static const std::vector<ClassicRaidSpec> catalog =
+    {
+#ifdef MANGOSBOT_ZERO
+        { 249, 40, 25, 3, 4, 8, 10,   15, "Onyxia", "Onyxia's Lair",       1 }, // Dustwallow Marsh
+        { 409, 40, 25, 3, 4, 8, 10,   46, "MC",     "Molten Core",         1 }, // Burning Steppes
+        { 309, 20, 15, 2, 2, 4,  5,   33, "ZG",     "Zul'Gurub",           2 }, // Stranglethorn Vale
+        { 469, 40, 25, 3, 4, 8, 10,   46, "BWL",    "Blackwing Lair",      2 }, // Burning Steppes
+        { 509, 20, 15, 2, 2, 4,  5, 1377, "AQ20",   "Ruins of Ahn'Qiraj",  3 }, // Silithus
+        { 531, 40, 25, 3, 4, 8, 10, 1377, "AQ40",   "Temple of Ahn'Qiraj", 3 }, // Silithus
+        { 533, 40, 25, 3, 4, 8, 10,  139, "Naxx",   "Naxxramas",           4 }, // Eastern Plaguelands
+#endif
+    };
+    return catalog;
+}
+
+const ClassicRaidSpec* CapitalRaidLfmMgr::FindRaidByMapId(uint32 mapId)
+{
+    for (auto const& spec : GetRaidCatalog())
+    {
+        if (spec.mapId == mapId)
+            return &spec;
+    }
+    return nullptr;
+}
+
+uint32 CapitalRaidLfmMgr::GetMinZoneInForMap(uint32 mapId) const
+{
+    if (ClassicRaidSpec const* spec = FindRaidByMapId(mapId))
+        return spec->minZoneIn;
+    return 15u;
+}
+
+bool CapitalRaidLfmMgr::IsPlayerInCapitalCity(Player const* player)
+{
+    if (!player || !player->IsInWorld())
+        return false;
+
+    AreaTableEntry const* area = GetAreaEntryByAreaID(player->GetAreaId());
+    if (!area)
+        return false;
+
+    if (area->flags & AREA_FLAG_CAPITAL)
+        return true;
+
+    if (area->zone)
+    {
+        AreaTableEntry const* zoneArea = GetAreaEntryByAreaID(area->zone);
+        if (zoneArea && (zoneArea->flags & AREA_FLAG_CAPITAL))
+            return true;
+    }
+
+    return false;
+}
+
+CapitalRaidLfmMgr::RaidRoleCounts CapitalRaidLfmMgr::InspectRoleCounts(Player* leaderOrMember, Group* group)
+{
+    RaidRoleCounts counts;
+    counts.members = 0;
+
+    if (!group)
+    {
+        if (!leaderOrMember)
+            return counts;
+
+        counts.members = 1;
+        counts.hasHuman = leaderOrMember->isRealPlayer();
+        if (PlayerbotAI::IsTank(leaderOrMember, false))
+            counts.tanks = 1;
+        else if (PlayerbotAI::IsHeal(leaderOrMember, false))
+            counts.healers = 1;
+        else
+            counts.dps = 1;
+        return counts;
+    }
+
+    Group::MemberSlotList const& slots = group->GetMemberSlots();
+    counts.members = static_cast<uint32>(slots.size());
+    for (auto const& slot : slots)
+    {
+        Player* member = sObjectMgr.GetPlayer(slot.guid);
+        if (!member)
+            continue;
+
+        if (member->isRealPlayer())
+            counts.hasHuman = true;
+
+        if (PlayerbotAI::IsTank(member, false))
+            ++counts.tanks;
+        else if (PlayerbotAI::IsHeal(member, false))
+            ++counts.healers;
+        else
+            ++counts.dps;
+    }
+
+    return counts;
+}
+
+std::string CapitalRaidLfmMgr::FormatNeededRoles(RaidRoleCounts const& counts, ClassicRaidSpec const& spec)
+{
+    if (counts.members >= spec.targetSize)
+        return "full";
+
+    std::vector<std::string> parts;
+    if (counts.tanks < spec.minTanks)
+        parts.push_back(std::to_string(spec.minTanks - counts.tanks) + "T");
+    else if (counts.tanks < spec.maxTanks)
+        parts.push_back("0-" + std::to_string(spec.maxTanks - counts.tanks) + "T");
+
+    if (counts.healers < spec.minHealers)
+        parts.push_back(std::to_string(spec.minHealers - counts.healers) + "H");
+    else if (counts.healers < spec.maxHealers)
+        parts.push_back("0-" + std::to_string(spec.maxHealers - counts.healers) + "H");
+
+    uint32 slotsLeft = spec.targetSize - counts.members;
+    uint32 minReserved = (counts.tanks < spec.minTanks ? (spec.minTanks - counts.tanks) : 0u) +
+                         (counts.healers < spec.minHealers ? (spec.minHealers - counts.healers) : 0u);
+    if (slotsLeft > minReserved)
+        parts.push_back("DPS");
+
+    if (parts.empty())
+        parts.push_back("DPS");
+
+    std::ostringstream oss;
+    for (size_t i = 0; i < parts.size(); ++i)
+    {
+        if (i > 0)
+            oss << ", ";
+        oss << parts[i];
+    }
+    return oss.str();
+}
+
+bool CapitalRaidLfmMgr::PlayerFitsNeededRole(Player* player, RaidRoleCounts const& counts, ClassicRaidSpec const& spec)
+{
+    if (!player || counts.members >= spec.targetSize)
+        return false;
+
+    bool const isTank = PlayerbotAI::IsTank(player, false);
+    bool const isHeal = PlayerbotAI::IsHeal(player, false);
+
+    if (isTank)
+        return counts.tanks < spec.maxTanks;
+
+    if (isHeal)
+        return counts.healers < spec.maxHealers;
+
+    uint32 const slotsLeft = spec.targetSize - counts.members;
+    uint32 const reservedTanks = (counts.tanks < spec.minTanks) ? (spec.minTanks - counts.tanks) : 0u;
+    uint32 const reservedHealers = (counts.healers < spec.minHealers) ? (spec.minHealers - counts.healers) : 0u;
+    return slotsLeft > (reservedTanks + reservedHealers);
+}
+
+void CapitalRaidLfmMgr::EnsureCapitalChannels(Player* bot)
+{
+    if (!bot || !bot->IsInWorld())
+        return;
+
+    PlayerbotAI* ai = bot->GetPlayerbotAI();
+    if (!ai)
+        return;
+
+    ChannelMgr* cMgr = channelMgr(bot->GetTeam());
+    if (!cMgr)
+        return;
+
+    uint8 locale = BroadcastHelper::GetLocale();
+    AreaTableEntry const* currentZone = ai->GetCurrentZone();
+    std::string zoneName = currentZone ? ai->GetLocalizedAreaName(currentZone) : "";
+    AreaTableEntry const* cityArea = GetAreaEntryByAreaID(ImportantAreaId::CITY);
+    std::string cityName = cityArea ? ai->GetLocalizedAreaName(cityArea) : "City";
+
+    for (uint32 i = 0; i < sChatChannelsStore.GetNumRows(); ++i)
+    {
+        ChatChannelsEntry const* entry = sChatChannelsStore.LookupEntry(i);
+        if (!entry)
+            continue;
+
+        Channel* ch = nullptr;
+        char buf[128];
+        switch (entry->ChannelID)
+        {
+            case ChatChannelId::GENERAL:
+                if (zoneName.empty())
+                    continue;
+                std::snprintf(buf, sizeof(buf), entry->pattern[locale], zoneName.c_str());
+#ifdef MANGOSBOT_ZERO
+                ch = cMgr->GetJoinChannel(buf);
+#else
+                ch = cMgr->GetJoinChannel(buf, entry->ChannelID);
+#endif
+                break;
+
+            case ChatChannelId::TRADE:
+                if (!IsPlayerInCapitalCity(bot))
+                    continue;
+                std::snprintf(buf, sizeof(buf), entry->pattern[locale], cityName.c_str());
+#ifdef MANGOSBOT_ZERO
+                ch = cMgr->GetJoinChannel(buf);
+#else
+                ch = cMgr->GetJoinChannel(buf, entry->ChannelID);
+#endif
+                break;
+
+            case ChatChannelId::LOOKING_FOR_GROUP:
+#ifdef MANGOSBOT_ZERO
+                ch = cMgr->GetJoinChannel(entry->pattern[locale]);
+#else
+                ch = cMgr->GetJoinChannel(entry->pattern[locale], entry->ChannelID);
+#endif
+                break;
+
+            default:
+                continue;
+        }
+
+        if (ch)
+            ch->Join(bot, "");
+    }
+}
+
+bool CapitalRaidLfmMgr::SendGroupInvite(Player* inviter, Player* invitee)
+{
+    if (!inviter || !invitee || inviter == invitee)
+        return false;
+
+    if (!inviter->IsInWorld() || !invitee->IsInWorld() || !inviter->GetSession())
+        return false;
+
+    if (invitee->GetGroup() || invitee->GetGroupInvite())
+        return false;
+
+    if (Group* group = inviter->GetGroup())
+    {
+        if (group->IsFull())
+            return false;
+        if (!group->IsLeader(inviter->GetObjectGuid()) && !group->IsAssistant(inviter->GetObjectGuid()))
+            return false;
+    }
+
+    WorldPacket p;
+    uint32 rolesMask = 0;
+    p << std::string(invitee->GetName());
+    p << rolesMask;
+    inviter->GetSession()->HandleGroupInviteOpcode(p);
+    return true;
+}
+
+void CapitalRaidLfmMgr::LeaveBattlegroundQueueIfQueued(Player* member)
+{
+    if (!member || !member->IsInWorld() || member->InBattleGround() || !member->InBattleGroundQueue())
+        return;
+
+    if (!member->GetSession() || member->isRealPlayer())
+        return;
+
+    for (uint32 i = 0; i < PLAYER_MAX_BATTLEGROUND_QUEUES; ++i)
+    {
+        BattleGroundQueueTypeId queueTypeId = member->GetBattleGroundQueueTypeId(i);
+        if (queueTypeId == BATTLEGROUND_QUEUE_NONE)
+            continue;
+
+        BattleGroundTypeId bgTypeId = sServerFacade.BgTemplateId(queueTypeId);
+        WorldPacket packet(CMSG_BATTLEFIELD_PORT, 20);
+#ifdef MANGOSBOT_ZERO
+        uint32 bgMapId = GetBattleGrounMapIdByTypeId(bgTypeId);
+        packet << bgMapId << uint8(0);
+#else
+        uint8 arenaType = uint8(sServerFacade.BgArenaType(queueTypeId));
+        packet << arenaType << uint8(0) << uint32(bgTypeId) << uint16(0x1F90) << uint8(0);
+#endif
+        member->GetSession()->HandleBattlefieldPortOpcode(packet);
+    }
+
+    if (PlayerbotAI* memberAi = member->GetPlayerbotAI())
+    {
+        if (AiObjectContext* ctx = memberAi->GetAiObjectContext())
+        {
+            ctx->GetValue<uint32>("bg type")->Set(0);
+            ctx->GetValue<uint32>("bg role")->Set(0);
+            ctx->GetValue<uint32>("arena type")->Set(0);
+        }
+    }
+}
+
+void CapitalRaidLfmMgr::RemoveOrderLocked(uint32 botGuidLow)
+{
+    m_raidOrders.erase(botGuidLow);
+}
+
+void CapitalRaidLfmMgr::ClearGroupOrdersLocked(Group* group, ObjectGuid fallbackBotGuid)
+{
+    if (!fallbackBotGuid.IsEmpty())
+        m_raidOrders.erase(fallbackBotGuid.GetCounter());
+
+    if (!group)
+        return;
+
+    for (auto const& slot : group->GetMemberSlots())
+        m_raidOrders.erase(slot.guid.GetCounter());
+}
+
+bool CapitalRaidLfmMgr::GetActiveRaidOrder(uint32 botGuidLow, uint32& outMapId, std::string& outRaidName) const
+{
+    std::shared_lock<std::shared_mutex> guard(m_mutex);
+    auto it = m_raidOrders.find(botGuidLow);
+    if (it == m_raidOrders.end())
+        return false;
+
+    if (it->second.expiresAt <= time(nullptr))
+        return false;
+
+    outMapId = it->second.mapId;
+    outRaidName = it->second.raidName;
+    return true;
+}
+
+bool CapitalRaidLfmMgr::HasActiveRaidCommitment(Player const* bot) const
+{
+    if (!bot)
+        return false;
+
+    uint32 const guidLow = bot->GetGUIDLow();
+    Group const* grp = bot->GetGroup();
+    uint32 const groupId = grp ? grp->GetId() : 0;
+    time_t const now = time(nullptr);
+
+    std::shared_lock<std::shared_mutex> guard(m_mutex);
+
+    auto ordIt = m_raidOrders.find(guidLow);
+    if (ordIt != m_raidOrders.end() && ordIt->second.expiresAt > now)
+        return true;
+
+    if (groupId != 0)
+    {
+        for (auto const& [memberGuid, order] : m_raidOrders)
+        {
+            if (order.groupId == groupId && order.expiresAt > now)
+                return true;
+        }
+    }
+
+    for (auto const& [id, camp] : m_campaigns)
+    {
+        if (camp.expiresAt <= now)
+            continue;
+
+        if (camp.leaderGuid.GetCounter() == guidLow)
+            return true;
+
+        if (groupId != 0 && camp.groupId == groupId)
+            return true;
+    }
+
+    return false;
+}
+
+bool CapitalRaidLfmMgr::IsWithinStagingGrace(Player const* bot) const
+{
+    if (!bot)
+        return false;
+
+    uint32 const guidLow = bot->GetGUIDLow();
+    Group const* grp = bot->GetGroup();
+    uint32 const groupId = grp ? grp->GetId() : 0;
+    time_t const now = time(nullptr);
+
+    std::shared_lock<std::shared_mutex> guard(m_mutex);
+
+    auto ordIt = m_raidOrders.find(guidLow);
+    if (ordIt != m_raidOrders.end() && ordIt->second.expiresAt > now && ordIt->second.stagingGraceUntil > now)
+        return true;
+
+    for (auto const& [id, camp] : m_campaigns)
+    {
+        if (camp.expiresAt <= now)
+            continue;
+
+        if (camp.leaderGuid.GetCounter() == guidLow || (groupId != 0 && camp.groupId == groupId))
+        {
+            if (camp.state == CapitalRaidLfmState::Recruiting ||
+                camp.state == CapitalRaidLfmState::HumanLeading ||
+                camp.state == CapitalRaidLfmState::WorldBuffing ||
+                camp.stagingGraceUntil > now)
+                return true;
+        }
+    }
+
+    return false;
+}
+
+bool CapitalRaidLfmMgr::HasPendingHumanOffer(uint32 humanGuidLow) const
+{
+    time_t const now = time(nullptr);
+    std::shared_lock<std::shared_mutex> guard(m_mutex);
+    auto it = m_pendingHumanOffers.find(humanGuidLow);
+    return it != m_pendingHumanOffers.end() && it->second.expiresAt > now;
+}
+
+bool CapitalRaidLfmMgr::IsRaidCampaignBot(Player const* bot) const
+{
+    if (!bot)
+        return false;
+
+    uint32 const guidLow = bot->GetGUIDLow();
+    Group const* grp = bot->GetGroup();
+    uint32 const groupId = grp ? grp->GetId() : 0;
+    time_t const now = time(nullptr);
+
+    std::shared_lock<std::shared_mutex> guard(m_mutex);
+    for (auto const& [id, camp] : m_campaigns)
+    {
+        if (camp.expiresAt <= now)
+            continue;
+        if (camp.leaderGuid.GetCounter() == guidLow || (groupId != 0 && camp.groupId == groupId))
+            return true;
+    }
+    return false;
+}
+
+uint32 CapitalRaidLfmMgr::GetActiveCampaignCount(Team team) const
+{
+    std::shared_lock<std::shared_mutex> guard(m_mutex);
+    uint32 count = 0;
+    for (auto const& [id, camp] : m_campaigns)
+    {
+        if (camp.team == team)
+            ++count;
+    }
+    return count;
+}
+
+void CapitalRaidLfmMgr::Update()
+{
+    if (!sPlayerbotAIConfig.enabled || !sPlayerbotAIConfig.capitalRaidLfmEnabled)
+        return;
+
+    if (sWorld.IsStopped() || sWorld.IsShutdowning())
+        return;
+
+    time_t const now = time(nullptr);
+
+    bool hasPendingHumanLeader = false;
+    {
+        std::shared_lock<std::shared_mutex> guard(m_mutex);
+        for (auto const& [id, camp] : m_campaigns)
+        {
+            if (!camp.humanLeaderGuid.IsEmpty() && camp.state == CapitalRaidLfmState::Recruiting)
+            {
+                hasPendingHumanLeader = true;
+                break;
+            }
+        }
+    }
+
+    if (hasPendingHumanLeader && (!m_lastFastReconcileAt || (now - m_lastFastReconcileAt) >= 2))
+    {
+        m_lastFastReconcileAt = now;
+        ReconcileAndPassLeadership(now);
+    }
+
+    if (m_lastUpdateAt && (now - m_lastUpdateAt) < 5)
+        return;
+
+    m_lastUpdateAt = now;
+
+    if (!hasPendingHumanLeader)
+        ReconcileAndPassLeadership(now);
+
+    SeedNewCampaigns(now);
+    BroadcastPendingAds(now);
+    WhisperEligibleHumansInCapitals(now);
+    RecruitRaidBots(now);
+    AdvanceWorldBuffingAndDispatch(now);
+}
+
+void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
+{
+    struct LeaderHandoff
+    {
+        uint32 campaignId;
+        ObjectGuid botGuid;
+        ObjectGuid humanGuid;
+        std::string displayName;
+        uint32 targetSize;
+    };
+
+    std::vector<LeaderHandoff> handoffs;
+    std::vector<uint32> toErase;
+    std::vector<Group*> convertToRaidGroups;
+    std::vector<std::pair<ObjectGuid, std::string>> fullRaidAnnouncements;
+    std::vector<ObjectGuid> stripWorldBuffBots;
+
+    {
+        std::unique_lock<std::shared_mutex> guard(m_mutex);
+
+        // Expire stale raid orders.
+        for (auto it = m_raidOrders.begin(); it != m_raidOrders.end();)
+        {
+            bool stale = (it->second.expiresAt <= now);
+            if (!stale)
+            {
+                Player* member = sObjectMgr.GetPlayer(ObjectGuid(HIGHGUID_PLAYER, it->first));
+                if (!member || (!member->IsInWorld() && !member->IsBeingTeleported()) || member->InBattleGround())
+                {
+                    stale = true;
+                }
+                else
+                {
+                    Group* memberGrp = member->GetGroup();
+                    if (!memberGrp || !memberGrp->IsRaidGroup() || memberGrp->GetMembersCount() < 5 ||
+                        (it->second.groupId != 0 && memberGrp->GetId() != it->second.groupId))
+                    {
+                        stale = true;
+                    }
+                }
+            }
+
+            if (stale)
+                it = m_raidOrders.erase(it);
+            else
+                ++it;
+        }
+
+        // Expire old human whisper offers.
+        for (auto it = m_pendingHumanOffers.begin(); it != m_pendingHumanOffers.end();)
+        {
+            if (it->second.expiresAt <= now || m_campaigns.find(it->second.campaignId) == m_campaigns.end())
+                it = m_pendingHumanOffers.erase(it);
+            else
+                ++it;
+        }
+
+        // Expire old dispatch cooldowns.
+        for (auto it = m_groupDispatchCooldownUntil.begin(); it != m_groupDispatchCooldownUntil.end();)
+        {
+            if (it->second <= now)
+                it = m_groupDispatchCooldownUntil.erase(it);
+            else
+                ++it;
+        }
+        for (auto it = m_leaderDispatchCooldownUntil.begin(); it != m_leaderDispatchCooldownUntil.end();)
+        {
+            if (it->second <= now)
+                it = m_leaderDispatchCooldownUntil.erase(it);
+            else
+                ++it;
+        }
+
+        for (auto& [id, camp] : m_campaigns)
+        {
+            Player* leaderBot = sObjectMgr.GetPlayer(camp.leaderGuid);
+            if (!leaderBot || (!leaderBot->IsInWorld() && !leaderBot->IsBeingTeleported()) || leaderBot->InBattleGround())
+            {
+                ClearGroupOrdersLocked(nullptr, camp.leaderGuid);
+                toErase.push_back(id);
+                continue;
+            }
+
+            Group* group = leaderBot->GetGroup();
+            if (group)
+            {
+                camp.groupId = group->GetId();
+                if (group->GetMembersCount() >= 2 && !group->IsRaidGroup())
+                    convertToRaidGroups.push_back(group);
+            }
+
+            if (camp.state == CapitalRaidLfmState::Recruiting)
+            {
+                if (group)
+                {
+                    ObjectGuid targetHuman = camp.humanLeaderGuid;
+                    if (targetHuman.IsEmpty())
+                    {
+                        for (auto const& slot : group->GetMemberSlots())
+                        {
+                            Player* m = sObjectMgr.GetPlayer(slot.guid);
+                            if (m && m->isRealPlayer())
+                            {
+                                targetHuman = m->GetObjectGuid();
+                                camp.humanLeaderGuid = targetHuman;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!targetHuman.IsEmpty() && group->IsMember(targetHuman))
+                    {
+                        ClearGroupOrdersLocked(group, camp.leaderGuid);
+                        camp.state = CapitalRaidLfmState::HumanLeading;
+                        camp.autoFillEnabled = sPlayerbotAIConfig.capitalRaidLfmAutoFillAfterHuman;
+                        camp.expiresAt = std::max<time_t>(camp.expiresAt, now + sPlayerbotAIConfig.capitalRaidLfmRecruitTimeoutSec);
+                        handoffs.push_back({ id, camp.leaderGuid, targetHuman, camp.displayName, camp.targetSize });
+                        continue;
+                    }
+                }
+
+                if (group && !group->IsLeader(camp.leaderGuid) && camp.humanLeaderGuid.IsEmpty())
+                {
+                    toErase.push_back(id);
+                    continue;
+                }
+
+                if (leaderBot->GetMap() && leaderBot->GetMap()->IsDungeon())
+                {
+                    toErase.push_back(id);
+                    continue;
+                }
+            }
+            else if (camp.state == CapitalRaidLfmState::HumanLeading)
+            {
+                Player* human = sObjectMgr.GetPlayer(camp.humanLeaderGuid);
+                if (!human || !human->IsInWorld() || !group || !group->IsMember(camp.humanLeaderGuid))
+                {
+                    toErase.push_back(id);
+                    continue;
+                }
+
+                if (group->GetMembersCount() >= camp.targetSize)
+                {
+                    fullRaidAnnouncements.push_back({ camp.leaderGuid,
+                        "We're " + std::to_string(group->GetMembersCount()) + "/" + std::to_string(camp.targetSize) +
+                        " for " + camp.displayName + " now! Ready when you are, " + std::string(human->GetName()) + "." });
+                    toErase.push_back(id);
+                    continue;
+                }
+
+                if (!camp.autoFillEnabled || now >= camp.expiresAt || (human->GetMap() && human->GetMap()->IsRaid()))
+                {
+                    toErase.push_back(id);
+                    continue;
+                }
+            }
+            else if (camp.state == CapitalRaidLfmState::WorldBuffing)
+            {
+                if (!group || group->GetMembersCount() < camp.minZoneIn || !group->IsLeader(camp.leaderGuid))
+                {
+                    if (group)
+                    {
+                        for (auto const& slot : group->GetMemberSlots())
+                            stripWorldBuffBots.push_back(slot.guid);
+                    }
+                    toErase.push_back(id);
+                    continue;
+                }
+            }
+            else if (camp.state == CapitalRaidLfmState::Dispatched)
+            {
+                uint32 const minActive = camp.enteredRaid ? 5u : camp.minZoneIn;
+                if (!group || !group->IsRaidGroup() || group->GetMembersCount() < minActive ||
+                    !group->IsLeader(camp.leaderGuid) || now >= camp.expiresAt)
+                {
+                    ClearGroupOrdersLocked(group, camp.leaderGuid);
+                    toErase.push_back(id);
+                    continue;
+                }
+
+                uint32 inTargetRaidCount = 0;
+                uint32 deadMemberCount = 0;
+                bool anyTeleporting = false;
+                for (auto const& slot : group->GetMemberSlots())
+                {
+                    Player* m = sObjectMgr.GetPlayer(slot.guid);
+                    if (!m)
+                        continue;
+                    if (m->IsBeingTeleported())
+                    {
+                        anyTeleporting = true;
+                        continue;
+                    }
+                    if (!m->IsInWorld())
+                        continue;
+                    if (m->GetMapId() == camp.mapId)
+                        ++inTargetRaidCount;
+                    if (!m->IsAlive() || m->IsDead())
+                        ++deadMemberCount;
+                }
+
+                if (inTargetRaidCount > 0 && !camp.enteredRaid)
+                {
+                    camp.enteredRaid = true;
+                    camp.enteredRaidAt = now;
+                }
+
+                uint32 const entryTimeoutSec = sPlayerbotAIConfig.capitalRaidLfmEntryTimeoutSec;
+                time_t const dispatchBase = camp.dispatchedAt ? camp.dispatchedAt : camp.createdAt;
+                if (entryTimeoutSec > 0 && !camp.enteredRaid && inTargetRaidCount == 0 && !anyTeleporting &&
+                    (now - dispatchBase) >= static_cast<time_t>(entryTimeoutSec))
+                {
+                    time_t const cdUntil = now + static_cast<time_t>(entryTimeoutSec);
+                    if (camp.groupId)
+                        m_groupDispatchCooldownUntil[camp.groupId] = cdUntil;
+                    m_leaderDispatchCooldownUntil[camp.leaderGuid.GetCounter()] = cdUntil;
+                    ClearGroupOrdersLocked(group, camp.leaderGuid);
+                    toErase.push_back(id);
+                    sLog.outDetail("CapitalRaidLfm: Timed out unentered raid dispatch #%u <%s> for %s after %us; releasing slot",
+                        camp.id, leaderBot->GetName(), camp.displayName.c_str(), uint32(now - dispatchBase));
+                    continue;
+                }
+
+                if (camp.enteredRaid && inTargetRaidCount == 0 && deadMemberCount == 0 && !anyTeleporting &&
+                    (now - camp.enteredRaidAt) >= 120)
+                {
+                    ClearGroupOrdersLocked(group, camp.leaderGuid);
+                    toErase.push_back(id);
+                    continue;
+                }
+            }
+        }
+
+        for (uint32 id : toErase)
+            m_campaigns.erase(id);
+    }
+
+    for (Group* grp : convertToRaidGroups)
+    {
+        if (grp && !grp->IsRaidGroup() && grp->GetMembersCount() >= 2)
+            grp->ConvertToRaid();
+    }
+
+    for (ObjectGuid const& botGuid : stripWorldBuffBots)
+    {
+        if (Player* m = sObjectMgr.GetPlayer(botGuid))
+            StripWorldBuffTravelAndClearForcedTarget(m);
+    }
+
+    for (auto const& h : handoffs)
+    {
+        Player* bot = sObjectMgr.GetPlayer(h.botGuid);
+        Player* human = sObjectMgr.GetPlayer(h.humanGuid);
+        if (!bot || !human || !bot->IsInWorld() || !human->IsInWorld())
+            continue;
+
+        Group* group = bot->GetGroup();
+        if (!group || !group->IsMember(h.humanGuid))
+            continue;
+
+        if (group->GetMembersCount() >= 2 && !group->IsRaidGroup())
+            group->ConvertToRaid();
+
+        if (!group->IsLeader(h.humanGuid))
+            group->ChangeLeader(h.humanGuid);
+
+        if (group->IsRaidGroup())
+            group->SetAssistant(h.botGuid, true);
+
+        for (auto const& slot : group->GetMemberSlots())
+        {
+            Player* member = sObjectMgr.GetPlayer(slot.guid);
+            if (!member || member == human)
+                continue;
+
+            PlayerbotAI* memberAi = member->GetPlayerbotAI();
+            if (!memberAi)
+                continue;
+
+            memberAi->SetMaster(human);
+            memberAi->ResetStrategies();
+            if (sRandomPlayerbotMgr.IsFreeBot(member))
+            {
+                std::string moveStrat = memberAi->GetDefaultMovementStrategy();
+                if (moveStrat != "follow" && moveStrat != "wander")
+                    moveStrat = "follow";
+                memberAi->ChangeStrategy("+" + moveStrat, BotState::BOT_STATE_NON_COMBAT);
+            }
+            memberAi->ChangeStrategy("-lfg,-bg", BotState::BOT_STATE_NON_COMBAT);
+            memberAi->Reset();
+        }
+
+        if (PlayerbotAI* botAi = bot->GetPlayerbotAI())
+        {
+            std::ostringstream msg;
+            if (group->GetMembersCount() >= h.targetSize)
+            {
+                msg << "Passing you raid lead for " << h.displayName << ", " << human->GetName()
+                    << "! Full " << group->GetMembersCount() << "/" << h.targetSize << " raid ready whenever you are.";
+            }
+            else if (sPlayerbotAIConfig.capitalRaidLfmAutoFillAfterHuman)
+            {
+                msg << "Passing you raid lead for " << h.displayName << ", " << human->GetName()
+                    << "! I'll stay on as assistant to keep filling spots (whisper me 'lfm stop' anytime to stop).";
+            }
+            else
+            {
+                msg << "Passing you raid lead for " << h.displayName << ", " << human->GetName()
+                    << "! Ready whenever you are.";
+            }
+            botAi->SayToParty(msg.str(), true);
+        }
+
+        sLog.outDetail("CapitalRaidLfm: Passed raid lead of %s (grp=%u) from <%s> to human <%s> (%u/%u)",
+            h.displayName.c_str(), group->GetId(), bot->GetName(), human->GetName(), group->GetMembersCount(), h.targetSize);
+    }
+
+    for (auto const& [botGuid, text] : fullRaidAnnouncements)
+    {
+        if (Player* bot = sObjectMgr.GetPlayer(botGuid))
+            if (PlayerbotAI* botAi = bot->GetPlayerbotAI())
+                botAi->SayToParty(text, true);
+    }
+}
+
+void CapitalRaidLfmMgr::SeedNewCampaigns(time_t now)
+{
+    uint32 const maxPerFaction = std::clamp<uint32>(sPlayerbotAIConfig.capitalRaidLfmMaxPerFaction, 1u, 2u);
+
+    std::map<Team, uint32> activeByTeam;
+    std::map<std::pair<Team, uint32>, uint32> activeByRaid;
+    std::unordered_set<uint32> busyLeaderGuids;
+    std::unordered_set<uint32> busyGroupIds;
+
+    {
+        std::shared_lock<std::shared_mutex> guard(m_mutex);
+        for (auto const& [id, camp] : m_campaigns)
+        {
+            busyLeaderGuids.insert(camp.leaderGuid.GetCounter());
+            if (camp.groupId)
+                busyGroupIds.insert(camp.groupId);
+
+            activeByTeam[camp.team]++;
+            activeByRaid[{ camp.team, camp.mapId }]++;
+        }
+        for (auto const& [guidLow, until] : m_leaderDispatchCooldownUntil)
+        {
+            if (until > now)
+                busyLeaderGuids.insert(guidLow);
+        }
+        for (auto const& [grpId, until] : m_groupDispatchCooldownUntil)
+        {
+            if (until > now)
+                busyGroupIds.insert(grpId);
+        }
+    }
+
+    bool const needAlliance = activeByTeam[ALLIANCE] < maxPerFaction;
+    bool const needHorde = activeByTeam[HORDE] < maxPerFaction;
+    if (!needAlliance && !needHorde)
+        return;
+
+    std::vector<ClassicRaidSpec const*> unlockedRaids;
+    for (auto const& spec : GetRaidCatalog())
+    {
+        if (World::IsMapUnlockedByContentPhase(spec.mapId))
+            unlockedRaids.push_back(&spec);
+    }
+    if (unlockedRaids.empty())
+        return;
+
+    std::vector<Player*> allianceLeaders;
+    std::vector<Player*> hordeLeaders;
+
+    sRandomPlayerbotMgr.ForEachPlayerbot([&](Player* bot)
+    {
+        if (!IsEligibleRaidBotBase(bot))
+            return;
+
+        Team const team = bot->GetTeam();
+        if (team == ALLIANCE && !needAlliance)
+            return;
+        if (team == HORDE && !needHorde)
+            return;
+
+        if (busyLeaderGuids.count(bot->GetGUIDLow()))
+            return;
+
+        if (bot->GetGroup() || bot->GetGroupInvite())
+            return;
+
+        PlayerbotAI* ai = bot->GetPlayerbotAI();
+        if (!ai || !ai->IsEligibleRaidLeader())
+            return;
+
+        if (team == ALLIANCE)
+            allianceLeaders.push_back(bot);
+        else if (team == HORDE)
+            hordeLeaders.push_back(bot);
+    });
+
+    auto seedForTeam = [&](Team team, std::vector<Player*>& candidates)
+    {
+        if (candidates.empty())
+            return;
+
+        std::mt19937 rng(static_cast<uint32>(urand(1, 0x7FFFFFFF)));
+        std::shuffle(candidates.begin(), candidates.end(), rng);
+
+        // Prefer capital-city leaders, then Tank leaders, then others.
+        std::stable_sort(candidates.begin(), candidates.end(), [](Player* a, Player* b)
+        {
+            bool const aCap = IsPlayerInCapitalCity(a);
+            bool const bCap = IsPlayerInCapitalCity(b);
+            if (aCap != bCap)
+                return aCap > bCap;
+            bool const aTank = PlayerbotAI::IsTank(a, false);
+            bool const bTank = PlayerbotAI::IsTank(b, false);
+            return aTank > bTank;
+        });
+
+        for (Player* leader : candidates)
+        {
+            std::vector<ClassicRaidSpec const*> availableSpecs;
+            for (ClassicRaidSpec const* spec : unlockedRaids)
+            {
+                if (activeByRaid[{ team, spec->mapId }] > 0)
+                    continue;
+                if (leader->GetBoundInstanceSaveForSelfOrGroup(spec->mapId))
+                    continue;
+                availableSpecs.push_back(spec);
+            }
+
+            if (availableSpecs.empty())
+                continue;
+
+            ClassicRaidSpec const* chosen = availableSpecs[urand(0, static_cast<uint32>(availableSpecs.size() - 1))];
+
+            CapitalRaidLfmCampaign camp;
+            camp.team = team;
+            camp.leaderGuid = leader->GetObjectGuid();
+            camp.mapId = chosen->mapId;
+            camp.targetSize = chosen->targetSize;
+            camp.minZoneIn = chosen->minZoneIn;
+            camp.minTanks = chosen->minTanks;
+            camp.maxTanks = chosen->maxTanks;
+            camp.minHealers = chosen->minHealers;
+            camp.maxHealers = chosen->maxHealers;
+            camp.shortName = chosen->shortName;
+            camp.displayName = chosen->displayName;
+            camp.state = CapitalRaidLfmState::Recruiting;
+            camp.createdAt = now;
+            camp.expiresAt = now + sPlayerbotAIConfig.capitalRaidLfmRecruitTimeoutSec;
+            camp.lastBroadcastAt = 0;
+            camp.lastBotRecruitAt = now - 5;
+            camp.channelCycle = static_cast<uint8>(urand(0, 2));
+            camp.autoFillEnabled = sPlayerbotAIConfig.capitalRaidLfmAutoFillAfterHuman;
+
+            {
+                std::unique_lock<std::shared_mutex> guard(m_mutex);
+                uint32 teamCount = 0;
+                bool dupRaid = false;
+                for (auto const& [id, existing] : m_campaigns)
+                {
+                    if (existing.leaderGuid == camp.leaderGuid)
+                        return;
+                    if (existing.team == team)
+                    {
+                        ++teamCount;
+                        if (existing.mapId == camp.mapId)
+                            dupRaid = true;
+                    }
+                }
+                if (teamCount >= maxPerFaction || dupRaid)
+                    return;
+
+                camp.id = m_nextCampaignId++;
+                m_campaigns[camp.id] = camp;
+            }
+
+            sLog.outDetail("CapitalRaidLfm: Seeded raid campaign #%u (%s) <%s> for %s (%u-man, min zone-in %u)",
+                camp.id, team == ALLIANCE ? "A" : "H", leader->GetName(),
+                camp.displayName.c_str(), camp.targetSize, camp.minZoneIn);
+            return;
+        }
+    };
+
+    if (needAlliance)
+        seedForTeam(ALLIANCE, allianceLeaders);
+    if (needHorde)
+        seedForTeam(HORDE, hordeLeaders);
+}
+
+void CapitalRaidLfmMgr::BroadcastPendingAds(time_t now)
+{
+    uint32 const minGlobalSec = sPlayerbotAIConfig.capitalRaidLfmBroadcastMinSec;
+    uint32 const perCampSec = sPlayerbotAIConfig.capitalRaidLfmCampaignAdSec;
+
+    struct PendingAd
+    {
+        uint32 campaignId;
+        Team team;
+        ObjectGuid leaderGuid;
+        ClassicRaidSpec spec;
+        uint8 channelCycle;
+    };
+
+    std::vector<PendingAd> adsToSend;
+
+    {
+        std::unique_lock<std::shared_mutex> guard(m_mutex);
+        for (Team team : { ALLIANCE, HORDE })
+        {
+            if (now - m_lastFactionBroadcast[team] < static_cast<time_t>(minGlobalSec))
+                continue;
+
+            CapitalRaidLfmCampaign* best = nullptr;
+            for (auto& [id, camp] : m_campaigns)
+            {
+                if (camp.team != team)
+                    continue;
+                if (camp.state != CapitalRaidLfmState::Recruiting &&
+                    !(camp.state == CapitalRaidLfmState::HumanLeading && camp.autoFillEnabled))
+                    continue;
+
+                if (camp.lastBroadcastAt != 0 && (now - camp.lastBroadcastAt) < static_cast<time_t>(perCampSec))
+                    continue;
+
+                if (!best || camp.lastBroadcastAt < best->lastBroadcastAt)
+                    best = &camp;
+            }
+
+            if (best)
+            {
+                ClassicRaidSpec const* spec = FindRaidByMapId(best->mapId);
+                if (!spec)
+                    continue;
+
+                best->lastBroadcastAt = now;
+                uint8 cycle = best->channelCycle;
+                best->channelCycle = static_cast<uint8>((best->channelCycle + 1) % 3);
+                m_lastFactionBroadcast[team] = now;
+                adsToSend.push_back({ best->id, team, best->leaderGuid, *spec, cycle });
+            }
+        }
+    }
+
+    for (auto const& ad : adsToSend)
+    {
+        Player* bot = sObjectMgr.GetPlayer(ad.leaderGuid);
+        if (!bot || !bot->IsInWorld())
+            continue;
+
+        PlayerbotAI* ai = bot->GetPlayerbotAI();
+        if (!ai)
+            continue;
+
+        bool const inCapital = IsPlayerInCapitalCity(bot);
+        if (!inCapital && (!bot->GetMap() || bot->GetMap()->IsDungeon() || bot->GetMap()->IsBattleGround()))
+            continue;
+
+        RaidRoleCounts counts = InspectRoleCounts(bot, bot->GetGroup());
+        if (counts.members >= ad.spec.targetSize)
+            continue;
+
+        std::string needed = FormatNeededRoles(counts, ad.spec);
+
+        std::ostringstream msg;
+        switch (urand(0, 2))
+        {
+            case 0:
+                msg << "LFM [" << ad.spec.displayName << "] " << counts.members << "/" << ad.spec.targetSize
+                    << " (need " << needed << ") - whisper 'lfm join' to hop in!";
+                break;
+            case 1:
+                msg << "LF" << (ad.spec.targetSize - counts.members) << "M " << ad.spec.shortName
+                    << " (" << counts.members << "/" << ad.spec.targetSize << ", need " << needed
+                    << ") - /w me 'lfm join' for raid invite!";
+                break;
+            default:
+                msg << "Forming [" << ad.spec.displayName << "] " << counts.members << "/" << ad.spec.targetSize
+                    << " (need " << needed << "). PST 'lfm join' to join up!";
+                break;
+        }
+
+        EnsureCapitalChannels(bot);
+
+        bool sent = false;
+        if (!inCapital)
+        {
+            if (ad.channelCycle % 2 == 0)
+            {
+                sent = ai->SayToLFG(msg.str());
+                if (!sent)
+                    sent = ai->SayToGeneral(msg.str());
+            }
+            else
+            {
+                sent = ai->SayToGeneral(msg.str());
+                if (!sent)
+                    sent = ai->SayToLFG(msg.str());
+            }
+        }
+        else switch (ad.channelCycle)
+        {
+            case 0:
+                sent = ai->SayToLFG(msg.str());
+                if (!sent)
+                    sent = ai->SayToTrade(msg.str());
+                if (!sent)
+                    sent = ai->SayToGeneral(msg.str());
+                break;
+            case 1:
+                sent = ai->SayToTrade(msg.str());
+                if (!sent)
+                    sent = ai->SayToLFG(msg.str());
+                if (!sent)
+                    sent = ai->SayToGeneral(msg.str());
+                break;
+            default:
+                sent = ai->SayToGeneral(msg.str());
+                if (!sent)
+                    sent = ai->SayToTrade(msg.str());
+                if (!sent)
+                    sent = ai->SayToLFG(msg.str());
+                break;
+        }
+
+        if (sent && bot->GetGuildId() && PlayerbotAI::GuildHasOnlineRealPlayer(bot->GetGuildId()) && (ad.channelCycle % 2 == 0))
+            ai->SayToGuild(msg.str());
+    }
+}
+
+void CapitalRaidLfmMgr::WhisperEligibleHumansInCapitals(time_t now)
+{
+    if (!sPlayerbotAIConfig.randomBotInvitePlayer)
+        return;
+
+    auto const& humanPlayers = sRandomPlayerbotMgr.GetPlayers();
+    if (humanPlayers.empty())
+        return;
+
+    struct HumanWhisperJob
+    {
+        ObjectGuid botGuid;
+        std::string humanName;
+        std::string text;
+    };
+
+    std::vector<HumanWhisperJob> jobs;
+
+    for (auto const& [guidLow, human] : humanPlayers)
+    {
+        if (!human || !human->IsInWorld() || !human->IsAlive() || human->IsDead())
+            continue;
+
+        if (human->GetLevel() < DEFAULT_MAX_LEVEL)
+            continue;
+
+        if (human->GetGroup() || human->GetGroupInvite())
+            continue;
+
+        if (human->isDND() || human->isAFK() || human->InBattleGround() || human->InBattleGroundQueue() || human->IsTaxiFlying())
+            continue;
+
+        uint32 const hGuidLow = human->GetGUIDLow();
+        Team const hTeam = human->GetTeam();
+        uint32 const hGuildId = human->GetGuildId();
+        bool const humanInCapital = IsPlayerInCapitalCity(human);
+
+        std::unique_lock<std::shared_mutex> guard(m_mutex);
+
+        auto cdIt = m_humanAskCooldownUntil.find(hGuidLow);
+        if (cdIt != m_humanAskCooldownUntil.end() && cdIt->second > now)
+            continue;
+
+        auto offerIt = m_pendingHumanOffers.find(hGuidLow);
+        if (offerIt != m_pendingHumanOffers.end() && offerIt->second.expiresAt > now)
+            continue;
+
+        CapitalRaidLfmCampaign* bestCamp = nullptr;
+        uint32 bestMembers = 0;
+        bool bestSameGuild = false;
+        RaidRoleCounts bestCounts;
+        ClassicRaidSpec const* bestSpec = nullptr;
+
+        for (auto& [id, camp] : m_campaigns)
+        {
+            if (camp.team != hTeam || camp.state != CapitalRaidLfmState::Recruiting)
+                continue;
+
+            if (!camp.humanLeaderGuid.IsEmpty())
+                continue;
+
+            Player* bot = sObjectMgr.GetPlayer(camp.leaderGuid);
+            if (!bot || !bot->IsInWorld())
+                continue;
+
+            bool const sameGuild = (hGuildId != 0 && bot->GetGuildId() == hGuildId);
+            if (!humanInCapital && !sameGuild)
+                continue;
+
+            ClassicRaidSpec const* spec = FindRaidByMapId(camp.mapId);
+            if (!spec)
+                continue;
+
+            Group* grp = bot->GetGroup();
+            RaidRoleCounts counts = InspectRoleCounts(bot, grp);
+            if (counts.members >= spec->targetSize || counts.hasHuman)
+                continue;
+
+            if (!PlayerFitsNeededRole(human, counts, *spec))
+                continue;
+
+            if (!bestCamp || (sameGuild && !bestSameGuild) || (sameGuild == bestSameGuild && counts.members > bestMembers))
+            {
+                bestCamp = &camp;
+                bestMembers = counts.members;
+                bestSameGuild = sameGuild;
+                bestCounts = counts;
+                bestSpec = spec;
+            }
+        }
+
+        if (!bestCamp || !bestSpec)
+            continue;
+
+        PendingRaidHumanOffer offer;
+        offer.campaignId = bestCamp->id;
+        offer.leaderBotGuid = bestCamp->leaderGuid;
+        offer.expiresAt = now + 90;
+        m_pendingHumanOffers[hGuidLow] = offer;
+        m_humanAskCooldownUntil[hGuidLow] = now + sPlayerbotAIConfig.capitalRaidLfmPlayerAskCooldown;
+        bestCamp->humanHoldUntil = std::max<time_t>(bestCamp->humanHoldUntil, now + 60);
+
+        std::string needed = FormatNeededRoles(bestCounts, *bestSpec);
+        std::ostringstream oss;
+        if (bestSameGuild)
+        {
+            oss << "LFM [" << bestCamp->displayName << "] " << bestCounts.members << "/" << bestSpec->targetSize
+                << " (need " << needed << ") — guildies are forming up! Whisper 'lfm join' to hop in as "
+                << FormatClassRoleHint(human) << " (or 'lfm pass').";
+        }
+        else
+        {
+            oss << "LFM [" << bestCamp->displayName << "] " << bestCounts.members << "/" << bestSpec->targetSize
+                << " (need " << needed << ") — whisper 'lfm join' to hop in or 'lfm pass'.";
+        }
+
+        jobs.push_back({ bestCamp->leaderGuid, human->GetName(), oss.str() });
+    }
+
+    for (auto const& job : jobs)
+    {
+        Player* bot = sObjectMgr.GetPlayer(job.botGuid);
+        if (!bot || !bot->IsInWorld())
+            continue;
+
+        if (PlayerbotAI* ai = bot->GetPlayerbotAI())
+            ai->Whisper(job.text, job.humanName);
+    }
+}
+
+void CapitalRaidLfmMgr::RecruitRaidBots(time_t now)
+{
+    struct RecruitSlot
+    {
+        uint32 campaignId;
+        Team team;
+        ObjectGuid leaderBotGuid;
+        ObjectGuid humanLeaderGuid;
+        CapitalRaidLfmState state;
+        uint32 mapId;
+        uint32 targetSize;
+    };
+
+    std::vector<RecruitSlot> needRecruits;
+    std::unordered_set<uint32> reservedBotGuids;
+
+    {
+        std::shared_lock<std::shared_mutex> guard(m_mutex);
+        for (auto const& [id, camp] : m_campaigns)
+        {
+            reservedBotGuids.insert(camp.leaderGuid.GetCounter());
+
+            if (camp.state != CapitalRaidLfmState::Recruiting &&
+                !(camp.state == CapitalRaidLfmState::HumanLeading && camp.autoFillEnabled))
+                continue;
+
+            uint32 const targetCap = (camp.state == CapitalRaidLfmState::Recruiting && now < camp.humanHoldUntil && camp.targetSize > 1)
+                ? (camp.targetSize - 1)
+                : camp.targetSize;
+
+            needRecruits.push_back({ camp.id, camp.team, camp.leaderGuid, camp.humanLeaderGuid, camp.state, camp.mapId, targetCap });
+        }
+    }
+
+    if (needRecruits.empty())
+        return;
+
+    std::vector<Player*> soloAlliance;
+    std::vector<Player*> soloHorde;
+
+    sRandomPlayerbotMgr.ForEachPlayerbot([&](Player* bot)
+    {
+        if (!IsEligibleRaidBotBase(bot))
+            return;
+
+        if (bot->GetGroup() || bot->GetGroupInvite())
+            return;
+
+        if (reservedBotGuids.count(bot->GetGUIDLow()))
+            return;
+
+        PlayerbotAI* ai = bot->GetPlayerbotAI();
+        if (!ai || ai->GetGrouperType() == GrouperType::SOLO)
+            return;
+
+        if (sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot))
+            return;
+
+        if (HasActiveRaidCommitment(bot))
+            return;
+
+        if (bot->GetTeam() == ALLIANCE)
+            soloAlliance.push_back(bot);
+        else if (bot->GetTeam() == HORDE)
+            soloHorde.push_back(bot);
+    });
+
+    std::unordered_set<uint32> invitedThisTick;
+
+    for (auto const& slot : needRecruits)
+    {
+        ClassicRaidSpec const* spec = FindRaidByMapId(slot.mapId);
+        if (!spec)
+            continue;
+
+        Player* recruiterBot = sObjectMgr.GetPlayer(slot.leaderBotGuid);
+        if (!recruiterBot || !recruiterBot->IsInWorld())
+            continue;
+
+        Player* actualInviter = recruiterBot;
+        if (slot.state == CapitalRaidLfmState::HumanLeading)
+        {
+            actualInviter = sObjectMgr.GetPlayer(slot.humanLeaderGuid);
+            if (!actualInviter || !actualInviter->IsInWorld() || !actualInviter->GetGroup())
+                continue;
+            if (!actualInviter->GetGroup()->IsLeader(actualInviter->GetObjectGuid()))
+                continue;
+        }
+
+        Group* group = actualInviter->GetGroup();
+        if (group && group->GetMembersCount() >= 2 && !group->IsRaidGroup())
+            group->ConvertToRaid();
+
+        // Wait for the initial 2-man conversion before inviting past 5.
+        uint32 const maxInvitesPerTick = (group && group->IsRaidGroup()) ? 5u : 2u;
+        uint32 const inviterGuildId = actualInviter->GetGuildId();
+        uint32 const inviterMapId = actualInviter->GetMapId();
+
+        RaidRoleCounts counts = InspectRoleCounts(actualInviter, group);
+        auto& pool = (slot.team == ALLIANCE) ? soloAlliance : soloHorde;
+        uint32 sentCount = 0;
+
+        for (uint32 pass = 0; pass < maxInvitesPerTick; ++pass)
+        {
+            if (counts.members >= slot.targetSize)
+                break;
+
+            Player* bestCandidate = nullptr;
+            int bestScore = -1;
+
+            for (Player* candidate : pool)
+            {
+                if (!candidate || candidate == actualInviter || candidate == recruiterBot)
+                    continue;
+                if (invitedThisTick.count(candidate->GetGUIDLow()))
+                    continue;
+                if (candidate->GetGroup() || candidate->GetGroupInvite())
+                    continue;
+                if (candidate->GetBoundInstanceSaveForSelfOrGroup(slot.mapId))
+                    continue;
+
+                if (slot.state == CapitalRaidLfmState::HumanLeading)
+                {
+                    PlayerbotAI* candAi = candidate->GetPlayerbotAI();
+                    if (!candAi || !candAi->GetSecurity()->CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_INVITE, false, actualInviter))
+                        continue;
+                }
+
+                if (!PlayerFitsNeededRole(candidate, counts, *spec))
+                    continue;
+
+                bool const isTank = PlayerbotAI::IsTank(candidate, false);
+                bool const isHeal = PlayerbotAI::IsHeal(candidate, false);
+                bool const sameGuild = (inviterGuildId != 0 && candidate->GetGuildId() == inviterGuildId);
+                bool const inCapital = IsPlayerInCapitalCity(candidate);
+                bool const sameContinent = (candidate->GetMapId() == inviterMapId);
+
+                int score = 0;
+                if (isTank)
+                {
+                    score = (counts.tanks < spec->minTanks) ? 300 : 120;
+                    score += 15; // needed role match
+                }
+                else if (isHeal)
+                {
+                    score = (counts.healers < spec->minHealers) ? 280 : 110;
+                    score += 15;
+                }
+                else
+                {
+                    bool const coreRolesMet = (counts.tanks >= spec->minTanks && counts.healers >= spec->minHealers);
+                    score = coreRolesMet ? 90 : 30;
+                    if (coreRolesMet)
+                        score += 15;
+                }
+
+                if (sameGuild)
+                    score += 100;
+                if (inCapital)
+                    score += 40;
+                if (sameContinent)
+                    score += 25;
+
+                if (!bestCandidate || score > bestScore)
+                {
+                    bestCandidate = candidate;
+                    bestScore = score;
+                }
+            }
+
+            if (!bestCandidate)
+                break;
+
+            Player* inviteSender = (group && group->IsRaidGroup() && group->IsAssistant(recruiterBot->GetObjectGuid()))
+                ? recruiterBot
+                : actualInviter;
+
+            if (!SendGroupInvite(inviteSender, bestCandidate))
+                break;
+
+            invitedThisTick.insert(bestCandidate->GetGUIDLow());
+            ++sentCount;
+            ++counts.members;
+            if (PlayerbotAI::IsTank(bestCandidate, false))
+                ++counts.tanks;
+            else if (PlayerbotAI::IsHeal(bestCandidate, false))
+                ++counts.healers;
+            else
+                ++counts.dps;
+
+            // Update counts locally so next invite in this tick respects quotas.
+            if (!group)
+                break;
+        }
+
+        if (sentCount > 0)
+        {
+            std::unique_lock<std::shared_mutex> guard(m_mutex);
+            auto it = m_campaigns.find(slot.campaignId);
+            if (it != m_campaigns.end())
+                it->second.lastBotRecruitAt = now;
+        }
+    }
+}
+
+void CapitalRaidLfmMgr::FinalizeDispatchToRaid(CapitalRaidLfmCampaign& camp, Group* group, time_t now, bool stripWorldBuffs)
+{
+    time_t const orderExpire = now + sPlayerbotAIConfig.capitalRaidLfmOrderDurationSec;
+    time_t const graceUntil = now + sPlayerbotAIConfig.capitalRaidLfmStagingGraceSec;
+
+    CapitalRaidOrder order{ camp.mapId, group->GetId(), camp.displayName, orderExpire, graceUntil };
+    m_raidOrders[camp.leaderGuid.GetCounter()] = order;
+    for (auto const& slot : group->GetMemberSlots())
+        m_raidOrders[slot.guid.GetCounter()] = order;
+
+    camp.groupId = group->GetId();
+    camp.state = CapitalRaidLfmState::Dispatched;
+    camp.dispatchedAt = now;
+    camp.stagingGraceUntil = graceUntil;
+    camp.expiresAt = orderExpire;
+    if (stripWorldBuffs)
+        camp.worldBuffDone = true;
+}
+
+void CapitalRaidLfmMgr::AdvanceWorldBuffingAndDispatch(time_t now)
+{
+    struct WorldBuffStartJob
+    {
+        uint32 campId;
+        std::vector<ObjectGuid> memberGuids;
+    };
+
+    struct DispatchJob
+    {
+        uint32 campId;
+        ObjectGuid leaderGuid;
+        uint32 mapId;
+        std::string displayName;
+        bool stripWorldBuffs;
+        std::vector<ObjectGuid> memberGuids;
+    };
+
+    std::vector<WorldBuffStartJob> startBuffJobs;
+    std::vector<DispatchJob> dispatchJobs;
+
+    {
+        std::unique_lock<std::shared_mutex> guard(m_mutex);
+
+        for (auto it = m_campaigns.begin(); it != m_campaigns.end();)
+        {
+            CapitalRaidLfmCampaign& camp = it->second;
+
+            if (camp.state == CapitalRaidLfmState::Recruiting)
+            {
+                if (!camp.humanLeaderGuid.IsEmpty())
+                {
+                    ++it;
+                    continue;
+                }
+
+                Player* leader = sObjectMgr.GetPlayer(camp.leaderGuid);
+                if (!leader || !leader->IsInWorld())
+                {
+                    it = m_campaigns.erase(it);
+                    continue;
+                }
+
+                Group* group = leader->GetGroup();
+                RaidRoleCounts counts = InspectRoleCounts(leader, group);
+                if (counts.hasHuman)
+                {
+                    ++it;
+                    continue;
+                }
+
+                bool const meetsMin = group &&
+                    counts.members >= camp.minZoneIn &&
+                    counts.tanks >= camp.minTanks &&
+                    counts.healers >= camp.minHealers;
+
+                bool const fullReady = meetsMin && counts.members >= camp.targetSize;
+                bool const stalledReady = meetsMin &&
+                    (now >= camp.expiresAt ||
+                     (camp.lastBotRecruitAt > 0 && (now - camp.lastBotRecruitAt) >= 45 && (now - camp.createdAt) >= 120));
+
+                if (fullReady || stalledReady)
+                {
+                    if (group && group->GetMembersCount() >= 2 && !group->IsRaidGroup())
+                        group->ConvertToRaid();
+
+                    if (sPlayerbotAIConfig.capitalRaidLfmGatherWorldBuffs && !camp.worldBuffDone)
+                    {
+                        camp.state = CapitalRaidLfmState::WorldBuffing;
+                        camp.worldBuffStartedAt = now;
+                        camp.expiresAt = now + 600;
+                        camp.worldBuffPeakCount = 0;
+
+                        WorldBuffStartJob wbJob;
+                        wbJob.campId = camp.id;
+                        for (auto const& slot : group->GetMemberSlots())
+                            wbJob.memberGuids.push_back(slot.guid);
+                        startBuffJobs.push_back(std::move(wbJob));
+
+                        sLog.outDetail("CapitalRaidLfm: Raid #%u <%s> (%u/%u, T:%u H:%u) entering WorldBuffing for %s",
+                            camp.id, leader->GetName(), counts.members, camp.targetSize,
+                            counts.tanks, counts.healers, camp.displayName.c_str());
+                    }
+                    else
+                    {
+                        DispatchJob dj;
+                        dj.campId = camp.id;
+                        dj.leaderGuid = camp.leaderGuid;
+                        dj.mapId = camp.mapId;
+                        dj.displayName = camp.displayName;
+                        dj.stripWorldBuffs = false;
+                        for (auto const& slot : group->GetMemberSlots())
+                            dj.memberGuids.push_back(slot.guid);
+
+                        FinalizeDispatchToRaid(camp, group, now, false);
+                        dispatchJobs.push_back(std::move(dj));
+
+                        sLog.outDetail("CapitalRaidLfm: Dispatched raid #%u <%s> (%u/%u, T:%u H:%u) to %s (map %u)",
+                            camp.id, leader->GetName(), counts.members, camp.targetSize,
+                            counts.tanks, counts.healers, camp.displayName.c_str(), camp.mapId);
+                    }
+                    ++it;
+                    continue;
+                }
+
+                if (now >= camp.expiresAt)
+                {
+                    sLog.outDetail("CapitalRaidLfm: Recruiting campaign #%u <%s> for %s timed out at %u/%u (T:%u H:%u)",
+                        camp.id, leader->GetName(), camp.displayName.c_str(),
+                        counts.members, camp.targetSize, counts.tanks, counts.healers);
+                    it = m_campaigns.erase(it);
+                    continue;
+                }
+            }
+            else if (camp.state == CapitalRaidLfmState::WorldBuffing)
+            {
+                Player* leader = sObjectMgr.GetPlayer(camp.leaderGuid);
+                Group* group = leader ? leader->GetGroup() : nullptr;
+                if (!leader || !leader->IsInWorld() || !group || group->GetMembersCount() < camp.minZoneIn)
+                {
+                    it = m_campaigns.erase(it);
+                    continue;
+                }
+
+                bool const timedOut = (now - camp.worldBuffStartedAt) >= 600;
+                uint32 doneCount = 0;
+                uint32 totalBots = 0;
+                uint32 totalBuffs = 0;
+
+                for (auto const& slot : group->GetMemberSlots())
+                {
+                    Player* m = sObjectMgr.GetPlayer(slot.guid);
+                    if (!m || !m->IsInWorld() || m->isRealPlayer())
+                        continue;
+
+                    PlayerbotAI* mAi = m->GetPlayerbotAI();
+                    if (!mAi || mAi->HasRealPlayerMaster())
+                        continue;
+
+                    ++totalBots;
+                    totalBuffs += CountWorldBuffsOnPlayer(m);
+
+                    bool stepDone = !mAi->HasStrategy("wbuff travel", BotState::BOT_STATE_NON_COMBAT);
+                    if (!stepDone)
+                    {
+                        if (AiObjectContext* ctx = mAi->GetAiObjectContext())
+                        {
+                            uint8 step = ctx->GetValue<uint8>("world buff travel step")->Get();
+                            if (step == static_cast<uint8>(WorldBuffTravelStep::STEP_DONE))
+                                stepDone = true;
+                        }
+                    }
+                    if (stepDone)
+                        ++doneCount;
+                }
+
+                if (totalBuffs > camp.worldBuffPeakCount)
+                    camp.worldBuffPeakCount = totalBuffs;
+
+                // Never loop: if timeout hits, all bots finished STEP_DONE, or buffs dropped significantly after being gained,
+                // immediately strip -wbuff travel & forced travel targets and dispatch.
+                bool const buffLost = (camp.worldBuffPeakCount >= 4 && totalBuffs + 3 <= camp.worldBuffPeakCount && (now - camp.worldBuffStartedAt) >= 30);
+                bool const allDone = (totalBots > 0 && doneCount >= totalBots);
+
+                if (timedOut || allDone || buffLost)
+                {
+                    DispatchJob dj;
+                    dj.campId = camp.id;
+                    dj.leaderGuid = camp.leaderGuid;
+                    dj.mapId = camp.mapId;
+                    dj.displayName = camp.displayName;
+                    dj.stripWorldBuffs = true;
+                    for (auto const& slot : group->GetMemberSlots())
+                        dj.memberGuids.push_back(slot.guid);
+
+                    FinalizeDispatchToRaid(camp, group, now, true);
+                    dispatchJobs.push_back(std::move(dj));
+
+                    sLog.outDetail("CapitalRaidLfm: Raid #%u WorldBuffing -> Dispatched (%s, %u/%u done, buffs=%u peak=%u) for %s",
+                        camp.id, timedOut ? "timeout" : (buffLost ? "buff-lost" : "complete"),
+                        doneCount, totalBots, totalBuffs, camp.worldBuffPeakCount, camp.displayName.c_str());
+                }
+            }
+
+            ++it;
+        }
+    }
+
+    for (auto const& job : startBuffJobs)
+    {
+        for (ObjectGuid const& guid : job.memberGuids)
+        {
+            Player* m = sObjectMgr.GetPlayer(guid);
+            if (!m || !m->IsInWorld() || m->isRealPlayer())
+                continue;
+
+            PlayerbotAI* mAi = m->GetPlayerbotAI();
+            if (!mAi || mAi->HasRealPlayerMaster())
+                continue;
+
+            if (!mAi->HasStrategy("wbuff travel", BotState::BOT_STATE_NON_COMBAT))
+                mAi->ChangeStrategy("+wbuff travel", BotState::BOT_STATE_NON_COMBAT);
+        }
+    }
+
+    for (auto const& job : dispatchJobs)
+    {
+        for (ObjectGuid const& guid : job.memberGuids)
+        {
+            Player* member = sObjectMgr.GetPlayer(guid);
+            if (!member)
+                continue;
+
+            if (job.stripWorldBuffs)
+                StripWorldBuffTravelAndClearForcedTarget(member);
+
+            LeaveBattlegroundQueueIfQueued(member);
+        }
+
+        Player* oldLeader = sObjectMgr.GetPlayer(job.leaderGuid);
+        if (!oldLeader || !oldLeader->IsInWorld())
+            continue;
+
+        Group* group = oldLeader->GetGroup();
+        if (!group)
+            continue;
+
+        if (group->GetMembersCount() >= 2 && !group->IsRaidGroup())
+            group->ConvertToRaid();
+
+        Player* newLeader = PromoteRaidTankLeaderIfBotOnly(group, oldLeader);
+        if (newLeader && newLeader != oldLeader)
+        {
+            {
+                std::unique_lock<std::shared_mutex> guard(m_mutex);
+                auto it = m_campaigns.find(job.campId);
+                if (it != m_campaigns.end())
+                    it->second.leaderGuid = newLeader->GetObjectGuid();
+            }
+
+            sLog.outDetail("CapitalRaidLfm: Promoted tank <%s> to lead %s raid #%u (was <%s>)",
+                newLeader->GetName(), job.displayName.c_str(), job.campId, oldLeader->GetName());
+        }
+
+        Player* effectiveLeader = newLeader ? newLeader : oldLeader;
+        ConfigureRaidRolesAndFollowers(group, effectiveLeader);
+        EnsureBotMcQuintessence(effectiveLeader, job.mapId);
+    }
+}
+
+bool CapitalRaidLfmMgr::HandleLfmJoin(Player* bot, Player* requester)
+{
+    if (!bot || !requester || !bot->IsInWorld() || !requester->IsInWorld())
+        return false;
+
+    PlayerbotAI* ai = bot->GetPlayerbotAI();
+    if (!ai)
+        return false;
+
+    if (!sPlayerbotAIConfig.capitalRaidLfmEnabled)
+    {
+        ai->Whisper("Raid LFM is currently disabled.", requester->GetName());
+        return false;
+    }
+
+    if (requester->GetTeam() != bot->GetTeam())
+        return false;
+
+    if (requester->GetLevel() < DEFAULT_MAX_LEVEL)
+    {
+        ai->Whisper("You need to be level 60 to join a raid campaign.", requester->GetName());
+        return false;
+    }
+
+    if (requester->InBattleGround() || requester->InBattleGroundQueue() || requester->IsDead())
+    {
+        ai->Whisper("You need to be alive and out of battlegrounds to join a raid.", requester->GetName());
+        return false;
+    }
+
+    Group* reqGroup = requester->GetGroup();
+    if (reqGroup && reqGroup != bot->GetGroup())
+    {
+        ai->Whisper("You're already in another group - leave it first and whisper 'lfm join' again!", requester->GetName());
+        return false;
+    }
+
+    if (requester->GetGroupInvite())
+    {
+        ai->Whisper("You already have a pending group invite.", requester->GetName());
+        return false;
+    }
+
+    time_t const now = time(nullptr);
+    uint32 matchedCampId = 0;
+    ObjectGuid recruiterGuid;
+    std::string raidName;
+    bool hadPendingOffer = false;
+
+    {
+        std::shared_lock<std::shared_mutex> guard(m_mutex);
+
+        Group* botGroup = bot->GetGroup();
+        for (auto const& [id, camp] : m_campaigns)
+        {
+            if (camp.state != CapitalRaidLfmState::Recruiting)
+                continue;
+
+            if (camp.leaderGuid == bot->GetObjectGuid() || (botGroup && camp.groupId == botGroup->GetId()))
+            {
+                matchedCampId = id;
+                recruiterGuid = camp.leaderGuid;
+                raidName = camp.displayName;
+                break;
+            }
+        }
+
+        auto offerIt = m_pendingHumanOffers.find(requester->GetGUIDLow());
+        if (offerIt != m_pendingHumanOffers.end() && offerIt->second.expiresAt > now)
+        {
+            if (offerIt->second.leaderBotGuid == bot->GetObjectGuid() || offerIt->second.campaignId == matchedCampId)
+            {
+                hadPendingOffer = true;
+                if (!matchedCampId)
+                {
+                    auto cIt = m_campaigns.find(offerIt->second.campaignId);
+                    if (cIt != m_campaigns.end() && cIt->second.state == CapitalRaidLfmState::Recruiting)
+                    {
+                        matchedCampId = cIt->second.id;
+                        recruiterGuid = cIt->second.leaderGuid;
+                        raidName = cIt->second.displayName;
+                    }
+                }
+            }
+        }
+    }
+
+    if (!matchedCampId)
+        return false;
+
+    Player* recruiter = sObjectMgr.GetPlayer(recruiterGuid);
+    if (!recruiter || !recruiter->IsInWorld())
+    {
+        ai->Whisper("That raid just wrapped up - whisper 'lfm list' to see other active runs!", requester->GetName());
+        return false;
+    }
+
+    Group* grp = recruiter->GetGroup();
+    if (grp && grp->IsMember(requester->GetObjectGuid()))
+    {
+        ai->Whisper("You're already in our " + raidName + " raid!", requester->GetName());
+        return true;
+    }
+
+    if (grp && grp->GetMembersCount() >= 2 && !grp->IsRaidGroup())
+        grp->ConvertToRaid();
+
+    if (grp && grp->IsFull())
+    {
+        if (hadPendingOffer)
+        {
+            ObjectGuid dropGuid;
+            for (auto const& slot : grp->GetMemberSlots())
+            {
+                if (slot.guid == recruiter->GetObjectGuid())
+                    continue;
+                Player* m = sObjectMgr.GetPlayer(slot.guid);
+                if (!m || m->isRealPlayer())
+                    continue;
+                if (!PlayerbotAI::IsTank(m, false) && !PlayerbotAI::IsHeal(m, false))
+                {
+                    dropGuid = slot.guid;
+                    break;
+                }
+                if (dropGuid.IsEmpty())
+                    dropGuid = slot.guid;
+            }
+            if (!dropGuid.IsEmpty())
+                grp->RemoveMember(dropGuid, 0);
+        }
+
+        if (grp->IsFull())
+        {
+            ai->Whisper("Sorry, our " + raidName + " raid just filled! Whisper 'lfm list' to see other runs.", requester->GetName());
+            return false;
+        }
+    }
+
+    if (!SendGroupInvite(recruiter, requester))
+    {
+        ai->Whisper("Couldn't send the raid invite right now - make sure you aren't grouped and try 'lfm join' again.", requester->GetName());
+        return false;
+    }
+
+    {
+        std::unique_lock<std::shared_mutex> guard(m_mutex);
+        auto it = m_campaigns.find(matchedCampId);
+        if (it != m_campaigns.end())
+        {
+            it->second.humanLeaderGuid = requester->GetObjectGuid();
+            it->second.humanHoldUntil = std::max<time_t>(it->second.humanHoldUntil, now + 60);
+        }
+        m_pendingHumanOffers.erase(requester->GetGUIDLow());
+    }
+
+    if (PlayerbotAI* recAi = recruiter->GetPlayerbotAI())
+        recAi->Whisper("Sending raid invite for " + raidName + "! I'll pass you raid lead as soon as you accept.", requester->GetName());
+
+    return true;
+}
+
+bool CapitalRaidLfmMgr::HandleLfmPass(Player* bot, Player* requester)
+{
+    if (!bot || !requester)
+        return false;
+
+    PlayerbotAI* ai = bot->GetPlayerbotAI();
+    if (!ai)
+        return false;
+
+    time_t const now = time(nullptr);
+    bool matched = false;
+    {
+        std::unique_lock<std::shared_mutex> guard(m_mutex);
+        auto offerIt = m_pendingHumanOffers.find(requester->GetGUIDLow());
+        if (offerIt != m_pendingHumanOffers.end())
+        {
+            matched = true;
+            auto campIt = m_campaigns.find(offerIt->second.campaignId);
+            if (campIt != m_campaigns.end())
+                campIt->second.humanHoldUntil = 0;
+            m_pendingHumanOffers.erase(offerIt);
+        }
+        m_humanAskCooldownUntil[requester->GetGUIDLow()] = now + sPlayerbotAIConfig.capitalRaidLfmPlayerDeclineCd;
+    }
+
+    if (matched)
+        ai->Whisper("No worries, I'll take you off the raid LFM list for a while - good luck out there!", requester->GetName());
+    return matched;
+}
+
+void CapitalRaidLfmMgr::AppendLfmStatusLines(Player* bot, Player* requester)
+{
+    if (!bot || !requester || !sPlayerbotAIConfig.capitalRaidLfmEnabled)
+        return;
+
+    PlayerbotAI* ai = bot->GetPlayerbotAI();
+    if (!ai)
+        return;
+
+    struct RaidView
+    {
+        std::string leaderName;
+        std::string displayName;
+        uint32 members;
+        uint32 targetSize;
+        std::string needed;
+        bool sameGuild;
+    };
+
+    std::vector<RaidView> views;
+    Team const team = requester->GetTeam();
+    uint32 const reqGuildId = requester->GetGuildId();
+
+    {
+        std::shared_lock<std::shared_mutex> guard(m_mutex);
+        for (auto const& [id, camp] : m_campaigns)
+        {
+            if (camp.team != team || camp.state != CapitalRaidLfmState::Recruiting)
+                continue;
+
+            Player* leader = sObjectMgr.GetPlayer(camp.leaderGuid);
+            if (!leader || !leader->IsInWorld())
+                continue;
+
+            ClassicRaidSpec const* spec = FindRaidByMapId(camp.mapId);
+            if (!spec)
+                continue;
+
+            RaidRoleCounts counts = InspectRoleCounts(leader, leader->GetGroup());
+            if (counts.members >= spec->targetSize)
+                continue;
+
+            bool const sameGuild = (reqGuildId != 0 && leader->GetGuildId() == reqGuildId);
+            views.push_back({ leader->GetName(), camp.displayName, counts.members, spec->targetSize, FormatNeededRoles(counts, *spec), sameGuild });
+        }
+    }
+
+    if (views.empty())
+        return;
+
+    std::ostringstream header;
+    header << "Active raid LFM campaigns (" << views.size() << "):";
+    ai->Whisper(header.str(), requester->GetName());
+
+    for (auto const& v : views)
+    {
+        std::ostringstream line;
+        line << "  " << (v.sameGuild ? "[Guild] " : "") << "[" << v.displayName << "] "
+             << v.members << "/" << v.targetSize << " (need " << v.needed << ") - /w " << v.leaderName << " lfm join";
+        ai->Whisper(line.str(), requester->GetName());
+    }
+}
+
+bool CapitalRaidLfmMgr::HandleLfmStatus(Player* bot, Player* requester)
+{
+    if (!bot || !requester)
+        return false;
+
+    PlayerbotAI* ai = bot->GetPlayerbotAI();
+    if (!ai)
+        return false;
+
+    if (!sPlayerbotAIConfig.capitalRaidLfmEnabled)
+    {
+        ai->Whisper("Raid LFM is currently disabled.", requester->GetName());
+        return true;
+    }
+
+    AppendLfmStatusLines(bot, requester);
+    return true;
+}
+
+bool CapitalRaidLfmMgr::HandleLfmStop(Player* bot, Player* requester)
+{
+    if (!bot || !requester)
+        return false;
+
+    PlayerbotAI* ai = bot->GetPlayerbotAI();
+    if (!ai)
+        return false;
+
+    bool stopped = false;
+    std::string raidName;
+
+    {
+        std::unique_lock<std::shared_mutex> guard(m_mutex);
+        Group* reqGroup = requester->GetGroup();
+        for (auto& [id, camp] : m_campaigns)
+        {
+            if (camp.humanLeaderGuid == requester->GetObjectGuid() ||
+                (reqGroup && camp.groupId == reqGroup->GetId() && reqGroup->IsLeader(requester->GetObjectGuid())))
+            {
+                camp.autoFillEnabled = false;
+                raidName = camp.displayName;
+                stopped = true;
+            }
+        }
+    }
+
+    if (stopped)
+        ai->Whisper("Got it - stopped recruiting more bots for " + raidName + ".", requester->GetName());
+
+    return stopped;
+}

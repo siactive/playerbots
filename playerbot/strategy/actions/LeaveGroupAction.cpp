@@ -96,12 +96,21 @@ namespace ai
             (sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot) ||
              sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(groupMaster));
 
-        bool const inDungeonOrRun = inDungeon || hasActiveDungeonRun;
+        bool const hasActiveRaidRun = sPlayerbotAIConfig.capitalRaidLfmEnabled &&
+            (sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot) ||
+             sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(groupMaster));
 
-        if (dCount > 9)
+        if (hasActiveRaidRun &&
+            (sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().IsWithinStagingGrace(bot) ||
+             sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().IsWithinStagingGrace(groupMaster)))
+            return false;
+
+        bool const inDungeonOrRun = inDungeon || hasActiveDungeonRun || hasActiveRaidRun;
+
+        if (dCount > (hasActiveRaidRun ? 12u : 9u))
             return true;
 
-        uint32 const deathLeaveThreshold = inDungeonOrRun ? 8 : 4;
+        uint32 const deathLeaveThreshold = hasActiveRaidRun ? 12 : (inDungeonOrRun ? 8 : 4);
         if (dCount > deathLeaveThreshold && !ai->HasRealPlayerMaster())
             return true;
 

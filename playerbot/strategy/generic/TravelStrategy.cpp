@@ -201,6 +201,21 @@ float TravelActionMultiplier::GetValue(Action* action)
 
     if (hasTarget && name.find("request") == 0)
     {
+        if (name == "request named travel target")
+        {
+            if (Qualified* qualified = dynamic_cast<Qualified*>(action))
+            {
+                std::string const qual = qualified->getQualifier();
+                if (qual == "guild meeting" ||
+                    qual == "pvp defense" ||
+                    qual == "reagent vendor" ||
+                    qual == "guild order" ||
+                    qual == "dungeon lfm" ||
+                    qual == "raid lfm")
+                    return 1.0f;
+            }
+        }
+
         if (name.find("guild meeting") != std::string::npos)
             return 1.0f;
         if (name.find("pvp defense") != std::string::npos)
@@ -210,6 +225,8 @@ float TravelActionMultiplier::GetValue(Action* action)
         if (name.find("guild order") != std::string::npos)
             return 1.0f;
         if (name.find("dungeon lfm") != std::string::npos)
+            return 1.0f;
+        if (name.find("raid lfm") != std::string::npos)
             return 1.0f;
 
         return 0.0f;
@@ -319,6 +336,7 @@ void TravelStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         {"val::should travel named::guild meeting","request named travel target::guild meeting", 6.96f},      //100%
         {"val::should travel named::reagent vendor","request named travel target::reagent vendor", 6.955f},   //100%
         {"val::should travel named::guild order","request named travel target::guild order", 6.95f},          //100%
+        {"val::should travel named::raid lfm","request named travel target::raid lfm", 6.965f},            //100% (Autonomous Raid LFM dispatch)
         {"val::should travel named::dungeon lfm","request named travel target::dungeon lfm", 6.958f},          //100% (Capital-City LFM squad dispatch)
         {"val::and::{has strategy::rpg quest,should get money}", "request quest travel target", 6.78f},       // 90%
         {"val::not::travel target active","refresh travel target", 6.7f},                                     // 90%

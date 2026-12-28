@@ -9,6 +9,30 @@
 
 using namespace ai;
 
+static bool IsEndgameRaidCraftSpell(uint32 spellId)
+{
+    switch (spellId)
+    {
+        case 17574: // Greater Fire Protection Potion
+        case 17575: // Greater Frost Protection Potion
+        case 17576: // Greater Nature Protection Potion
+        case 17577: // Greater Arcane Protection Potion
+        case 17578: // Greater Shadow Protection Potion
+        case 17580: // Major Mana Potion
+        case 17634: // Flask of Petrification
+        case 17635: // Flask of the Titans
+        case 17636: // Flask of Distilled Wisdom
+        case 17637: // Flask of Supreme Power
+        case 17638: // Flask of Chromatic Resistance
+        case 20034: // Enchant Weapon - Crusader
+        case 22749: // Enchant Weapon - Spell Power
+        case 22750: // Enchant Weapon - Healing Power
+            return true;
+        default:
+            return false;
+    }
+}
+
 std::vector<uint32> CraftSpellsValue::Calculate()
 {
     std::vector<uint32> spellIds;
@@ -91,6 +115,24 @@ SelfEnchantCandidate CraftSpellsValue::FindSelfEnchantCandidate(PlayerbotAI* ai)
     bool bestSkillUpUnenchanted = false;
     uint32 bestSkillUpExistingWeight = UINT32_MAX;
 
+    auto isEndgameWeaponEnchantId = [](uint32 eid) -> bool
+    {
+        if (!eid)
+            return false;
+        static constexpr uint32 kEndgameEnchantSpells[] = { 20034, 22749, 22750 };
+        for (uint32 spId : kEndgameEnchantSpells)
+        {
+            SpellEntry const* sp = sServerFacade.LookupSpellInfo(spId);
+            if (sp && sp->EffectMiscValue[0] == static_cast<int32>(eid))
+                return true;
+        }
+        return false;
+    };
+
+    bool const isHealer = PlayerbotAI::IsHeal(bot, false);
+    bool const isCaster = !isHealer && ai->IsRanged(bot, false) && bot->HasMana() && bot->getClass() != CLASS_HUNTER;
+    bool const isMelee = !isHealer && !isCaster && bot->getClass() != CLASS_HUNTER;
+
     for (uint32 spellId : enchantSpells)
     {
         SpellEntry const* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
@@ -100,9 +142,27 @@ SelfEnchantCandidate CraftSpellsValue::FindSelfEnchantCandidate(PlayerbotAI* ai)
         if (!AI_VALUE2(bool, "can craft spell", spellId))
             continue;
 
+        bool const isEndgameEnchant = IsEndgameRaidCraftSpell(spellId);
+        bool matchesEndgameRole = false;
+        if (isEndgameEnchant)
+        {
+            if (spellId == 20034)
+                matchesEndgameRole = isMelee;
+            else if (spellId == 22749)
+                matchesEndgameRole = isCaster;
+            else if (spellId == 22750)
+                matchesEndgameRole = isHealer;
+
+            if (!matchesEndgameRole)
+                continue;
+        }
+
         bool const givesSkillUp = ShouldCraftSpellValue::SpellGivesSkillUp(spellId, bot);
         uint32 const enchantId = pSpellInfo->EffectMiscValue[0];
         uint32 const newWeight = sRandomItemMgr.CalculateEnchantWeight(bot->getClass(), specId, enchantId);
+        uint32 const effectiveNewWeight = (isEndgameEnchant && matchesEndgameRole)
+            ? std::max<uint32>(newWeight, 100000u)
+            : newWeight;
 
         for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
         {
@@ -111,11 +171,14 @@ SelfEnchantCandidate CraftSpellsValue::FindSelfEnchantCandidate(PlayerbotAI* ai)
                 continue;
 
             uint32 const existingId = item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT);
+            if (existingId == enchantId || (isEndgameEnchant && isEndgameWeaponEnchantId(existingId)))
+                continue;
+
             uint32 const curWeight = existingId ? sRandomItemMgr.CalculateEnchantWeight(bot->getClass(), specId, existingId) : 0;
 
-            if (newWeight > curWeight)
+            if (effectiveNewWeight > curWeight)
             {
-                uint32 const gain = newWeight - curWeight;
+                uint32 const gain = effectiveNewWeight - curWeight;
                 bool const unenchanted = (existingId == 0);
                 if (!bestUpgrade.spellId || gain > bestUpgradeGain || (gain == bestUpgradeGain && unenchanted && !bestUpgradeUnenchanted))
                 {
@@ -124,7 +187,7 @@ SelfEnchantCandidate CraftSpellsValue::FindSelfEnchantCandidate(PlayerbotAI* ai)
                     bestUpgradeUnenchanted = unenchanted;
                 }
             }
-            else if (givesSkillUp && newWeight >= curWeight)
+            else if (givesSkillUp && effectiveNewWeight >= curWeight)
             {
                 bool const unenchanted = (existingId == 0);
                 if (!bestSkillUp.spellId ||
@@ -202,6 +265,9 @@ uint8 CraftSpellsValue::GetCraftMarketTier(uint32 spellId, Player* bot)
     ItemPrototype const* proto = ObjectMgr::GetItemPrototype(outItemId);
     if (!proto)
         return 4;
+
+    if (IsEndgameRaidCraftSpell(spellId))
+        return 1;
 
     if (IsMarketFinishedGood(proto))
     {
@@ -551,6 +617,17 @@ bool ShouldCraftSpellValue::Calculate()
     const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
     if (!pSpellInfo)
         return false;
+
+    if (IsEndgameRaidCraftSpell(spellId) && !ai->HasFreeCraftingCheat())
+    {
+        uint32 const outItemId = pSpellInfo->EffectItemType[0];
+        ItemPrototype const* outProto = outItemId ? ObjectMgr::GetItemPrototype(outItemId) : nullptr;
+        uint32 const heldOut = outItemId ? bot->GetItemCount(outItemId, false) : 0u;
+        if (heldOut < 20u &&
+            (AI_VALUE2(uint32, "has reagents for", spellId) > 0 ||
+             (outProto && ItemUsageValue::GetFactionAHListingCount(outProto, bot) < 12u)))
+            return true;
+    }
 
     if (sPlayerbotAIConfig.livingEconomyOverhaul && pSpellInfo->EffectItemType[0])
     {

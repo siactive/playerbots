@@ -220,7 +220,11 @@ namespace ai
                 priorDeaths <= 8 &&
                 sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot);
 
-            bool leaveGroup = !ai->HasRealPlayerMaster() && bot->GetGroup() && !keepDungeonGroup;
+            bool const keepRaidGroup = sPlayerbotAIConfig.capitalRaidLfmEnabled &&
+                priorDeaths <= 12 &&
+                sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot);
+
+            bool leaveGroup = !ai->HasRealPlayerMaster() && bot->GetGroup() && !keepDungeonGroup && !keepRaidGroup;
             if (leaveGroup)
                 sLog.outDetail("Repop: Removing bot #%d %s:%d <%s> from group", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName());
 

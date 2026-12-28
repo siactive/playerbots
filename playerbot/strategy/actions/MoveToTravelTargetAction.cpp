@@ -357,13 +357,25 @@ bool MoveToTravelTargetAction::isUseful()
                         SET_AI_VALUE2(time_t, "manual time", "portal rally start", rallyStart);
                     }
 
-                    // 180s for the full party, 300s hard cap (4/5 rallied) so recruits walking from a capital
-                    // or a neighbouring leveling zone (~2,400y on foot) reach the portal before the leader enters.
+                    // Party: 180s for full party, 300s hard cap (4/5 rallied).
+                    // Raid: 300s for full raid, 420s hard cap (min(aliveEligible, minZoneIn) rallied).
                     time_t const elapsed = now - rallyStart;
-                    if (elapsed < 180)
-                        return false;
-                    if (elapsed < 300 && rallied < 4)
-                        return false;
+                    if (group->IsRaidGroup())
+                    {
+                        uint32 const minZoneIn = sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().GetMinZoneInForMap(travelPos.getMapId());
+                        uint32 const targetRally = std::min<uint32>(aliveEligible, minZoneIn);
+                        if (elapsed < 300)
+                            return false;
+                        if (elapsed < 420 && rallied < targetRally)
+                            return false;
+                    }
+                    else
+                    {
+                        if (elapsed < 180)
+                            return false;
+                        if (elapsed < 300 && rallied < 4)
+                            return false;
+                    }
                 }
                 else if (AI_VALUE2_EXISTS(time_t, "manual time", "portal rally start", 0) != 0)
                 {

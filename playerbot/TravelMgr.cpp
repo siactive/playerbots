@@ -12,6 +12,7 @@
 #include "PlayerbotAI.h"
 #include "RandomPlayerbotMgr.h"
 #include "CapitalDungeonLfmMgr.h"
+#include "CapitalRaidLfmMgr.h"
 #include "AiFactory.h"
 #include "BotTests.h"
 #include "Globals/ObjectAccessor.h"
@@ -19,17 +20,25 @@
 #include "Grids/GridNotifiers.h"
 #include "Grids/GridNotifiersImpl.h"
 #include "Chat/Channel.h"
+#include "Maps/MapManager.h"
 #include "Maps/SpawnGroupDefines.h"
 #include "Maps/SpawnManager.h"
 #include "Maps/MapPersistentStateMgr.h"
 #include "Maps/InstanceData.h"
 #include "GameEvents/GameEventMgr.h"
+#include <atomic>
 
 using namespace ai;
 using namespace MaNGOS;
 
 namespace
 {
+    std::atomic<bool> s_kazzakAlive{ true };
+    constexpr uint32 KAZZAK_ENTRY = 12397u;
+    constexpr uint32 KAZZAK_DB_GUID = 156950u;
+    constexpr float KAZZAK_POS_X = -12226.763f;
+    constexpr float KAZZAK_POS_Y = -2433.5713f;
+    constexpr float KAZZAK_AVOID_RADIUS_SQ = 120.0f * 120.0f;
     struct TravelGoEntryRangeCheck
     {
         WorldObject const* center;
@@ -347,6 +356,8 @@ PlayerTravelInfo::PlayerTravelInfo(Player* player)
         std::string dummyOrderName;
         sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().GetActiveDungeonOrder(
             player->GetGUIDLow(), activeDungeonOrderMapId, dummyOrderName, &activeDungeonOrderWingId);
+        sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().GetActiveRaidOrder(
+            player->GetGUIDLow(), activeRaidOrderMapId, dummyOrderName);
     }
 
     for (auto& [valueName, value] : boolValues)
@@ -1052,6 +1063,9 @@ bool BossTravelDestination::IsPossible(const PlayerTravelInfo& info) const
 
         if (info.GetActiveDungeonOrderMapId() == mapEntry->MapID && info.GetActiveDungeonOrderWingId() != 0 &&
             !CapitalDungeonLfmMgr::IsBossInDungeonWing(mapEntry->MapID, info.GetActiveDungeonOrderWingId(), GetEntry()))
+            return false;
+
+        if (info.GetActiveRaidOrderMapId() != 0 && mapEntry->MapID != info.GetActiveRaidOrderMapId())
             return false;
 
         if (info.IsInRaid())
@@ -1783,6 +1797,22 @@ void TravelTarget::CheckStatus()
                             ai->HasRealPlayerMaster() ||
                             !sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot);
                         if (inDungeon || lostSquad)
+                        {
+                            forced = false;
+                            SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
+                            ai->GetAiObjectContext()->ClearValues("no active travel destinations");
+                            return;
+                        }
+                    }
+                    else if (cond == "should travel named::raid lfm")
+                    {
+                        bool const inRaid = bot->GetMap() && bot->GetMap()->IsRaid();
+                        Group* group = bot->GetGroup();
+                        bool const lostSquad = !group || !group->IsLeader(bot->GetObjectGuid()) ||
+                            !group->IsRaidGroup() || bot->InBattleGround() ||
+                            ai->HasRealPlayerMaster() ||
+                            !sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot);
+                        if (inRaid || lostSquad)
                         {
                             forced = false;
                             SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
@@ -3798,6 +3828,13 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
     }
 
     int32 areaLevel = position.getAreaLevel();
+    MapEntry const* posMapEntry = position.getMapEntry();
+    if (posMapEntry && posMapEntry->IsRaid())
+    {
+        // Onyxia's Lair (zone 2159) has AreaLevel = -1; Molten Core (zone 2717) has AreaLevel = 61.
+        if (areaLevel <= 0 || areaLevel > DEFAULT_MAX_LEVEL)
+            areaLevel = DEFAULT_MAX_LEVEL;
+    }
 
     if (areaLevel <= 0)
         return false;
@@ -3809,10 +3846,21 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
 
     if (!position.isOverworld() && !info.HasRealPlayer())
     {
+        bool const alreadyInThisInstance = (info.GetPosition().getMapId() == position.getMapId());
+
+        if (posMapEntry && posMapEntry->IsRaid())
+        {
+            if (!info.IsInRaid())
+                return false;
+            if (!alreadyInThisInstance && !info.HasDungeonRoles(false) &&
+                info.GetActiveRaidOrderMapId() != position.getMapId())
+                return false;
+            return static_cast<int32>(info.GetLevel()) >= areaLevel;
+        }
+
         // Autonomous bot-only dungeon travel requires a balanced 4-5 man squad (Tank + Healer;
         // leveling dungeons < 50 allow Warrior / Bear Druid / RF Paladin flex-tanks)
         // and tight level appropriateness (no +5 boss-slack letting underleveled/tankless parties flood dungeons).
-        bool const alreadyInThisInstance = (info.GetPosition().getMapId() == position.getMapId());
         if (!alreadyInThisInstance)
         {
             bool const allowFlexTank = (areaLevel < 50);
@@ -3868,6 +3916,37 @@ namespace
     };
 }
 
+bool TravelMgr::IsLordKazzakAlive()
+{
+    return s_kazzakAlive.load(std::memory_order_relaxed);
+}
+
+bool TravelMgr::IsWithinLordKazzakAvoidance(const WorldPosition& pos)
+{
+    if (pos.getMapId() != 0)
+        return false;
+
+    float const dx = pos.getX() - KAZZAK_POS_X;
+    float const dy = pos.getY() - KAZZAK_POS_Y;
+    return (dx * dx + dy * dy) <= KAZZAK_AVOID_RADIUS_SQ;
+}
+
+void TravelMgr::UpdateLordKazzakAliveState()
+{
+    Map* map0 = sMapMgr.FindMap(0);
+    if (!map0)
+        return;
+
+    if (Creature* kazzak = map0->GetCreature(ObjectGuid(HIGHGUID_UNIT, KAZZAK_ENTRY, KAZZAK_DB_GUID)))
+    {
+        s_kazzakAlive.store(kazzak->IsAlive(), std::memory_order_relaxed);
+        return;
+    }
+
+    MapPersistentState* pState = map0->GetPersistentState();
+    s_kazzakAlive.store(!pState || pState->GetCreatureRespawnTime(KAZZAK_DB_GUID) <= time(nullptr), std::memory_order_relaxed);
+}
+
 PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, const std::vector<uint32>& distancePartitions, const PlayerTravelInfo& info, uint32 purposeFlag, const std::vector<int32>& entries, bool onlyPossible, float maxDistance) const
 {
     ScopedPartitionsLock partitionsGuard;
@@ -3889,12 +3968,22 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
         static_cast<uint32>(TravelDestinationPurpose::GatherMining) |
         static_cast<uint32>(TravelDestinationPurpose::GatherFishing);
 
+    constexpr uint32 kKazzakAvoidedPurposes =
+        kRoutineHomeZoneFilteredPurposes |
+        static_cast<uint32>(TravelDestinationPurpose::QuestAllObjective) |
+        static_cast<uint32>(TravelDestinationPurpose::QuestGiver) |
+        static_cast<uint32>(TravelDestinationPurpose::QuestTaker) |
+        static_cast<uint32>(TravelDestinationPurpose::Boss);
+
     const bool filterOppositeHomeZones = sPlayerbotAIConfig.avoidOppositeFactionHomeZones && entries.empty();
+    const bool filterKazzakAvoidance = !info.IsInRaid() && !info.HasRealPlayer() && IsLordKazzakAlive();
 
     for (auto& dest : destinations)
     {
         const bool skipOppositeHomeZone = filterOppositeHomeZones &&
             ((static_cast<uint32>(dest->GetPurpose()) & kRoutineHomeZoneFilteredPurposes) != 0);
+        const bool skipKazzakZone = filterKazzakAvoidance &&
+            ((static_cast<uint32>(dest->GetPurpose()) & kKazzakAvoidedPurposes) != 0);
 
         bool bypassAreaLevelForBookVendor = false;
         bool bypassAreaLevelForArtisanTrainer = false;
@@ -3978,6 +4067,9 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
                 continue;
 
             if (skipOppositeHomeZone && IsOppositeFactionHomeZone(*position, info.GetTeam()))
+                continue;
+
+            if (skipKazzakZone && IsWithinLordKazzakAvoidance(*position))
                 continue;
 
             if (!bypassAreaLevelForBookVendor && !bypassAreaLevelForArtisanTrainer && !IsLocationLevelValid(*position, info))

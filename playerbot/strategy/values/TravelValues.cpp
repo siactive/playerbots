@@ -921,6 +921,28 @@ bool ShouldTravelNamedValue::Calculate()
         std::string dungeonName;
         return sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().GetActiveDungeonOrder(bot->GetGUIDLow(), dungeonMapId, dungeonName);
     }
+    else if (name == "raid lfm")
+    {
+        if (!sPlayerbotAIConfig.capitalRaidLfmEnabled)
+            return false;
+
+        if (ai->HasRealPlayerMaster() || bot->InBattleGround() || (bot->GetMap() && bot->GetMap()->IsRaid()))
+            return false;
+
+        Group* group = bot->GetGroup();
+        if (!group || !group->IsLeader(bot->GetObjectGuid()) || !group->IsRaidGroup())
+            return false;
+
+        if (!AI_VALUE(bool, "can fight equal"))
+            return false;
+
+        uint32 raidMapId = 0;
+        std::string raidName;
+        if (!sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().GetActiveRaidOrder(bot->GetGUIDLow(), raidMapId, raidName))
+            return false;
+
+        return group->GetMembersCount() >= sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().GetMinZoneInForMap(raidMapId);
+    }
     else if (name == "guild meeting")
     {
         if (!bot->GetGuildId())

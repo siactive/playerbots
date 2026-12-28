@@ -286,6 +286,62 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 ItemUsageValue::NeedsReserveTankShield(bot, p);
         };
 
+        auto isEndgameAhRecipeId = [](uint32 itemId) -> bool
+        {
+            switch (itemId)
+            {
+                case 13494: // Recipe: Greater Fire Protection Potion
+                case 13495: // Recipe: Greater Frost Protection Potion
+                case 13496: // Recipe: Greater Nature Protection Potion
+                case 13497: // Recipe: Greater Arcane Protection Potion
+                case 13499: // Recipe: Greater Shadow Protection Potion
+                case 13518: // Recipe: Flask of Petrification
+                case 13519: // Recipe: Flask of the Titans
+                case 13520: // Recipe: Flask of Distilled Wisdom
+                case 13521: // Recipe: Flask of Supreme Power
+                case 13522: // Recipe: Flask of Chromatic Resistance
+                case 16252: // Formula: Enchant Weapon - Crusader
+                    return true;
+                default:
+                    return false; // Explicitly excludes 13498
+            }
+        };
+
+        auto isEndgameRecipeBuy = [&](ItemPrototype const* p) -> bool
+        {
+            if (!p || p->Class != ITEM_CLASS_RECIPE || !isEndgameAhRecipeId(p->ItemId))
+                return false;
+            if (bot->GetLevel() < 55 || bot->GetLevel() > 60)
+                return false;
+            bool const matchesProf =
+                (p->SubClass == ITEM_SUBCLASS_ALCHEMY_RECIPE && ai->HasSkill(SKILL_ALCHEMY)) ||
+                (p->SubClass == ITEM_SUBCLASS_ENCHANTING_FORMULA && ai->HasSkill(SKILL_ENCHANTING));
+            if (!matchesProf)
+                return false;
+            uint32 const recipeSpell = ItemUsageValue::GetRecipeSpell(p);
+            if (recipeSpell && bot->HasSpell(recipeSpell))
+                return false;
+            return !bot->HasItemCount(p->ItemId, 1, true);
+        };
+
+        auto isEndgameGfppBuy = [&](ItemPrototype const* p) -> bool
+        {
+            if (sPlayerbotAIConfig.cheatFreePotions || !p || p->ItemId != 13457)
+                return false;
+            if (bot->GetLevel() < 55 || bot->GetLevel() > 60)
+                return false;
+            if (bot->GetItemCount(13457, false) >= 5u)
+                return false;
+            uint32 const mapId = bot->GetMapId();
+            if (mapId == 249 || mapId == 409)
+                return true;
+            if (bot->GetGroup() && bot->GetGroup()->IsRaidGroup())
+                return true;
+            if (sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot))
+                return true;
+            return sPlayerbotAIConfig.randomBotRaidNearby || (bot->GetLevel() >= 60 && !bot->InBattleGround());
+        };
+
         auto getAhBuyBudget = [&](ItemUsage u, ItemPrototype const* buyProto = nullptr) -> uint32
         {
             auto it = freeMoney.find(u);
@@ -296,6 +352,8 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             if (sPlayerbotAIConfig.livingEconomyOverhaul && !ai->HasCheat(BotCheatMask::gold))
             {
                 bool const useSkillSlice = (u == ItemUsage::ITEM_USAGE_SKILL);
+                bool const isEndgameRecipeSkill = useSkillSlice && isEndgameRecipeBuy(buyProto);
+                bool const isGfppUseSlice = (u == ItemUsage::ITEM_USAGE_USE) && isEndgameGfppBuy(buyProto);
                 bool const useDeBootstrapSlice =
                     (u == ItemUsage::ITEM_USAGE_DISENCHANT && ai->HasSkill(SKILL_ENCHANTING) &&
                      (bot->GetSkillValue(SKILL_ENCHANTING) < 75 || !bot->HasItemCount(6218, 1) || bot->GetItemCount(10940, false) < 5));
@@ -329,7 +387,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 bool const isReserveTankShield = isReserveTankShieldBuy(buyProto) &&
                     (u == ItemUsage::ITEM_USAGE_EQUIP || u == ItemUsage::ITEM_USAGE_BAD_EQUIP);
 
-                if (useSkillSlice || useDeBootstrapSlice || isBagUpgrade || isHunterRangedUpgrade || isCasterWandUpgrade || isBareHandedMainhand || isGreenGearUpgrade || isReserveTankShield)
+                if (useSkillSlice || useDeBootstrapSlice || isBagUpgrade || isHunterRangedUpgrade || isCasterWandUpgrade || isBareHandedMainhand || isGreenGearUpgrade || isReserveTankShield || isGfppUseSlice)
                 {
                     uint32 const reserve = AI_VALUE(uint32, "max repair cost") + AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
                     uint32 const rawMoney = bot->GetMoney();
@@ -349,8 +407,13 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                         if (useSkillSlice)
                         {
                             uint32 const craftSlice = spare / 2u;
-                            uint32 const levelCap = lvl < 20 ? 1500u : (lvl < 40 ? 2500u : 10000u);
+                            uint32 const levelCap = isEndgameRecipeSkill ? 100000u : (lvl < 20 ? 1500u : (lvl < 40 ? 2500u : 10000u));
                             budget = std::max<uint32>(budget, std::min<uint32>(craftSlice, levelCap));
+                        }
+                        else if (isGfppUseSlice)
+                        {
+                            uint32 const gfppSlice = spare / 4u;
+                            budget = std::max<uint32>(budget, std::min<uint32>(gfppSlice, 50000u));
                         }
                         else if (useDeBootstrapSlice)
                         {
@@ -499,7 +562,9 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 }
                 break;
             case ItemUsage::ITEM_USAGE_USE:
-                power = sPlayerbotAIConfig.livingEconomyOverhaul ? 400u : 1u;
+                power = sPlayerbotAIConfig.livingEconomyOverhaul
+                    ? (isEndgameGfppBuy(proto) ? 900u : 400u)
+                    : 1u;
                 break;
             case ItemUsage::ITEM_USAGE_SKILL:
             {
@@ -516,7 +581,11 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                         continue;
                 }
                 power = 500;
-                if (sPlayerbotAIConfig.livingEconomyOverhaul && proto->Class != ITEM_CLASS_RECIPE)
+                if (sPlayerbotAIConfig.livingEconomyOverhaul && isEndgameRecipeBuy(proto))
+                {
+                    power = 1200u;
+                }
+                else if (sPlayerbotAIConfig.livingEconomyOverhaul && proto->Class != ITEM_CLASS_RECIPE)
                 {
                     uint32 const held = bot->GetItemCount(proto->ItemId, false);
                     if (held == 0)
@@ -643,7 +712,9 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
         bool bidItems = false;
         uint32 queuedBids = 0;
         uint32 skillBuys = 0;
+        uint32 queuedGfppCount = 0;
         std::unordered_set<uint32> boughtEquipSlots;
+        std::unordered_set<uint32> bidEndgameRecipes;
 
         for (auto auctionPower : auctionPowers)
         {
@@ -664,6 +735,12 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 usage = ItemUsage::ITEM_USAGE_EQUIP;
 
             if (sPlayerbotAIConfig.livingEconomyOverhaul && usage == ItemUsage::ITEM_USAGE_SKILL && skillBuys >= 3u)
+                continue;
+
+            if (bidProto && isEndgameAhRecipeId(bidProto->ItemId) && bidEndgameRecipes.count(bidProto->ItemId))
+                continue;
+
+            if (bidProto && isEndgameGfppBuy(bidProto) && bot->GetItemCount(13457, false) + queuedGfppCount >= 5u)
                 continue;
 
             uint32 currentBidPrice = std::max(auction->bid, auction->startbid);
@@ -724,6 +801,10 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 queuedBids += price;
                 if (reportUsage == ItemUsage::ITEM_USAGE_SKILL)
                     ++skillBuys;
+                if (bidProto && isEndgameAhRecipeId(bidProto->ItemId))
+                    bidEndgameRecipes.insert(bidProto->ItemId);
+                if (bidProto && bidProto->ItemId == 13457)
+                    queuedGfppCount += auction->itemCount;
                 if (sPlayerbotAIConfig.livingEconomyOverhaul && bidProto &&
                     (reportUsage == ItemUsage::ITEM_USAGE_EQUIP || reportUsage == ItemUsage::ITEM_USAGE_BAD_EQUIP))
                     boughtEquipSlots.insert(bidProto->InventoryType);

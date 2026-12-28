@@ -5,6 +5,7 @@
 #include "FreeMoveValues.h"
 
 #include "playerbot/ServerFacade.h"
+#include "playerbot/TravelMgr.h"
 #include "Grids/GridNotifiers.h"
 #include "Grids/GridNotifiersImpl.h"
 #include "Grids/CellImpl.h"
@@ -185,6 +186,18 @@ bool PossibleTargetsValue::IsValid(Unit* target, Player* player, bool ignoreLos)
 
         if (PlayerbotAI* playerAI = player->GetPlayerbotAI())
         {
+            if (player->GetMapId() == 0 &&
+                !playerAI->HasActivePlayerMaster() &&
+                (!player->GetGroup() || !player->GetGroup()->IsRaidGroup()) &&
+                TravelMgr::IsLordKazzakAlive() &&
+                target->GetVictim() != player)
+            {
+                if (target->GetEntry() == 12397 || TravelMgr::IsWithinLordKazzakAvoidance(WorldPosition(target)))
+                {
+                    return false;
+                }
+            }
+
             if (!playerAI->HasActivePlayerMaster() && (!player->GetMap() || !player->GetMap()->IsDungeon()))
             {
                 if (IsTargetIgnored(player, target->GetObjectGuid()))

@@ -993,8 +993,17 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     if (sPlayerbotAIConfig.worldPvpDefenseEnabled)
         ProcessZoneAttacks();
 
+    if (time(nullptr) >= kazzakAliveCheckTimer)
+    {
+        kazzakAliveCheckTimer = time(nullptr) + 2;
+        TravelMgr::UpdateLordKazzakAliveState();
+    }
+
     if (sPlayerbotAIConfig.capitalDungeonLfmEnabled)
         capitalDungeonLfmMgr.Update();
+
+    if (sPlayerbotAIConfig.capitalRaidLfmEnabled)
+        capitalRaidLfmMgr.Update();
 
     if (sPlayerbotAIConfig.worldEventsEnabled)
         ProcessWorldEvents();
@@ -1802,7 +1811,8 @@ void RandomPlayerbotMgr::ProcessWorldEvents()
         if (!ai || ai->HasRealPlayerMaster() || !ai->AllowActivity(TRAVEL_ACTIVITY) ||
             ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT))
             return false;
-        if (capitalDungeonLfmMgr.HasActiveDungeonCommitment(bot))
+        if (capitalDungeonLfmMgr.HasActiveDungeonCommitment(bot) ||
+            capitalRaidLfmMgr.HasActiveRaidCommitment(bot))
             return false;
         return true;
     };
@@ -2019,7 +2029,8 @@ void RandomPlayerbotMgr::ProcessCapitalGateDuels()
             if (!ai || ai->HasRealPlayerMaster() || !ai->AllowActivity(TRAVEL_ACTIVITY) ||
                 ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT))
                 return;
-            if (capitalDungeonLfmMgr.HasActiveDungeonCommitment(bot))
+            if (capitalDungeonLfmMgr.HasActiveDungeonCommitment(bot) ||
+                capitalRaidLfmMgr.HasActiveRaidCommitment(bot))
                 return;
             candidates.push_back(bot);
         });

@@ -144,6 +144,51 @@ static bool IsHealerClass(uint8 cls)
     return cls == CLASS_PRIEST || cls == CLASS_PALADIN || cls == CLASS_DRUID || cls == CLASS_SHAMAN;
 }
 
+static bool IsEndgameAlchemyOrEnchantRecipe(uint32 itemId)
+{
+    switch (itemId)
+    {
+        case 13494: // Recipe: Greater Fire Protection Potion
+        case 13495: // Recipe: Greater Frost Protection Potion
+        case 13496: // Recipe: Greater Nature Protection Potion
+        case 13497: // Recipe: Greater Arcane Protection Potion
+        case 13499: // Recipe: Greater Shadow Protection Potion
+        case 13501: // Recipe: Major Mana Potion
+        case 13518: // Recipe: Flask of Petrification
+        case 13519: // Recipe: Flask of the Titans
+        case 13520: // Recipe: Flask of Distilled Wisdom
+        case 13521: // Recipe: Flask of Supreme Power
+        case 13522: // Recipe: Flask of Chromatic Resistance
+        case 16252: // Formula: Enchant Weapon - Crusader
+        case 18259: // Formula: Enchant Weapon - Spell Power
+        case 18260: // Formula: Enchant Weapon - Healing Power
+            return true;
+        default:
+            return false; // Explicitly excludes 13498 (Pattern: Handcrafted Mastersmith Leggings)
+    }
+}
+
+static bool IsEndgameFireRaidBot(Player const* bot)
+{
+    if (!bot || bot->GetLevel() < 55 || bot->GetLevel() > 60)
+        return false;
+
+    uint32 const mapId = bot->GetMapId();
+    if (mapId == 249 || mapId == 409)
+        return true;
+
+    if (bot->GetGroup() && bot->GetGroup()->IsRaidGroup())
+        return true;
+
+    if (sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot))
+        return true;
+
+    if (sPlayerbotAIConfig.randomBotRaidNearby || (bot->GetLevel() >= 60 && !bot->InBattleGround()))
+        return true;
+
+    return false;
+}
+
 static bool IsFirstAidSpell(uint32 spellId)
 {
     SkillLineAbilityMapBounds bounds = sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(spellId);
@@ -686,6 +731,10 @@ ItemUsage ItemUsageValue::Calculate()
     if (proto->Class != ITEM_CLASS_KEY && sPlayerbotAIConfig.IsInRandomQuestItemList(proto->ItemId))
         return ItemUsage::ITEM_USAGE_KEEP;
 
+    //KEEP MC AQUAL QUINTESSENCE (17333) ALONGSIDE ETERNAL QUINTESSENCE (22754)
+    if (proto->ItemId == 17333 || proto->ItemId == 22754)
+        return ItemUsage::ITEM_USAGE_KEEP;
+
 #ifdef MANGOSBOT_ZERO
     //KEEP BG MARKS OF HONOR FOR TURN-IN AT BRIGADIER GENERAL / WARBRINGER
     if (sPlayerbotAIConfig.livingEconomyOverhaul &&
@@ -749,10 +798,23 @@ ItemUsage ItemUsageValue::Calculate()
                 needItem = !ai->HasFreeCraftingCheat() && IsItemNeededForUsefullCraft(proto, lowBagSpace, &usedByNonFirstAid);
             else if (proto->Class == ITEM_CLASS_RECIPE)
             {
-                if (bot->HasSpell(GetRecipeSpell(proto)))
+                uint32 const recipeSpell = GetRecipeSpell(proto);
+                if (recipeSpell && bot->HasSpell(recipeSpell))
                     needItem = false;
                 else
+                {
                     needItem = bot->CanUseItem(proto) == EQUIP_ERR_OK;
+                    if (!needItem && IsEndgameAlchemyOrEnchantRecipe(proto->ItemId) &&
+                        bot->GetLevel() >= 55 && bot->GetLevel() <= 60 &&
+                        AI_VALUE(uint8, "bag space") <= 95)
+                    {
+                        bool const matchesProf =
+                            (proto->SubClass == ITEM_SUBCLASS_ALCHEMY_RECIPE && ai->HasSkill(SKILL_ALCHEMY)) ||
+                            (proto->SubClass == ITEM_SUBCLASS_ENCHANTING_FORMULA && ai->HasSkill(SKILL_ENCHANTING));
+                        if (matchesProf)
+                            needItem = true;
+                    }
+                }
             }
         }
 
@@ -879,6 +941,14 @@ ItemUsage ItemUsageValue::Calculate()
 
     if (sPlayerbotAIConfig.livingEconomyOverhaul && (!ai->HasCheat(BotCheatMask::item) || !sPlayerbotAIConfig.cheatFreePotions) && bot->CanUseItem(proto) == EQUIP_ERR_OK)
     {
+        if (proto->ItemId == 13457 && !sPlayerbotAIConfig.cheatFreePotions && IsEndgameFireRaidBot(bot))
+        {
+            uint32 const cnt = ai->GetInventoryItemsCountWithId(proto->ItemId);
+            if (cnt < 5u)
+                return ItemUsage::ITEM_USAGE_USE;
+            if (cnt < 10u)
+                return ItemUsage::ITEM_USAGE_KEEP;
+        }
         if (IsArmorKit(proto) && proto->RequiredLevel <= bot->GetLevel() &&
             (proto->ItemLevel == 1 || proto->ItemLevel + 18 >= bot->GetLevel()))
         {

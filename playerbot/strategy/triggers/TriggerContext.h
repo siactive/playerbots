@@ -14,6 +14,7 @@
 #include "StuckTriggers.h"
 #include "BotStateTriggers.h"
 #include "PullTriggers.h"
+#include "WorldBossTriggers.h"
 #include "OnyxiasLairDungeonTriggers.h"
 #include "MoltenCoreDungeonTriggers.h"
 #include "BlackwingLairDungeonTriggers.h"
@@ -318,6 +319,15 @@ namespace ai
             creators["war stomp"] = [](PlayerbotAI* ai) { return new WarStompTrigger(ai); };
             creators["perception"] = [](PlayerbotAI* ai) { return new PerceptionTrigger(ai); };
 
+            // World Boss Triggers
+            creators["kazzak mark of kazzak"] = [](PlayerbotAI* ai) { return new KazzakMarkCurseTrigger(ai); };
+            creators["kazzak twisted reflection"] = [](PlayerbotAI* ai) { return new KazzakTwistedReflectionTrigger(ai); };
+            creators["kazzak recall pet"] = [](PlayerbotAI* ai) { return new KazzakPetRecallTrigger(ai); };
+            creators["azuregos spell reflect"] = [](PlayerbotAI* ai) { return new AzuregosReflectTrigger(ai); };
+            creators["azuregos arcane vacuum"] = [](PlayerbotAI* ai) { return new AzuregosVacuumReengageTrigger(ai); };
+            creators["dream fog too close"] = [](PlayerbotAI* ai) { return new EmeraldDragonDreamFogTrigger(ai); };
+            creators["emerald dragon tail sweep"] = [](PlayerbotAI* ai) { return new EmeraldDragonTailSweepTrigger(ai); };
+
             // Dungeon Triggers
             creators["enter onyxias lair"] = [](PlayerbotAI* ai) { return new OnyxiasLairEnterDungeonTrigger(ai); };
             creators["leave onyxias lair"] = [](PlayerbotAI* ai) { return new OnyxiasLairLeaveDungeonTrigger(ai); };
@@ -335,11 +345,36 @@ namespace ai
             // Dungeon Boss Triggers
             creators["start onyxia fight"] = [](PlayerbotAI* ai) { return new OnyxiaStartFightTrigger(ai); };
             creators["end onyxia fight"] = [](PlayerbotAI* ai) { return new OnyxiaEndFightTrigger(ai); };
+            creators["onyxia phase 1 tank position"] = [](PlayerbotAI* ai) { return new OnyxiaPhase1TankPositionTrigger(ai); };
+            creators["onyxia flank position"] = [](PlayerbotAI* ai) { return new OnyxiaFlankPositionTrigger(ai); };
+            creators["onyxia whelp focus"] = [](PlayerbotAI* ai) { return new OnyxiaWhelpFocusTrigger(ai); };
+            creators["onyxia fireball spread"] = [](PlayerbotAI* ai) { return new OnyxiaFireballSpreadTrigger(ai); };
+            creators["onyxia deep breath"] = [](PlayerbotAI* ai) { return new OnyxiaDeepBreathTrigger(ai); };
+            creators["onyxia fear counter"] = [](PlayerbotAI* ai) { return new OnyxiaFearCounterTrigger(ai); };
+            creators["onyxia phase 3 taunt"] = [](PlayerbotAI* ai) { return new OnyxiaPhase3TauntTrigger(ai); };
 
             creators["start magmadar fight"] = [](PlayerbotAI* ai) { return new MagmadarStartFightTrigger(ai); };
             creators["end magmadar fight"] = [](PlayerbotAI* ai) { return new MagmadarEndFightTrigger(ai); };
             creators["magmadar lava bomb"] = [](PlayerbotAI* ai) { return new MagmadarLavaBombTrigger(ai); };
             creators["magmadar too close"] = [](PlayerbotAI* ai) { return new MagmadarTooCloseTrigger(ai); };
+            creators["magmadar frenzy"] = [](PlayerbotAI* ai) { return new MagmadarFrenzyTrigger(ai); };
+            creators["magmadar panic counter"] = [](PlayerbotAI* ai) { return new MagmadarPanicCounterTrigger(ai); };
+
+            creators["start geddon fight"] = [](PlayerbotAI* ai) { return new GeddonStartFightTrigger(ai); };
+            creators["end geddon fight"] = [](PlayerbotAI* ai) { return new GeddonEndFightTrigger(ai); };
+            creators["geddon living bomb"] = [](PlayerbotAI* ai) { return new GeddonLivingBombTrigger(ai); };
+            creators["geddon inferno"] = [](PlayerbotAI* ai) { return new GeddonInfernoTrigger(ai); };
+            creators["geddon ignite mana"] = [](PlayerbotAI* ai) { return new GeddonIgniteManaTrigger(ai); };
+            creators["geddon armageddon"] = [](PlayerbotAI* ai) { return new GeddonArmageddonTrigger(ai); };
+
+            creators["majordomo summon ready"] = [](PlayerbotAI* ai) { return new MajordomoSummonReadyTrigger(ai); };
+
+            creators["start ragnaros fight"] = [](PlayerbotAI* ai) { return new RagnarosStartFightTrigger(ai); };
+            creators["end ragnaros fight"] = [](PlayerbotAI* ai) { return new RagnarosEndFightTrigger(ai); };
+            creators["ragnaros wrath snapback"] = [](PlayerbotAI* ai) { return new RagnarosWrathSnapbackTrigger(ai); };
+            creators["ragnaros off tank stagger"] = [](PlayerbotAI* ai) { return new RagnarosOffTankStaggerTrigger(ai); };
+            creators["ragnaros flame too close"] = [](PlayerbotAI* ai) { return new RagnarosFlameSpreadTrigger(ai); };
+            creators["ragnaros sons of flame"] = [](PlayerbotAI* ai) { return new RagnarosSonsOfFlameTrigger(ai); };
 
             creators["fire protection potion ready"] = [](PlayerbotAI* ai) { return new FireProtectionPotionReadyTrigger(ai); };
 

@@ -623,6 +623,11 @@ bool ChooseRpgTargetAction::isUseful()
             bot->GetMap() && !bot->GetMap()->IsDungeon() &&
             sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot))
             return false;
+
+        if (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
+            bot->GetMap() && !bot->GetMap()->IsDungeon() &&
+            sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot))
+            return false;
     }
 
     if (sPlayerbotAIConfig.safeTravelAndGraduation)

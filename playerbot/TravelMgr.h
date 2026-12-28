@@ -62,6 +62,7 @@ namespace ai
 		uint32 GetMoney() const { return money; }
 		uint32 GetActiveDungeonOrderMapId() const { return activeDungeonOrderMapId; }
 		uint8 GetActiveDungeonOrderWingId() const { return activeDungeonOrderWingId; }
+		uint32 GetActiveRaidOrderMapId() const { return activeRaidOrderMapId; }
 
 		bool HasFocusQuest() const {return !focusList.empty();}
 		bool IsFocusQuest(uint32 questId) const { return focusList.find(questId) != focusList.end(); }
@@ -71,6 +72,7 @@ namespace ai
 		uint8 GetUint8Value(const std::string& valueName) const { return uint8Values.at(valueName);};
 		uint8 GetUint32Value(const std::string& valueName) const { return uint32Values.at(valueName); };
 		void AllowDungeonLfmBoss() { boolValues["can fight boss"] = true; }
+		void AllowRaidLfmBoss() { boolValues["can fight boss"] = true; }
 
 #ifdef GenerateBotTests
 		void SetProbeLevel(uint32 newLevel) { level = newLevel; }
@@ -102,6 +104,7 @@ namespace ai
 		uint32 money = 0;
 		uint32 activeDungeonOrderMapId = 0;
 		uint8 activeDungeonOrderWingId = 0;
+		uint32 activeRaidOrderMapId = 0;
 
 		focusQuestTravelList focusList = {};
 
@@ -513,6 +516,9 @@ namespace ai
 		static bool IsOwnFactionHomeZone(uint32 areaOrZoneId, Team team);
 		static bool IsOwnFactionHomeZone(const WorldPosition& position, Team team);
 		static bool IsLocationLevelValid(const WorldPosition& position, const PlayerTravelInfo& info);
+		static bool IsLordKazzakAlive();
+		static bool IsWithinLordKazzakAvoidance(const WorldPosition& pos);
+		static void UpdateLordKazzakAliveState();
 		PartitionedTravelList GetPartitions(const WorldPosition& center, const std::vector<uint32>& distancePartitions, const PlayerTravelInfo& info, uint32 purposeFlag = (uint32)TravelDestinationPurpose::None, const std::vector<int32>& entries = {}, bool onlyPossible = true, float maxDistance = 10000.0f) const;
 		static void ShuffleTravelPoints(std::vector<TravelPoint>& points);
 

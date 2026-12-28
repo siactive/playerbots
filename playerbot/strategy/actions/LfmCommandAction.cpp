@@ -26,19 +26,39 @@ bool LfmCommandAction::Execute(Event& event)
     std::transform(param.begin(), param.end(), param.begin(),
         [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
-    auto& mgr = sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr();
+    auto& dungeonMgr = sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr();
+    auto& raidMgr = sRandomPlayerbotMgr.GetCapitalRaidLfmMgr();
 
     if (param == "join" || param == "accept" || param == "yes")
-        return mgr.HandleLfmJoin(bot, requester);
+    {
+        if (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
+            (raidMgr.HasPendingHumanOffer(requester->GetGUIDLow()) || raidMgr.IsRaidCampaignBot(bot)))
+            return raidMgr.HandleLfmJoin(bot, requester);
+        return dungeonMgr.HandleLfmJoin(bot, requester);
+    }
 
     if (param == "pass" || param == "decline" || param == "no")
-        return mgr.HandleLfmPass(bot, requester);
+    {
+        if (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
+            raidMgr.HasPendingHumanOffer(requester->GetGUIDLow()))
+            return raidMgr.HandleLfmPass(bot, requester);
+        return dungeonMgr.HandleLfmPass(bot, requester);
+    }
 
     if (param == "stop" || param == "cancel")
-        return mgr.HandleLfmStop(bot, requester);
+    {
+        if (sPlayerbotAIConfig.capitalRaidLfmEnabled && raidMgr.HandleLfmStop(bot, requester))
+            return true;
+        return dungeonMgr.HandleLfmStop(bot, requester);
+    }
 
     if (param.empty() || param == "status" || param == "list" || param == "info")
-        return mgr.HandleLfmStatus(bot, requester);
+    {
+        bool ok = dungeonMgr.HandleLfmStatus(bot, requester);
+        if (sPlayerbotAIConfig.capitalRaidLfmEnabled)
+            raidMgr.AppendLfmStatusLines(bot, requester);
+        return ok;
+    }
 
     ai->Whisper("Usage: 'lfm join' (join this run), 'lfm pass' (decline), 'lfm list' (show active runs), 'lfm stop' (stop auto-filling your group).", requester->GetName());
     return true;

@@ -5,6 +5,7 @@
 #include "PlayerbotAIBase.h"
 #include "PlayerbotMgr.h"
 #include "CapitalDungeonLfmMgr.h"
+#include "CapitalRaidLfmMgr.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "WorldPosition.h"
 #include <map>
@@ -207,6 +208,10 @@ public:
         ai::CapitalDungeonLfmMgr& GetCapitalDungeonLfmMgr() { return capitalDungeonLfmMgr; }
         ai::CapitalDungeonLfmMgr const& GetCapitalDungeonLfmMgr() const { return capitalDungeonLfmMgr; }
 
+        // Autonomous Raid LFM & Group Finding coordinator.
+        ai::CapitalRaidLfmMgr& GetCapitalRaidLfmMgr() { return capitalRaidLfmMgr; }
+        ai::CapitalRaidLfmMgr const& GetCapitalRaidLfmMgr() const { return capitalRaidLfmMgr; }
+
         static bool IsAtCapitalDuelGate(Player const* bot);
 
         // Thread-safe delayed packet delivery for async bot LLM chat (drained on World thread).
@@ -273,6 +278,8 @@ public:
         void ProcessPlayerServicesTick();
 
         ai::CapitalDungeonLfmMgr capitalDungeonLfmMgr;
+        ai::CapitalRaidLfmMgr capitalRaidLfmMgr;
+        time_t kazzakAliveCheckTimer = 0;
 #ifdef GenerateBotTests
         time_t AutoTestTimer = 0;
         size_t AutoTestSmokeCursor = 0;

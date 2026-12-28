@@ -316,7 +316,7 @@ bool BGJoinAction::gatherArenaTeam(ArenaType type)
 
 bool BGJoinAction::IsBlockedByDungeonRun(Player const* player)
 {
-    if (!sPlayerbotAIConfig.capitalDungeonLfmEnabled && !sPlayerbotAIConfig.livingEconomyOverhaul)
+    if (!sPlayerbotAIConfig.capitalDungeonLfmEnabled && !sPlayerbotAIConfig.capitalRaidLfmEnabled && !sPlayerbotAIConfig.livingEconomyOverhaul)
         return false;
 
     if (!player || !player->IsInWorld())
@@ -327,6 +327,10 @@ bool BGJoinAction::IsBlockedByDungeonRun(Player const* player)
 
     if (sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
         sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(player))
+        return true;
+
+    if (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
+        sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(player))
         return true;
 
     return false;

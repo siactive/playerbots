@@ -1069,6 +1069,20 @@ AiPlayerbot.RandomBotCountChangeMaxInterval = 7200
 # (0 = disabled) release Dispatched slot if squad has not entered the dungeon after this many seconds, with an equal re-dispatch cooldown
 # AiPlayerbot.CapitalDungeonLfm.EntryTimeoutSec = 0
 
+#(0-1) enable Autonomous Capital/Faction Raid LFM & Group Finding (C++ default 0 = upstream): 20/40-man role-balanced recruiting for content-phase unlocked raids, guild-first recruiting, polite whispers to lvl 60 humans ('lfm join'/'lfm pass'/'lfm list'/'lfm stop'), optional world-buff gathering, and portal rally dispatch
+# AiPlayerbot.CapitalRaidLfm.Enabled = 0
+# AiPlayerbot.CapitalRaidLfm.GatherWorldBuffs = 0
+# AiPlayerbot.CapitalRaidLfm.MaxPerFaction = 2
+# AiPlayerbot.CapitalRaidLfm.RecruitTimeoutSec = 600
+# AiPlayerbot.CapitalRaidLfm.BroadcastMinSec = 30
+# AiPlayerbot.CapitalRaidLfm.CampaignAdSec = 120
+# AiPlayerbot.CapitalRaidLfm.PlayerAskCooldown = 1800
+# AiPlayerbot.CapitalRaidLfm.PlayerDeclineCooldown = 3600
+# AiPlayerbot.CapitalRaidLfm.OrderDurationSec = 7200
+# AiPlayerbot.CapitalRaidLfm.StagingGraceSec = 300
+# AiPlayerbot.CapitalRaidLfm.EntryTimeoutSec = 1800
+# AiPlayerbot.CapitalRaidLfm.AutoFillAfterHuman = 1
+
 #(0-1) grant level-gated Classic dungeon keys (keyring keys + Mallet/Scepter/Seal) on login/level-up to autonomous random bots only; real players and player-owned alts are unaffected (C++ default 0 = upstream)
 # AiPlayerbot.AutoGrantDungeonKeys = 0
 
