@@ -1820,7 +1820,8 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets)
             if (unit->GetLevel() > mover->GetLevel() + 5)
                 continue;
 
-            if (inDungeon && fabs(unit->GetPositionZ() - p->point.getZ()) >= 8.0f)
+            float const maxMobDeltaZ = inDungeon ? 8.0f : 10.0f;
+            if (fabs(unit->GetPositionZ() - p->point.getZ()) >= maxMobDeltaZ)
                 continue;
 
             float range = unit->GetAttackDistance(mover);
@@ -1865,7 +1866,7 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets)
             endP = (prevP != fullPath.begin()) ? prevP : p;
         }
         else if (!inDungeon && cumPathDist > 12.0f &&
-            std::fabs(p->point.getZ() - legStart.getZ()) > (approachesPortal ? 6.0f : 10.0f))
+            std::fabs(p->point.getZ() - legStart.getZ()) > (approachesPortal ? 9.0f : 10.0f))
         {
             endP = (prevP != fullPath.begin()) ? prevP : p;
         }
@@ -5242,6 +5243,249 @@ void TravelNodeMap::loadNodeStore()
         {
             hasToSave = true;
             sLog.outString(">> Repaired %u travel link costs.", repaired);
+        }
+    }
+
+    // Surgical, idempotent Classic dungeon & corpse-run travelnode graph repairs.
+    // Runs on-demand Recast/Detour buildPath ONLY for missing edges (never triggers full-world generateAll/removeLowNodes)
+    // and persists once via hasToSave so subsequent boots are a 0 ms no-op.
+    {
+        uint32 addedDungeonNodes = 0;
+        uint32 addedDungeonLinks = 0;
+        uint32 removedHazardLinks = 0;
+
+        auto findNodeNear = [this](uint32 mapId, float x, float y, float z, float maxDist) -> TravelNode*
+        {
+            auto mapIt = m_map_nodes.find(mapId);
+            if (mapIt == m_map_nodes.end())
+                return nullptr;
+
+            WorldPosition target(mapId, x, y, z);
+            TravelNode* best = nullptr;
+            float bestDist = maxDist;
+            for (TravelNode* n : mapIt->second)
+            {
+                if (!n)
+                    continue;
+                float const d = n->getPosition()->distance(target);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    best = n;
+                }
+            }
+            return best;
+        };
+
+        auto ensureNode = [&](uint32 mapId, std::string const& name, float x, float y, float z, float matchDist = 12.0f) -> TravelNode*
+        {
+            if (TravelNode* existing = findNodeNear(mapId, x, y, z, matchDist))
+                return existing;
+
+            TravelNode* created = addNode(WorldPosition(mapId, x, y, z), name, true);
+            if (created)
+            {
+                created->setLinked(true);
+                ++addedDungeonNodes;
+            }
+            return created;
+        };
+
+        auto ensureBidirLink = [&](TravelNode* a, TravelNode* b) -> bool
+        {
+            if (!a || !b || a == b)
+                return false;
+
+            bool const haveAB = a->hasLinkTo(b) && a->hasCompletePathTo(b) && a->getPathTo(b)->getPath().size() >= 2;
+            bool const haveBA = b->hasLinkTo(a) && b->hasCompletePathTo(a) && b->getPathTo(a)->getPath().size() >= 2;
+            if (haveAB && haveBA)
+                return true;
+
+            if (!haveAB && a->hasPathTo(b))
+                a->removeLinkTo(b, true);
+            if (!haveBA && b->hasPathTo(a))
+                b->removeLinkTo(a, true);
+
+            if (!haveAB)
+                a->buildPath(b, nullptr, true);
+            if (!b->hasLinkTo(a) || !b->hasCompletePathTo(a))
+                b->buildPath(a, nullptr, true);
+
+            bool const okAB = a->hasLinkTo(b) && a->hasCompletePathTo(b) && a->getPathTo(b)->getPath().size() >= 2;
+            bool const okBA = b->hasLinkTo(a) && b->hasCompletePathTo(a) && b->getPathTo(a)->getPath().size() >= 2;
+
+            if (!okAB && a->hasPathTo(b))
+                a->removeLinkTo(b, true);
+            if (!okBA && b->hasPathTo(a))
+                b->removeLinkTo(a, true);
+
+            if (okAB && !haveAB)
+                ++addedDungeonLinks;
+            if (okBA && !haveBA)
+                ++addedDungeonLinks;
+
+            if (!okAB || !okBA)
+            {
+                sLog.outString(">> Dungeon travelnode link incomplete: %s (map %u) <-> %s (okAB=%u, okBA=%u)",
+                    a->getName().c_str(), a->getMapId(), b->getName().c_str(), okAB ? 1u : 0u, okBA ? 1u : 0u);
+            }
+            return okAB && okBA;
+        };
+
+        // 1. Silverpine Forest (map 0): connect Sepulcher GY to SFK exit via the Silverpine road
+        //    (Olsens Farthing / Silverpine Forest road / Pyrewood Village) instead of crossing the mountain ridge,
+        //    and keep Berens Peril <-> SFK exit symmetric.
+        TravelNode* sepulcherGy    = findNodeNear(0,  476.2f, 1595.9f, 126.7f, 15.0f);
+        TravelNode* silverpineRoad = findNodeNear(0,  363.0f, 1275.4f,  80.0f, 15.0f);
+        TravelNode* olsensFarthing = findNodeNear(0,  149.1f, 1489.5f, 114.5f, 15.0f);
+        TravelNode* pyrewood       = findNodeNear(0, -397.5f, 1543.6f,  17.2f, 15.0f);
+        TravelNode* sfkExit        = findNodeNear(0, -233.0f, 1567.5f,  76.9f, 15.0f);
+        TravelNode* berensPeril    = findNodeNear(0, -457.8f,  879.7f,  99.1f, 15.0f);
+        if (sepulcherGy && silverpineRoad)
+            ensureBidirLink(sepulcherGy, silverpineRoad);
+        if (sepulcherGy && olsensFarthing)
+            ensureBidirLink(sepulcherGy, olsensFarthing);
+        if (silverpineRoad && olsensFarthing)
+            ensureBidirLink(silverpineRoad, olsensFarthing);
+        if (sfkExit)
+        {
+            if (olsensFarthing)
+                ensureBidirLink(olsensFarthing, sfkExit);
+            if (pyrewood)
+                ensureBidirLink(pyrewood, sfkExit);
+            if (berensPeril)
+                ensureBidirLink(berensPeril, sfkExit);
+        }
+
+        // 2. Wailing Caverns (map 43): add South Fork, Pythas Hall, Anacondra S/N, West Ridge, and Upper Bridge;
+        //    replace the 1,360y pit detour and 42y cliff-drop links once clean upper links verify.
+        TravelNode* wcEntrance  = findNodeNear(43, -158.4f,  131.6f,  -74.3f, 15.0f);
+        TravelNode* wcKresh     = findNodeNear(43,  -64.4f,  319.1f, -106.7f, 15.0f);
+        TravelNode* wcCobrahn   = findNodeNear(43, -151.1f,  414.4f,  -72.6f, 15.0f);
+        TravelNode* wcPythas    = findNodeNear(43,   36.8f, -241.1f,  -79.5f, 15.0f);
+        TravelNode* wcSkum      = findNodeNear(43, -283.6f, -310.9f,  -69.2f, 15.0f);
+        TravelNode* wcSerpentis = findNodeNear(43, -118.8f,  -25.1f,  -28.5f, 15.0f);
+        if (wcEntrance && wcKresh && wcPythas && wcSkum && wcSerpentis)
+        {
+            TravelNode* wcSouthFork   = ensureNode(43, "WC South Fork",        -159.7f,   77.7f, -75.3f);
+            TravelNode* wcPythasHall  = ensureNode(43, "WC Pythas Hall",       -107.7f,  -75.8f, -69.7f);
+            TravelNode* wcAnaSouth    = ensureNode(43, "Lady Anacondra South",  -70.8f,  120.1f, -89.7f);
+            TravelNode* wcAnaNorth    = ensureNode(43, "Lady Anacondra North",  -55.3f,  274.7f, -92.8f);
+            TravelNode* wcWestRidge   = ensureNode(43, "WC West Ridge",        -307.3f, -159.9f, -60.1f);
+            TravelNode* wcUpperBridge = ensureNode(43, "WC Upper Bridge",      -242.5f,   56.8f, -50.6f);
+
+            bool const pythasCorridorOk =
+                ensureBidirLink(wcEntrance, wcSouthFork) &&
+                ensureBidirLink(wcSouthFork, wcPythasHall) &&
+                ensureBidirLink(wcPythasHall, wcPythas);
+
+            ensureBidirLink(wcEntrance, wcAnaSouth);
+            ensureBidirLink(wcAnaSouth, wcAnaNorth);
+            ensureBidirLink(wcAnaNorth, wcKresh);
+            if (wcCobrahn)
+                ensureBidirLink(wcAnaNorth, wcCobrahn);
+
+            // Mirror the existing pit-free upper-ramp Skum -> Serpentis (674.9y, min_z=-69.2) path in reverse
+            // so Serpentis -> Skum stays on the upper cavern ledge without ever descending into the -105 pit.
+            if (wcSkum->hasCompletePathTo(wcSerpentis) && !wcSerpentis->hasCompletePathTo(wcSkum))
+            {
+                TravelNodePath* skumToSerp = wcSkum->getPathTo(wcSerpentis);
+                std::vector<WorldPosition> revPts = skumToSerp->getPath();
+                if (revPts.size() >= 2)
+                {
+                    std::reverse(revPts.begin(), revPts.end());
+                    TravelNodePath revPath(*skumToSerp);
+                    revPath.setPath(revPts);
+                    revPath.setComplete(true);
+                    wcSerpentis->setPathTo(wcSkum, revPath, true);
+                    ++addedDungeonLinks;
+                }
+            }
+
+            bool const upperRidgeOk =
+                ensureBidirLink(wcSkum, wcWestRidge) &&
+                ensureBidirLink(wcWestRidge, wcUpperBridge) &&
+                ensureBidirLink(wcUpperBridge, wcSerpentis);
+
+            // Remove any 1,000y+ pit detour between Skum and WC Upper Bridge once the clean West Ridge link exists.
+            if (upperRidgeOk)
+            {
+                if (wcSkum->hasLinkTo(wcUpperBridge) && wcSkum->getPathTo(wcUpperBridge)->getDistance() > 800.0f)
+                {
+                    wcSkum->removeLinkTo(wcUpperBridge, true);
+                    ++removedHazardLinks;
+                }
+                if (wcUpperBridge->hasLinkTo(wcSkum) && wcUpperBridge->getPathTo(wcSkum)->getDistance() > 800.0f)
+                {
+                    wcUpperBridge->removeLinkTo(wcSkum, true);
+                    ++removedHazardLinks;
+                }
+            }
+
+            bool const upperReturnOk = upperRidgeOk || wcSerpentis->hasCompletePathTo(wcSkum);
+            ensureBidirLink(wcUpperBridge, wcSouthFork);
+
+            // Remove the lethal 42y cliff-drop links (Serpentis -> Kresh / Entrance) once the clean upper return is verified.
+            if (upperReturnOk)
+            {
+                if (wcSerpentis->hasLinkTo(wcKresh))
+                {
+                    wcSerpentis->removeLinkTo(wcKresh, true);
+                    ++removedHazardLinks;
+                }
+                if (wcSerpentis->hasLinkTo(wcEntrance))
+                {
+                    wcSerpentis->removeLinkTo(wcEntrance, true);
+                    ++removedHazardLinks;
+                }
+            }
+
+            // Remove the 1,360y water-pit detour (Kresh <-> Pythas) once Entrance <-> South Fork <-> Pythas is verified.
+            if (pythasCorridorOk)
+            {
+                if (wcKresh->hasLinkTo(wcPythas))
+                {
+                    wcKresh->removeLinkTo(wcPythas, true);
+                    ++removedHazardLinks;
+                }
+                if (wcPythas->hasLinkTo(wcKresh))
+                {
+                    wcPythas->removeLinkTo(wcKresh, true);
+                    ++removedHazardLinks;
+                }
+            }
+        }
+
+        // 3. The Stockade (map 34): add north-wing boss nodes (Targorr the Dread & Dextren Ward).
+        if (TravelNode* stockCenter = findNodeNear(34, 131.1f, 3.3f, -25.5f, 15.0f))
+        {
+            TravelNode* targorr = ensureNode(34, "Targorr the Dread", 118.4f, 71.5f, -34.9f);
+            TravelNode* dextren = ensureNode(34, "Dextren Ward",      115.4f, 95.4f, -33.9f);
+            ensureBidirLink(stockCenter, targorr);
+            ensureBidirLink(targorr, dextren);
+        }
+
+        // 4. The Deadmines (map 36): add Defias Gunpowder cannon room & Edwin VanCleef ship-deck nodes.
+        TravelNode* dmFoundry   = findNodeNear(36, -153.0f, -590.7f, 19.1f, 15.0f);
+        TravelNode* dmSmite     = findNodeNear(36,  -22.8f, -797.3f, 20.4f, 15.0f);
+        TravelNode* dmGreenskin = findNodeNear(36,  -64.1f, -832.9f, 41.2f, 15.0f);
+        if (dmFoundry && dmSmite)
+        {
+            TravelNode* dmPowder = ensureNode(36, "Defias Gunpowder", -106.4f, -617.3f, 13.8f);
+            ensureBidirLink(dmFoundry, dmPowder);
+            ensureBidirLink(dmPowder, dmSmite);
+        }
+        if (dmGreenskin)
+        {
+            TravelNode* dmVanCleef = ensureNode(36, "Edwin VanCleef", -87.4f, -819.9f, 39.3f);
+            ensureBidirLink(dmGreenskin, dmVanCleef);
+        }
+
+        if (addedDungeonNodes || addedDungeonLinks || removedHazardLinks)
+        {
+            hasToSave = true;
+            sLog.outString(">> Classic dungeon travelnode repair: +%u nodes, +%u links, -%u cliff/pit links.",
+                addedDungeonNodes, addedDungeonLinks, removedHazardLinks);
         }
     }
 

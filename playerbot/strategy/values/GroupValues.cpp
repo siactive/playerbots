@@ -143,8 +143,11 @@ bool GroupReadyValue::Calculate()
         if (!member)
             continue;
 
-        if (inDungeon) // In dungeons all following members need to be alive before continuing.
+        if (inDungeon) // In dungeons all following members on this map need to be alive before continuing.
         {
+            if (member->GetMapId() != bot->GetMapId())
+                continue;
+
             PlayerbotAI* memberAi = member->GetPlayerbotAI();
 
             bool isFollowing = memberAi
@@ -154,9 +157,6 @@ bool GroupReadyValue::Calculate()
 
             if (!member->IsAlive() && isFollowing)
                 return false;
-
-            if (member->GetMapId() != bot->GetMapId())
-                continue;
         }
         //We only wait for members that are in range otherwise we might be waiting for bots stuck in dead loops forever.
         float const readyRange = inDungeon ? 120.0f : sPlayerbotAIConfig.sightDistance;

@@ -390,6 +390,57 @@ namespace
 
         return bestHealer;
     }
+
+    // WorldThread-only helper (must be called OUTSIDE m_mutex).
+    // Ensures every bot in an autonomous bot-only dungeon squad has clean movement strategies
+    // (clearing stale +stay/+guard saved from earlier sessions) even when the leader was already
+    // a tank and PromoteTankLeaderIfBotOnly returned early.
+    void NormalizeDungeonSquadFollowers(Group* group, Player* leader)
+    {
+        if (!group || !leader || !leader->IsInWorld())
+            return;
+
+        for (auto const& slot : group->GetMemberSlots())
+        {
+            Player* m = sObjectMgr.GetPlayer(slot.guid);
+            if (!m)
+                continue;
+            if (m->isRealPlayer())
+                return;
+            if (PlayerbotAI* mAi = m->GetPlayerbotAI())
+                if (mAi->HasRealPlayerMaster())
+                    return;
+        }
+
+        for (auto const& slot : group->GetMemberSlots())
+        {
+            Player* m = sObjectMgr.GetPlayer(slot.guid);
+            if (!m || !m->IsInWorld())
+                continue;
+
+            PlayerbotAI* mAi = m->GetPlayerbotAI();
+            if (!mAi)
+                continue;
+
+            if (m == leader)
+            {
+                mAi->ChangeStrategy("-stay,-guard,-follow,-wander,-lfg,-bg", BotState::BOT_STATE_NON_COMBAT);
+            }
+            else
+            {
+                mAi->SetMaster(leader);
+                mAi->ChangeStrategy("-stay,-guard,-lfg,-bg", BotState::BOT_STATE_NON_COMBAT);
+                if (!mAi->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) &&
+                    !mAi->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT))
+                {
+                    std::string moveStrat = mAi->GetDefaultMovementStrategy();
+                    if (moveStrat != "follow" && moveStrat != "wander")
+                        moveStrat = "follow";
+                    mAi->ChangeStrategy("+" + moveStrat, BotState::BOT_STATE_NON_COMBAT);
+                }
+            }
+        }
+    }
 }
 
 const std::vector<ClassicDungeonSpec>& CapitalDungeonLfmMgr::GetDungeonCatalog()
@@ -2067,6 +2118,7 @@ void CapitalDungeonLfmMgr::DispatchReadySquads(time_t now)
 
         Player* effectiveLeader = (newLeader ? newLeader : oldLeader);
         EnsureDungeonHealerIfBotOnly(group, effectiveLeader, info.minLevel);
+        NormalizeDungeonSquadFollowers(group, effectiveLeader);
     }
 }
 
@@ -2319,6 +2371,7 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
             }
 
             EnsureDungeonHealerIfBotOnly(grp, leader, chosen->minLevel);
+            NormalizeDungeonSquadFollowers(grp, leader);
 
             time_t const orderExpire = now + sPlayerbotAIConfig.capitalDungeonLfmOrderDurationSec;
             CapitalDungeonOrder order{ chosen->mapId, grp->GetId(), chosen->displayName, orderExpire };

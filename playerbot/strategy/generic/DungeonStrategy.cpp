@@ -962,8 +962,11 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
             constexpr uint32 ITEM_DEFIAS_GUNPOWDER = 5397;
             constexpr uint32 TYPE_GILNID = 2;
             constexpr uint32 TYPE_IRON_CLAD_DOOR = 3;
-            constexpr float DEADMINES_CANNON_SCAN_RANGE = 75.0f;
-            constexpr float DEADMINES_GUNPOWDER_SCAN_RANGE = 75.0f;
+            constexpr float DEADMINES_CANNON_SCAN_RANGE = 150.0f;
+            constexpr float DEADMINES_GUNPOWDER_SCAN_RANGE = 150.0f;
+            constexpr float DEADMINES_POWDER_X = -106.4f;
+            constexpr float DEADMINES_POWDER_Y = -617.3f;
+            constexpr float DEADMINES_POWDER_Z = 13.8f;
 
             if (inst && inst->GetData(TYPE_IRON_CLAD_DOOR) == ENC_DONE)
                 return {};
@@ -972,7 +975,12 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
                 return {};
 
             if (!HasClosedGameObjectNearby(bot, GO_IRON_CLAD_DOOR, DEADMINES_GUNPOWDER_SCAN_RANGE))
+            {
+                if (IsLeaderOrSolo(ai, bot) && !HasAliveHostileWithinRange(ai, bot, 20.0f))
+                    return MakeMoveTarget(DEADMINES_POWDER_X, DEADMINES_POWDER_Y, DEADMINES_POWDER_Z, 2);
+
                 return {};
+            }
 
             if (GameObject* cannon = FindNearestLockOpenableGameObject(ai, bot, { GO_DEFIAS_CANNON }, DEADMINES_CANNON_SCAN_RANGE))
                 return MakeGoTarget(cannon, 10);
@@ -1015,47 +1023,78 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
             constexpr uint32 NPC_ADA = 3849;
             constexpr uint32 NPC_ASH = 3850;
             constexpr uint32 GO_COURTYARD_DOOR = 18895;
+            constexpr uint32 GO_SORCERER_DOOR = 18972;
             constexpr uint32 GO_ADA_CELL_DOOR = 18934;
             constexpr uint32 GO_ASH_CELL_DOOR = 18936;
             constexpr uint32 GO_ADA_CELL_LEVER = 18900;
             constexpr uint32 GO_ASH_CELL_LEVER = 18901;
             constexpr uint32 TYPE_FREE_NPC = 1;
             constexpr uint32 TYPE_RETHILGORE = 2;
+            constexpr uint32 TYPE_FENRUS = 3;
             constexpr float SFK_PRISON_SCAN_RANGE = 65.0f;
+            constexpr float SFK_PRISON_X = -248.0f;
+            constexpr float SFK_PRISON_Y = 2123.0f;
+            constexpr float SFK_PRISON_Z = 81.2f;
+            constexpr float SFK_FENRUS_ROOM_X = -146.1f;
+            constexpr float SFK_FENRUS_ROOM_Y = 2172.8f;
+            constexpr float SFK_FENRUS_ROOM_Z = 128.0f;
 
             if (!IsLeaderOrSolo(ai, bot))
                 return {};
 
-            if (inst && inst->GetData(TYPE_FREE_NPC) == ENC_DONE)
-                return {};
-
-            if (inst && inst->GetData(TYPE_RETHILGORE) != ENC_DONE)
-                return {};
-
-            if (HasAliveHostileWithinRange(ai, bot, 25.0f))
-                return {};
-
-            if (!HasClosedGameObjectNearby(bot, GO_COURTYARD_DOOR, SFK_PRISON_SCAN_RANGE))
-                return {};
-
-            bool const isAlliance = bot->GetTeam() == ALLIANCE;
-            uint32 const prisonerEntry = isAlliance ? NPC_ASH : NPC_ADA;
-            uint32 const cellDoorEntry = isAlliance ? GO_ASH_CELL_DOOR : GO_ADA_CELL_DOOR;
-            uint32 const cellLeverEntry = isAlliance ? GO_ASH_CELL_LEVER : GO_ADA_CELL_LEVER;
-
-            Creature* prisoner = FindNearestProgressNpc(ai, bot, { prisonerEntry }, 60.0f, true);
-            if (!prisoner)
-                return {};
-
-            if (HasClosedGameObjectNearby(bot, cellDoorEntry, 50.0f))
+            if (inst && inst->GetData(TYPE_RETHILGORE) == ENC_DONE && inst->GetData(TYPE_FREE_NPC) != ENC_DONE)
             {
-                if (GameObject* lever = FindNearestProgressGameObject(bot, { cellLeverEntry }, 50.0f))
-                    return MakeGoTarget(lever, 3);
+                if (HasAliveHostileWithinRange(ai, bot, 25.0f))
+                    return {};
+
+                if (!HasClosedGameObjectNearby(bot, GO_COURTYARD_DOOR, SFK_PRISON_SCAN_RANGE))
+                    return MakeMoveTarget(SFK_PRISON_X, SFK_PRISON_Y, SFK_PRISON_Z, 2);
+
+                bool const isAlliance = bot->GetTeam() == ALLIANCE;
+                uint32 const prisonerEntry = isAlliance ? NPC_ASH : NPC_ADA;
+                uint32 const cellDoorEntry = isAlliance ? GO_ASH_CELL_DOOR : GO_ADA_CELL_DOOR;
+                uint32 const cellLeverEntry = isAlliance ? GO_ASH_CELL_LEVER : GO_ADA_CELL_LEVER;
+
+                if (HasClosedGameObjectNearby(bot, cellDoorEntry, 55.0f))
+                {
+                    if (GameObject* lever = FindNearestProgressGameObject(bot, { cellLeverEntry }, 55.0f))
+                        return MakeGoTarget(lever, 3);
+
+                    return {};
+                }
+
+                if (Creature* prisoner = FindNearestProgressNpc(ai, bot, { prisonerEntry }, 60.0f, true))
+                    return MakeCreatureTarget(prisoner, 15);
+
+                // Prisoner escort already started (gossip flag cleared while walking to unlock GO_COURTYARD_DOOR).
+                CreatureList prisoners = FindCreaturesByEntry(bot, prisonerEntry, 70.0f, true);
+                if (!prisoners.empty())
+                {
+                    Creature* prisoner = prisoners.front();
+                    if (!bot->IsWithinDistInMap(prisoner, 12.0f))
+                        return MakeMoveTarget(prisoner->GetPositionX(), prisoner->GetPositionY(), prisoner->GetPositionZ(), 2);
+
+                    return MakeHoldTarget();
+                }
 
                 return {};
             }
 
-            return MakeCreatureTarget(prisoner, 15);
+            // Wait out Arugal's 12.5s post-Fenrus dialogue in Fenrus's chamber so the squad clears
+            // all 4 Voidwalkers and opens GO_SORCERER_DOOR cleanly instead of stalling at the closed gate.
+            if (inst && inst->GetData(TYPE_FENRUS) == ENC_DONE &&
+                HasClosedGameObjectNearby(bot, GO_SORCERER_DOOR, 55.0f))
+            {
+                if (HasAliveHostileWithinRange(ai, bot, 25.0f))
+                    return {};
+
+                if (bot->GetDistance(SFK_FENRUS_ROOM_X, SFK_FENRUS_ROOM_Y, SFK_FENRUS_ROOM_Z) > 15.0f)
+                    return MakeMoveTarget(SFK_FENRUS_ROOM_X, SFK_FENRUS_ROOM_Y, SFK_FENRUS_ROOM_Z, 2);
+
+                return MakeHoldTarget();
+            }
+
+            return {};
         }
         case MAP_WAILING_CAVERNS:
         {

@@ -17,6 +17,7 @@
 #include "Maps/SpawnGroupDefines.h"
 #include "Maps/SpawnManager.h"
 #include "Maps/MapPersistentStateMgr.h"
+#include "Maps/InstanceData.h"
 
 using namespace ai;
 using namespace MaNGOS;
@@ -800,11 +801,13 @@ bool BossTravelDestination::IsPossible(const PlayerTravelInfo& info) const
         return false;
 
     CreatureInfo const* cInfo = ObjectMgr::GetCreatureTemplate(GetEntry());
-
-    if ((int32)cInfo->MaxLevel > info.GetLevel() + 3)
-        return false;
-    
     const MapEntry* mapEntry = ClosetMapEntry(info.GetPosition());
+
+    bool const inSameDungeon = mapEntry && mapEntry->IsDungeon() && info.GetPosition().getMapId() == mapEntry->MapID;
+    int32 const maxLevelDelta = inSameDungeon ? 5 : 3;
+
+    if ((int32)cInfo->MaxLevel > info.GetLevel() + maxLevelDelta)
+        return false;
     
     if (mapEntry)
     {
@@ -918,6 +921,44 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
     {
         if (travelTarget->IsBossOnCooldown(GetEntry()))
             return false;
+    }
+
+    // Enforce in-dungeon door/progression order inside Deadmines and Shadowfang Keep so squads
+    // unlock progression doors before targeting bosses behind them (avoiding closed-door VMap LOS breaks).
+    if (bot->IsInWorld() && !bot->IsBeingTeleported() && bot->GetMap() && bot->GetMap()->IsDungeon() &&
+        ClosestMapId(WorldPosition(bot)) == bot->GetMapId())
+    {
+        if (InstanceData* inst = bot->GetMap()->GetInstanceData())
+        {
+            constexpr uint32 kEncDone = 3; // DONE
+            uint32 const mapId = bot->GetMapId();
+            int32 const bossEntry = GetEntry();
+
+            if (mapId == 36) // The Deadmines
+            {
+                if (bossEntry == 642 && inst->GetData(0 /*TYPE_RHAHKZOR*/) != kEncDone)
+                    return false;
+                if (bossEntry == 1763 && inst->GetData(1 /*TYPE_SNEED*/) != kEncDone)
+                    return false;
+                if ((bossEntry == 646 || bossEntry == 647 || bossEntry == 639 || bossEntry == 645) &&
+                    inst->GetData(3 /*TYPE_IRON_CLAD_DOOR*/) != kEncDone)
+                    return false;
+            }
+            else if (mapId == 33) // Shadowfang Keep
+            {
+                if ((bossEntry == 3886 || bossEntry == 3887 || bossEntry == 4278 || bossEntry == 4279 ||
+                     bossEntry == 4274 || bossEntry == 3927 || bossEntry == 4275) &&
+                    inst->GetData(1 /*TYPE_FREE_NPC*/) != kEncDone)
+                    return false;
+
+                if ((bossEntry == 3927 || bossEntry == 4275) &&
+                    (inst->GetData(3 /*TYPE_FENRUS*/) != kEncDone || inst->GetData(6 /*TYPE_VOIDWALKER*/) < 4))
+                    return false;
+
+                if (bossEntry == 4275 && inst->GetData(4 /*TYPE_NANDOS*/) != kEncDone)
+                    return false;
+            }
+        }
     }
 
     GuidPosition const bossGp(HIGHGUID_UNIT, GetEntry());

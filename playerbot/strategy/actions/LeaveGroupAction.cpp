@@ -117,15 +117,24 @@ namespace ai
         if (abs(int32(groupMaster->GetLevel()) - int32(bot->GetLevel())) > 6)
             return true;
 
-        if (sPlayerbotAIConfig.safeTravelAndGraduation && !inDungeonOrRun && !ai->HasRealPlayerMaster())
+        if (sPlayerbotAIConfig.safeTravelAndGraduation && !ai->HasRealPlayerMaster() && !ai->IsGroupLeader())
         {
-            if (!ai->IsGroupLeader() && !AI_VALUE(bool, "near leader"))
+            if (!AI_VALUE(bool, "near leader"))
             {
                 if (auto* nearLeaderVal = MEM_AI_VALUE(bool, "near leader"))
                 {
                     uint32 const sepSec = nearLeaderVal->LastChangeDelay();
-                    if ((bot->GetMapId() != groupMaster->GetMapId() && sepSec > 60) || sepSec > 120)
+                    if (!inDungeonOrRun)
+                    {
+                        if ((bot->GetMapId() != groupMaster->GetMapId() && sepSec > 60) || sepSec > 120)
+                            return true;
+                    }
+                    else if (masterMapEntry && masterMapEntry->IsDungeon() &&
+                             bot->GetMapId() != groupMaster->GetMapId() &&
+                             sepSec > 480)
+                    {
                         return true;
+                    }
                 }
             }
         }

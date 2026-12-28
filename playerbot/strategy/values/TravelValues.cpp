@@ -234,7 +234,11 @@ EntryTravelPurposeMap EntryTravelPurposeMapValue::Calculate()
         {
             if (cInfo->Rank == 1)
             {
-                if (guidpMap[entry].size() == 1 || uniqueDungeonSpawnGroupBosses.count(entry) > 0)
+                // Named Classic dungeon bosses that have multiple static random-location spawn rows in `creature`
+                // (Targorr the Dread, Dextren Ward in Stockade; Lorgus Jett in BFD).
+                bool const isMultiSpawnNamedClassicBoss =
+                    (entry == 1696 || entry == 1663 || entry == 12902);
+                if (guidpMap[entry].size() == 1 || uniqueDungeonSpawnGroupBosses.count(entry) > 0 || isMultiSpawnNamedClassicBoss)
                     purpose |= (uint32)TravelDestinationPurpose::Boss;
             }
             else
