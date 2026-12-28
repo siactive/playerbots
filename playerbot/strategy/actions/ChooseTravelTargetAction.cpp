@@ -1910,11 +1910,21 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
 
     ai->TellDebug(ai->GetMaster(), "Getting new destination ranges for travel quest", "debug travel");
 
+    struct QuestFetchSpec
+    {
+        uint32 purpose;
+        int32 questId;
+        float range;
+        uint8 bucketMode;     // 0 = normal, 1 = turn-in bucket 0u, 2 = Pre-BiS/attunement/timeless bucket 1u
+        uint8 partitionShift; // 0..2 distance partitions closer for leveling milestones (< 55)
+    };
+
     bool const safeGrad = sPlayerbotAIConfig.safeTravelAndGraduation;
+    bool const smartMilestones = sPlayerbotAIConfig.smartQuestMilestones;
     bool hasNearLevelObjective = false;
     int32 const nearLevelFloor = static_cast<int32>(bot->GetLevel()) - 2;
 
-    std::vector<std::tuple<uint32, int32, float, bool>> destinationFetches = { {(uint32)TravelDestinationPurpose::QuestGiver, 0, 400.0f + bot->GetLevel() * 10.0f, false} };
+    std::vector<QuestFetchSpec> destinationFetches = { { (uint32)TravelDestinationPurpose::QuestGiver, 0, 400.0f + bot->GetLevel() * 10.0f, 0, 0 } };
 
     for (ObjectGuid guid : AI_VALUE(std::list<ObjectGuid>, "group members"))
     {
@@ -1946,13 +1956,15 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
                 continue;
 
             bool const isNearLevelQuest = static_cast<int32>(questTemplate->GetQuestLevel()) >= nearLevelFloor;
-            bool prioritizeTurnIn = false;
+            uint8 bucketMode = 0;
+            uint8 partitionShift = 0;
+            float fetchRange = 1000.0f + (bot->GetLevel() * bot->GetLevel()) * 75.0f;
 
             if (player->CanRewardQuest(questTemplate, false))
             {
                 flag = (uint32)TravelDestinationPurpose::QuestTaker;
                 if (safeGrad && static_cast<int32>(questTemplate->GetQuestLevel()) >= static_cast<int32>(bot->GetLevel()) - 6)
-                    prioritizeTurnIn = true;
+                    bucketMode = 1;
             }
             else
             {
@@ -1968,16 +1980,30 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
 
                 if (flag && isNearLevelQuest)
                     hasNearLevelObjective = true;
+
+                if (flag && smartMilestones && player == bot)
+                {
+                    QuestMilestoneEval const eval = NeedQuestRewardValue::EvaluateQuestMilestone(bot, questTemplate);
+                    if (eval.isGlobalPriority)
+                    {
+                        bucketMode = 2;
+                        fetchRange = std::max(fetchRange, 3500.0f);
+                    }
+                    else if (eval.isMilestone && eval.partitionShift > 0)
+                    {
+                        partitionShift = eval.partitionShift;
+                    }
+                }
             }
 
             if (!flag)
                 continue;
 
-            destinationFetches.push_back({ flag, questId, 1000.0f + (bot->GetLevel() * bot->GetLevel()) * 75.0f, prioritizeTurnIn });
+            destinationFetches.push_back({ flag, static_cast<int32>(questId), fetchRange, bucketMode, partitionShift });
 
             if (onlyClassQuest && destinationFetches.size() > 1) //Only do class quests if we have any.
             {
-                Quest const* firstQuest = sObjectMgr.GetQuestTemplate(std::get<1>(destinationFetches[1]));
+                Quest const* firstQuest = sObjectMgr.GetQuestTemplate(destinationFetches[1].questId);
 
                 if (firstQuest->GetRequiredClasses() && !questTemplate->GetRequiredClasses())
                     continue;
@@ -1993,7 +2019,7 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
         AI_VALUE(uint8, "free quest log slots") >= 4 &&
         !hasNearLevelObjective)
     {
-        std::get<2>(destinationFetches[0]) = std::max(std::get<2>(destinationFetches[0]), 3000.0f);
+        destinationFetches[0].range = std::max(destinationFetches[0].range, 3000.0f);
     }
     else if (safeGrad &&
         bot->GetGroup() &&
@@ -2007,24 +2033,50 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
     *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, destinationFetches]()
         {
             PartitionedTravelList list;
-            for (auto [purpose, questId, range, prioritizeZero] : destinationFetches)
+            for (QuestFetchSpec const& fetch : destinationFetches)
             {
-                PartitionedTravelList subList = sTravelMgr.GetPartitions(center, partitions, travelInfo, purpose, { questId }, true, range);
+                PartitionedTravelList subList = sTravelMgr.GetPartitions(center, partitions, travelInfo, fetch.purpose, { fetch.questId }, true, fetch.range);
 
                 for (auto& [partition, points] : subList)
                 {
-                    uint32 const targetPartition = prioritizeZero ? 0u : partition;
+                    uint32 targetPartition = partition;
+                    if (fetch.bucketMode == 1)
+                    {
+                        targetPartition = 0u;
+                    }
+                    else if (fetch.bucketMode == 2)
+                    {
+                        targetPartition = 1u;
+                    }
+                    else if (fetch.partitionShift > 0)
+                    {
+                        // Soft regional promotion: shift distance partition 1-2 buckets closer without cross-continent pulls.
+                        for (size_t idx = 0; idx < partitions.size(); ++idx)
+                        {
+                            uint32 const sq = partitions[idx] * partitions[idx];
+                            if (sq == partition)
+                            {
+                                size_t const shifted = (idx > fetch.partitionShift) ? (idx - fetch.partitionShift) : 0u;
+                                targetPartition = partitions[shifted] * partitions[shifted];
+                                break;
+                            }
+                        }
+                    }
+
                     list[targetPartition].insert(list[targetPartition].end(), points.begin(), points.end());
                 }
             }
 
-            auto priorityIt = list.find(0u);
-            if (priorityIt != list.end() && priorityIt->second.size() > 1)
+            for (uint32 priorityBucket : { 0u, 1u })
             {
-                std::sort(priorityIt->second.begin(), priorityIt->second.end(), [](const TravelPoint& a, const TravelPoint& b)
-                    {
-                        return std::get<2>(a) < std::get<2>(b);
-                    });
+                auto priorityIt = list.find(priorityBucket);
+                if (priorityIt != list.end() && priorityIt->second.size() > 1)
+                {
+                    std::sort(priorityIt->second.begin(), priorityIt->second.end(), [](const TravelPoint& a, const TravelPoint& b)
+                        {
+                            return std::get<2>(a) < std::get<2>(b);
+                        });
+                }
             }
 
             if (list.empty())

@@ -748,6 +748,8 @@ bool PlayerbotAIConfig::Initialize()
     autoLearnDroppedSpells = config.GetBoolDefault("AiPlayerbot.AutoLearnDroppedSpells", false);
     autoLearnWeaponSkills = config.GetBoolDefault("AiPlayerbot.AutoLearnWeaponSkills", false);
     autoLearnHunterPetSpells = config.GetBoolDefault("AiPlayerbot.AutoLearnHunterPetSpells", false);
+    disableBotResSickness = config.GetBoolDefault("AiPlayerbot.DisableBotResSickness", false);
+    smartQuestMilestones = config.GetBoolDefault("AiPlayerbot.SmartQuestMilestones", false);
     autoDoQuests = config.GetBoolDefault("AiPlayerbot.AutoDoQuests", true);
     syncLevelWithPlayers = config.GetBoolDefault("AiPlayerbot.SyncLevelWithPlayers", false);
     syncLevelMaxAbove = config.GetIntDefault("AiPlayerbot.SyncLevelMaxAbove", 5);

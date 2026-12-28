@@ -1242,6 +1242,90 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
     return ItemUsage::ITEM_USAGE_NONE;
 }
 
+uint8 ItemUsageValue::SelectBestDualEquipSlot(Player* bot, ItemPrototype const* proto, uint8 defaultSlot)
+{
+    if (!bot || !proto)
+        return defaultSlot;
+
+    auto isWeaker = [bot](Item* a, Item* b) -> bool
+    {
+        if (!a)
+            return true;
+        if (!b)
+            return false;
+        uint32 const wa = sRandomItemMgr.ItemStatWeight(bot, a);
+        uint32 const wb = sRandomItemMgr.ItemStatWeight(bot, b);
+        if (wa != wb)
+            return wa < wb;
+        if (a->GetProto()->Quality != b->GetProto()->Quality)
+            return a->GetProto()->Quality < b->GetProto()->Quality;
+        return a->GetProto()->ItemLevel < b->GetProto()->ItemLevel;
+    };
+
+    bool const isUnique = (proto->MaxCount == 1);
+
+    if (proto->InventoryType == INVTYPE_FINGER)
+    {
+        Item* f1 = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_FINGER1);
+        Item* f2 = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_FINGER2);
+        if (!f1)
+            return EQUIPMENT_SLOT_FINGER1;
+        if (!f2)
+            return EQUIPMENT_SLOT_FINGER2;
+        if (isUnique)
+        {
+            if (f1->GetProto()->ItemId == proto->ItemId)
+                return EQUIPMENT_SLOT_FINGER1;
+            if (f2->GetProto()->ItemId == proto->ItemId)
+                return EQUIPMENT_SLOT_FINGER2;
+        }
+        return isWeaker(f2, f1) ? EQUIPMENT_SLOT_FINGER2 : EQUIPMENT_SLOT_FINGER1;
+    }
+
+    if (proto->InventoryType == INVTYPE_TRINKET)
+    {
+        Item* t1 = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_TRINKET1);
+        Item* t2 = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_TRINKET2);
+        if (!t1)
+            return EQUIPMENT_SLOT_TRINKET1;
+        if (!t2)
+            return EQUIPMENT_SLOT_TRINKET2;
+        if (isUnique)
+        {
+            if (t1->GetProto()->ItemId == proto->ItemId)
+                return EQUIPMENT_SLOT_TRINKET1;
+            if (t2->GetProto()->ItemId == proto->ItemId)
+                return EQUIPMENT_SLOT_TRINKET2;
+        }
+        return isWeaker(t2, t1) ? EQUIPMENT_SLOT_TRINKET2 : EQUIPMENT_SLOT_TRINKET1;
+    }
+
+    if (proto->InventoryType == INVTYPE_WEAPON && bot->CanDualWield())
+    {
+        uint32 const specId = sRandomItemMgr.GetPlayerSpecId(bot);
+        if (specId != 3 && specId != 5) // Never dual-wield compare for Prot tanks
+        {
+            Item* mh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+            Item* oh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
+            if (mh && oh &&
+                mh->GetProto()->Class == ITEM_CLASS_WEAPON &&
+                oh->GetProto()->Class == ITEM_CLASS_WEAPON)
+            {
+                if (isUnique)
+                {
+                    if (mh->GetProto()->ItemId == proto->ItemId)
+                        return EQUIPMENT_SLOT_MAINHAND;
+                    if (oh->GetProto()->ItemId == proto->ItemId)
+                        return EQUIPMENT_SLOT_OFFHAND;
+                }
+                return isWeaker(oh, mh) ? EQUIPMENT_SLOT_OFFHAND : EQUIPMENT_SLOT_MAINHAND;
+            }
+        }
+    }
+
+    return defaultSlot;
+}
+
 ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, Player* bot)
 {
     PlayerbotAI* ai = bot->GetPlayerbotAI();
@@ -1315,6 +1399,17 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
 
     if (result != EQUIP_ERR_OK)
         return ItemUsage::ITEM_USAGE_NONE;
+
+    // For dual-slot items (rings, trinkets, dual-wield 1H), evaluate against the weaker occupied slot rather than always slot 1.
+    if (itemProto->InventoryType == INVTYPE_FINGER ||
+        itemProto->InventoryType == INVTYPE_TRINKET ||
+        (itemProto->InventoryType == INVTYPE_WEAPON && bot->CanDualWield()))
+    {
+        uint8 const defaultSlot = dest & 255;
+        uint8 const bestSlot = SelectBestDualEquipSlot(bot, itemProto, defaultSlot);
+        if (bestSlot != defaultSlot)
+            dest = ((INVENTORY_SLOT_BAG_0 << 8) | bestSlot);
+    }
 
     if (itemProto->Class == ITEM_CLASS_QUIVER)
     {
@@ -1519,8 +1614,28 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     {
         if (shouldEquip)
             return ItemUsage::ITEM_USAGE_EQUIP;
-        else
-            return ItemUsage::ITEM_USAGE_BAD_EQUIP;
+
+        // Level 15+ bots skip zero-stat / off-class armor clutter in empty main armor slots.
+        if (bot->GetLevel() >= 15 && !newAllowedForSpec && itemProto->Class == ITEM_CLASS_ARMOR)
+        {
+            switch (itemProto->InventoryType)
+            {
+            case INVTYPE_HEAD:
+            case INVTYPE_SHOULDERS:
+            case INVTYPE_CHEST:
+            case INVTYPE_ROBE:
+            case INVTYPE_WAIST:
+            case INVTYPE_LEGS:
+            case INVTYPE_FEET:
+            case INVTYPE_WRISTS:
+            case INVTYPE_HANDS:
+                return ItemUsage::ITEM_USAGE_NONE;
+            default:
+                break;
+            }
+        }
+
+        return ItemUsage::ITEM_USAGE_BAD_EQUIP;
     }
 
     const ItemPrototype* oldItemProto = oldItem->GetProto();
@@ -1657,16 +1772,27 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         isBetter = true;
     }
 #endif
-    bool isPlateWearer = bot->GetLevel() >= 40 &&
-        (bot->getClass() == CLASS_WARRIOR ||
-         (bot->getClass() == CLASS_PALADIN && sRandomItemMgr.GetPlayerSpecName(bot) != "holy"));
-    if (isPlateWearer && newAllowedForSpec &&
+    bool const isPlateTank = bot->GetLevel() >= 40 &&
+        ((bot->getClass() == CLASS_WARRIOR && specId == 3) ||
+         (bot->getClass() == CLASS_PALADIN && specId == 5));
+    bool const isPlateDps = bot->GetLevel() >= 40 &&
+        ((bot->getClass() == CLASS_WARRIOR && specId != 3) ||
+         (bot->getClass() == CLASS_PALADIN && specId == 6));
+    if (newAllowedForSpec &&
         itemProto->Class == ITEM_CLASS_ARMOR && itemProto->SubClass == ITEM_SUBCLASS_ARMOR_PLATE &&
-        oldItemProto->Class == ITEM_CLASS_ARMOR && oldItemProto->SubClass < ITEM_SUBCLASS_ARMOR_PLATE &&
-        (statWeight > 0 || (oldStatWeight == 0 && itemProto->ItemLevel >= oldItemProto->ItemLevel)))
+        oldItemProto->Class == ITEM_CLASS_ARMOR && oldItemProto->SubClass < ITEM_SUBCLASS_ARMOR_PLATE)
     {
-        shouldEquip = true;
-        isBetter = true;
+        // Prot tanks always transition into Plate >= 40; DPS Plate wearers only auto-swap to Plate when not downgrading stats.
+        if (isPlateTank && (statWeight > 0 || (oldStatWeight == 0 && itemProto->ItemLevel >= oldItemProto->ItemLevel)))
+        {
+            shouldEquip = true;
+            isBetter = true;
+        }
+        else if (isPlateDps && ((statWeight > 0 && statWeight >= oldStatWeight) || (oldStatWeight == 0 && itemProto->ItemLevel >= oldItemProto->ItemLevel)))
+        {
+            shouldEquip = true;
+            isBetter = true;
+        }
     }
 
     // Allow shield-using specs to replace a non-shield offhand weapon with a shield.
@@ -1686,7 +1812,9 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         switch (itemProto->Class)
         {
         case ITEM_CLASS_ARMOR:
-            if (oldItemProto->Class != ITEM_CLASS_ARMOR || oldItemProto->SubClass <= itemProto->SubClass || itemProto->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD) {
+            // When shouldEquip is true, newAllowedForSpec and statWeight > oldStatWeight are already verified,
+            // allowing Classic cross-armor upgrades (e.g., Holy Paladin Plate->Cloth, Fury Warrior Plate->Mail/Leather).
+            if (shouldEquip || oldItemProto->Class != ITEM_CLASS_ARMOR || oldItemProto->SubClass <= itemProto->SubClass || itemProto->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD) {
                 if (itemIsBroken && !oldItemIsBroken)
                     return ItemUsage::ITEM_USAGE_BROKEN_EQUIP;
                 else

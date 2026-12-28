@@ -175,12 +175,24 @@ namespace ai
         };
     };
 
+    struct QuestMilestoneEval
+    {
+        bool isMilestone = false;       // Passes affinity + upgrade/attunement criteria
+        bool isGlobalPriority = false;  // Pre-BiS 55+, raid attunement, or timeless milestone -> bucket 1u
+        uint8 partitionShift = 0;       // Soft regional distance-partition shift (1 or 2) for leveling < 55
+        bool protectFromDrop = false;   // Prevent CleanQuestLogAction from dropping while active & relevant
+    };
+
     //Has good reward
     class NeedQuestRewardValue : public BoolCalculatedValue, public Qualified
     {
     public:
         NeedQuestRewardValue(PlayerbotAI* ai) : BoolCalculatedValue(ai, "need quest reward"), Qualified() {}
         virtual bool Calculate() override;
+
+        static bool IsClassicRaidAttunementQuest(uint32 questId);
+        static bool IsClassicTimelessMilestoneQuest(uint32 questId);
+        static QuestMilestoneEval EvaluateQuestMilestone(Player* bot, Quest const* quest);
     };
 
     //Can hand in quest to npc

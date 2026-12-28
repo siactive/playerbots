@@ -479,6 +479,11 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 else
                 {
                     power = sRandomItemMgr.GetLiveStatWeight(bot, auction->itemTemplate);
+                    if (power > 0 && auction->itemRandomPropertyId != 0)
+                    {
+                        ItemQualifier aq(auction);
+                        power = std::max(power, sRandomItemMgr.ItemStatWeight(bot, aq));
+                    }
                     if (isReserveShield)
                         power = std::max<uint32>(power, 800u);
                     if (sPlayerbotAIConfig.livingEconomyOverhaul &&

@@ -4,6 +4,8 @@
 #include "SharedValueContext.h"
 #include "ItemUsageValue.h"
 #include "NearestGameObjects.h"
+#include "playerbot/RandomItemMgr.h"
+#include "playerbot/RandomPlayerbotMgr.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/strategy/deathknight/DKActions.h"
 #include "playerbot/ServerFacade.h"
@@ -1058,22 +1060,219 @@ bool CanAcceptQuestValue::CanAcceptAutoCompleteQuest(Player* bot, int32 questgiv
 }
 
 
+bool NeedQuestRewardValue::IsClassicRaidAttunementQuest(uint32 questId)
+{
+    switch (questId)
+    {
+    // Molten Core & Blackwing Lair
+    case 7848: // Attunement to the Core
+    case 7761: // Blackhand's Command
+    // Onyxia Alliance chain
+    case 4182: case 4183: case 4184: case 4185: case 4186:
+    case 4223: case 4224: case 4241: case 4242: case 4264:
+    case 4282: case 4322: case 6402: case 6403: case 6501: case 6502:
+    // Onyxia Horde chain
+    case 4903: case 4941: case 4974: case 6566: case 6567: case 6601: case 6602:
+    // Naxxramas
+    case 9121: case 9122: case 9123:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool NeedQuestRewardValue::IsClassicTimelessMilestoneQuest(uint32 questId)
+{
+    switch (questId)
+    {
+    case 778:  // This Is Going to Be Hard -> Nifty Stopwatch (2820)
+    case 2770: // Gahz'rilla -> Carrot on a Stick (11122)
+    case 3962: // It's Dangerous to Go Alone -> Linken's Boomerang (11905)
+    case 7862: // Job Opening: Guard Captain of Revantusk Village -> Rune of the Guard Captain (19120)
+    case 4974: // For The Horde! -> Blackhand's Breadth / Eye of the Beast / Mark of Tyranny
+    case 5102: // General Drakkisath's Demise -> Blackhand's Breadth / Eye of the Beast / Mark of Tyranny
+    case 5384: // Kirtonos the Herald -> Mirah's Song / Penelope's Rose
+    case 5944: // In Dreams -> Mark of Fordring / Ornate Adamantium Breastplate / Shroud of the Exile
+        return true;
+    default:
+        return false;
+    }
+}
+
+QuestMilestoneEval NeedQuestRewardValue::EvaluateQuestMilestone(Player* bot, Quest const* quest)
+{
+    QuestMilestoneEval eval;
+    if (!bot || !quest || !bot->GetPlayerbotAI())
+        return eval;
+
+    uint32 const questId = quest->GetQuestId();
+
+    // Classic raid attunements always converge at 100% priority & drop protection.
+    if (IsClassicRaidAttunementQuest(questId))
+    {
+        eval.isMilestone = true;
+        eval.isGlobalPriority = true;
+        eval.protectFromDrop = true;
+        return eval;
+    }
+
+    auto getEquippedSlotWeight = [bot](ItemPrototype const* proto) -> uint32
+    {
+        uint16 dest = 0;
+        if (RandomPlayerbotMgr::CanEquipUnseenItem(bot, NULL_SLOT, dest, proto->ItemId) != EQUIP_ERR_OK)
+            return 0;
+
+        uint8 const defaultSlot = dest & 0xFF;
+        uint8 const bestSlot = ItemUsageValue::SelectBestDualEquipSlot(bot, proto, defaultSlot);
+        Item* oldItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bestSlot);
+        uint32 oldW = oldItem ? sRandomItemMgr.ItemStatWeight(bot, oldItem) : 0;
+
+        if (proto->InventoryType == INVTYPE_2HWEAPON && bestSlot == EQUIPMENT_SLOT_MAINHAND)
+        {
+            if (Item* curOh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
+            {
+                if (!ItemUsageValue::IsZeroStatNoveltyHoldable(curOh->GetProto(), curOh->GetItemRandomPropertyId()))
+                    oldW += sRandomItemMgr.ItemStatWeight(bot, curOh);
+            }
+        }
+        return oldW;
+    };
+
+    bool hasTimelessUtility = false;
+    bool hasMeaningfulEquip = false;
+    bool hasRareWeaponOrTrinket = false;
+    bool hasRareArmor = false;
+    bool hasUncommonWeapon = false;
+    uint32 bestQuality = 0;
+    uint32 bestItemLevel = 0;
+
+    auto inspectRewardItem = [&](uint32 itemId)
+    {
+        if (!itemId)
+            return;
+
+        // Timeless utility trinkets (Nifty Stopwatch, Carrot on a Stick, Linken's Boomerang)
+        if ((itemId == 2820 || itemId == 11122 || itemId == 11905) && !bot->HasItemCount(itemId, 1, true))
+            hasTimelessUtility = true;
+
+        ItemPrototype const* proto = sObjectMgr.GetItemPrototype(itemId);
+        if (!proto || (proto->Class != ITEM_CLASS_WEAPON && proto->Class != ITEM_CLASS_ARMOR))
+            return;
+
+        ItemQualifier q(itemId);
+        if (ItemUsageValue::QueryItemUsageForEquip(q, bot) != ItemUsage::ITEM_USAGE_EQUIP)
+            return;
+
+        uint32 const newW = sRandomItemMgr.ItemStatWeight(bot, q);
+        uint32 const oldW = getEquippedSlotWeight(proto);
+
+        // Require a meaningful upgrade (+15% stat weight or filling an empty/0-weight slot)
+        bool const meaningful = (oldW == 0 && newW > 0) || (newW > oldW && (uint64(newW) * 100ULL >= uint64(oldW) * 115ULL));
+        if (!meaningful)
+            return;
+
+        hasMeaningfulEquip = true;
+        if (proto->Quality > bestQuality)
+            bestQuality = proto->Quality;
+        if (proto->ItemLevel > bestItemLevel)
+            bestItemLevel = proto->ItemLevel;
+
+        bool const isWeaponOrTrinket = (proto->Class == ITEM_CLASS_WEAPON || proto->InventoryType == INVTYPE_TRINKET);
+        if (proto->Quality >= ITEM_QUALITY_RARE)
+        {
+            if (isWeaponOrTrinket)
+                hasRareWeaponOrTrinket = true;
+            else
+                hasRareArmor = true;
+        }
+        else if (proto->Quality >= ITEM_QUALITY_UNCOMMON && proto->Class == ITEM_CLASS_WEAPON)
+        {
+            hasUncommonWeapon = true;
+        }
+    };
+
+    for (uint8 i = 0; i < quest->GetRewItemsCount(); ++i)
+        inspectRewardItem(quest->RewItemId[i]);
+    for (uint8 i = 0; i < quest->GetRewChoiceItemsCount(); ++i)
+        inspectRewardItem(quest->RewChoiceItemId[i]);
+
+    // Timeless Classic milestones (Carrot on a Stick, Nifty Stopwatch, Rune of the Guard Captain, Blackhand's Breadth, Mirah's Song, In Dreams)
+    if (IsClassicTimelessMilestoneQuest(questId) && (hasMeaningfulEquip || hasTimelessUtility))
+    {
+        eval.isMilestone = true;
+        eval.isGlobalPriority = true;
+        eval.protectFromDrop = true;
+        return eval;
+    }
+
+    if (!hasMeaningfulEquip)
+        return eval;
+
+    uint32 const botLevel = bot->GetLevel();
+
+    // Level 55+ Pre-BiS convergence: 100% affinity for Rare+ meaningful upgrades
+    if (botLevel >= 55)
+    {
+        if (bestQuality >= ITEM_QUALITY_RARE && bestItemLevel >= 52)
+        {
+            eval.isMilestone = true;
+            eval.isGlobalPriority = true;
+            eval.protectFromDrop = true;
+        }
+        return eval;
+    }
+
+    // Leveling (< 55): hard outlevel cutoff so bots stop pursuing stale items once they graduate past a bracket
+    int32 const qLvl = (quest->GetQuestLevel() > 0) ? static_cast<int32>(quest->GetQuestLevel()) : static_cast<int32>(quest->GetMinLevel());
+    int32 const maxOverlevel = hasRareWeaponOrTrinket ? 7 : 5;
+    if (qLvl > 0 && static_cast<int32>(botLevel) > qLvl + maxOverlevel)
+        return eval;
+    if (bestItemLevel + 12 < botLevel)
+        return eval;
+
+    // Deterministic per-(botGuid, questId) SplitMix64 affinity roll prevents clone-army bot trains while leveling
+    uint64 z = (static_cast<uint64>(bot->GetGUIDLow()) << 32) ^ static_cast<uint64>(questId);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+    uint32 const affinityRoll = static_cast<uint32>((z ^ (z >> 31)) % 100ULL);
+
+    if (hasRareWeaponOrTrinket && affinityRoll < 50)
+    {
+        eval.isMilestone = true;
+        eval.partitionShift = 2;
+        eval.protectFromDrop = true;
+    }
+    else if ((hasRareArmor || hasUncommonWeapon) && affinityRoll < 35)
+    {
+        eval.isMilestone = true;
+        eval.partitionShift = 1;
+        eval.protectFromDrop = true;
+    }
+
+    return eval;
+}
+
 bool NeedQuestRewardValue::Calculate()
 {
-	uint32 questId = stoi(getQualifier());
-	Quest const* pQuest = sObjectMgr.GetQuestTemplate(questId);
+    uint32 questId = stoi(getQualifier());
+    Quest const* pQuest = sObjectMgr.GetQuestTemplate(questId);
+    if (!pQuest)
+        return false;
 
-	if (pQuest->GetRequiredClasses()) //Always try to do class quests.
+    if (pQuest->GetRequiredClasses()) //Always try to do class quests.
         return true;
 
-	for (uint8 i = 0; i < pQuest->GetRewChoiceItemsCount(); ++i)
-	{
-		ItemUsage usage = AI_VALUE2_LAZY(ItemUsage, "item usage", pQuest->RewChoiceItemId[i]);
-		if (usage == ItemUsage::ITEM_USAGE_EQUIP || usage == ItemUsage::ITEM_USAGE_BAD_EQUIP)
-			return true;
-	}
+    if (sPlayerbotAIConfig.smartQuestMilestones)
+        return EvaluateQuestMilestone(bot, pQuest).isMilestone;
 
-	return false;
+    for (uint8 i = 0; i < pQuest->GetRewChoiceItemsCount(); ++i)
+    {
+        ItemUsage usage = AI_VALUE2_LAZY(ItemUsage, "item usage", pQuest->RewChoiceItemId[i]);
+        if (usage == ItemUsage::ITEM_USAGE_EQUIP || usage == ItemUsage::ITEM_USAGE_BAD_EQUIP)
+            return true;
+    }
+
+    return false;
 }
 
 bool NeedQuestObjectiveValue::CanGetItemSomewhere(const uint32 itemId, const uint32 reqCount, Player* bot)

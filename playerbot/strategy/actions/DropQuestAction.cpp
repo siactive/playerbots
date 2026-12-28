@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "DropQuestAction.h"
+#include "playerbot/strategy/values/QuestValues.h"
 
 using namespace ai;
 
@@ -193,6 +194,19 @@ void CleanQuestLogAction::DropQuestType(Player* requester, uint8 &numQuest, uint
         {
             if (quest->GetRequiredClasses()) //Do not drop class specific quests
                 continue;
+
+            if (sPlayerbotAIConfig.smartQuestMilestones)
+            {
+                QuestMilestoneEval const milestone = NeedQuestRewardValue::EvaluateQuestMilestone(bot, quest);
+                if (milestone.protectFromDrop)
+                {
+                    // Always protect permanent/endgame milestones (raid attunements, timeless rewards, lvl 55+ Pre-BiS).
+                    // For <55 leveling gear milestones, release drop protection when critically full (<= 2 free slots)
+                    // so CleanQuestLogAction cannot deadlock a bot at 19-20/20 quests.
+                    if (milestone.isGlobalPriority || numQuest < MAX_QUEST_LOG_SIZE - 2)
+                        continue;
+                }
+            }
 
             int32 lowLevelDiff = sWorld.getConfig(CONFIG_INT32_QUEST_LOW_LEVEL_HIDE_DIFF);
             if (lowLevelDiff < 0 || bot->GetLevel() <= bot->GetQuestLevelForPlayer(quest) + uint32(lowLevelDiff)) //Quest is not gray

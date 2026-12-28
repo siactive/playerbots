@@ -311,6 +311,14 @@ uint32 MoneyNeededForValue::Calculate()
         {
             moneyWanted += ((level - 29u) * basicMountCost) / 10u;
         }
+        if (sPlayerbotAIConfig.livingEconomyOverhaul && sPlayerbotAIConfig.smartQuestMilestones &&
+            maxMountSpeed >= 59 && maxMountSpeed < 99 &&
+            bot->getClass() != CLASS_PALADIN && bot->getClass() != CLASS_WARLOCK &&
+            level >= 55 && level < epicRidingLevel)
+        {
+            // Progressive savings ramp toward 1000g epic mount: 150g @55 -> 300g @56 -> 450g @57 -> 600g @58 -> 750g @59
+            moneyWanted += (level - 54u) * (150u * GOLD);
+        }
 #endif
 
         if (level >= basicRidingLevel && maxMountSpeed < 59)

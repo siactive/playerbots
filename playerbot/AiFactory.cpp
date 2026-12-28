@@ -89,7 +89,7 @@ int AiFactory::GetPlayerSpecTab(const Player* bot)
     }
 }
 
-static bool IsFeralTankSpec(const Player* player)
+bool AiFactory::IsFeralTankSpec(const Player* player)
 {
     // Primal Fury (16958/16961), Feral Instinct (16947-16951), Thick Hide (16929-16931)
     return player->HasSpell(16961) || player->HasSpell(16958) ||

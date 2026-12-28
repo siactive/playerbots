@@ -406,6 +406,8 @@ public:
     bool autoLearnDroppedSpells;
     bool autoLearnWeaponSkills;
     bool autoLearnHunterPetSpells;
+    bool disableBotResSickness = false;
+    bool smartQuestMilestones = false;
     bool autoDoQuests;
     bool syncLevelWithPlayers;
     uint32 syncLevelMaxAbove, syncLevelNoPlayer;

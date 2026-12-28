@@ -3842,6 +3842,29 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
         const bool skipOppositeHomeZone = filterOppositeHomeZones &&
             ((static_cast<uint32>(dest->GetPurpose()) & kRoutineHomeZoneFilteredPurposes) != 0);
 
+        bool bypassAreaLevelForBookVendor = false;
+#ifdef MANGOSBOT_ZERO
+        if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+            purposeFlag == static_cast<uint32>(TravelDestinationPurpose::Vendor) &&
+            !entries.empty())
+        {
+            // Classic Expert secondary skill book vendors (Booty Bay area_level=42, Shadowprey, Astranaar,
+            // Brackenwall, Stromgarde) are already safely level-gated in GetNeededSecondarySkillBooks.
+            switch (dest->GetEntry())
+            {
+                case 2626:  // Old Man Heming (Expert Fishing, Booty Bay)
+                case 12033: // Wulan (Expert Cooking, Shadowprey Village)
+                case 3955:  // Shandrina (Expert Cooking, Ashenvale)
+                case 13476: // Balai Lok'Wein (Expert First Aid, Brackenwall Village)
+                case 2805:  // Deneb Walker (Expert First Aid, Stromgarde Keep)
+                    bypassAreaLevelForBookVendor = true;
+                    break;
+                default:
+                    break;
+            }
+        }
+#endif
+
         std::pair<uint32, std::vector<WorldPosition*>> pointRange = dest->GetClosestPartition(center, distancePartitions);
 
         if (!pointRange.first)
@@ -3860,7 +3883,7 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
             if (skipOppositeHomeZone && IsOppositeFactionHomeZone(*position, info.GetTeam()))
                 continue;
 
-            if (!IsLocationLevelValid(*position, info))
+            if (!bypassAreaLevelForBookVendor && !IsLocationLevelValid(*position, info))
                 continue;
 
             float distance = position->distance(center);

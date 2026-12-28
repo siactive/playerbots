@@ -1068,6 +1068,12 @@ AiPlayerbot.RandomBotCountChangeMaxInterval = 7200
 #(0-1) grant level-gated Classic dungeon keys (keyring keys + Mallet/Scepter/Seal) on login/level-up to autonomous random bots only; real players and player-owned alts are unaffected (C++ default 0 = upstream)
 # AiPlayerbot.AutoGrantDungeonKeys = 0
 
+#(0-1) prevent bots from receiving Resurrection Sickness (15007) when reviving at a Spirit Healer and clear any stale aura on bot login; preserves 25% durability repair sink, corpse-run preference, and Blizzlike human player behavior (C++ default 0 = upstream)
+# AiPlayerbot.DisableBotResSickness = 0
+
+#(0-1) enable smart quest reward choice scoring (max upgrade delta / highest gold fallback + guaranteed RewItemId checks), variance-driven leveling milestone priority (<55 deterministic 35-50% per-bot affinity with strict outlevel/+15% cutoffs), 100% Pre-BiS (55+) / raid attunement / timeless milestone priority & drop protection, and lvl 55-59 Epic Mount savings ramp (C++ default 0 = upstream)
+# AiPlayerbot.SmartQuestMilestones = 0
+
 #(0-1) allow non-guild random bots to play in Master Loot / Free-For-All / Rare+ threshold groups led by normal players without forcing +passive,+stay (C++ default 0 = upstream)
 # AiPlayerbot.AllowNonGuildMasterLoot = 0
 

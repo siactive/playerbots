@@ -485,12 +485,16 @@ BotConsumableRole UseConsumableAction::GetBotRole() const
     {
         // --- Warrior -----------------------------------------------------------
     case CLASS_WARRIOR:
-        if (tab == 2)                           // Protection
+        if (ai->IsTank(bot) || tab == 2)        // Protection / active tank
             return BotConsumableRole::Tank;
         return BotConsumableRole::MeleeDps;     // Arms / Fury
 
         // --- Paladin -----------------------------------------------------------
     case CLASS_PALADIN:
+        if (ai->IsTank(bot))                    // Active tank
+            return BotConsumableRole::Tank;
+        if (ai->IsHeal(bot))                    // Active healer
+            return BotConsumableRole::Healer;
         if (tab == 0)                           // Holy
             return BotConsumableRole::Healer;
         if (tab == 1)                           // Protection
@@ -507,12 +511,16 @@ BotConsumableRole UseConsumableAction::GetBotRole() const
 
         // --- Priest ------------------------------------------------------------
     case CLASS_PRIEST:
+        if (ai->IsHeal(bot))                    // Active healer
+            return BotConsumableRole::Healer;
         if (tab == 2)                           // Shadow
             return BotConsumableRole::CasterDps;
         return BotConsumableRole::Healer;       // Discipline / Holy
 
         // --- Shaman ------------------------------------------------------------
     case CLASS_SHAMAN:
+        if (ai->IsHeal(bot))                    // Active healer
+            return BotConsumableRole::Healer;
         if (tab == 0)                           // Elemental
             return BotConsumableRole::CasterDps;
         if (tab == 1)                           // Enhancement
@@ -529,15 +537,14 @@ BotConsumableRole UseConsumableAction::GetBotRole() const
 
         // --- Druid -------------------------------------------------------------
     case CLASS_DRUID:
+        if (ai->IsTank(bot))                    // Active bear tank
+            return BotConsumableRole::Tank;
+        if (ai->IsHeal(bot))                    // Active healer
+            return BotConsumableRole::Healer;
         if (tab == 0)                           // Balance
             return BotConsumableRole::CasterDps;
         if (tab == 1)                           // Feral
-        {
-            // Thick Hide / feral tank talents → tank; otherwise melee DPS
-            if (ai->IsTank(bot))
-                return BotConsumableRole::Tank;
             return BotConsumableRole::MeleeDps;
-        }
         return BotConsumableRole::Healer;       // Restoration
 
     default:

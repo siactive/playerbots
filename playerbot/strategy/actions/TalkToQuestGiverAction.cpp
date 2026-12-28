@@ -2,6 +2,8 @@
 
 #include "playerbot/playerbot.h"
 #include "TalkToQuestGiverAction.h"
+#include "playerbot/RandomItemMgr.h"
+#include "playerbot/RandomPlayerbotMgr.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "playerbot/strategy/values/QuestValues.h"
 #include "playerbot/strategy/values/GuildValues.h"
@@ -188,6 +190,138 @@ ItemIds TalkToQuestGiverAction::BestRewards(Quest const* quest)
                     return { i };
                 }
             }
+        }
+
+        if (sPlayerbotAIConfig.smartQuestMilestones)
+        {
+            auto usageTier = [](ItemUsage u) -> uint8
+            {
+                switch (u)
+                {
+                case ItemUsage::ITEM_USAGE_EQUIP:     return 3;
+                case ItemUsage::ITEM_USAGE_BAD_EQUIP: return 2;
+                case ItemUsage::ITEM_USAGE_USE:
+                case ItemUsage::ITEM_USAGE_SKILL:
+                case ItemUsage::ITEM_USAGE_QUEST:
+                case ItemUsage::ITEM_USAGE_AMMO:      return 1;
+                default:                              return 0;
+                }
+            };
+
+            uint8 topTier = 0;
+            std::vector<uint8> tierCandidates;
+            for (uint8 i = 0; i < quest->GetRewChoiceItemsCount(); ++i)
+            {
+                ItemUsage const u = AI_VALUE2(ItemUsage, "item usage", quest->RewChoiceItemId[i]);
+                uint8 const t = usageTier(u);
+                if (t > topTier)
+                {
+                    topTier = t;
+                    tierCandidates.clear();
+                    tierCandidates.push_back(i);
+                }
+                else if (t == topTier)
+                {
+                    tierCandidates.push_back(i);
+                }
+            }
+
+            if (tierCandidates.size() == 1)
+                return { tierCandidates.front() };
+
+            uint8 bestIdx = tierCandidates.empty() ? 0 : tierCandidates.front();
+            if (topTier >= 2)
+            {
+                // Pick the equip choice with the largest stat-weight upgrade delta (using dual-slot selection).
+                struct EquipRank
+                {
+                    uint32 gain = 0;
+                    uint8 isKeySlot = 0;
+                    uint32 quality = 0;
+                    uint32 ilvl = 0;
+                    uint32 newWeight = 0;
+                    bool betterThan(EquipRank const& o) const
+                    {
+                        if (gain != o.gain) return gain > o.gain;
+                        if (isKeySlot != o.isKeySlot) return isKeySlot > o.isKeySlot;
+                        if (quality != o.quality) return quality > o.quality;
+                        if (ilvl != o.ilvl) return ilvl > o.ilvl;
+                        return newWeight > o.newWeight;
+                    }
+                };
+
+                bool hasBest = false;
+                EquipRank bestRank;
+                for (uint8 idx : tierCandidates)
+                {
+                    uint32 const itemId = quest->RewChoiceItemId[idx];
+                    ItemPrototype const* proto = sObjectMgr.GetItemPrototype(itemId);
+                    if (!proto)
+                        continue;
+
+                    ItemQualifier q(itemId);
+                    uint32 const newW = sRandomItemMgr.ItemStatWeight(bot, q);
+                    uint32 oldW = 0;
+                    uint16 dest = 0;
+                    if (RandomPlayerbotMgr::CanEquipUnseenItem(bot, NULL_SLOT, dest, itemId) == EQUIP_ERR_OK)
+                    {
+                        uint8 const defaultSlot = dest & 0xFF;
+                        uint8 const bestSlot = ItemUsageValue::SelectBestDualEquipSlot(bot, proto, defaultSlot);
+                        if (Item* oldItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bestSlot))
+                            oldW = sRandomItemMgr.ItemStatWeight(bot, oldItem);
+                        if (proto->InventoryType == INVTYPE_2HWEAPON && bestSlot == EQUIPMENT_SLOT_MAINHAND)
+                        {
+                            if (Item* curOh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
+                                if (!ItemUsageValue::IsZeroStatNoveltyHoldable(curOh->GetProto(), curOh->GetItemRandomPropertyId()))
+                                    oldW += sRandomItemMgr.ItemStatWeight(bot, curOh);
+                        }
+                    }
+
+                    EquipRank r;
+                    r.gain = (newW > oldW) ? (newW - oldW) : 0;
+                    r.isKeySlot = (proto->Class == ITEM_CLASS_WEAPON || proto->InventoryType == INVTYPE_TRINKET) ? 1 : 0;
+                    r.quality = proto->Quality;
+                    r.ilvl = proto->ItemLevel;
+                    r.newWeight = newW;
+
+                    if (!hasBest || r.betterThan(bestRank))
+                    {
+                        hasBest = true;
+                        bestRank = r;
+                        bestIdx = idx;
+                    }
+                }
+            }
+            else
+            {
+                // No equip upgrade: pick the choice with the highest vendor/AH gold value.
+                uint32 bestValue = 0;
+                uint32 bestQual = 0;
+                uint32 bestIlvl = 0;
+                bool hasBest = false;
+                for (uint8 idx : tierCandidates)
+                {
+                    ItemPrototype const* proto = sObjectMgr.GetItemPrototype(quest->RewChoiceItemId[idx]);
+                    if (!proto)
+                        continue;
+
+                    uint32 const count = std::max<uint32>(1u, quest->RewChoiceItemCount[idx]);
+                    uint32 const unitVal = std::max(ItemUsageValue::GetBotSellPrice(proto, bot), proto->SellPrice);
+                    uint32 const totalVal = unitVal * count;
+                    if (!hasBest || totalVal > bestValue ||
+                        (totalVal == bestValue && proto->Quality > bestQual) ||
+                        (totalVal == bestValue && proto->Quality == bestQual && proto->ItemLevel > bestIlvl))
+                    {
+                        hasBest = true;
+                        bestValue = totalVal;
+                        bestQual = proto->Quality;
+                        bestIlvl = proto->ItemLevel;
+                        bestIdx = idx;
+                    }
+                }
+            }
+
+            return { bestIdx };
         }
 
         for (uint8 i = 0; i < quest->GetRewChoiceItemsCount(); ++i)

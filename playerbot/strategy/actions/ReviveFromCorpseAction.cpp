@@ -353,7 +353,9 @@ bool SpiritHealerAction::Execute(Event& event)
 
         sLog.outDetail("Bot #%d %s:%d <%s> revives at spirit healer", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName());
         PlayerbotChatHandler ch(bot);
-        bot->ResurrectPlayer(0.5f, !ai->HasCheat(BotCheatMask::repair));
+        bool const applySickness = !ai->HasCheat(BotCheatMask::repair) &&
+            !(sPlayerbotAIConfig.disableBotResSickness && !ai->IsRealPlayer());
+        bot->ResurrectPlayer(0.5f, applySickness);
         bot->DurabilityLossAll(0.25f, true);
 
         bot->SpawnCorpseBones();

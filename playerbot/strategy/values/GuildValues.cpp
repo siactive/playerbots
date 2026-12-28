@@ -1211,7 +1211,21 @@ uint32 NeedsProfessionReagentsValue::GetSecondarySkillBookBudget(PlayerbotAI* ai
         AI_VALUE(uint32, "max repair cost") +
         AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
     uint32 const spellNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::spells);
-    uint32 reserve = repairAndAmmo + std::min<uint32>(spellNeed, rawMoney / 2u);
+    bool hasCappedSecondaryBookSkill = false;
+#ifdef MANGOSBOT_ZERO
+    static constexpr SkillType kBookSkills[] = { SKILL_FISHING, SKILL_COOKING, SKILL_FIRST_AID };
+    for (SkillType sk : kBookSkills)
+    {
+        if (bot->HasSkill(sk) && bot->GetSkillMaxPure(sk) == 150 && bot->GetSkillValuePure(sk) >= 150)
+        {
+            hasCappedSecondaryBookSkill = true;
+            break;
+        }
+    }
+#endif
+    // Mirror BudgetValues capped-skill rule: when hard-capped at 150/150 in a secondary book skill,
+    // do not let cumulative class-spell training reserves starve the 1g Expert book purchase.
+    uint32 reserve = repairAndAmmo + (hasCappedSecondaryBookSkill ? 0u : std::min<uint32>(spellNeed, rawMoney / 2u));
 #ifdef MANGOSBOT_ZERO
     if (bot->GetLevel() >= 36)
         reserve += AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount);
@@ -1279,7 +1293,7 @@ std::vector<uint32> NeedsProfessionReagentsValue::GetNeededSecondarySkillBooks(P
 
     uint8 const cookingMinLevel = (bot->GetTeam() == ALLIANCE) ? 25u : 30u;
     const SecondaryBookEntry books[] = {
-        { 16083, SKILL_FISHING,   7732,  140, true,  25 },
+        { 16083, SKILL_FISHING,   7732,  140, true,  23 },
         { 16072, SKILL_COOKING,   3413,  140, true,  cookingMinLevel },
         { 16084, SKILL_FIRST_AID, 7924,  140, true,  32 },
         { 16112, SKILL_FIRST_AID, 7929,  180, false, 32 },

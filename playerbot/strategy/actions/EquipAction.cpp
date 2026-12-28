@@ -419,9 +419,35 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
 
         if (!equipedBag) 
         {
-            WorldPacket packet(CMSG_AUTOEQUIP_ITEM, 2);
-            packet << bagIndex << slot;
-            bot->GetSession()->HandleAutoEquipItemOpcode(packet);
+            bool swappedDualSlot = false;
+            if (result == EQUIP_ERR_OK)
+            {
+                ItemPrototype const* equipProto = item->GetProto();
+                if (equipProto->InventoryType == INVTYPE_FINGER ||
+                    equipProto->InventoryType == INVTYPE_TRINKET ||
+                    (equipProto->InventoryType == INVTYPE_WEAPON && bot->CanDualWield()))
+                {
+                    uint8 const defaultSlot = dest & 0xFF;
+                    uint8 const bestSlot = ItemUsageValue::SelectBestDualEquipSlot(bot, equipProto, defaultSlot);
+                    if (bestSlot != defaultSlot)
+                    {
+                        uint16 targetDest = 0;
+                        if (bot->CanEquipItem(bestSlot, targetDest, item, true) == EQUIP_ERR_OK)
+                        {
+                            oldItem = bot->GetItemByPos(targetDest);
+                            bot->SwapItem(((bagIndex << 8) | slot), targetDest);
+                            swappedDualSlot = true;
+                        }
+                    }
+                }
+            }
+
+            if (!swappedDualSlot)
+            {
+                WorldPacket packet(CMSG_AUTOEQUIP_ITEM, 2);
+                packet << bagIndex << slot;
+                bot->GetSession()->HandleAutoEquipItemOpcode(packet);
+            }
         }
     }
 

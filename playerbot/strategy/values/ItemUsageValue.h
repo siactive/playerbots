@@ -89,6 +89,7 @@ namespace ai
         static uint32 GetAhDepositCost(ItemPrototype const* proto, uint32 count = 1);
         static Item* CurrentItem(ItemPrototype const* proto, Player* bot);
         static Item* CurrentItemInSlot(ItemPrototype const* proto, Player* bot);
+        static uint8 SelectBestDualEquipSlot(Player* bot, ItemPrototype const* proto, uint8 defaultSlot);
         static uint32 ItemCreatedFrom(uint32 wantItemId);
         static bool IsNeededForQuest(Player* player, uint32 itemId, bool ignoreInventory = false);
         static bool MustEquipForQuest(ItemPrototype const* proto, Player* bot);

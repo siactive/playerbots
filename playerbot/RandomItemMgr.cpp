@@ -13,6 +13,7 @@
 
 #include "Entities/ItemEnchantmentMgr.h"
 
+#include <algorithm>
 #include <cmath>
 #include "strategy/values/SharedValueContext.h"
 
@@ -27,6 +28,105 @@ namespace
         auto it = info->weights.find(specId);
         return (it != info->weights.end()) ? it->second : 0;
     }
+
+    bool DoesSpecUseSpellSchool(uint8 /*playerclass*/, uint8 spec, uint32 schoolMask)
+    {
+        if (schoolMask == 0 ||
+            (schoolMask & SPELL_SCHOOL_MASK_MAGIC) == SPELL_SCHOOL_MASK_MAGIC ||
+            (schoolMask & SPELL_SCHOOL_MASK_SPELL) == SPELL_SCHOOL_MASK_SPELL)
+            return true;
+
+        if ((schoolMask & SPELL_SCHOOL_MASK_HOLY) &&
+            (spec == 4 || spec == 5 || spec == 6 || spec == 13 || spec == 14))
+            return true;
+
+        if ((schoolMask & SPELL_SCHOOL_MASK_FIRE) &&
+            (spec == 20 || spec == 23 || spec == 24 || spec == 26 || spec == 27 || spec == 28))
+            return true;
+
+        if ((schoolMask & SPELL_SCHOOL_MASK_FROST) &&
+            (spec == 23 || spec == 25))
+            return true;
+
+        if ((schoolMask & SPELL_SCHOOL_MASK_ARCANE) &&
+            (spec == 23 || spec == 24 || spec == 25 || spec == 29))
+            return true;
+
+        if ((schoolMask & SPELL_SCHOOL_MASK_NATURE) &&
+            (spec == 20 || spec == 22 || spec == 29 || spec == 31))
+            return true;
+
+        if ((schoolMask & SPELL_SCHOOL_MASK_SHADOW) &&
+            (spec == 15 || spec == 26 || spec == 27 || spec == 28))
+            return true;
+
+        return false;
+    }
+
+    bool DoesSpecUseWeaponSkill(uint8 playerclass, uint8 spec, uint32 skillId)
+    {
+        switch (skillId)
+        {
+        case SKILL_SWORDS:
+        case SKILL_MACES:
+            return spec == 1 || spec == 2 || spec == 3 || spec == 5 || spec == 11 || spec == 12;
+        case SKILL_AXES:
+            return spec == 1 || spec == 2 || spec == 3 || spec == 5;
+        case SKILL_DAGGERS:
+            return spec == 2 || spec == 3 || spec == 10 || spec == 12;
+        case SKILL_UNARMED:
+        case SKILL_FIST_WEAPONS:
+            return spec == 2 || spec == 3 || spec == 11 || spec == 12;
+        case SKILL_2H_SWORDS:
+            return spec == 1 || spec == 6;
+        case SKILL_2H_AXES:
+        case SKILL_2H_MACES:
+            return spec == 1 || spec == 6 || spec == 21;
+        case SKILL_BOWS:
+        case SKILL_GUNS:
+        case SKILL_CROSSBOWS:
+            return playerclass == CLASS_HUNTER;
+        default:
+            return false;
+        }
+    }
+
+#ifdef MANGOSBOT_ZERO
+    float GetClassicWeaponSpeedMultiplier(uint8 spec, ItemPrototype const* proto)
+    {
+        if (!proto || !proto->IsWeapon() || proto->Delay == 0)
+            return 1.0f;
+
+        float const speedSec = static_cast<float>(proto->Delay) / 1000.0f;
+        auto clampf = [](float v, float lo, float hi) { return std::max(lo, std::min(hi, v)); };
+
+        // Slow 2H preference for instant-weapon-damage specs (Mortal Strike, Seal of Command, Windfury).
+        if ((spec == 1 || spec == 6 || spec == 21) && proto->InventoryType == INVTYPE_2HWEAPON)
+            return clampf(1.0f + (speedSec - 3.0f) * 0.12f, 0.88f, 1.15f);
+
+        // Slow ranged weapon preference for Hunters (Aimed Shot / Multi-Shot clipping).
+        if ((spec == 7 || spec == 8 || spec == 9) &&
+            (proto->SubClass == ITEM_SUBCLASS_WEAPON_BOW ||
+             proto->SubClass == ITEM_SUBCLASS_WEAPON_CROSSBOW ||
+             proto->SubClass == ITEM_SUBCLASS_WEAPON_GUN))
+            return clampf(1.0f + (speedSec - 2.4f) * 0.10f, 0.92f, 1.12f);
+
+        // Slow 1H preference for Combat Rogue / Fury Warrior mainhands.
+        if ((spec == 2 || spec == 11) &&
+            (proto->InventoryType == INVTYPE_WEAPON || proto->InventoryType == INVTYPE_WEAPONMAINHAND))
+            return clampf(1.0f + (speedSec - 2.2f) * 0.08f, 0.94f, 1.08f);
+
+        // Slow dagger preference for Assassination / Subtlety Backstab & Ambush.
+        if ((spec == 10 || spec == 12) && proto->SubClass == ITEM_SUBCLASS_WEAPON_DAGGER)
+            return clampf(1.0f + (speedSec - 1.5f) * 0.12f, 0.94f, 1.08f);
+
+        // Fast 1H preference for Prot Warrior / Prot Paladin threat generation.
+        if ((spec == 3 || spec == 5) && !proto->IsRangedWeapon())
+            return clampf(1.0f + (2.2f - speedSec) * 0.08f, 0.92f, 1.08f);
+
+        return 1.0f;
+    }
+#endif
 }
 
 uint64 BotEquipKey::GetKey()
@@ -489,7 +589,7 @@ bool RandomItemMgr::ShouldEquipArmorForSpec(uint8 playerclass, uint8 spec, ItemP
         if (proto->InventoryType == INVTYPE_HOLDABLE)
             return false;
 
-        resultArmorSubClass = { ITEM_SUBCLASS_ARMOR_CLOTH, ITEM_SUBCLASS_ARMOR_LEATHER, ITEM_SUBCLASS_ARMOR_MAIL };
+        resultArmorSubClass = { ITEM_SUBCLASS_ARMOR_LEATHER, ITEM_SUBCLASS_ARMOR_MAIL };
         break;
     }
     case CLASS_ROGUE:
@@ -497,7 +597,7 @@ bool RandomItemMgr::ShouldEquipArmorForSpec(uint8 playerclass, uint8 spec, ItemP
         if (proto->InventoryType == INVTYPE_HOLDABLE)
             return false;
 
-        resultArmorSubClass = { ITEM_SUBCLASS_ARMOR_CLOTH, ITEM_SUBCLASS_ARMOR_LEATHER };
+        resultArmorSubClass = { ITEM_SUBCLASS_ARMOR_LEATHER };
         break;
     }
     case CLASS_PRIEST:
@@ -553,26 +653,62 @@ bool RandomItemMgr::CanEquipArmor(uint8 clazz, uint8 spec, uint32 level, ItemPro
             && proto->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD)
         return true;
 
-    if ((clazz == CLASS_WARRIOR || (clazz == CLASS_PALADIN && spec != 4)) && level >= 40)
+    if ((clazz == CLASS_WARRIOR && spec == 3) || (clazz == CLASS_PALADIN && spec == 5))
     {
-        if (proto->SubClass != ITEM_SUBCLASS_ARMOR_PLATE && proto->InventoryType != INVTYPE_CLOAK)
-            return false;
-    }
-
-    if (((clazz == CLASS_WARRIOR || (clazz == CLASS_PALADIN && spec != 4)) && level < 40) ||
-            ((clazz == CLASS_HUNTER || (clazz == CLASS_SHAMAN && spec != 21)) && level >= 40))
-    {
-        if (proto->SubClass != ITEM_SUBCLASS_ARMOR_MAIL && proto->InventoryType != INVTYPE_CLOAK)
+        if (level >= 40)
         {
-            if (spec == 22 && (proto->SubClass == ITEM_SUBCLASS_ARMOR_LEATHER || proto->SubClass == ITEM_SUBCLASS_ARMOR_CLOTH))
-                return true;
-
-            return false;
+            if (proto->SubClass != ITEM_SUBCLASS_ARMOR_PLATE && proto->InventoryType != INVTYPE_CLOAK)
+                return false;
+        }
+        else
+        {
+            if (proto->SubClass != ITEM_SUBCLASS_ARMOR_MAIL && proto->InventoryType != INVTYPE_CLOAK)
+                return false;
         }
     }
 
-    if (((clazz == CLASS_HUNTER || clazz == CLASS_SHAMAN) && level < 40) ||
-            (((clazz == CLASS_DRUID && !(spec == 29 || spec == 31)))  || clazz == CLASS_ROGUE))
+    if (clazz == CLASS_WARRIOR && spec != 3)
+    {
+        if (proto->InventoryType != INVTYPE_CLOAK &&
+            proto->SubClass != ITEM_SUBCLASS_ARMOR_LEATHER &&
+            proto->SubClass != ITEM_SUBCLASS_ARMOR_MAIL &&
+            (level < 40 || proto->SubClass != ITEM_SUBCLASS_ARMOR_PLATE))
+            return false;
+    }
+
+    if (clazz == CLASS_PALADIN && spec == 6)
+    {
+        if (proto->InventoryType != INVTYPE_CLOAK &&
+            proto->SubClass != ITEM_SUBCLASS_ARMOR_MAIL &&
+            (level < 40 || proto->SubClass != ITEM_SUBCLASS_ARMOR_PLATE))
+            return false;
+    }
+
+    if (clazz == CLASS_HUNTER)
+    {
+        if (proto->InventoryType != INVTYPE_CLOAK &&
+            proto->SubClass != ITEM_SUBCLASS_ARMOR_LEATHER &&
+            (level < 40 || proto->SubClass != ITEM_SUBCLASS_ARMOR_MAIL))
+            return false;
+    }
+
+    if (clazz == CLASS_SHAMAN)
+    {
+        if (spec == 21)
+        {
+            if (proto->InventoryType != INVTYPE_CLOAK &&
+                proto->SubClass != ITEM_SUBCLASS_ARMOR_LEATHER &&
+                (level < 40 || proto->SubClass != ITEM_SUBCLASS_ARMOR_MAIL))
+                return false;
+        }
+        else if (proto->InventoryType != INVTYPE_CLOAK &&
+                 proto->SubClass != ITEM_SUBCLASS_ARMOR_CLOTH &&
+                 proto->SubClass != ITEM_SUBCLASS_ARMOR_LEATHER &&
+                 (level < 40 || proto->SubClass != ITEM_SUBCLASS_ARMOR_MAIL))
+            return false;
+    }
+
+    if (((clazz == CLASS_DRUID && !(spec == 29 || spec == 31)) || clazz == CLASS_ROGUE))
     {
         if (proto->SubClass != ITEM_SUBCLASS_ARMOR_LEATHER && proto->InventoryType != INVTYPE_CLOAK)
             return false;
@@ -1521,12 +1657,11 @@ void RandomItemMgr::BuildItemInfoCache()
                 if (slot == EQUIPMENT_SLOT_TABARD && statW <= 0)
                     statW = 1;
 
-                // warriors only plate >= 40 lvl
-                if (proto->SubClass == ITEM_SUBCLASS_ARMOR_MAIL && cacheInfo->minLevel >= 40 && clazz == CLASS_WARRIOR)
-                    statW = 0;
-
-                // paladin tank/dps only plate >= 40 lvl
-                if (proto->SubClass == ITEM_SUBCLASS_ARMOR_MAIL && cacheInfo->minLevel >= 40 && clazz == CLASS_PALADIN && spec != 4)
+                // Prot tanks require Plate >= 40 lvl (Arms/Fury/Ret keep Classic cross-armor DPS items like SGC/Edgemaster's)
+                if (proto->SubClass < ITEM_SUBCLASS_ARMOR_PLATE && cacheInfo->minLevel >= 40 &&
+                    ((clazz == CLASS_WARRIOR && spec == 3) || (clazz == CLASS_PALADIN && spec == 5)) &&
+                    proto->Class == ITEM_CLASS_ARMOR && proto->InventoryType != INVTYPE_CLOAK &&
+                    proto->SubClass != ITEM_SUBCLASS_ARMOR_SHIELD && proto->SubClass != ITEM_SUBCLASS_ARMOR_LIBRAM)
                     statW = 0;
 
                 // some trinkets have no stats
@@ -1782,7 +1917,13 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
             std::string const dpsKey = proto->IsRangedWeapon() ? "rgddps" : "mledps";
             uint32 const weightFor10 = CalculateSingleStatWeight(playerclass, spec, dpsKey, 10);
             if (weightFor10 > 0)
-                statWeight += static_cast<uint32>(std::lround(totalDps * (weightFor10 / 10.0f)));
+            {
+                float scaledDps = totalDps * (weightFor10 / 10.0f);
+#ifdef MANGOSBOT_ZERO
+                scaledDps *= GetClassicWeaponSpeedMultiplier(spec, proto);
+#endif
+                statWeight += static_cast<uint32>(std::lround(scaledDps));
+            }
             else if (proto->SubClass == ITEM_SUBCLASS_WEAPON_WAND &&
                      (playerclass == CLASS_PRIEST || playerclass == CLASS_MAGE || playerclass == CLASS_WARLOCK))
                 statWeight += static_cast<uint32>(std::lround(totalDps * 3.0f));
@@ -1796,6 +1937,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
     uint32 auraApStatWeight = 0;
     uint32 auraHealStatWeight = 0;
     uint32 auraDamageStatWeight = 0;
+    uint32 maxWeaponSkillBonus = 0;
     bool isFeral = false;
     for (const auto& spellData : proto->Spells)
     {
@@ -1813,16 +1955,20 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
             continue;
 
         bool hasAP = false;
+        bool spellHasDamageAura = false;
+        bool spellHasHealAura = false;
 
         uint32 effectAuraStatWeight = 0;
         uint32 effectAuraApStatWeight = 0;
         uint32 effectAuraHealStatWeight = 0;
         uint32 effectAuraDamageStatWeight = 0;
+        uint32 effectWeaponSkillBonus = 0;
 
         for (uint8 j = 0; j < MAX_EFFECT_INDEX; ++j)
         {
+            bool const isNegTargetResist = (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_TARGET_RESISTANCE && spellproto->EffectBasePoints[j] < 0);
             if ((spellproto->Effect[j] == SPELL_EFFECT_APPLY_AURA) &&
-                (spellproto->EffectBasePoints[j] >= 0))
+                (spellproto->EffectBasePoints[j] >= 0 || isNegTargetResist))
             {
 #ifdef MANGOSBOT_TWO
                 // spell damage
@@ -1869,6 +2015,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
                 {
                     spellDamage = spellproto->EffectBasePoints[j] + 1;
                     isSpellDamageItem = true;
+                    spellHasDamageAura = true;
                     // generic spell damage
                     if (spellproto->EffectMiscValue[j] == SPELL_SCHOOL_MASK_MAGIC)
                     {
@@ -1900,6 +2047,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
                 if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_HEALING_DONE)
                 {
                     isHealingItem = true;
+                    spellHasHealAura = true;
                     spellHealing = spellproto->EffectBasePoints[j] + 1;
                     effectAuraHealStatWeight += CalculateSingleStatWeight(playerclass, spec, "splheal", spellproto->EffectBasePoints[j] + 1);
                 }
@@ -1915,7 +2063,9 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
 
                 // spell crit rating (pre tbc)
                 // SPELL_AURA_MOD_SPELL_CRIT_CHANCE, SPELL_AURA_MOD_SPELL_CRIT_CHANCE_SCHOOL
-                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_SPELL_CRIT_CHANCE || spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_SPELL_CRIT_CHANCE_SCHOOL)
+                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_SPELL_CRIT_CHANCE ||
+                    (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_SPELL_CRIT_CHANCE_SCHOOL &&
+                     DoesSpecUseSpellSchool(playerclass, spec, static_cast<uint32>(spellproto->EffectMiscValue[j]))))
                 {
                     isCasterItem = true;
                     effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "spellcritstrkrtng", spellproto->EffectBasePoints[j] + 1);
@@ -1925,8 +2075,8 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
                 // SPELL_AURA_MOD_TARGET_RESISTANCE
                 if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_TARGET_RESISTANCE)
                 {
-                    // check if magic type
-                    if (spellproto->EffectMiscValue[j] == SPELL_SCHOOL_MASK_SPELL)
+                    // check if magic type (ClassicDB uses SPELL_SCHOOL_MASK_SPELL=124 or MAGIC=126 with negative basepoints)
+                    if ((spellproto->EffectMiscValue[j] & SPELL_SCHOOL_MASK_MAGIC) != 0)
                         effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "spellpenrtng", abs(spellproto->EffectBasePoints[j] + 1));
                 }
 
@@ -2014,13 +2164,25 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
                     effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "critstrkrtng", spellproto->EffectBasePoints[j] + 1);
                 }
 
-                //check defense SPELL_AURA_MOD_SKILL
+                // check defense and Classic weapon skill SPELL_AURA_MOD_SKILL
                 if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_SKILL)
                 {
-                    if (spellproto->EffectMiscValue[j] == SKILL_DEFENSE)
+                    uint32 const skillId = static_cast<uint32>(spellproto->EffectMiscValue[j]);
+                    uint32 const skillVal = static_cast<uint32>(spellproto->EffectBasePoints[j] + 1);
+                    if (skillId == SKILL_DEFENSE)
                     {
                         isTankItem = true;
-                        effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "defrtng", spellproto->EffectBasePoints[j] + 1);
+                        effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "defrtng", skillVal);
+                    }
+                    else if (DoesSpecUseWeaponSkill(playerclass, spec, skillId))
+                    {
+                        uint32 const hitW = CalculateSingleStatWeight(playerclass, spec, "hitrtng", 1);
+                        if (hitW > 0)
+                        {
+                            isAttackItem = true;
+                            uint32 const skillBonus = static_cast<uint32>(std::lround(static_cast<float>(skillVal) * hitW * 0.6f));
+                            effectWeaponSkillBonus = std::max(effectWeaponSkillBonus, skillBonus);
+                        }
                     }
                 }
 
@@ -2104,15 +2266,28 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
                 coverage = 0.9f;
         }
 
-        effectAuraStatWeight *= coverage;
-        effectAuraHealStatWeight *= coverage;
-        effectAuraApStatWeight *= coverage;
-        effectAuraDamageStatWeight *= coverage;
+        effectAuraStatWeight = static_cast<uint32>(std::lround(effectAuraStatWeight * coverage));
+        effectAuraHealStatWeight = static_cast<uint32>(std::lround(effectAuraHealStatWeight * coverage));
+        effectAuraApStatWeight = static_cast<uint32>(std::lround(effectAuraApStatWeight * coverage));
+        effectAuraDamageStatWeight = static_cast<uint32>(std::lround(effectAuraDamageStatWeight * coverage));
+        if (effectWeaponSkillBonus)
+            maxWeaponSkillBonus = std::max(maxWeaponSkillBonus, static_cast<uint32>(std::lround(effectWeaponSkillBonus * coverage)));
 
         auraStatWeight += effectAuraStatWeight;
-        auraHealStatWeight += effectAuraHealStatWeight;
         auraApStatWeight += effectAuraApStatWeight;
-        auraDamageStatWeight += effectAuraDamageStatWeight;
+        if (spellHasDamageAura && spellHasHealAura)
+        {
+            // Classic "Increases damage and healing" spells apply both auras in one SpellEntry; score once via max.
+            if (effectAuraHealStatWeight >= effectAuraDamageStatWeight)
+                auraHealStatWeight += effectAuraHealStatWeight;
+            else
+                auraDamageStatWeight += effectAuraDamageStatWeight;
+        }
+        else
+        {
+            auraHealStatWeight += effectAuraHealStatWeight;
+            auraDamageStatWeight += effectAuraDamageStatWeight;
+        }
     }
 
 #ifdef MANGOSBOT_ZERO
@@ -2122,6 +2297,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
 #endif
 
     statWeight += auraStatWeight;
+    statWeight += maxWeaponSkillBonus;
     spellHeal += auraHealStatWeight;
     spellPower += auraDamageStatWeight;
     attackPower += auraApStatWeight;
@@ -2231,16 +2407,27 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
         if (!isWhitelist && !hasMana && noCaster && (spellPower > attackPower || spellHeal > attackPower))
             return 0;
 
+        bool const isFeralWeapon = ((spec == 30 || spec == 32) && isFeral);
+
 #ifndef MANGOSBOT_TWO
-        if (!isWhitelist && (spec != 6 && spec != 21) && !spellPower && !spellHeal && isSpellDamageItem)
+        // Pure spell-damage items (or wrong-school spell damage) require non-zero spellPower.
+        if (!isWhitelist && (spec != 6 && spec != 21) && !isFeralWeapon && isSpellDamageItem && !isHealingItem && !spellPower)
             return 0;
 
-        if (!isWhitelist && /*(spec != 6 && spec != 21) && */!spellHeal && isHealingItem && !isSpellDamageItem)
+        // Pure healing items require non-zero spellHeal.
+        if (!isWhitelist && !isFeralWeapon && isHealingItem && !isSpellDamageItem && !spellHeal)
+            return 0;
+
+        // Hybrid "Increases damage and healing" items require either spellPower or spellHeal (fixes Holy Priest/Paladin rejecting Briarwood Reed, etc.).
+        if (!isWhitelist && (spec != 6 && spec != 21) && !isFeralWeapon && isSpellDamageItem && isHealingItem && !spellPower && !spellHeal)
+            return 0;
+
+        // Hybrid melee specs (Ret, Enhance, Feral) reject pure caster armor/jewelry that lack physical stats.
+        if (!isWhitelist && (spec == 6 || spec == 21 || spec == 30 || spec == 32) &&
+            (isSpellDamageItem || isHealingItem) && !isAttackItem &&
+            !proto->IsWeapon() && proto->InventoryType != INVTYPE_RELIC)
             return 0;
 #endif
-
-        if (!isWhitelist && (spec != 6 && spec != 21) && !noCaster && isSpellDamageItem && !spellPower && !(spellDamage && spellHealing && proto->IsWeapon() && proto->InventoryType == INVTYPE_WEAPONMAINHAND))
-            return 0;
 
         bool playerCaster = false;
         if (auto scaleIt = m_weightScales.find(spec); scaleIt != m_weightScales.end())
@@ -2254,7 +2441,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
             }
         }
 
-        if (!isWhitelist && (spec != 6 && spec != 21 && playerclass != CLASS_HUNTER) && !playerCaster)
+        if (!isWhitelist && (spec != 6 && spec != 21 && playerclass != CLASS_HUNTER && !isFeralWeapon) && !playerCaster)
             return 0;
     }
 
@@ -2385,10 +2572,12 @@ uint32 RandomItemMgr::CalculateEnchantWeight(uint8 playerclass, uint8 spec, uint
         {
         case 1: //Proc //TODO add proc values?
             break;
-        case 2: //Damage
+        case 2: //Damage (weapon damage enchants & Hunter ranged scopes)
             if (!pEnchant->amount[s])
                 continue;
-            weight += CalculateSingleStatWeight(playerclass, spec, "mledps", pEnchant->amount[s]);
+            weight += std::max(
+                CalculateSingleStatWeight(playerclass, spec, "mledps", pEnchant->amount[s]),
+                CalculateSingleStatWeight(playerclass, spec, "rgddps", pEnchant->amount[s]));
             break;
         case 3:
         {
@@ -2400,99 +2589,150 @@ uint32 RandomItemMgr::CalculateEnchantWeight(uint8 playerclass, uint8 spec, uint
             if (!spellInfo)
                 continue;
 
+            bool hasAP = false;
+            bool spellHasDmg = false;
+            bool spellHasHeal = false;
+            uint32 spellDmgWeight = 0;
+            uint32 spellHealWeight = 0;
+
             for (uint32 j = 0; j < MAX_EFFECT_INDEX; ++j)
             {
                 if (spellInfo->Effect[j] != SPELL_EFFECT_APPLY_AURA)
                     continue;
 
-                if (spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_STAT)
+                if (spellInfo->EffectBasePoints[j] < 0)
+                    continue;
+
+                uint32 const auraName = spellInfo->EffectApplyAuraName[j];
+                uint32 const val = static_cast<uint32>(spellInfo->EffectBasePoints[j] + 1);
+
+                if (auraName == SPELL_AURA_MOD_STAT)
                 {
-                    uint32 stat = spellInfo->EffectMiscValue[j];
-                    uint32 value = spellInfo->EffectBasePoints[j] + 1;
-
-                    if (!value)
-                        continue;
-
-                    auto statIt = ItemStatLink.find(stat);
-                    if (statIt == ItemStatLink.end())
-                        continue;
-
-                    weight += CalculateSingleStatWeight(playerclass, spec, statIt->second, value);
+                    int32 const stat = spellInfo->EffectMiscValue[j];
+                    if (stat == -1) // All Stats (e.g. +4 All Stats chest enchant)
+                    {
+                        for (auto const& kv : ItemStatLink)
+                            weight += CalculateSingleStatWeight(playerclass, spec, kv.second, val);
+                    }
+                    else
+                    {
+                        auto statIt = ItemStatLink.find(static_cast<uint32>(stat));
+                        if (statIt != ItemStatLink.end())
+                            weight += CalculateSingleStatWeight(playerclass, spec, statIt->second, val);
+                    }
                 }
 #ifdef MANGOSBOT_TWO
                 // spell damage
                 // SPELL_AURA_MOD_DAMAGE_DONE
-                if (spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_DAMAGE_DONE)
+                if (auraName == SPELL_AURA_MOD_DAMAGE_DONE)
                 {
-                    uint32 spellDamage = spellInfo->EffectBasePoints[j] + 1;
-
                     if (spellInfo->EffectMiscValue[j] == SPELL_SCHOOL_MASK_MAGIC)
                     {
-                        weight += CalculateSingleStatWeight(playerclass, spec, "splpwr", spellDamage);
+                        weight += CalculateSingleStatWeight(playerclass, spec, "splpwr", val);
                     }
                     else
                     {
                         uint32 specialDamage = 0;
                         if ((spellInfo->EffectMiscValue[j] & SPELL_SCHOOL_MASK_ARCANE) != 0)
-                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "arcsplpwr", spellDamage);
+                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "arcsplpwr", val);
 
                         if ((spellInfo->EffectMiscValue[j] & SPELL_SCHOOL_MASK_FROST) != 0)
-                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "frosplpwr", spellDamage);
+                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "frosplpwr", val);
 
                         if ((spellInfo->EffectMiscValue[j] & SPELL_SCHOOL_MASK_FIRE) != 0)
-                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "firsplpwr", spellDamage);
+                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "firsplpwr", val);
 
                         if ((spellInfo->EffectMiscValue[j] & SPELL_SCHOOL_MASK_SHADOW) != 0)
-                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "shasplpwr", spellDamage);
+                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "shasplpwr", val);
 
                         if ((spellInfo->EffectMiscValue[j] & SPELL_SCHOOL_MASK_NATURE) != 0)
-                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "natsplpwr", spellDamage);
+                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "natsplpwr", val);
 
                         weight += specialDamage;
                     }
                 }
 #else
-                // spell damage
-                // SPELL_AURA_MOD_DAMAGE_DONE
-                if (spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_DAMAGE_DONE)
+                // spell damage (SPELL_AURA_MOD_DAMAGE_DONE)
+                if (auraName == SPELL_AURA_MOD_DAMAGE_DONE)
                 {
-                    uint32 spellDamage = spellInfo->EffectBasePoints[j] + 1;
-                    // generic spell damage
+                    spellHasDmg = true;
                     if (spellInfo->EffectMiscValue[j] == SPELL_SCHOOL_MASK_MAGIC)
                     {
-                        weight += CalculateSingleStatWeight(playerclass, spec, "splpwr", spellDamage);
+                        spellDmgWeight += CalculateSingleStatWeight(playerclass, spec, "splpwr", val);
                     }
                     else
                     {
                         uint32 specialDamage = 0;
                         if ((spellInfo->EffectMiscValue[j] & SPELL_SCHOOL_MASK_ARCANE) != 0)
-                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "arcsplpwr", spellDamage);
+                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "arcsplpwr", val);
 
                         if ((spellInfo->EffectMiscValue[j] & SPELL_SCHOOL_MASK_FROST) != 0)
-                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "frosplpwr", spellDamage);
+                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "frosplpwr", val);
 
                         if ((spellInfo->EffectMiscValue[j] & SPELL_SCHOOL_MASK_FIRE) != 0)
-                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "firsplpwr", spellDamage);
+                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "firsplpwr", val);
 
                         if ((spellInfo->EffectMiscValue[j] & SPELL_SCHOOL_MASK_SHADOW) != 0)
-                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "shasplpwr", spellDamage);
+                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "shasplpwr", val);
 
                         if ((spellInfo->EffectMiscValue[j] & SPELL_SCHOOL_MASK_NATURE) != 0)
-                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "natsplpwr", spellDamage);
+                            specialDamage += CalculateSingleStatWeight(playerclass, spec, "natsplpwr", val);
 
-                        weight += specialDamage;
+                        spellDmgWeight += specialDamage;
                     }
                 }
-                // spell healing
-                // SPELL_AURA_MOD_HEALING_DONE
-                if (spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HEALING_DONE)
+                // spell healing (SPELL_AURA_MOD_HEALING_DONE)
+                if (auraName == SPELL_AURA_MOD_HEALING_DONE)
                 {
-                    weight += CalculateSingleStatWeight(playerclass, spec, "splheal", spellInfo->EffectBasePoints[j] + 1);
+                    spellHasHeal = true;
+                    spellHealWeight += CalculateSingleStatWeight(playerclass, spec, "splheal", val);
                 }
 #endif
-
-
+                // Classic random-property suffixes & enchants ("of Power", "of Defense", "of Blocking", "of Concentration", ZG/Naxx)
+                if (!hasAP && auraName == SPELL_AURA_MOD_ATTACK_POWER)
+                {
+                    hasAP = true;
+                    std::string const spName = spellInfo->SpellName[0];
+                    bool const isFeralAp = (spName.find("Attack Power - Feral") != std::string::npos);
+                    weight += CalculateSingleStatWeight(playerclass, spec, isFeralAp ? "feratkpwr" : "atkpwr", val);
+                }
+                if (!hasAP && auraName == SPELL_AURA_MOD_RANGED_ATTACK_POWER && playerclass == CLASS_HUNTER)
+                {
+                    hasAP = true;
+                    weight += CalculateSingleStatWeight(playerclass, spec, "atkpwr", val);
+                }
+                if (auraName == SPELL_AURA_MOD_POWER_REGEN)
+                    weight += CalculateSingleStatWeight(playerclass, spec, "manargn", val);
+                if (auraName == SPELL_AURA_MOD_SKILL && spellInfo->EffectMiscValue[j] == SKILL_DEFENSE)
+                    weight += CalculateSingleStatWeight(playerclass, spec, "defrtng", val);
+                if (auraName == SPELL_AURA_MOD_DODGE_PERCENT)
+                    weight += CalculateSingleStatWeight(playerclass, spec, "dodgertng", val);
+                if (auraName == SPELL_AURA_MOD_PARRY_PERCENT)
+                    weight += CalculateSingleStatWeight(playerclass, spec, "parryrtng", val);
+                if (auraName == SPELL_AURA_MOD_BLOCK_PERCENT)
+                    weight += CalculateSingleStatWeight(playerclass, spec, "blockrtng", val);
+                if (auraName == SPELL_AURA_MOD_SHIELD_BLOCKVALUE)
+                    weight += CalculateSingleStatWeight(playerclass, spec, "block", val);
+                if (auraName == SPELL_AURA_MOD_HIT_CHANCE)
+                    weight += CalculateSingleStatWeight(playerclass, spec, "hitrtng", val);
+                if (auraName == SPELL_AURA_MOD_CRIT_PERCENT)
+                    weight += CalculateSingleStatWeight(playerclass, spec, "critstrkrtng", val);
+                if (auraName == SPELL_AURA_MOD_SPELL_HIT_CHANCE)
+                    weight += CalculateSingleStatWeight(playerclass, spec, "spellhitrtng", val);
+                if (auraName == SPELL_AURA_MOD_SPELL_CRIT_CHANCE ||
+                    (auraName == SPELL_AURA_MOD_SPELL_CRIT_CHANCE_SCHOOL &&
+                     DoesSpecUseSpellSchool(playerclass, spec, static_cast<uint32>(spellInfo->EffectMiscValue[j]))))
+                    weight += CalculateSingleStatWeight(playerclass, spec, "spellcritstrkrtng", val);
+                if (auraName == SPELL_AURA_MOD_RESISTANCE && spellInfo->EffectMiscValue[j] == SPELL_SCHOOL_MASK_NORMAL)
+                    weight += CalculateSingleStatWeight(playerclass, spec, "armor", val);
             }
+
+#ifndef MANGOSBOT_TWO
+            if (spellHasDmg && spellHasHeal)
+                weight += std::max(spellDmgWeight, spellHealWeight);
+            else
+                weight += spellDmgWeight + spellHealWeight;
+#endif
             break;
         }
         case 4: //Armor
@@ -2616,22 +2856,23 @@ uint32 RandomItemMgr::CalculateSocketWeight(uint8 playerclass, ItemQualifier& qu
 
 uint32 RandomItemMgr::ItemStatWeight(Player* player, ItemQualifier& qualifier)
 {
+    uint32 const specId = GetPlayerSpecId(player);
     ItemSpecType itSpec;
-    uint32 weight = CalculateStatWeight(player->getClass(), GetPlayerSpecId(player), qualifier.GetProto(), itSpec);
-    if(qualifier.GetEnchantId())
-        weight += CalculateEnchantWeight(player->getClass(), GetPlayerSpecId(player), qualifier.GetEnchantId());
+    uint32 weight = CalculateStatWeight(player->getClass(), specId, qualifier.GetProto(), itSpec);
+    if (qualifier.GetEnchantId())
+        weight += CalculateEnchantWeight(player->getClass(), specId, qualifier.GetEnchantId());
     if (qualifier.GetRandomPropertyId())
-        weight += CalculateRandomPropertyWeight(player->getClass(), GetPlayerSpecId(player), qualifier.GetRandomPropertyId());
-    if(qualifier.GetGem1())
-        weight += CalculateGemWeight(player->getClass(), GetPlayerSpecId(player), qualifier.GetGem1());
+        weight += CalculateRandomPropertyWeight(player->getClass(), specId, qualifier.GetRandomPropertyId());
+    if (qualifier.GetGem1())
+        weight += CalculateGemWeight(player->getClass(), specId, qualifier.GetGem1());
     if (qualifier.GetGem2())
-        weight += CalculateGemWeight(player->getClass(), GetPlayerSpecId(player), qualifier.GetGem2());
+        weight += CalculateGemWeight(player->getClass(), specId, qualifier.GetGem2());
     if (qualifier.GetGem3())
-        weight += CalculateGemWeight(player->getClass(), GetPlayerSpecId(player), qualifier.GetGem3());
+        weight += CalculateGemWeight(player->getClass(), specId, qualifier.GetGem3());
     if (qualifier.GetGem4())
-        weight += CalculateGemWeight(player->getClass(), GetPlayerSpecId(player), qualifier.GetGem4());
+        weight += CalculateGemWeight(player->getClass(), specId, qualifier.GetGem4());
 
-    weight += CalculateSocketWeight(player->getClass(), qualifier, GetPlayerSpecId(player));
+    weight += CalculateSocketWeight(player->getClass(), qualifier, specId);
 
     return weight;
 }
@@ -2750,9 +2991,9 @@ std::vector<uint32> RandomItemMgr::GetQuestIdsForItem(uint32 itemId)
 std::string RandomItemMgr::GetPlayerSpecName(Player* player)
 {
     std::string specName;
+    int tab = AiFactory::GetPlayerSpecTab(player);
 #ifdef MANGOSBOT_ZERO
-    // Weapon equip fix: role-aware spec - a bot running tank/heal combat strategies gears for that role even if its
-    // talents say otherwise (e.g. an Arms-talented warrior tanking dungeons with +protection).
+    // Role-aware spec resolution: a bot running tank/heal or explicit combat strategies gears for that role.
     if (PlayerbotAI* botAi = player->GetPlayerbotAI())
     {
         switch (player->getClass())
@@ -2760,6 +3001,10 @@ std::string RandomItemMgr::GetPlayerSpecName(Player* player)
         case CLASS_WARRIOR:
             if (botAi->ContainsStrategy(STRATEGY_TYPE_TANK))
                 return "prot";
+            if (botAi->HasStrategy("arms", BotState::BOT_STATE_COMBAT))
+                return "arms";
+            if (botAi->HasStrategy("fury", BotState::BOT_STATE_COMBAT))
+                return "fury";
             break;
         case CLASS_PALADIN:
             if (botAi->ContainsStrategy(STRATEGY_TYPE_TANK))
@@ -2767,20 +3012,27 @@ std::string RandomItemMgr::GetPlayerSpecName(Player* player)
             if (botAi->ContainsStrategy(STRATEGY_TYPE_HEAL))
                 return "holy";
             break;
+        case CLASS_PRIEST:
+            if (botAi->ContainsStrategy(STRATEGY_TYPE_HEAL))
+                return (tab == 0) ? "disc" : "holy";
+            break;
+        case CLASS_SHAMAN:
+            if (botAi->ContainsStrategy(STRATEGY_TYPE_HEAL))
+                return "resto";
+            break;
         case CLASS_DRUID:
             if (botAi->ContainsStrategy(STRATEGY_TYPE_TANK))
                 return "feraltank";
-            if (botAi->HasStrategy("dps feral", BotState::BOT_STATE_COMBAT))
-                return "feraldps";
             if (botAi->ContainsStrategy(STRATEGY_TYPE_HEAL))
                 return "resto";
+            if (botAi->HasStrategy("dps feral", BotState::BOT_STATE_COMBAT))
+                return "feraldps";
             break;
         default:
             break;
         }
     }
 #endif
-    int tab = AiFactory::GetPlayerSpecTab(player);
     switch (player->getClass())
     {
     case CLASS_PRIEST:
@@ -2820,9 +3072,10 @@ std::string RandomItemMgr::GetPlayerSpecName(Player* player)
             specName = "balance";
         else if (tab == 1)
         {
-            specName = "feraltank";
-            if (player->GetLevel() > 19 && urand(0, 100) > 50)
-                specName = "feraldps";
+            if (AiFactory::IsFeralTankSpec(player))
+                specName = "feraltank";
+            else
+                specName = (player->GetLevel() >= 20) ? "feraldps" : "feraltank";
         }
         else if (tab == 2)
             specName = "resto";
@@ -3553,6 +3806,7 @@ void RandomItemMgr::BuildEquipCache()
             if (!((1 << (clazz - 1)) & CLASSMASK_ALL_PLAYABLE) || !sChrClassesStore.LookupEntry(clazz))
                 continue;
 
+            CharacterDatabase.BeginTransaction();
             for (uint32 level = 1; level <= maxLevel; ++level)
             {
                 for (uint8 slot = 0; slot < EQUIPMENT_SLOT_END; ++slot)
@@ -3669,6 +3923,7 @@ void RandomItemMgr::BuildEquipCache()
                     }
                 }
             }
+            CharacterDatabase.CommitTransaction();
         }
         equipCache[tabardKey] = tabardsList;
         equipCache[shirtKey] = shirtsList;
