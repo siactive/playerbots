@@ -6,7 +6,26 @@ namespace ai
 {
     BUFF_ACTION(CastColdBloodAction, "cold blood");
 
-    BUFF_ACTION_U(CastPreparationAction, "preparation", !bot->IsSpellReady(14177) || !bot->IsSpellReady(2983) || !bot->IsSpellReady(2094));
+    class CastPreparationAction : public CastBuffSpellAction
+    {
+    public:
+        CastPreparationAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "preparation") {}
+        bool isUseful() override
+        {
+            if (!CastBuffSpellAction::isUseful())
+                return false;
+            uint32 cb = AI_VALUE2(uint32, "spell id", "cold blood");
+            uint32 sprint = AI_VALUE2(uint32, "spell id", "sprint");
+            uint32 blind = AI_VALUE2(uint32, "spell id", "blind");
+            uint32 vanish = AI_VALUE2(uint32, "spell id", "vanish");
+            uint32 evasion = AI_VALUE2(uint32, "spell id", "evasion");
+            return (cb && !bot->IsSpellReady(cb)) ||
+                   (sprint && !bot->IsSpellReady(sprint)) ||
+                   (blind && !bot->IsSpellReady(blind)) ||
+                   (vanish && !bot->IsSpellReady(vanish)) ||
+                   (evasion && !bot->IsSpellReady(evasion));
+        }
+    };
 
     class CastShadowstepAction : public CastSpellAction 
     {
@@ -127,12 +146,14 @@ namespace ai
 	{
 	public:
 		CastKickAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "kick") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
 	};
 
-	class CastFeintAction : public CastBuffSpellAction
+	class CastFeintAction : public CastMeleeSpellAction
 	{
 	public:
-		CastFeintAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "feint") {}
+		CastFeintAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "feint") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
 	};
 
 	class CastDismantleAction : public CastSpellAction
@@ -151,6 +172,7 @@ namespace ai
 	{
 	public:
 		CastVanishAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "vanish") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
 
         virtual bool isUseful()
         {
@@ -175,7 +197,21 @@ namespace ai
         }
 	};
 
-    MELEE_DEBUFF_ACTION_R(CastBlindAction, "blind", 10.0f);
+    class CastBlindAction : public CastMeleeDebuffSpellAction
+    {
+    public:
+        CastBlindAction(PlayerbotAI* ai) : CastMeleeDebuffSpellAction(ai, "blind") { range = 10.0f; }
+        bool isUseful() override
+        {
+            Unit* target = GetTarget();
+            if (!target)
+                return false;
+            // Never blind a tanked dungeon/raid mob unless it is actually attacking us or in PvP/solo
+            if (bot->GetGroup() && !target->IsPlayer() && target->GetVictim() != bot)
+                return false;
+            return CastMeleeDebuffSpellAction::isUseful();
+        }
+    };
 
 	class CastBladeFlurryAction : public CastBuffSpellAction
 	{
@@ -202,6 +238,7 @@ namespace ai
         {
             range = ATTACK_DISTANCE;
         }
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
 
     private:
         std::string GetReachActionName() override { return "reach melee"; }
@@ -219,17 +256,16 @@ namespace ai
         CastCloakOfShadowsAction(PlayerbotAI* ai) : CastCureSpellAction(ai, "cloak of shadows") {}
     };
 
-    class CastSapAction : public CastMeleeSpellAction
+    class CastSapAction : public CastCrowdControlSpellAction
     {
     public:
-        CastSapAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "sap") {}
-
-        virtual Value<ObjectGuid>* GetTargetValue()
+        CastSapAction(PlayerbotAI* ai) : CastCrowdControlSpellAction(ai, "sap")
         {
-            return context->GetValue<ObjectGuid>("cc target", getName());
+            range = ATTACK_DISTANCE;
         }
 
-        virtual bool isUseful() override { return true; }
+        virtual std::string GetReachActionName() override { return "reach melee"; }
+        virtual bool isUseful() override { return ai->HasAura("stealth", bot) && !bot->IsInCombat() && CastCrowdControlSpellAction::isUseful(); }
     };
 
     class CastGarroteAction : public CastMeleeSpellAction
@@ -259,7 +295,12 @@ namespace ai
     class CastSliceAndDiceAction : public CastMeleeSpellAction
     {
     public:
-        CastSliceAndDiceAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "slice and dice") {}
+        CastSliceAndDiceAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "slice and dice")
+        {
+            range = 100.0f;
+        }
+        virtual std::string GetReachActionName() override { return ""; }
+        virtual NextAction** getPrerequisites() override { return NULL; }
     };
 
     class CastExposeArmorAction : public CastMeleeSpellAction
@@ -392,7 +433,7 @@ namespace ai
                     if (!member || member == bot || !member->IsInWorld() || !group->SameSubGroup(bot, member))
                         continue;
 
-                    if (member->getClass() == CLASS_SHAMAN && member->GetLevel() > 32)
+                    if (member->getClass() == CLASS_SHAMAN && member->GetLevel() >= 32)
                         return false;
                 }
             }

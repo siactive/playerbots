@@ -10,6 +10,10 @@ using namespace ai;
 void SurvivalHunterStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     HunterStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "mongoose bite",
+        NextAction::array(0, new NextAction("mongoose bite", ACTION_HIGH + 1), NULL)));
 }
 
 void SurvivalHunterStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -240,6 +244,10 @@ void SurvivalHunterBoostRaidStrategy::InitNonCombatTriggers(std::list<TriggerNod
 void SurvivalHunterCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     HunterCcStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "wyvern sting",
+        NextAction::array(0, new NextAction("wyvern sting", ACTION_HIGH + 2), NULL)));
 }
 
 void SurvivalHunterCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

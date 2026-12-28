@@ -14,7 +14,42 @@ namespace ai
     class SliceAndDiceTrigger : public NoBuffAndComboPointsAvailableTrigger
     {
     public:
-        SliceAndDiceTrigger(PlayerbotAI* ai, uint8 comboPoints = 3) : NoBuffAndComboPointsAvailableTrigger(ai, "slice and dice", comboPoints) {}
+        SliceAndDiceTrigger(PlayerbotAI* ai, uint8 comboPoints = 2) : NoBuffAndComboPointsAvailableTrigger(ai, "slice and dice", comboPoints) {}
+        virtual bool IsActive() override
+        {
+            if (!AI_VALUE2(uint32, "spell id", "slice and dice"))
+                return false;
+            return NoBuffAndComboPointsAvailableTrigger::IsActive();
+        }
+    };
+
+    class ColdBloodTrigger : public BoostTrigger
+    {
+    public:
+        ColdBloodTrigger(PlayerbotAI* ai) : BoostTrigger(ai, "cold blood", 200.0f) {}
+        virtual bool IsActive() override
+        {
+            if (!BoostTrigger::IsActive())
+                return false;
+            return AI_VALUE2(uint8, "combo", "current target") >= 4 || ai->HasAura("stealth", bot);
+        }
+    };
+
+    class GougeDefenseTrigger : public Trigger
+    {
+    public:
+        GougeDefenseTrigger(PlayerbotAI* ai) : Trigger(ai, "gouge defense") {}
+        virtual bool IsActive() override
+        {
+            if (AI_VALUE2(uint8, "health", "self target") >= sPlayerbotAIConfig.mediumHealth)
+                return false;
+            Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
+            if (!target || !target->IsAlive())
+                return false;
+            if (!target->IsPlayer() && target->GetVictim() != bot)
+                return false;
+            return target->HasInArc(bot, M_PI_F);
+        }
     };
 
     class RogueBoostBuffTrigger : public BoostTrigger
@@ -103,7 +138,7 @@ namespace ai
     public:
         NoStealthTrigger(PlayerbotAI* ai) : HasNoAuraTrigger(ai, "stealth") 
         {
-            checkInterval = 2;
+            checkInterval = 1;
         }
     };
 
@@ -143,7 +178,8 @@ namespace ai
 
         virtual bool IsActive() override
         {
-            if (ai->HasAura("stealth", bot) || sServerFacade.IsInCombat(bot) || !sServerFacade.IsSpellReady(bot, 1784))
+            uint32 stealthId = AI_VALUE2(uint32, "spell id", "stealth");
+            if (ai->HasAura("stealth", bot) || sServerFacade.IsInCombat(bot) || !stealthId || !sServerFacade.IsSpellReady(bot, stealthId))
             {
                 return false;
             }
@@ -207,7 +243,8 @@ namespace ai
 
         virtual bool IsActive() override
         {
-            if (!sServerFacade.IsSpellReady(bot, 2983))
+            uint32 sprintId = AI_VALUE2(uint32, "spell id", "sprint");
+            if (!sprintId || !sServerFacade.IsSpellReady(bot, sprintId))
             {
                 return false;
             }
@@ -281,7 +318,7 @@ namespace ai
                     if (!member || member == bot || !member->IsInWorld() || !group->SameSubGroup(bot, member))
                         continue;
 
-                    if (member->getClass() == CLASS_SHAMAN && member->GetLevel() > 32)
+                    if (member->getClass() == CLASS_SHAMAN && member->GetLevel() >= 32)
                         return false;
                 }
             }

@@ -19,6 +19,8 @@ public:
         creators["innervate"] = &innervate;
         creators["abolish poison"] = &abolish_poison;
         creators["abolish poison on party"] = &abolish_poison_on_party;
+        creators["cure poison"] = &cure_poison;
+        creators["cure poison on party"] = &cure_poison_on_party;
         creators["remove curse"] = &remove_curse;
         creators["remove curse on party"] = &remove_curse_on_party;
         creators["hibernate on cc"] = &hibernate_on_cc;
@@ -56,6 +58,9 @@ private:
             /*A*/ NextAction::array(0, new NextAction("cure poison on party"), NULL),
             /*C*/ NULL);
     }
+
+    ACTION_NODE_P(cure_poison, "cure poison", "caster form");
+    ACTION_NODE_P(cure_poison_on_party, "cure poison on party", "caster form");
 
     static ActionNode* dire_bear_form(PlayerbotAI* ai)
     {
@@ -272,9 +277,13 @@ void DruidCureStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "party member remove curse",
         NextAction::array(0, new NextAction("remove curse on party", ACTION_DISPEL), NULL)));
 
-    triggers.push_back(new TriggerNode(
-        "rooted",
-        NextAction::array(0, new NextAction("caster form", ACTION_DISPEL), NULL)));
+    // Never shift Bear Tanks out of Dire Bear Form mid-tank on snares/roots.
+    if (!ai->HasStrategy("tank feral", BotState::BOT_STATE_COMBAT))
+    {
+        triggers.push_back(new TriggerNode(
+            "rooted",
+            NextAction::array(0, new NextAction("caster form", ACTION_DISPEL), NULL)));
+    }
 }
 
 void DruidCureStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -488,7 +497,8 @@ void DruidOffhealStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
     triggers.push_back(new TriggerNode(
         "party member low health",
-        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL), NULL)));
+        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL),
+                             new NextAction("healing touch on party", ACTION_MEDIUM_HEAL - 1), NULL)));
 }
 
 void DruidOffhealStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -497,7 +507,8 @@ void DruidOffhealStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigge
 
     triggers.push_back(new TriggerNode(
         "party member low health",
-        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL), NULL)));
+        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL),
+                             new NextAction("healing touch on party", ACTION_MEDIUM_HEAL - 1), NULL)));
 }
 
 void DruidOffhealPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -960,7 +971,8 @@ void DruidOffhealStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
     triggers.push_back(new TriggerNode(
         "party member low health",
-        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL), NULL)));
+        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL),
+                             new NextAction("healing touch on party", ACTION_MEDIUM_HEAL - 1), NULL)));
 }
 
 void DruidOffhealStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -969,7 +981,8 @@ void DruidOffhealStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigge
 
     triggers.push_back(new TriggerNode(
         "party member low health",
-        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL), NULL)));
+        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL),
+                             new NextAction("healing touch on party", ACTION_MEDIUM_HEAL - 1), NULL)));
 }
 
 void DruidOffhealPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1374,7 +1387,8 @@ void DruidOffhealStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
     triggers.push_back(new TriggerNode(
         "party member low health",
-        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL), NULL)));
+        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL),
+                             new NextAction("healing touch on party", ACTION_MEDIUM_HEAL - 1), NULL)));
 }
 
 void DruidOffhealStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1383,7 +1397,8 @@ void DruidOffhealStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigge
 
     triggers.push_back(new TriggerNode(
         "party member low health",
-        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL), NULL)));
+        NextAction::array(0, new NextAction("regrowth on party", ACTION_MEDIUM_HEAL),
+                             new NextAction("healing touch on party", ACTION_MEDIUM_HEAL - 1), NULL)));
 }
 
 void DruidOffhealPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

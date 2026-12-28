@@ -76,6 +76,17 @@ namespace ai
     private:
         uint32 GetItemId() override 
         { 
+            if (!ai->HasCheat(BotCheatMask::item))
+            {
+                static const uint32 soulstoneIds[] = { 36895, 22116, 16896, 16895, 16893, 16892, 5232 };
+                for (uint32 id : soulstoneIds)
+                {
+                    if (bot->HasItemCount(id, 1))
+                        return id;
+                }
+                return 0;
+            }
+
             uint32 itemId = 0;
             const uint32 level = bot->GetLevel();
             if (level >= 18 && level < 30)
@@ -124,7 +135,37 @@ namespace ai
 		CastSoulFireAction(PlayerbotAI* ai) : CastSpellAction(ai, "soul fire") {}
     };
 
-	BUFF_ACTION(CastDarkPactAction, "dark pact");
+	class CastDarkPactAction : public CastBuffSpellAction
+	{
+	public:
+		CastDarkPactAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "dark pact") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+        virtual bool isUseful() override
+        {
+            if (!CastBuffSpellAction::isUseful())
+                return false;
+            Unit* pet = ai->GetUnit(AI_VALUE(ObjectGuid, "pet target"));
+            return pet && pet->IsAlive() && pet->GetPowerType() == POWER_MANA && pet->GetPower(POWER_MANA) >= 200;
+        }
+	};
+
+    class CastHealthFunnelAction : public CastSpellAction
+    {
+    public:
+        CastHealthFunnelAction(PlayerbotAI* ai) : CastSpellAction(ai, "health funnel") {}
+        virtual std::string GetTargetName() override { return "pet target"; }
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+        virtual bool isUseful() override
+        {
+            Unit* pet = GetTarget();
+            if (!pet || !pet->IsAlive())
+                return false;
+            return !bot->GetGroup() &&
+                AI_VALUE2(uint8, "health", "pet target") < 50 &&
+                AI_VALUE2(uint8, "health", "self target") > 50 &&
+                CastSpellAction::isUseful();
+        }
+    };
 
 	class CastDrainManaAction : public CastSpellAction
 	{
@@ -275,6 +316,7 @@ namespace ai
     {
     public:
         CastSpellLockAction(PlayerbotAI* ai) : CastPetSpellAction(ai, "spell lock") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
     };
 
     class CastSpellLockOnEnemyHealerAction : public CastPetSpellAction
@@ -284,6 +326,7 @@ namespace ai
         virtual std::string GetTargetName() override { return "enemy healer target"; }
         virtual std::string GetTargetQualifier() override { return GetSpellName(); }
         virtual std::string getName() override { return GetSpellName() + " on enemy healer"; }
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
     };
 
 	class CastSummonImpAction : public CastBuffSpellAction
@@ -380,7 +423,6 @@ namespace ai
 	{
 	public:
 		CastSummonInfernoAction(PlayerbotAI* ai) : CastSpellAction(ai, "inferno") {}
-		virtual bool isPossible() { return true; }
 	};
 
 	class CastCreateHealthstoneAction : public CastSpellAction
@@ -388,14 +430,40 @@ namespace ai
 	public:
 		CastCreateHealthstoneAction(PlayerbotAI* ai) : CastSpellAction(ai, "create healthstone") {}
         std::string GetTargetName() override { return "self target"; }
+#ifdef MANGOSBOT_ZERO
+        uint32 FindBestSpell() const
+        {
+            static const uint32 ids[] = { 11730, 11729, 5699, 6202, 6201 };
+            for (uint32 id : ids)
+                if (bot->HasSpell(id))
+                    return id;
+            return 0;
+        }
+        bool isUseful() override { return FindBestSpell() != 0; }
+        bool isPossible() override { uint32 id = FindBestSpell(); return id && ai->CanCastSpell(id, bot, 0); }
+        bool Execute(Event& event) override { uint32 id = FindBestSpell(); return id && ai->CastSpell(id, bot); }
+#endif
 	};
 
-        class CastCreateSoulstoneAction : public CastSpellAction
-        {
-        public:
-                CastCreateSoulstoneAction(PlayerbotAI* ai) : CastSpellAction(ai, "create soulstone") {}
+    class CastCreateSoulstoneAction : public CastSpellAction
+    {
+    public:
+        CastCreateSoulstoneAction(PlayerbotAI* ai) : CastSpellAction(ai, "create soulstone") {}
         std::string GetTargetName() override { return "self target"; }
-        };
+#ifdef MANGOSBOT_ZERO
+        uint32 FindBestSpell() const
+        {
+            static const uint32 ids[] = { 20757, 20756, 20755, 20752, 693 };
+            for (uint32 id : ids)
+                if (bot->HasSpell(id))
+                    return id;
+            return 0;
+        }
+        bool isUseful() override { return FindBestSpell() != 0; }
+        bool isPossible() override { uint32 id = FindBestSpell(); return id && ai->CanCastSpell(id, bot, 0); }
+        bool Execute(Event& event) override { uint32 id = FindBestSpell(); return id && ai->CastSpell(id, bot); }
+#endif
+    };
 
 	class CastCreateFirestoneAction : public CastSpellAction
 	{
@@ -436,6 +504,7 @@ namespace ai
     {
     public:
         CastRainOfFireAction(PlayerbotAI* ai) : CastSpellAction(ai, "rain of fire") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_AOE; }
     };
 
     class CastShadowfuryAction : public CastSpellAction
@@ -482,6 +551,7 @@ namespace ai
     public:
         CastLifeTapAction(PlayerbotAI* ai) : CastSpellAction(ai, "life tap") {}
         virtual std::string GetTargetName() override { return "self target"; }
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
         virtual bool isUseful() override { return AI_VALUE2(uint8, "health", "self target") > sPlayerbotAIConfig.lowHealth; }
     };
 

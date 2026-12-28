@@ -11,7 +11,9 @@ using namespace ai;
 float MyThreatValue::Calculate()
 {
     Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, qualifier));
-    
+    if (!target)
+        return 0;
+
     if (target->GetObjectGuid() != lastTarget) //Reset history if we switched target.
         LogCalculatedValue::Reset();
 
@@ -66,7 +68,7 @@ float ThreatValue::GetThreat(Player* player, Unit* target)
     if (target->IsFriend(player))
         target = target->GetTarget();
 
-    if (target->GetObjectGuid().IsPlayer())
+    if (!target || target->GetObjectGuid().IsPlayer())
         return 0;
 
     float botThreat = sServerFacade.GetThreatManager(target).getThreat(player);
@@ -82,7 +84,7 @@ float ThreatValue::GetTankThreat(PlayerbotAI* ai, Unit* target)
     if (target->IsFriend(ai->GetBot()))
         target = target->GetTarget();
 
-    if (target->GetObjectGuid().IsPlayer())
+    if (!target || target->GetObjectGuid().IsPlayer())
         return 0;
 
     Group* group = ai->GetBot()->GetGroup();
@@ -151,6 +153,9 @@ uint8 ThreatValue::Calculate(Unit* target)
 
     // return low threat if mob if fleeing
     if (maxThreat > 0 && fleeing)
+        return 0;
+
+    if (maxThreat <= 0.0f)
         return 0;
 
     float pct = (botThreat * 100.0f) / maxThreat;

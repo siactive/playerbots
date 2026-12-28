@@ -881,6 +881,7 @@ namespace
     bool HasAliveHostileWithinRange(PlayerbotAI* ai, Player* bot, float maxRange)
     {
         AiObjectContext* context = ai->GetAiObjectContext();
+        uint32 const mapId = bot->GetMapId();
         for (ObjectGuid const& targetGuid : AI_VALUE(std::list<ObjectGuid>, "possible targets no los"))
         {
             if (!targetGuid.IsCreature())
@@ -888,8 +889,18 @@ namespace
 
             if (Creature* target = ai->GetCreature(targetGuid))
             {
-                if (target->IsAlive() && target->IsWithinDistInMap(bot, maxRange) && bot->CanAttack(target))
-                    return true;
+                if (!target->IsAlive() || !target->IsWithinDistInMap(bot, maxRange) || !bot->CanAttack(target))
+                    continue;
+
+                // Ignore creatures on other dungeon floors (e.g. SFK upstairs bats above the prison cells).
+                if (std::fabs(target->GetPositionZ() - bot->GetPositionZ()) > 8.0f)
+                    continue;
+
+                // Ignore opposite-faction SFK prisoners (3849 Adamant / 3850 Ashcrombe) locked inside adjacent cells.
+                if (mapId == 33 && (target->GetEntry() == 3849 || target->GetEntry() == 3850))
+                    continue;
+
+                return true;
             }
         }
         return false;

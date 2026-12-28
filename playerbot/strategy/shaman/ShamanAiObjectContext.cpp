@@ -255,6 +255,10 @@ namespace ai
             TriggerFactoryInternal()
             {
                 creators["wind shear"] = [](PlayerbotAI* ai) { return new WindShearInterruptSpellTrigger(ai); };
+                creators["earth shock interrupt"] = [](PlayerbotAI* ai) { return new EarthShockInterruptSpellTrigger(ai); };
+                creators["earth shock on enemy healer"] = [](PlayerbotAI* ai) { return new EarthShockInterruptEnemyHealerSpellTrigger(ai); };
+                creators["nature's swiftness"] = [](PlayerbotAI* ai) { return new ShamanNaturesSwiftnessTrigger(ai); };
+                creators["elemental mastery"] = [](PlayerbotAI* ai) { return new ElementalMasteryTrigger(ai); };
                 creators["purge"] = [](PlayerbotAI* ai) { return new PurgeTrigger(ai); };
                 creators["shaman weapon"] = [](PlayerbotAI* ai) { return new ShamanWeaponTrigger(ai); };
                 creators["water shield"] = [](PlayerbotAI* ai) { return new WaterShieldTrigger(ai); };
@@ -328,6 +332,10 @@ namespace ai
                 creators["poison cleansing totem"] = [](PlayerbotAI* ai) { return new CastPoisonCleansingTotemAction(ai); };
                 creators["wind shear"] = [](PlayerbotAI* ai) { return new CastWindShearAction(ai); };
                 creators["wind shear on enemy healer"] = [](PlayerbotAI* ai) { return new CastWindShearOnEnemyHealerAction(ai); };
+                creators["earth shock interrupt"] = [](PlayerbotAI* ai) { return new CastEarthShockInterruptAction(ai); };
+                creators["earth shock on enemy healer"] = [](PlayerbotAI* ai) { return new CastEarthShockOnEnemyHealerAction(ai); };
+                creators["nature's swiftness"] = [](PlayerbotAI* ai) { return new CastShamanNaturesSwiftnessAction(ai); };
+                creators["elemental mastery"] = [](PlayerbotAI* ai) { return new CastElementalMasteryAction(ai); };
                 creators["rockbiter weapon"] = [](PlayerbotAI* ai) { return new CastRockbiterWeaponAction(ai); };
                 creators["flametongue weapon"] = [](PlayerbotAI* ai) { return new CastFlametongueWeaponAction(ai); };
                 creators["frostbrand weapon"] = [](PlayerbotAI* ai) { return new CastFrostbrandWeaponAction(ai); };

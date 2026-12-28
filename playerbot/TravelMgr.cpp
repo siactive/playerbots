@@ -22,6 +22,51 @@
 using namespace ai;
 using namespace MaNGOS;
 
+namespace
+{
+    bool IsDungeonProgressionEntryLocked(Player* bot, uint32 closestMapId, int32 entry)
+    {
+        if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || !bot->GetMap() ||
+            !bot->GetMap()->IsDungeon() || closestMapId != bot->GetMapId())
+            return false;
+
+        InstanceData* inst = bot->GetMap()->GetInstanceData();
+        if (!inst)
+            return false;
+
+        constexpr uint32 kEncDone = 3; // DONE
+        uint32 const mapId = bot->GetMapId();
+
+        if (mapId == 36) // The Deadmines
+        {
+            if (entry == 642 && inst->GetData(0 /*TYPE_RHAHKZOR*/) != kEncDone)
+                return true;
+            if (entry == 1763 && inst->GetData(1 /*TYPE_SNEED*/) != kEncDone)
+                return true;
+            if ((entry == 646 || entry == 647 || entry == 639 || entry == 645) &&
+                inst->GetData(3 /*TYPE_IRON_CLAD_DOOR*/) != kEncDone)
+                return true;
+        }
+        else if (mapId == 33) // Shadowfang Keep
+        {
+            if ((entry == 3886 || entry == 3887 || entry == 4278 || entry == 4279 ||
+                 entry == 4274 || entry == 3927 || entry == 4275 ||
+                 entry == -36738 /*GO Book of Ur*/ || entry == -91138 /*GO Jordan's Hammer*/) &&
+                inst->GetData(1 /*TYPE_FREE_NPC*/) != kEncDone)
+                return true;
+
+            if ((entry == 3927 || entry == 4275) &&
+                (inst->GetData(3 /*TYPE_FENRUS*/) != kEncDone || inst->GetData(6 /*TYPE_VOIDWALKER*/) < 4))
+                return true;
+
+            if (entry == 4275 && inst->GetData(4 /*TYPE_NANDOS*/) != kEncDone)
+                return true;
+        }
+
+        return false;
+    }
+}
+
 PlayerTravelInfo::PlayerTravelInfo(Player* player)
 {
     PlayerbotAI* ai = player->GetPlayerbotAI();
@@ -512,6 +557,9 @@ bool QuestObjectiveTravelDestination::IsActive(Player* bot, const PlayerTravelIn
 
     WorldPosition botPos(bot);
 
+    if (IsDungeonProgressionEntryLocked(bot, ClosestMapId(botPos), GetEntry()))
+        return false;
+
     if (!skipKillableCheck && GetEntry() > 0 && !IsOut(botPos))
     {
         TravelTarget* target = AI_VALUE(TravelTarget*, "travel target");
@@ -925,41 +973,8 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
 
     // Enforce in-dungeon door/progression order inside Deadmines and Shadowfang Keep so squads
     // unlock progression doors before targeting bosses behind them (avoiding closed-door VMap LOS breaks).
-    if (bot->IsInWorld() && !bot->IsBeingTeleported() && bot->GetMap() && bot->GetMap()->IsDungeon() &&
-        ClosestMapId(WorldPosition(bot)) == bot->GetMapId())
-    {
-        if (InstanceData* inst = bot->GetMap()->GetInstanceData())
-        {
-            constexpr uint32 kEncDone = 3; // DONE
-            uint32 const mapId = bot->GetMapId();
-            int32 const bossEntry = GetEntry();
-
-            if (mapId == 36) // The Deadmines
-            {
-                if (bossEntry == 642 && inst->GetData(0 /*TYPE_RHAHKZOR*/) != kEncDone)
-                    return false;
-                if (bossEntry == 1763 && inst->GetData(1 /*TYPE_SNEED*/) != kEncDone)
-                    return false;
-                if ((bossEntry == 646 || bossEntry == 647 || bossEntry == 639 || bossEntry == 645) &&
-                    inst->GetData(3 /*TYPE_IRON_CLAD_DOOR*/) != kEncDone)
-                    return false;
-            }
-            else if (mapId == 33) // Shadowfang Keep
-            {
-                if ((bossEntry == 3886 || bossEntry == 3887 || bossEntry == 4278 || bossEntry == 4279 ||
-                     bossEntry == 4274 || bossEntry == 3927 || bossEntry == 4275) &&
-                    inst->GetData(1 /*TYPE_FREE_NPC*/) != kEncDone)
-                    return false;
-
-                if ((bossEntry == 3927 || bossEntry == 4275) &&
-                    (inst->GetData(3 /*TYPE_FENRUS*/) != kEncDone || inst->GetData(6 /*TYPE_VOIDWALKER*/) < 4))
-                    return false;
-
-                if (bossEntry == 4275 && inst->GetData(4 /*TYPE_NANDOS*/) != kEncDone)
-                    return false;
-            }
-        }
-    }
+    if (IsDungeonProgressionEntryLocked(bot, ClosestMapId(WorldPosition(bot)), GetEntry()))
+        return false;
 
     GuidPosition const bossGp(HIGHGUID_UNIT, GetEntry());
     ReputationRank const reaction = GuidPosition(bot).GetReactionTo(bossGp, bot->GetInstanceId());

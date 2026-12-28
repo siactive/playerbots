@@ -77,6 +77,16 @@ namespace ai
     {
     public:
         PyroblastTrigger(PlayerbotAI* ai) : DebuffTrigger(ai, "pyroblast", 10) {}
+#ifdef MANGOSBOT_ZERO
+        virtual bool IsActive() override
+        {
+            if (!DebuffTrigger::IsActive())
+                return false;
+            Unit* target = GetTarget();
+            // Never hard-cast 6s Pyroblast mid-fight; allow only as an opener on an unengaged 100% HP target (PoM has its own trigger).
+            return target && target->GetHealthPercent() >= 99.0f && (!target->IsInCombat() || !target->GetVictim());
+        }
+#endif
     };
 
     class MissileBarrageTrigger : public HasAuraTrigger 
@@ -149,16 +159,16 @@ namespace ai
         CounterspellEnemyHealerTrigger(PlayerbotAI* ai) : InterruptEnemyHealerTrigger(ai, "counterspell") {}
     };
 
-    class ArcanePowerTrigger : public BuffTrigger
+    class ArcanePowerTrigger : public BoostTrigger
     {
     public:
-        ArcanePowerTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "arcane power") {}
+        ArcanePowerTrigger(PlayerbotAI* ai) : BoostTrigger(ai, "arcane power") {}
     };
 
-    class PresenceOfMindTrigger : public BuffTrigger
+    class PresenceOfMindTrigger : public BoostTrigger
     {
     public:
-        PresenceOfMindTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "presence of mind") {}
+        PresenceOfMindTrigger(PlayerbotAI* ai) : BoostTrigger(ai, "presence of mind") {}
     };
 
     HAS_AURA_TRIGGER(PresenceOfMindAuraTrigger, "presence of mind");
@@ -183,8 +193,12 @@ namespace ai
 
         virtual bool IsActive() override
         {
-            return !bot->IsSpellReady(133)      //fireball
-                && !bot->IsSpellReady(2948);    //scorch
+            // Fireball has 0s CD; if Frostbolt IS ready (so not on GCD or globally silenced) while Fireball is not, Fire school is locked.
+            uint32 fbId = AI_VALUE2(uint32, "spell id", "fireball");
+            uint32 frId = AI_VALUE2(uint32, "spell id", "frostbolt");
+            if (!fbId || !frId)
+                return false;
+            return bot->IsSpellReady(frId) && !bot->IsSpellReady(fbId);
         }
     };
 
@@ -195,7 +209,12 @@ namespace ai
 
         virtual bool IsActive() override
         {
-            return !bot->IsSpellReady(116);      //frostbolt
+            // Frostbolt has 0s CD; if Fireball IS ready (not on GCD or silenced) while Frostbolt is not, Frost school is locked.
+            uint32 frId = AI_VALUE2(uint32, "spell id", "frostbolt");
+            uint32 fbId = AI_VALUE2(uint32, "spell id", "fireball");
+            if (!frId || !fbId)
+                return false;
+            return bot->IsSpellReady(fbId) && !bot->IsSpellReady(frId);
         }
     };
 
@@ -220,9 +239,9 @@ namespace ai
 
         virtual bool IsActive() override
         {
-            // Required non-player target
+            // Required non-player high-HP/boss/elite target (don't spend 5 Scorches on short-lived trash)
             Unit* target = GetTarget();
-            if (target && !target->IsPlayer())
+            if (target && !target->IsPlayer() && target->GetMaxHealth() >= bot->GetMaxHealth() * 3)
             {
                 // Required Improved Scorch talent
                 if (bot->HasSpell(11095) || bot->HasSpell(12872) || bot->HasSpell(12873))
@@ -267,8 +286,27 @@ namespace ai
 
         virtual bool IsActive() override
         {
+#ifdef MANGOSBOT_ZERO
+            // Classic 1.12.1: Cold Snap is 12472 (Ice Block is 11958). IsSpellReady(12472) guarantees GCD is expired & Frost isn't locked.
+            if (!bot->HasSpell(12472) || !bot->IsSpellReady(12472))
+                return false;
+
+            if (bot->HasSpell(11958) && !bot->IsSpellReady(11958)) // Ice Block on CD
+                return true;
+
+            uint32 ibId = AI_VALUE2(uint32, "spell id", "ice barrier");
+            if (ibId && !bot->IsSpellReady(ibId) && !ai->HasAura("ice barrier", bot))
+                return true;
+
+            uint32 fnId = AI_VALUE2(uint32, "spell id", "frost nova");
+            if (fnId && !bot->IsSpellReady(fnId) && bot->GetHealthPercent() < 60.0f)
+                return true;
+
+            return false;
+#else
             return !bot->IsSpellReady(12472)    //icy veins on cooldown
                 && bot->IsSpellReady(11958);    //cold snap not on cooldown
+#endif
         }
     };
 

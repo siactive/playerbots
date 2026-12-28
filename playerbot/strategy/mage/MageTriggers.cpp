@@ -17,7 +17,12 @@ bool AnyMageArmorTrigger::IsActive()
 bool MageArmorTrigger::IsActive()
 {
     Unit* target = GetTarget();
-    return !ai->HasAura("mage armor", target);
+    if (ai->HasAura("mage armor", target))
+        return false;
+    // Before learning Mage Armor (lvl 34), don't re-trigger if Ice Armor or Frost Armor is already up
+    if (!AI_VALUE2(uint32, "spell id", "mage armor"))
+        return !ai->HasAura("ice armor", target) && !ai->HasAura("frost armor", target);
+    return true;
 }
 
 bool IceArmorTrigger::IsActive()

@@ -17,9 +17,12 @@ namespace ai
 	{
 	public:
 		CastJudgementAction(PlayerbotAI* ai) : CastMeleeDebuffSpellAction(ai, "judgement") { range = 10.0f; }
-		virtual bool isUseful() 
+		virtual bool isUseful() override
 		{
-            Unit* target = bot->GetTarget();
+            if (!CastSpellAction::isUseful())
+                return false;
+
+            Unit* target = GetTarget();
             if (target && target->IsAlive())
             {
                 if (ai->HasAnyAuraOf(bot, "seal of vengeance", NULL))
@@ -519,12 +522,31 @@ namespace ai
     {
     public:
         CastLayOnHandsOnPartyAction(PlayerbotAI* ai) : HealPartyMemberAction(ai, "lay on hands") {}
+#ifdef MANGOSBOT_ZERO
+        virtual bool isUseful() override
+        {
+            Unit* target = GetTarget();
+            if (!target)
+                return false;
+
+            // Reserve 100%-mana-drain Lay on Hands for dying tanks (<15% HP) or when healer is already OOM (< lowMana).
+            bool const dyingTank = target->IsPlayer() && ai->IsTank((Player*)target) && target->GetHealthPercent() < 15;
+            bool const healerOom = AI_VALUE2(uint8, "mana", "self target") < sPlayerbotAIConfig.lowMana;
+            return (dyingTank || healerOom) && HealPartyMemberAction::isUseful();
+        }
+#endif
     };
 
 	class CastDivineProtectionAction : public CastBuffSpellAction
 	{
 	public:
 		CastDivineProtectionAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "divine protection") {}
+        virtual bool isUseful() override
+        {
+            if (ai->IsTank(bot) && bot->GetGroup())
+                return false;
+            return CastBuffSpellAction::isUseful();
+        }
 	};
 
     class CastDivineProtectionOnPartyAction : public HealPartyMemberAction
@@ -538,6 +560,12 @@ namespace ai
 	{
 	public:
 		CastDivineShieldAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "divine shield") {}
+        virtual bool isUseful() override
+        {
+            if (ai->IsTank(bot) && bot->GetGroup())
+                return false;
+            return CastBuffSpellAction::isUseful();
+        }
 	};
 
     class CastHolyWrathAction : public CastMeleeSpellAction
@@ -546,10 +574,10 @@ namespace ai
         CastHolyWrathAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "holy wrath") {}
     };
 
-    class CastHammerOfJusticeAction : public CastMeleeSpellAction
+    class CastHammerOfJusticeAction : public CastSpellAction
     {
     public:
-        CastHammerOfJusticeAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "hammer of justice") {}
+        CastHammerOfJusticeAction(PlayerbotAI* ai) : CastSpellAction(ai, "hammer of justice") {}
     };
 
 	class CastHammerOfTheRighteousAction : public CastMeleeSpellAction
@@ -575,6 +603,7 @@ namespace ai
     public:
         CastPurifyPoisonOnPartyAction(PlayerbotAI* ai) : CurePartyMemberAction(ai, "purify", DISPEL_POISON) {}
         virtual std::string getName() override { return "purify poison on party"; }
+        virtual bool isUseful() override { return !(ai->IsTank(bot) && bot->IsInCombat()) && CurePartyMemberAction::isUseful(); }
     };
 
 	class CastPurifyDiseaseOnPartyAction : public CurePartyMemberAction
@@ -582,6 +611,7 @@ namespace ai
 	public:
 		CastPurifyDiseaseOnPartyAction(PlayerbotAI* ai) : CurePartyMemberAction(ai, "purify", DISPEL_DISEASE) {}
 		virtual std::string getName() override { return "purify disease on party"; }
+        virtual bool isUseful() override { return !(ai->IsTank(bot) && bot->IsInCombat()) && CurePartyMemberAction::isUseful(); }
 	};
 
 	class CastHandOfReckoningAction : public CastSpellAction
@@ -619,6 +649,7 @@ namespace ai
     public:
         CastCleansePoisonOnPartyAction(PlayerbotAI* ai) : CurePartyMemberAction(ai, "cleanse", DISPEL_POISON) {}
         virtual std::string getName() override { return "cleanse poison on party"; }
+        virtual bool isUseful() override { return !(ai->IsTank(bot) && bot->IsInCombat()) && CurePartyMemberAction::isUseful(); }
     };
 
 	class CastCleanseDiseaseOnPartyAction : public CurePartyMemberAction
@@ -626,6 +657,7 @@ namespace ai
 	public:
 		CastCleanseDiseaseOnPartyAction(PlayerbotAI* ai) : CurePartyMemberAction(ai, "cleanse", DISPEL_DISEASE) {}
 		virtual std::string getName() override { return "cleanse disease on party"; }
+        virtual bool isUseful() override { return !(ai->IsTank(bot) && bot->IsInCombat()) && CurePartyMemberAction::isUseful(); }
 	};
 
 	class CastCleanseMagicOnPartyAction : public CurePartyMemberAction
@@ -633,6 +665,7 @@ namespace ai
 	public:
 		CastCleanseMagicOnPartyAction(PlayerbotAI* ai) : CurePartyMemberAction(ai, "cleanse", DISPEL_MAGIC) {}
 		virtual std::string getName() override { return "cleanse magic on party"; }
+        virtual bool isUseful() override { return !(ai->IsTank(bot) && bot->IsInCombat()) && CurePartyMemberAction::isUseful(); }
 	};
 
 	SPELL_ACTION(CastExorcismAction, "exorcism");
@@ -664,12 +697,7 @@ namespace ai
         CastHammerOfJusticeSnareAction(PlayerbotAI* ai) : CastSnareSpellAction(ai, "hammer of justice") {}
     };
 
-    class CastTurnUndeadAction : public CastBuffSpellAction
-    {
-    public:
-        CastTurnUndeadAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "turn undead") {}
-        virtual Value<ObjectGuid>* GetTargetValue() { return context->GetValue<ObjectGuid>("cc target", getName()); }
-    };
+    CC_ACTION(CastTurnUndeadAction, "turn undead");
 
 	class CastHandOfSacrificeAction : public BuffOnPartyAction
 	{
@@ -687,7 +715,8 @@ namespace ai
     {
     public:
 		CastBlessingOfFreedomOnPartyAction(PlayerbotAI* ai) : CastSpellAction(ai, "blessing of freedom") {}
-        bool isUseful() override { return CastSpellAction::isUseful() && !ai->HasAura(GetSpellName(), GetTarget()); }
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+        bool isUseful() override { return !(ai->IsTank(bot) && bot->IsInCombat()) && CastSpellAction::isUseful() && !ai->HasAura(GetSpellName(), GetTarget()); }
         std::string GetReachActionName() override { return "reach spell"; }
         std::string GetTargetName() override { return "party member to remove roots"; }
     };

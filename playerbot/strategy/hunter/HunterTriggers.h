@@ -14,6 +14,21 @@ namespace ai
     {
     public:
         AspectOfTheHawkTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "aspect of the hawk") {}
+
+        bool IsActive() override
+        {
+            if (!BuffTrigger::IsActive())
+                return false;
+
+            if (!AI_VALUE2(uint32, "spell id", "aspect of the hawk"))
+            {
+                // Pre-Hawk Hunters fall back to Aspect of the Monkey via ACTION_NODE_A; stop re-triggering once Monkey is up or unlearned.
+                if (!AI_VALUE2(uint32, "spell id", "aspect of the monkey") || ai->HasAura("aspect of the monkey", bot))
+                    return false;
+            }
+
+            return true;
+        }
     };
 
     class AspectOfTheWildTrigger : public BuffTrigger
@@ -91,8 +106,8 @@ namespace ai
 #ifdef MANGOSBOT_ZERO
         bool IsActive() override
         {
-            // Check if feign death not on cooldown
-            if (sServerFacade.IsSpellReady(bot, 5384))
+            // Check if feign death is known and not on cooldown
+            if (bot->HasSpell(5384) && sServerFacade.IsSpellReady(bot, 5384))
             {
                 return HasCcTargetTrigger::IsActive();
             }
@@ -105,57 +120,49 @@ namespace ai
     class FrostTrapTrigger : public MeleeLightAoeTrigger
     {
     public:
-        FrostTrapTrigger(PlayerbotAI* ai, std::string spell = "frost trap") : MeleeLightAoeTrigger(ai)
-        {
-            spellId = AI_VALUE2(uint32, "spell id", spell);
-        }
+        FrostTrapTrigger(PlayerbotAI* ai, std::string spell = "frost trap") : MeleeLightAoeTrigger(ai), trapSpell(spell) {}
 
         bool IsActive() override
         {
 #ifdef MANGOSBOT_ZERO
-            // Check if feign death not on cooldown
-            if (!sServerFacade.IsSpellReady(bot, 5384))
+            if (!bot->HasSpell(5384) || !sServerFacade.IsSpellReady(bot, 5384))
             {
                 return false;
             }
 #endif
-
-            return sServerFacade.IsSpellReady(bot, spellId) && MeleeLightAoeTrigger::IsActive();
+            uint32 spellId = AI_VALUE2(uint32, "spell id", trapSpell);
+            return spellId && sServerFacade.IsSpellReady(bot, spellId) && MeleeLightAoeTrigger::IsActive();
         }
 
     private:
-        uint32 spellId;
+        std::string trapSpell;
     };
 
     class ExplosiveTrapTrigger : public RangedMediumAoeTrigger
     {
     public:
-        ExplosiveTrapTrigger(PlayerbotAI* ai, std::string spell = "explosive trap") : RangedMediumAoeTrigger(ai)
-        {
-            spellId = AI_VALUE2(uint32, "spell id", spell);
-        }
+        ExplosiveTrapTrigger(PlayerbotAI* ai, std::string spell = "explosive trap") : RangedMediumAoeTrigger(ai), trapSpell(spell) {}
 
         bool IsActive() override
         {
 #ifdef MANGOSBOT_ZERO
-            // Check if feign death not on cooldown
-            if (!sServerFacade.IsSpellReady(bot, 5384))
+            if (!bot->HasSpell(5384) || !sServerFacade.IsSpellReady(bot, 5384))
             {
                 return false;
             }
 #endif
-
-            return sServerFacade.IsSpellReady(bot, spellId) && RangedMediumAoeTrigger::IsActive();
+            uint32 spellId = AI_VALUE2(uint32, "spell id", trapSpell);
+            return spellId && sServerFacade.IsSpellReady(bot, spellId) && RangedMediumAoeTrigger::IsActive();
         }
 
     private:
-        uint32 spellId;
+        std::string trapSpell;
     };
 
-    class RapidFireTrigger : public BuffTrigger
+    class RapidFireTrigger : public BoostTrigger
     {
     public:
-        RapidFireTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "rapid fire") {}
+        RapidFireTrigger(PlayerbotAI* ai) : BoostTrigger(ai, "rapid fire") {}
     };
 
     class TrueshotAuraTrigger : public BuffTrigger
@@ -241,6 +248,23 @@ namespace ai
         }
     };
 
+    class SwitchToRangedNonCombatTrigger : public Trigger
+    {
+    public:
+        SwitchToRangedNonCombatTrigger(PlayerbotAI* ai) : Trigger(ai, "switch to ranged non combat", 2) {}
+
+        bool IsActive() override
+        {
+            if (bot->IsInCombat() || !ai->HasStrategy("close", BotState::BOT_STATE_COMBAT))
+                return false;
+#ifdef MANGOSBOT_ZERO
+            return ai->HasCheat(BotCheatMask::item) || AI_VALUE2(uint32, "item count", "ammo") > 0;
+#else
+            return ai->HasCheat(BotCheatMask::item) || bot->HasAura(46699) || AI_VALUE2(uint32, "item count", "ammo") > 0;
+#endif
+        }
+    };
+
     class SwitchToMeleeTrigger : public Trigger
     {
     public:
@@ -264,9 +288,9 @@ namespace ai
             if (!sServerFacade.IsDistanceLessOrEqualThan(distance, 8.0f))
                 return false;
 
-            // Break 5-8y deadzone lockouts (tanked/rooted/snared mobs inside min-range) as well as active melee chasing.
-            if (distance > 4.5f || target->GetVictim() != bot)
-                return true;
+            // If a tank or pet holds aggro (victim != bot), stay in ranged strategy so positioning steps back past 8y
+            if (target->GetVictim() != bot)
+                return false;
 
             return ((target->GetSpeed(MOVE_RUN) > (bot->GetSpeed(MOVE_RUN) / 2)) ||
                 ((!bot->GetPet() || bot->GetPet()->IsDead()) && target->GetHealthPercent() < 50.f && target->IsCreature() && target->GetHealth() < bot->GetHealth())) &&
@@ -334,26 +358,18 @@ namespace ai
         }
     };
 
+    class HunterHasDismissedPetTrigger : public Trigger
+    {
+    public:
+        HunterHasDismissedPetTrigger(PlayerbotAI* ai) : Trigger(ai, "has dismissed pet", 5) {}
+        virtual bool IsActive() override;
+    };
+
     class HunterNoPet : public Trigger 
     {
     public:
-        HunterNoPet(PlayerbotAI* ai) : Trigger(ai, "no pet", 1) {}
-        virtual bool IsActive() override
-        {
-            if (AI_VALUE2(bool, "mounted", "self target"))
-            return false;
-
-            if (bot->GetPetGuid())
-            return false;
-
-            if (ai::IsInParallelBotSense())
-                throw ai::SenseDeferredException{};
-
-            if (ai->CanCastSpell("call pet", bot, 0))
-            return false;
-
-            return ai->CanCastSpell("tame beast", bot, 0);
-        }
+        HunterNoPet(PlayerbotAI* ai) : Trigger(ai, "no pet", 5) {}
+        virtual bool IsActive() override;
     };
 
     class StealthedNearbyTrigger : public Trigger 

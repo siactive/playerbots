@@ -396,7 +396,7 @@ namespace ai
     class NoDebuffAndComboPointsAvailableTrigger : public NoBuffAndComboPointsAvailableTrigger
     {
     public:
-        NoDebuffAndComboPointsAvailableTrigger(PlayerbotAI* ai, std::string spell, uint8 comboPoints, bool checkIsOwner = true, int checkInterval = 1) : NoBuffAndComboPointsAvailableTrigger(ai, spell, comboPoints, checkIsOwner, checkIsOwner) {}
+        NoDebuffAndComboPointsAvailableTrigger(PlayerbotAI* ai, std::string spell, uint8 comboPoints, bool checkIsOwner = true, int checkInterval = 1) : NoBuffAndComboPointsAvailableTrigger(ai, spell, comboPoints, checkIsOwner, checkInterval) {}
         virtual std::string GetTargetName() override { return "current target"; }
     };
 
@@ -1032,10 +1032,9 @@ namespace ai
 
         virtual bool IsActive() override
         {
-            return bot->HasAuraType(SPELL_AURA_MOD_FEAR);
-            return bot->HasAuraType(SPELL_AURA_MOD_STUN);
-            return bot->HasAuraType(SPELL_AURA_MOD_CHARM);
-            return bot->HasAuraType(SPELL_AURA_MOD_CONFUSE);
+            return bot->HasAuraType(SPELL_AURA_MOD_FEAR) ||
+                   bot->HasAuraType(SPELL_AURA_MOD_CHARM) ||
+                   bot->HasAuraType(SPELL_AURA_MOD_CONFUSE);
         }
     };
 

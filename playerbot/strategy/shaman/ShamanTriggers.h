@@ -297,6 +297,46 @@ namespace ai
         WindShearInterruptSpellTrigger(PlayerbotAI* ai) : InterruptSpellTrigger(ai, "wind shear") {}
     };
 
+    class EarthShockInterruptSpellTrigger : public InterruptSpellTrigger
+    {
+    public:
+        EarthShockInterruptSpellTrigger(PlayerbotAI* ai) : InterruptSpellTrigger(ai, "earth shock") {}
+    };
+
+    class EarthShockInterruptEnemyHealerSpellTrigger : public InterruptEnemyHealerTrigger
+    {
+    public:
+        EarthShockInterruptEnemyHealerSpellTrigger(PlayerbotAI* ai) : InterruptEnemyHealerTrigger(ai, "earth shock") {}
+    };
+
+    class ShamanNaturesSwiftnessTrigger : public BuffTrigger
+    {
+    public:
+        ShamanNaturesSwiftnessTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "nature's swiftness") {}
+        virtual bool IsActive() override
+        {
+            if (!bot->HasSpell(16188) || !bot->IsSpellReady(16188) || !BuffTrigger::IsActive())
+                return false;
+
+            uint8 selfHp = AI_VALUE2(uint8, "health", "self target");
+            if (selfHp < sPlayerbotAIConfig.criticalHealth)
+                return true;
+
+            if (Unit* partyTarget = ai->GetUnit(AI_VALUE(ObjectGuid, "party member to heal")))
+            {
+                if (partyTarget->GetHealthPercent() < sPlayerbotAIConfig.criticalHealth)
+                    return true;
+            }
+            return false;
+        }
+    };
+
+    class ElementalMasteryTrigger : public BoostTrigger
+    {
+    public:
+        ElementalMasteryTrigger(PlayerbotAI* ai) : BoostTrigger(ai, "elemental mastery") {}
+    };
+
     class WaterShieldTrigger : public BuffTrigger
     {
     public:
@@ -388,7 +428,7 @@ namespace ai
     class WaterWalkingOnPartyTrigger : public BuffOnPartyTrigger 
     {
     public:
-        WaterWalkingOnPartyTrigger(PlayerbotAI* ai) : BuffOnPartyTrigger(ai, "water walking on party", 7) {}
+        WaterWalkingOnPartyTrigger(PlayerbotAI* ai) : BuffOnPartyTrigger(ai, "water walking", 7) {}
 
         virtual bool IsActive() override
         {
@@ -399,7 +439,7 @@ namespace ai
     class WaterBreathingOnPartyTrigger : public BuffOnPartyTrigger 
     {
     public:
-        WaterBreathingOnPartyTrigger(PlayerbotAI* ai) : BuffOnPartyTrigger(ai, "water breathing on party", 2) {}
+        WaterBreathingOnPartyTrigger(PlayerbotAI* ai) : BuffOnPartyTrigger(ai, "water breathing", 2) {}
 
         virtual bool IsActive() override
         {

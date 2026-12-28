@@ -18,7 +18,6 @@ public:
         creators["flash of light on party"] = &flash_of_light_on_party;
         creators["holy wrath"] = &holy_wrath;
         creators["lay on hands"] = &lay_on_hands;
-        creators["lay on hands on party"] = &lay_on_hands_on_party;
         creators["greater blessing of might"] = &greater_blessing_of_might;
         creators["greater blessing of kings"] = &greater_blessing_of_kings;
         creators["greater blessing of wisdom"] = &greater_blessing_of_wisdom;
@@ -52,8 +51,6 @@ private:
             /*C*/ NULL);
     }
 
-    ACTION_NODE_A(lay_on_hands_on_party, "lay on hands on party", "holy light on party");
-
     ACTION_NODE_A(cleanse_poison, "cleanse poison", "purify poison");
 
     ACTION_NODE_A(cleanse_disease, "cleanse disease", "purify disease");
@@ -86,7 +83,7 @@ void PaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
     triggers.push_back(new TriggerNode(
         "critical health",
-        NextAction::array(0, new NextAction("lay on hands", ACTION_EMERGENCY + 2), NULL)));
+        NextAction::array(0, new NextAction("lay on hands", ACTION_EMERGENCY), NULL)));
 }
 
 void PaladinStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -376,10 +373,6 @@ void PaladinBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void PaladinBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     BuffStrategy::InitNonCombatTriggers(triggers);
-
-    triggers.push_back(new TriggerNode(
-        "often",
-        NextAction::array(0, new NextAction("apply stone", ACTION_NORMAL), NULL)));
 }
 
 void PaladinBuffPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -516,7 +509,9 @@ void PaladinOffhealRaidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& 
 
 void PaladinAuraStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-    
+    triggers.push_back(new TriggerNode(
+        "no paladin aura",
+        NextAction::array(0, new NextAction("paladin aura", ACTION_NORMAL), NULL)));
 }
 
 void PaladinAuraStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -606,21 +601,7 @@ void PaladinBlessingPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& 
 
 void PaladinBlessingPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-    triggers.push_back(new TriggerNode(
-        "greater blessing on party",
-        NextAction::array(0, new NextAction("pve greater blessing on party", ACTION_NORMAL + 3), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "blessing on party",
-        NextAction::array(0, new NextAction("pve blessing on party", ACTION_NORMAL + 2), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "greater blessing",
-        NextAction::array(0, new NextAction("pve greater blessing", ACTION_NORMAL + 1), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "blessing",
-        NextAction::array(0, new NextAction("pve blessing", ACTION_NORMAL), NULL)));
+    // Avoid pulling melee/Prot Paladins off bosses mid-combat to refresh blessings; keep OOC blessings active.
 }
 
 void PaladinBlessingPveStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -644,21 +625,7 @@ void PaladinBlessingPveStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& 
 
 void PaladinBlessingRaidStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-    triggers.push_back(new TriggerNode(
-        "greater blessing on party",
-        NextAction::array(0, new NextAction("pve greater blessing on party", ACTION_NORMAL + 3), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "blessing on party",
-        NextAction::array(0, new NextAction("pve blessing on party", ACTION_NORMAL + 2), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "greater blessing",
-        NextAction::array(0, new NextAction("pve greater blessing", ACTION_NORMAL + 1), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "blessing",
-        NextAction::array(0, new NextAction("pve blessing", ACTION_NORMAL), NULL)));
+    // Avoid pulling melee/Prot Paladins off raid bosses mid-combat to refresh blessings; keep OOC blessings active.
 }
 
 void PaladinBlessingRaidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1544,10 +1511,6 @@ void PaladinBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void PaladinBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     BuffStrategy::InitNonCombatTriggers(triggers);
-
-    triggers.push_back(new TriggerNode(
-        "often",
-        NextAction::array(0, new NextAction("apply stone", ACTION_NORMAL), NULL)));
 }
 
 void PaladinBuffPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

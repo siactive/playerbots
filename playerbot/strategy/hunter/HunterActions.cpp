@@ -9,11 +9,30 @@ using namespace ai;
 
 bool CastSerpentStingAction::isUseful()
 {
-    return CastRangedDebuffSpellAction::isUseful() && AI_VALUE2(uint8, "health", GetTargetName()) > 50 && (!(AI_VALUE2(uint8, "mana", GetTargetName()) >= 10) || (ai->HasStrategy("sting serpent", BotState::BOT_STATE_COMBAT)));
+    if (!CastRangedDebuffSpellAction::isUseful())
+        return false;
+    if (AI_VALUE2(uint8, "health", GetTargetName()) <= 50)
+        return false;
+#ifdef MANGOSBOT_ZERO
+    Unit* target = GetTarget();
+    if (target && target->IsPlayer() && bot->HasSpell(3034) && AI_VALUE2(uint8, "mana", GetTargetName()) >= 10 &&
+        !ai->HasStrategy("sting serpent", BotState::BOT_STATE_COMBAT))
+        return false;
+    return true;
+#else
+    return (!(AI_VALUE2(uint8, "mana", GetTargetName()) >= 10) || (ai->HasStrategy("sting serpent", BotState::BOT_STATE_COMBAT)));
+#endif
 }
 
 bool CastViperStingAction::isUseful()
 {
+    Unit* target = GetTarget();
+    if (!target)
+        return false;
+#ifdef MANGOSBOT_ZERO
+    if (!target->IsPlayer() && !ai->HasStrategy("sting viper", BotState::BOT_STATE_COMBAT))
+        return false;
+#endif
     return CastRangedDebuffSpellAction::isUseful() && AI_VALUE2(uint8, "mana", GetTargetName()) >= 10;
 }
 
@@ -21,7 +40,10 @@ bool FeedPetAction::Execute(Event& event)
 {
     Pet* pet = bot->GetPet();
     if (pet && pet->getPetType() == HUNTER_PET && pet->GetHappinessState() != HAPPY)
-        pet->SetPower(POWER_HAPPINESS, HAPPINESS_LEVEL_SIZE * 2);
+    {
+        uint32 maxHappiness = pet->GetMaxPower(POWER_HAPPINESS);
+        pet->SetPower(POWER_HAPPINESS, maxHappiness ? maxHappiness : HAPPINESS_LEVEL_SIZE * 3);
+    }
 
     return true;
 }

@@ -9,7 +9,7 @@ namespace ai
     BUFF_ACTION(CastBerserkerStanceAction, "berserker stance");
 
     // shouts
-    MELEE_ACTION_U(CastBattleShoutTauntAction, "battle shout", CastSpellAction::isUseful()); // useful to rebuff
+    BUFF_ACTION_U(CastBattleShoutTauntAction, "battle shout", CastSpellAction::isUseful()); // self-targeted AoE threat shout
     MELEE_DEBUFF_ACTION_R(CastDemoralizingShoutAction, "demoralizing shout", 8.0f); // low range debuff
     MELEE_ACTION(CastChallengingShoutAction, "challenging shout");
     MELEE_DEBUFF_ACTION_R(CastIntimidatingShoutAction, "intimidating shout", 8.0f);
@@ -48,8 +48,18 @@ namespace ai
     MELEE_ACTION(CastSlamAction, "slam");
     BUFF_ACTION(CastBerserkerRageAction, "berserker rage");
     MELEE_ACTION(CastWhirlwindAction, "whirlwind");
-    MELEE_ACTION(CastPummelAction, "pummel");
-    ENEMY_HEALER_ACTION(CastPummelOnEnemyHealerAction, "pummel");
+    class CastPummelAction : public CastMeleeSpellAction
+    {
+    public:
+        CastPummelAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "pummel") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+    };
+    class CastPummelOnEnemyHealerAction : public CastSpellOnEnemyHealerAction
+    {
+    public:
+        CastPummelOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "pummel") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+    };
     BUFF_ACTION(CastRecklessnessAction, "recklessness");
     // fury 2.4.3
     MELEE_ACTION(CastVictoryRushAction, "victory rush");
@@ -68,8 +78,18 @@ namespace ai
     SPELL_ACTION_U(CastTauntAction, "taunt", GetTarget() && GetTarget()->GetVictim() && GetTarget()->GetVictim() != bot);
     SNARE_ACTION(CastTauntOnSnareTargetAction, "taunt");
     BUFF_ACTION(CastBloodrageAction, "bloodrage");
-    MELEE_ACTION(CastShieldBashAction, "shield bash");
-    ENEMY_HEALER_ACTION(CastShieldBashOnEnemyHealerAction, "shield bash");
+    class CastShieldBashAction : public CastMeleeSpellAction
+    {
+    public:
+        CastShieldBashAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "shield bash") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+    };
+    class CastShieldBashOnEnemyHealerAction : public CastSpellOnEnemyHealerAction
+    {
+    public:
+        CastShieldBashOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "shield bash") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+    };
     MELEE_ACTION(CastRevengeAction, "revenge");
     BUFF_ACTION(CastShieldBlockAction, "shield block");
     MELEE_DEBUFF_ACTION_U(CastDisarmAction, "disarm", GetTarget() && GetTarget()->IsPlayer() ? !ai->IsRanged((Player*)GetTarget()) : CastMeleeDebuffSpellAction::isUseful());

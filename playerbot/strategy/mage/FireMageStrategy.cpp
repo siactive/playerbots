@@ -33,6 +33,10 @@ void FireMageStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     MageStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
+        "presence of mind aura",
+        NextAction::array(0, new NextAction("fireball", ACTION_HIGH + 1), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "no fire vulnerability",
         NextAction::array(0, new NextAction("scorch", ACTION_NORMAL + 2), NULL)));
 
@@ -141,7 +145,7 @@ void FireMageAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("flamestrike", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "fire spells locked",
+        "ranged high aoe and fire spells locked",
         NextAction::array(0, new NextAction("blizzard", ACTION_HIGH), NULL)));
 }
 

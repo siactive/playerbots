@@ -60,16 +60,35 @@ namespace ai
         CastPyroblastAction(PlayerbotAI* ai) : CastSpellAction(ai, "pyroblast") {}
     };
 
+    inline bool HasMageBreakableCCNearby(PlayerbotAI* ai, Player* bot, float range)
+    {
+        if (!bot->GetGroup())
+            return false;
+        const std::list<ObjectGuid>& attackers = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get();
+        for (const ObjectGuid& guid : attackers)
+        {
+            Unit* unit = ai->GetUnit(guid);
+            if (unit && unit->IsAlive() && unit->HasBreakableByDamageCrowdControlAura() &&
+                sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, unit), range))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     class CastFlamestrikeAction : public CastSpellAction
     {
     public:
         CastFlamestrikeAction(PlayerbotAI* ai) : CastSpellAction(ai, "flamestrike") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_AOE; }
     };
 
     class CastFrostNovaAction : public CastMeleeAoeSpellAction
     {
     public:
         CastFrostNovaAction(PlayerbotAI* ai) : CastMeleeAoeSpellAction(ai, "frost nova", 10.0f) {}
+        virtual bool isUseful() override { return !HasMageBreakableCCNearby(ai, bot, 12.0f) && CastMeleeAoeSpellAction::isUseful(); }
     };
 
 	class CastFrostboltAction : public CastSpellAction
@@ -130,8 +149,12 @@ namespace ai
 		CastCombustionAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "combustion") {}
 	};
 
-    BEGIN_SPELL_ACTION(CastCounterspellAction, "counterspell")
-    END_SPELL_ACTION()
+    class CastCounterspellAction : public CastSpellAction
+    {
+    public:
+        CastCounterspellAction(PlayerbotAI* ai) : CastSpellAction(ai, "counterspell") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+    };
 
     class CastRemoveCurseOnPartyAction : public CurePartyMemberAction
     {
@@ -301,6 +324,7 @@ namespace ai
 	public:
 	    CastEvocationAction(PlayerbotAI* ai) : CastSpellAction(ai, "evocation") {}
 	    virtual std::string GetTargetName() override { return "self target"; }
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
 
 	    bool isUseful() override
 	    {
@@ -342,6 +366,7 @@ namespace ai
     {
     public:
 	    CastCounterspellOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "counterspell") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
     };
 
     class CastArcanePowerAction : public CastBuffSpellAction
@@ -372,6 +397,7 @@ namespace ai
     {
     public:
         CastConeOfColdAction(PlayerbotAI* ai) : CastMeleeAoeSpellAction(ai, "cone of cold", 10.0f) {}
+        virtual bool isUseful() override { return !HasMageBreakableCCNearby(ai, bot, 12.0f) && CastMeleeAoeSpellAction::isUseful(); }
     };
     
     BUFF_ACTION(CastSummonWaterElementalAction, "summon water elemental");
@@ -450,7 +476,7 @@ namespace ai
             }
             else
             {
-                const std::vector<uint32> manaGemIds = { 5514, 5513, 8007, 8008, 22044, 33312 };
+                const std::vector<uint32> manaGemIds = { 33312, 22044, 8008, 8007, 5513, 5514 };
                 for (const uint32 manaGemId : manaGemIds)
                 {
                     if (bot->HasItemCount(manaGemId, 1))

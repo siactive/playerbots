@@ -12,15 +12,15 @@ using namespace ai;
 
 namespace
 {
-    // Matched by name, so every rank in every expansion is covered: Cower, Prowl, Spell Lock, Devour Magic.
+    // Matched by name, so every rank in every expansion is covered: Cower, Prowl, Spell Lock, Devour Magic, Seduction.
     const std::unordered_set<std::string> disabledAutocastSpells =
     {
-        "Cower", "Prowl", "Spell Lock", "Devour Magic"
+        "Cower", "Prowl", "Spell Lock", "Devour Magic", "Seduction"
     };
 
     const std::unordered_set<std::string> petTauntSpells =
     {
-        "Growl", "Torment", "Suffering"
+        "Growl", "Torment", "Suffering", "Thunderstomp", "Screech"
     };
 
     bool IsDisabledAutocastSpell(uint32 spellId, bool suppressPetTaunt)

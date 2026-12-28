@@ -244,7 +244,8 @@ namespace ai
                 creators["no felguard"] = [](PlayerbotAI* ai) { return new NoFelguardTrigger(ai); };
                 creators["soul link"] = [](PlayerbotAI* ai) { return new SoulLinkTrigger(ai); };
                 creators["spell lock"] = [](PlayerbotAI* ai) { return new SpellLockTrigger(ai); };
-                creators["spell lock enemy healer"] = [](PlayerbotAI* ai) { return new SpellLockEnemyHealerTrigger(ai); };
+                creators["spell lock on enemy healer"] = [](PlayerbotAI* ai) { return new SpellLockEnemyHealerTrigger(ai); };
+                creators["health funnel"] = [](PlayerbotAI* ai) { return new HealthFunnelTrigger(ai); };
                 creators["seed of corruption on attacker"] = [](PlayerbotAI* ai) { return new SeedOfCorruptionOnAttackerTrigger(ai); };
                 creators["soulstone"] = [](PlayerbotAI* ai) { return new SoulstoneTrigger(ai); };
                 creators["shadow ward"] = [](PlayerbotAI* ai) { return new ShadowWardTrigger(ai); };
@@ -311,6 +312,7 @@ namespace ai
                 creators["death coil on enemy healer"] = [](PlayerbotAI* ai) { return new CastDeathCoilOnHealerAction(ai); };
                 creators["death coil on snare target"] = [](PlayerbotAI* ai) { return new CastDeathCoilSnareAction(ai); };
                 creators["dark pact"] = [](PlayerbotAI* ai) { return new CastDarkPactAction(ai); };
+                creators["health funnel"] = [](PlayerbotAI* ai) { return new CastHealthFunnelAction(ai); };
                 creators["howl of terror"] = [](PlayerbotAI* ai) { return new CastHowlOfTerrorAction(ai); };
                 creators["unstable affliction"] = [](PlayerbotAI* ai) { return new CastUnstableAfflictionAction(ai); };
                 creators["unstable affliction on attacker"] = [](PlayerbotAI* ai) { return new CastUnstableAfflictionOnAttackerAction(ai); };

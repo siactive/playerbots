@@ -38,12 +38,18 @@ namespace ai
 
         virtual bool AcceptSpell(const SpellEntry* pSpellInfo)
         {
+            if (pSpellInfo->Targets & TARGET_FLAG_DEST_LOCATION)
+                return false;
+
             for (uint8 i = 0; i < MAX_EFFECT_INDEX; ++i)
             {
                 if (pSpellInfo->Effect[i] == SPELL_EFFECT_CREATE_ITEM
 #ifdef MANGOSBOT_TWO
                     || pSpellInfo->Effect[i] == SPELL_EFFECT_CREATE_ITEM_2
 #endif
+                    || pSpellInfo->EffectApplyAuraName[i] == SPELL_AURA_BIND_SIGHT
+                    || pSpellInfo->EffectApplyAuraName[i] == SPELL_AURA_MOD_POSSESS
+                    || pSpellInfo->EffectApplyAuraName[i] == SPELL_AURA_MOD_POSSESS_PET
                 )
                     return false;
             }

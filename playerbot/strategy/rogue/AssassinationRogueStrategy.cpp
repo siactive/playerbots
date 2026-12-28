@@ -241,7 +241,7 @@ void AssassinationRogueBoostStrategy::InitCombatTriggers(std::list<TriggerNode*>
     RogueBoostStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "very often",
+        "cold blood",
         NextAction::array(0, new NextAction("cold blood", ACTION_HIGH + 5), NULL)));
 }
 
@@ -636,7 +636,7 @@ void AssassinationRogueBoostStrategy::InitCombatTriggers(std::list<TriggerNode*>
     RogueBoostStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "very often",
+        "cold blood",
         NextAction::array(0, new NextAction("cold blood", ACTION_HIGH + 5), NULL)));
 }
 
@@ -1031,7 +1031,7 @@ void AssassinationRogueBoostStrategy::InitCombatTriggers(std::list<TriggerNode*>
     RogueBoostStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "very often",
+        "cold blood",
         NextAction::array(0, new NextAction("cold blood", ACTION_HIGH + 5), NULL)));
 }
 

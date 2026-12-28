@@ -101,6 +101,30 @@ float TravelActionMultiplier::GetValue(Action* action)
                 }
             }
         }
+        else if (bot->IsInWorld() && !bot->IsBeingTeleported() && bot->GetMapId() == 33)
+        {
+            // Hold Shadowfang Keep travel while prisoner courtyard-door unlock or Fenrus Voidwalker spawn is pending.
+            if (InstanceData* inst = bot->GetMap()->GetInstanceData())
+            {
+                bool const holdForPrisoner = (inst->GetData(2 /* TYPE_RETHILGORE */) == 3 /* DONE */ &&
+                    inst->GetData(1 /* TYPE_FREE_NPC */) != 3 /* DONE */);
+                bool const holdForVoidwalkers = (inst->GetData(3 /* TYPE_FENRUS */) == 3 /* DONE */ &&
+                    inst->GetData(6 /* TYPE_VOIDWALKER */) < 4);
+
+                if (holdForPrisoner || holdForVoidwalkers)
+                {
+                    if (name.find("request") == 0 ||
+                        name == "choose travel target" ||
+                        name == "choose group travel target" ||
+                        name == "refresh travel target" ||
+                        name == "travel" ||
+                        name == "move to travel target")
+                    {
+                        return 0.0f;
+                    }
+                }
+            }
+        }
     }
 
     // While inside a dungeon with boss fighting enabled, try Boss before any overworld errands

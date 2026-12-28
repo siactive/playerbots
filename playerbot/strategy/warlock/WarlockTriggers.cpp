@@ -106,13 +106,18 @@ bool NoCurseTrigger::IsActive()
 	Unit* target = GetTarget();
 	if (target)
 	{
+#ifdef MANGOSBOT_ZERO
+		if (ai->GetAuras(target, false, false).size() >= 16)
+			return false;
+#endif
 		return !ai->HasAura("curse of agony", target, false, true) &&
 			   !ai->HasAura("curse of doom", target, false, true) &&
 			   !ai->HasAura("curse of recklessness", target, false, true) &&
 			   !ai->HasAura("curse of shadow", target, false, true) &&
 			   !ai->HasAura("curse of the elements", target, false, true) &&
 			   !ai->HasAura("curse of weakness", target, false, true) &&
-			   !ai->HasAura("curse of tongues", target, false, true);
+			   !ai->HasAura("curse of tongues", target, false, true) &&
+			   !ai->HasAura("curse of exhaustion", target, false, true);
 	}
 
 	return false;
@@ -127,13 +132,18 @@ bool NoCurseOnAttackerTrigger::IsActive()
         Unit* attacker = ai->GetUnit(*i);
         if (attacker && attacker != currentTarget)
         {
+#ifdef MANGOSBOT_ZERO
+			if (ai->GetAuras(attacker, false, false).size() >= 16)
+				continue;
+#endif
 			if (!ai->HasAura("curse of agony", attacker, false, true) &&
 				!ai->HasAura("curse of doom", attacker, false, true) &&
 				!ai->HasAura("curse of recklessness", attacker, false, true) &&
 				!ai->HasAura("curse of shadow", attacker, false, true) &&
 				!ai->HasAura("curse of the elements", attacker, false, true) &&
 				!ai->HasAura("curse of weakness", attacker, false, true) &&
-				!ai->HasAura("curse of tongues", attacker, false, true))
+				!ai->HasAura("curse of tongues", attacker, false, true) &&
+				!ai->HasAura("curse of exhaustion", attacker, false, true))
 			{
 				return true;
 			}
@@ -190,7 +200,7 @@ bool ConflagrateTrigger::IsActive()
 		if (aura)
 		{
 			// Check if immolate is about to expire
-			if (aura->GetAuraDuration() <= 7000)
+			if (aura->GetAuraDuration() <= 3500)
 			{
 				return true;
 			}
@@ -233,6 +243,17 @@ bool NoSpecificPetTrigger::IsActive()
 
 uint32 SoulstoneTrigger::GetItemId()
 {
+    if (!ai->HasCheat(BotCheatMask::item))
+    {
+        static const uint32 soulstoneIds[] = { 36895, 22116, 16896, 16895, 16893, 16892, 5232 };
+        for (uint32 id : soulstoneIds)
+        {
+            if (bot->HasItemCount(id, 1))
+                return id;
+        }
+        return 0;
+    }
+
     uint32 itemId = 0;
     const uint32 level = bot->GetLevel();
     if (level >= 18 && level < 30)

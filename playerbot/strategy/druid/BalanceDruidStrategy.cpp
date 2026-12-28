@@ -60,12 +60,18 @@ void BalanceDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
     triggers.push_back(new TriggerNode(
         "critical health",
-        NextAction::array(0, new NextAction("regrowth", ACTION_CRITICAL_HEAL + 1),
+        NextAction::array(0, new NextAction("barkskin", ACTION_CRITICAL_HEAL + 2),
+                             new NextAction("regrowth", ACTION_CRITICAL_HEAL + 1),
                              new NextAction("healing touch", ACTION_CRITICAL_HEAL), NULL)));
 
     triggers.push_back(new TriggerNode(
+        "target of attacker",
+        NextAction::array(0, new NextAction("barkskin", ACTION_HIGH + 2), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "low health",
-        NextAction::array(0, new NextAction("regrowth", ACTION_MEDIUM_HEAL), NULL)));
+        NextAction::array(0, new NextAction("regrowth", ACTION_MEDIUM_HEAL),
+                             new NextAction("healing touch", ACTION_MEDIUM_HEAL - 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "faerie fire",
@@ -78,7 +84,8 @@ void BalanceDruidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigge
 
     triggers.push_back(new TriggerNode(
         "low health",
-        NextAction::array(0, new NextAction("regrowth", ACTION_MEDIUM_HEAL), NULL)));
+        NextAction::array(0, new NextAction("regrowth", ACTION_MEDIUM_HEAL),
+                             new NextAction("healing touch", ACTION_MEDIUM_HEAL - 1), NULL)));
 }
 
 void BalanceDruidStrategy::InitReactionTriggers(std::list<TriggerNode*>& triggers)
@@ -198,7 +205,7 @@ void BalanceDruidAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigge
 
     triggers.push_back(new TriggerNode(
         "ranged high aoe",
-        NextAction::array(0, new NextAction("starfall", ACTION_HIGH), NULL)));
+        NextAction::array(0, new NextAction("hurricane", ACTION_HIGH), NULL)));
 }
 
 void BalanceDruidAoeStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -595,7 +602,7 @@ void BalanceDruidAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigge
 
     triggers.push_back(new TriggerNode(
         "ranged high aoe",
-        NextAction::array(0, new NextAction("starfall", ACTION_HIGH), NULL)));
+        NextAction::array(0, new NextAction("hurricane", ACTION_HIGH), NULL)));
 }
 
 void BalanceDruidAoeStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1000,7 +1007,7 @@ void BalanceDruidAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigge
 
     triggers.push_back(new TriggerNode(
         "ranged high aoe",
-        NextAction::array(0, new NextAction("starfall", ACTION_HIGH), NULL)));
+        NextAction::array(0, new NextAction("hurricane", ACTION_HIGH), NULL)));
 }
 
 void BalanceDruidAoeStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

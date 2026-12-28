@@ -20,9 +20,21 @@ private:
 
     ACTION_NODE_A(piercing_howl, "piercing howl", "hamstring");
 
-    ACTION_NODE_A(berserker_rage_fear, "berserker rage", "death wish");
+    static ActionNode* berserker_rage_fear(PlayerbotAI* ai)
+    {
+        return new ActionNode("berserker rage",
+            /*P*/ NextAction::array(0, new NextAction("berserker stance"), NULL),
+            /*A*/ NextAction::array(0, new NextAction("death wish"), NULL),
+            /*C*/ NULL);
+    }
 
-    ACTION_NODE_A(pummel, "pummel", "intercept");
+    static ActionNode* pummel(PlayerbotAI* ai)
+    {
+        return new ActionNode("pummel",
+            /*P*/ NextAction::array(0, new NextAction("berserker stance"), NULL),
+            /*A*/ NextAction::array(0, new NextAction("intercept"), NULL),
+            /*C*/ NULL);
+    }
 };
 
 FuryWarriorStrategy::FuryWarriorStrategy(PlayerbotAI* ai) : WarriorStrategy(ai)
@@ -166,7 +178,7 @@ void FuryWarriorAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigger
     WarriorAoeStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "melee light aoe",
+        "melee light aoe and whirlwind",
         NextAction::array(0, new NextAction("whirlwind", ACTION_HIGH + 4), NULL)));
 
     triggers.push_back(new TriggerNode(
@@ -226,10 +238,6 @@ void FuryWarriorBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigge
     triggers.push_back(new TriggerNode(
         "feared",
         NextAction::array(0, new NextAction("berserker rage fear", ACTION_INTERRUPT), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "stunned",
-        NextAction::array(0, new NextAction("berserker rage", ACTION_INTERRUPT), NULL)));
 }
 
 void FuryWarriorBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

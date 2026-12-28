@@ -668,11 +668,7 @@ uint32 ai::SelectBestHealSpellId(PlayerbotAI* ai, Player* bot, Unit* target, con
                 if (r > maxAllowedPrimaryRank)
                     continue;
             }
-            else
-            {
-                // Keep lower-tier Priest heals allowed when stepping down Greater Heal / Heal
-                continue;
-            }
+            // Lower-tier Priest heals (Heal / Lesser Heal) remain allowed when stepping down Greater Heal / Heal.
         }
 
         SpellEntry const* info = sServerFacade.LookupSpellInfo(sid);

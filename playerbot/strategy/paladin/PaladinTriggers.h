@@ -30,7 +30,7 @@ namespace ai
 	};
 
     // judgements
-    DEBUFF_TRIGGER(JudgementTrigger, "judgement");
+    CAN_CAST_TRIGGER(JudgementTrigger, "judgement");
     DEBUFF_TRIGGER(JudgementOfLightTrigger, "judgement of light");
     DEBUFF_TRIGGER(JudgementOfWisdomTrigger, "judgement of wisdom");
 
@@ -51,8 +51,8 @@ namespace ai
     CD_TRIGGER(CrusaderStrikeTrigger, "crusader strike");
 
     // repentance triggers
-    INTERRUPT_HEALER_TRIGGER(RepentanceOnHealerTrigger, "repentance on enemy healer");
-    SNARE_TRIGGER(RepentanceSnareTrigger, "repentance on snare target");
+    INTERRUPT_HEALER_TRIGGER(RepentanceOnHealerTrigger, "repentance");
+    SNARE_TRIGGER(RepentanceSnareTrigger, "repentance");
     INTERRUPT_TRIGGER(RepentanceInterruptTrigger, "repentance");
 
     class BlessingOnPartyTrigger : public BuffOnPartyTrigger
@@ -195,9 +195,24 @@ namespace ai
         TargetNoJudgementTrigger(PlayerbotAI* ai) : DebuffOnAttackerTrigger(ai, "judgement of the crusader") {}
         bool IsActive() override 
         {
-            Unit* target = bot->GetTarget();
-            if (target)
+            // Avoid Seal of the Crusader ping-pong at low mana, when Judgement is on CD, or at Classic 16-debuff cap.
+            if (AI_VALUE2(uint8, "mana", "self target") < sPlayerbotAIConfig.mediumMana)
+                return false;
+            if (uint32 judgeId = AI_VALUE2(uint32, "spell id", "judgement"))
             {
+                if (!bot->IsSpellReady(judgeId))
+                    return false;
+            }
+            if (HasMaxDebuffs())
+                return false;
+
+            Unit* target = GetTarget();
+            if (target && target->IsAlive() && sServerFacade.IsHostileTo(bot, target))
+            {
+                // Skip short-lived low-HP trash mobs.
+                if (target->GetHealthPercent() < 50 && (!target->IsCreature() || !(((Creature*)target)->IsElite() || ((Creature*)target)->IsWorldBoss())))
+                    return false;
+
                 return !target->HasAura(21183) && !target->HasAura(20188) &&
                     !target->HasAura(20300) && !target->HasAura(20301) &&
                     !target->HasAura(20302) && !target->HasAura(20303) &&
@@ -205,7 +220,6 @@ namespace ai
             }
 
             return false;
-
         }
     };
 

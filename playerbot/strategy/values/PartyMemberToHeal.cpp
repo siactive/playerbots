@@ -204,7 +204,7 @@ ObjectGuid PartyMemberToHeal::Calculate()
             if (pet && CanHealPet(pet) && Check(pet))
             {
                 uint8 petHealth = pet->GetHealthPercent();
-                if (petHealth < sPlayerbotAIConfig.almostFullHealth && (!IsTargetOfSpellCast(player, predicate) || petHealth < sPlayerbotAIConfig.criticalHealth))
+                if (petHealth < sPlayerbotAIConfig.almostFullHealth && (!IsTargetOfSpellCast(pet, predicate) || petHealth < sPlayerbotAIConfig.criticalHealth))
                 {
                     needHeals.push_back(pet);
                 }
@@ -375,9 +375,16 @@ ObjectGuid PartyMemberToProtect::Calculate()
         if (sServerFacade.GetDistance2d(pVictim, unit) > attackDistance)
             continue;
 
+#ifdef MANGOSBOT_ZERO
+        // Classic Paladins only have Blessing of Protection, which drops aggro and rejects tanks in isUseful().
+        if (bot->getClass() == CLASS_PALADIN && ai->IsTank((Player*)pVictim))
+            continue;
+#endif
         if (ai->IsTank((Player*)pVictim) && pVictim->GetHealthPercent() > 25)
             continue;
-        else if ((ai->IsMelee((Player*)pVictim) || pVictim->getClass() != CLASS_HUNTER) && pVictim->GetHealthPercent() > 50)
+        else if (ai->IsMelee((Player*)pVictim) && pVictim->GetHealthPercent() > 50)
+            continue;
+        else if (!ai->IsMelee((Player*)pVictim) && pVictim->GetHealthPercent() > 80)
             continue;
 
         if (find(needProtect.begin(), needProtect.end(), pVictim) == needProtect.end())

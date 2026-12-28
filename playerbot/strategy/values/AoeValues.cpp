@@ -13,8 +13,10 @@ std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
     std::map<ObjectGuid, std::list<ObjectGuid> > groups;
     if (bot)
     {
-        std::list<ObjectGuid> units = *bot->GetPlayerbotAI()->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets");
-        
+        AiObjectContext* context = bot->GetPlayerbotAI()->GetAiObjectContext();
+        std::list<ObjectGuid> units = *context->GetValue<std::list<ObjectGuid>>("possible attack targets");
+        std::list<ObjectGuid> allAttackers = *context->GetValue<std::list<ObjectGuid>>("attackers");
+
         for (std::list<ObjectGuid>::iterator i = units.begin(); i != units.end(); ++i)
         {
             Unit* unit = bot->GetPlayerbotAI()->GetUnit(*i);
@@ -24,6 +26,24 @@ std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
                 if (sServerFacade.IsDistanceLessOrEqualThan(distanceToPlayer, range))
                 {
                     bool hasBreakableCC = false;
+                    // Scan unfiltered attackers so breakable-CC targets stripped from possible attack targets are still protected.
+                    for (ObjectGuid const& ccGuid : allAttackers)
+                    {
+                        Unit* ccUnit = bot->GetPlayerbotAI()->GetUnit(ccGuid);
+                        if (!ccUnit || !ccUnit->HasBreakableByDamageCrowdControlAura())
+                            continue;
+
+                        float d = sServerFacade.GetDistance2d(unit, ccUnit);
+                        if (sServerFacade.IsDistanceLessOrEqualThan(d, sPlayerbotAIConfig.aoeRadius * 2.0f))
+                        {
+                            hasBreakableCC = true;
+                            break;
+                        }
+                    }
+
+                    if (hasBreakableCC)
+                        continue;
+
                     for (std::list<ObjectGuid>::iterator j = units.begin(); j != units.end(); ++j)
                     {
                         Unit* other = bot->GetPlayerbotAI()->GetUnit(*j);
@@ -48,9 +68,9 @@ std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
                         continue;
                     }
 
-                    if (maxCount < groups[*i].size())
+                    if (maxCount < static_cast<int>(groups[*i].size()))
                     {
-                        maxCount = groups[*i].size();
+                        maxCount = static_cast<int>(groups[*i].size());
                         maxGroup = *i;
                     }
                 }
@@ -72,26 +92,43 @@ WorldLocation AoePositionValue::Calculate()
     if (group.empty())
         return WorldLocation();
 
-    // Note: don't know where these values come from or even used.
-    float x1, y1, x2, y2;
+    bool first = true;
+    float x1 = 0.0f, y1 = 0.0f, x2 = 0.0f, y2 = 0.0f;
+    float zSum = 0.0f;
+    uint32 zCnt = 0;
     for (std::list<ObjectGuid>::iterator i = group.begin(); i != group.end(); ++i)
     {
         Unit* unit = bot->GetPlayerbotAI()->GetUnit(*i);
         if (!unit)
             continue;
 
-        if (i == group.begin() || x1 > unit->GetPositionX())
-            x1 = unit->GetPositionX();
-        if (i == group.begin() || x2 < unit->GetPositionX())
-            x2 = unit->GetPositionX();
-        if (i == group.begin() || y1 > unit->GetPositionY())
-            y1 = unit->GetPositionY();
-        if (i == group.begin() || y2 < unit->GetPositionY())
-            y2 = unit->GetPositionY();
+        if (first)
+        {
+            x1 = x2 = unit->GetPositionX();
+            y1 = y2 = unit->GetPositionY();
+            first = false;
+        }
+        else
+        {
+            if (x1 > unit->GetPositionX())
+                x1 = unit->GetPositionX();
+            if (x2 < unit->GetPositionX())
+                x2 = unit->GetPositionX();
+            if (y1 > unit->GetPositionY())
+                y1 = unit->GetPositionY();
+            if (y2 < unit->GetPositionY())
+                y2 = unit->GetPositionY();
+        }
+        zSum += unit->GetPositionZ();
+        ++zCnt;
     }
-    float x = (x1 + x2) / 2;
-    float y = (y1 + y2) / 2;
-    float z = bot->GetPositionZ() + CONTACT_DISTANCE;;
+
+    if (first || !zCnt)
+        return WorldLocation();
+
+    float x = (x1 + x2) / 2.0f;
+    float y = (y1 + y2) / 2.0f;
+    float z = (zSum / zCnt) + CONTACT_DISTANCE;
     bot->UpdateAllowedPositionZ(x, y, z);
     return WorldLocation(bot->GetMapId(), x, y, z, 0);
 }

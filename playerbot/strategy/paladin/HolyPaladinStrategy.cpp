@@ -31,8 +31,8 @@ void HolyPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
     triggers.push_back(new TriggerNode(
         "critical health",
-        NextAction::array(0, new NextAction("divine shield", ACTION_EMERGENCY + 1),
-                             new NextAction("holy light", ACTION_EMERGENCY), NULL)));
+        NextAction::array(0, new NextAction("divine shield", ACTION_EMERGENCY + 2),
+                             new NextAction("holy light", ACTION_EMERGENCY + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "medium health",
@@ -50,10 +50,7 @@ void HolyPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "party member almost full health",
         NextAction::array(0, new NextAction("flash of light on party", ACTION_LIGHT_HEAL), NULL)));
 
-    triggers.push_back(new TriggerNode(
-        "seal",
-        NextAction::array(0, new NextAction("seal of light", ACTION_NORMAL + 2), NULL)));
-
+    // Only seal/judge in melee when mana is comfortable (avoid breaking 5SR while healing at range).
     triggers.push_back(new TriggerNode(
         "enemy is close",
         NextAction::array(0, new NextAction("judgement", ACTION_NORMAL), NULL)));
@@ -73,27 +70,27 @@ void HolyPaladinStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigger
 
     triggers.push_back(new TriggerNode(
         "low health",
-        NextAction::array(0, new NextAction("holy light", ACTION_HIGH), NULL)));
+        NextAction::array(0, new NextAction("holy light", ACTION_MEDIUM_HEAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member low health",
-        NextAction::array(0, new NextAction("holy light on party", ACTION_HIGH), NULL)));
+        NextAction::array(0, new NextAction("holy light on party", ACTION_MEDIUM_HEAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "medium health",
-        NextAction::array(0, new NextAction("flash of light", ACTION_HIGH), NULL)));
+        NextAction::array(0, new NextAction("flash of light", ACTION_MEDIUM_HEAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member medium health",
-        NextAction::array(0, new NextAction("flash of light on party", ACTION_HIGH), NULL)));
+        NextAction::array(0, new NextAction("flash of light on party", ACTION_MEDIUM_HEAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "almost full health",
-        NextAction::array(0, new NextAction("flash of light", ACTION_NORMAL), NULL)));
+        NextAction::array(0, new NextAction("flash of light", ACTION_LIGHT_HEAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member almost full health",
-        NextAction::array(0, new NextAction("flash of light on party", ACTION_NORMAL), NULL)));
+        NextAction::array(0, new NextAction("flash of light on party", ACTION_LIGHT_HEAL), NULL)));
 }
 
 void HolyPaladinStrategy::InitReactionTriggers(std::list<TriggerNode*>& triggers)
@@ -280,7 +277,7 @@ void HolyPaladinBoostStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigg
 
     triggers.push_back(new TriggerNode(
         "divine favor",
-        NextAction::array(0, new NextAction("divine favor", ACTION_HIGH), NULL)));
+        NextAction::array(0, new NextAction("divine favor", ACTION_CRITICAL_HEAL + 2), NULL)));
 }
 
 void HolyPaladinBoostStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

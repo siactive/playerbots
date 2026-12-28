@@ -15,6 +15,11 @@ NextAction** FrostMageStrategy::GetDefaultCombatActions()
 void FrostMageStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     MageStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "frost spells locked",
+        NextAction::array(0, new NextAction("fireball", ACTION_NORMAL + 1),
+                             new NextAction("scorch", ACTION_NORMAL), NULL)));
 }
 
 void FrostMageStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -113,7 +118,7 @@ void FrostMageAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("blizzard", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "frost spells locked",
+        "ranged high aoe and frost spells locked",
         NextAction::array(0, new NextAction("flamestrike", ACTION_HIGH), NULL)));
 }
 
@@ -170,6 +175,10 @@ void FrostMageBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
 void FrostMageBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     MageBuffStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "ice barrier",
+        NextAction::array(0, new NextAction("ice barrier", ACTION_NORMAL), NULL)));
 }
 
 void FrostMageBuffPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -463,7 +472,7 @@ void FrostMageAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("blizzard", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "frost spells locked",
+        "ranged high aoe and frost spells locked",
         NextAction::array(0, new NextAction("flamestrike", ACTION_HIGH), NULL)));
 }
 
@@ -520,6 +529,10 @@ void FrostMageBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
 void FrostMageBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     MageBuffStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "ice barrier",
+        NextAction::array(0, new NextAction("ice barrier", ACTION_NORMAL), NULL)));
 }
 
 void FrostMageBuffPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -837,7 +850,7 @@ void FrostMageAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("blizzard", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "frost spells locked",
+        "ranged high aoe and frost spells locked",
         NextAction::array(0, new NextAction("flamestrike", ACTION_HIGH), NULL)));
 }
 
@@ -894,6 +907,10 @@ void FrostMageBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
 void FrostMageBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     MageBuffStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "ice barrier",
+        NextAction::array(0, new NextAction("ice barrier", ACTION_NORMAL), NULL)));
 }
 
 void FrostMageBuffPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

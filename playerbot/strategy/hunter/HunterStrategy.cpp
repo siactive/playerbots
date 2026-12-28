@@ -14,6 +14,7 @@ public:
         creators["rapid fire"] = &rapid_fire;
         creators["aspect of the pack"] = &aspect_of_the_pack;
         creators["aspect of the dragonhawk"] = &aspect_of_the_dragonhawk;
+        creators["aspect of the hawk"] = &aspect_of_the_hawk;
         creators["wing clip"] = &wing_clip;
         creators["intimidation"] = &intimidation;
         creators["scatter shot"] = &scatter_shot;
@@ -29,6 +30,8 @@ private:
     ACTION_NODE_A(aspect_of_the_pack, "aspect of the pack", "aspect of the cheetah");
 
     ACTION_NODE_A(aspect_of_the_dragonhawk, "aspect of the dragonhawk", "aspect of the hawk");
+
+    ACTION_NODE_A(aspect_of_the_hawk, "aspect of the hawk", "aspect of the monkey");
 
     ACTION_NODE_A(wing_clip, "wing clip", "raptor strike");
 
@@ -51,8 +54,9 @@ HunterStrategy::HunterStrategy(PlayerbotAI* ai) : ClassStrategy(ai)
 NextAction** HunterStrategy::GetDefaultCombatActions()
 {
     return NextAction::array(0,
-        new NextAction("auto shot", ACTION_IDLE + 1),
-        new NextAction("arcane shot", ACTION_IDLE),
+        new NextAction("auto shot", ACTION_IDLE + 2),
+        new NextAction("arcane shot", ACTION_IDLE + 1),
+        new NextAction("melee", ACTION_IDLE),
         nullptr);
 }
 
@@ -77,6 +81,10 @@ void HunterStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("counterattack", ACTION_HIGH + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
+        "has dismissed pet",
+        NextAction::array(0, new NextAction("call pet", ACTION_HIGH + 2), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "stealthed nearby",
         NextAction::array(0, new NextAction("flare", ACTION_HIGH + 1), NULL)));
 
@@ -90,16 +98,17 @@ void HunterStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
     triggers.push_back(new TriggerNode(
         "enemy is close",
-        NextAction::array(0, new NextAction("raptor strike", ACTION_NORMAL + 1), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "no pet",
-        NextAction::array(0, new NextAction("tame beast", ACTION_EMERGENCY), NULL)));
+        NextAction::array(0, new NextAction("wing clip", ACTION_NORMAL + 2),
+                             new NextAction("raptor strike", ACTION_NORMAL + 1), NULL)));
 }
 
 void HunterStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     ClassStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "switch to ranged non combat",
+        NextAction::array(0, new NextAction("switch to ranged", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "stealthed nearby",
@@ -114,7 +123,7 @@ void HunterStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 
     triggers.push_back(new TriggerNode(
         "no pet",
-        NextAction::array(0, new NextAction("tame beast", ACTION_EMERGENCY), NULL)));
+        NextAction::array(0, new NextAction("tame beast", ACTION_NORMAL), NULL)));
 }
 
 void HunterStrategy::InitReactionTriggers(std::list<TriggerNode*>& triggers)
@@ -202,11 +211,6 @@ void HunterRaidStrategy::InitDeadTriggers(std::list<TriggerNode*>& triggers)
 void HunterAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     AoeStrategy::InitCombatTriggers(triggers);
-
-    // Traps must be on ACTION_INTERRUPT or higher due to its movements and chained actions
-    triggers.push_back(new TriggerNode(
-        "explosive trap",
-        NextAction::array(0, new NextAction("explosive trap on target", ACTION_INTERRUPT), NULL)));
 
     triggers.push_back(new TriggerNode(
         "ranged high aoe",
@@ -437,24 +441,23 @@ void HunterCcRaidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigge
 
 void HunterStingStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-    if (ai->HasStrategy("aoe", BotState::BOT_STATE_COMBAT))
-    {
-        triggers.push_back(new TriggerNode(
-            "serpent sting on attacker",
-            NextAction::array(0, new NextAction("serpent sting on attacker", ACTION_HIGH + 2), NULL)));
 
-        triggers.push_back(new TriggerNode(
-            "viper sting on attacker",
-            NextAction::array(0, new NextAction("viper sting on attacker", ACTION_HIGH + 1), NULL)));
-    }
-
-    triggers.push_back(new TriggerNode(
-        "no stings",
-        NextAction::array(0, new NextAction("viper sting", ACTION_NORMAL + 5), NULL)));
 }
 
 void HunterStingPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
+    triggers.push_back(new TriggerNode(
+        "viper sting on attacker",
+        NextAction::array(0, new NextAction("viper sting on attacker", ACTION_HIGH + 1), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "serpent sting on attacker",
+        NextAction::array(0, new NextAction("serpent sting on attacker", ACTION_HIGH), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "no stings",
+        NextAction::array(0, new NextAction("viper sting", ACTION_NORMAL + 5), NULL)));
+
     triggers.push_back(new TriggerNode(
         "no stings",
         NextAction::array(0, new NextAction("serpent sting", ACTION_NORMAL + 4), NULL)));
@@ -462,6 +465,10 @@ void HunterStingPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigger
 
 void HunterStingPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
+    triggers.push_back(new TriggerNode(
+        "serpent sting on attacker",
+        NextAction::array(0, new NextAction("serpent sting on attacker", ACTION_NORMAL + 3), NULL)));
+
     triggers.push_back(new TriggerNode(
         "no stings",
         NextAction::array(0, new NextAction("serpent sting", ACTION_NORMAL + 4), NULL)));
@@ -483,7 +490,7 @@ void HunterAspectStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigge
 {
     triggers.push_back(new TriggerNode(
         "aspect of the hawk",
-        NextAction::array(0, new NextAction("aspect of the hawk", ACTION_NORMAL), NULL)));
+        NextAction::array(0, new NextAction("aspect of the hawk", ACTION_HIGH), NULL)));
 }
 
 void HunterAspectPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -911,24 +918,23 @@ void HunterCcRaidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigge
 
 void HunterStingStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-    if (ai->HasStrategy("aoe", BotState::BOT_STATE_COMBAT))
-    {
-        triggers.push_back(new TriggerNode(
-            "serpent sting on attacker",
-            NextAction::array(0, new NextAction("serpent sting on attacker", ACTION_HIGH + 2), NULL)));
 
-        triggers.push_back(new TriggerNode(
-            "viper sting on attacker",
-            NextAction::array(0, new NextAction("viper sting on attacker", ACTION_HIGH + 1), NULL)));
-    }
-
-    triggers.push_back(new TriggerNode(
-        "no stings",
-        NextAction::array(0, new NextAction("viper sting", ACTION_NORMAL + 5), NULL)));
 }
 
 void HunterStingPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
+    triggers.push_back(new TriggerNode(
+        "viper sting on attacker",
+        NextAction::array(0, new NextAction("viper sting on attacker", ACTION_HIGH + 1), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "serpent sting on attacker",
+        NextAction::array(0, new NextAction("serpent sting on attacker", ACTION_HIGH), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "no stings",
+        NextAction::array(0, new NextAction("viper sting", ACTION_NORMAL + 5), NULL)));
+
     triggers.push_back(new TriggerNode(
         "no stings",
         NextAction::array(0, new NextAction("serpent sting", ACTION_NORMAL + 4), NULL)));
@@ -936,6 +942,10 @@ void HunterStingPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigger
 
 void HunterStingPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
+    triggers.push_back(new TriggerNode(
+        "serpent sting on attacker",
+        NextAction::array(0, new NextAction("serpent sting on attacker", ACTION_NORMAL + 3), NULL)));
+
     triggers.push_back(new TriggerNode(
         "no stings",
         NextAction::array(0, new NextAction("serpent sting", ACTION_NORMAL + 4), NULL)));
@@ -957,7 +967,7 @@ void HunterAspectStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigge
 {
     triggers.push_back(new TriggerNode(
         "aspect of the hawk",
-        NextAction::array(0, new NextAction("aspect of the hawk", ACTION_NORMAL), NULL)));
+        NextAction::array(0, new NextAction("aspect of the hawk", ACTION_HIGH), NULL)));
 }
 
 void HunterAspectPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1517,6 +1527,10 @@ void HunterManualAspectStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& 
 void HunterPetStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     triggers.push_back(new TriggerNode(
+        "new pet",
+        NextAction::array(0, new NextAction("pet autocast", ACTION_HIGH + 3), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "hunters pet low health",
         NextAction::array(0, new NextAction("mend pet", ACTION_HIGH), NULL)));
 }
@@ -1528,8 +1542,8 @@ void HunterPetStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("pet autocast", ACTION_NORMAL + 3), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "no pet",
-        NextAction::array(0, new NextAction("call pet", ACTION_NORMAL + 2), NULL)));
+        "has dismissed pet",
+        NextAction::array(0, new NextAction("call pet", ACTION_HIGH + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
         "pet not happy",
@@ -1541,7 +1555,7 @@ void HunterPetStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 
     triggers.push_back(new TriggerNode(
         "hunters pet dead",
-        NextAction::array(0, new NextAction("revive pet", ACTION_NORMAL + 1), NULL)));
+        NextAction::array(0, new NextAction("revive pet", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "often",

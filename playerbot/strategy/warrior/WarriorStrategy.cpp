@@ -15,6 +15,7 @@ public:
         creators["mocking blow"] = &mocking_blow;
         creators["overpower"] = &overpower;
         creators["sweeping strikes"] = &sweeping_strikes;
+        creators["retaliation"] = &retaliation;
 
         // berserker only
         creators["whirlwind"] = &whirlwind;
@@ -43,6 +44,8 @@ private:
     ACTION_NODE_P(overpower, "overpower", "battle stance");
 
     ACTION_NODE_P(sweeping_strikes, "sweeping strikes", "battle stance");
+
+    ACTION_NODE_P(retaliation, "retaliation", "battle stance");
 
     ACTION_NODE_P(whirlwind, "whirlwind", "berserker stance");
 
@@ -161,12 +164,8 @@ void WarriorAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     AoeStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "melee light aoe",
+        "melee light aoe and cleave",
         NextAction::array(0, new NextAction("cleave", ACTION_HIGH + 3), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "thunder clap",
-        NextAction::array(0, new NextAction("thunder clap", ACTION_HIGH + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
         "thunder clap on snare target",

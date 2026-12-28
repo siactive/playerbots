@@ -10,10 +10,14 @@ public:
     ShadowPriestStrategyActionNodeFactory()
     {
         creators["dispersion"] = &dispersion;
+        creators["mind flay"] = &mind_flay;
+        creators["smite"] = &smite;
     }
 
 private:
     ACTION_NODE_A(dispersion, "dispersion", "mana potion");
+    ACTION_NODE_A(mind_flay, "mind flay", "smite");
+    ACTION_NODE_A(smite, "smite", "shoot");
 };
 
 ShadowPriestStrategy::ShadowPriestStrategy(PlayerbotAI* ai) : PriestStrategy(ai)
@@ -33,24 +37,24 @@ void ShadowPriestStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     PriestStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "mind blast",
-        NextAction::array(0, new NextAction("mind blast", ACTION_HIGH), NULL)));
+        "shadow word: pain",
+        NextAction::array(0, new NextAction("shadow word: pain", ACTION_HIGH + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
         "vampiric embrace",
-        NextAction::array(0, new NextAction("vampiric embrace", ACTION_NORMAL + 3), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "shadow word: pain",
-        NextAction::array(0, new NextAction("shadow word: pain", ACTION_NORMAL + 2), NULL)));
+        NextAction::array(0, new NextAction("vampiric embrace", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "devouring plague",
-        NextAction::array(0, new NextAction("devouring plague", ACTION_NORMAL + 2), NULL)));
+        NextAction::array(0, new NextAction("devouring plague", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
         "hex of weakness",
-        NextAction::array(0, new NextAction("hex of weakness", ACTION_NORMAL + 2), NULL)));
+        NextAction::array(0, new NextAction("hex of weakness", ACTION_NORMAL + 4), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "mind blast",
+        NextAction::array(0, new NextAction("mind blast", ACTION_NORMAL + 3), NULL)));
 
     triggers.push_back(new TriggerNode(
         "no mana",

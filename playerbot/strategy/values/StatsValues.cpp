@@ -36,10 +36,13 @@ bool PetIsDeadValue::Calculate()
 #endif
     if (!bot->GetPet())
     {
+        if (bot->IsTaxiFlying())
+            return false;
         if (ai::IsInParallelBotSense())
             throw ai::SenseDeferredException{};
         uint32 ownerid = bot->GetGUIDLow();
-        auto result = CharacterDatabase.PQuery("SELECT id FROM character_pet WHERE owner = '%u'", ownerid);
+        const char* slotClause = (bot->getClass() == CLASS_HUNTER) ? "(slot = 0 OR slot > 2)" : "slot = 0";
+        auto result = CharacterDatabase.PQuery("SELECT id FROM character_pet WHERE owner = '%u' AND %s AND curhealth = 0", ownerid, slotClause);
         if (!result)
             return false;
 
@@ -86,7 +89,10 @@ uint8 ManaValue::Calculate()
     Unit* target = GetTarget();
     if (!target)
         return 100;
-    return (static_cast<float> (target->GetPower(POWER_MANA)) / target->GetMaxPower(POWER_MANA)) * 100;
+    uint32 maxMana = target->GetMaxPower(POWER_MANA);
+    if (!maxMana)
+        return 0;
+    return (static_cast<float>(target->GetPower(POWER_MANA)) / maxMana) * 100;
 }
 
 bool HasManaValue::Calculate()
@@ -94,7 +100,7 @@ bool HasManaValue::Calculate()
     Unit* target = GetTarget();
     if (!target)
         return false;
-    return target->GetPower(POWER_MANA);
+    return target->GetMaxPower(POWER_MANA) > 0;
 }
 
 

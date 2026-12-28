@@ -11,6 +11,7 @@ public:
     MageStrategyActionNodeFactory()
     {
         creators["frostbolt"] = &frostbolt;
+        creators["fireball"] = &fireball;
         creators["frost nova"] = &frost_nova;
         creators["evocation"] = &evocation;
         creators["remove curse"] = &remove_curse;
@@ -26,6 +27,8 @@ public:
 
 private:
     ACTION_NODE_A(frostbolt, "frostbolt", "shoot");
+
+    ACTION_NODE_A(fireball, "fireball", "shoot");
 
     ACTION_NODE_A(frost_nova, "frost nova", "cone of cold");
 
@@ -50,7 +53,7 @@ private:
         return new ActionNode("blast wave",
             /*P*/ NULL,
             /*A*/ NextAction::array(0, new NextAction("frost nova"), NULL),
-            /*C*/ NextAction::array(0, new NextAction("flamestrike", 71.0f), NULL));
+            /*C*/ NULL);
     }
 
     ACTION_NODE_A(invisibility, "invisibility", "lesser invisibility");
@@ -95,7 +98,7 @@ void MageStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
     triggers.push_back(new TriggerNode(
         "presence of mind aura",
-        NextAction::array(0, new NextAction("pyroblast", ACTION_HIGH + 1), NULL)));
+        NextAction::array(0, new NextAction("pyroblast", ACTION_HIGH + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
         "presence of mind aura",
@@ -182,12 +185,8 @@ void MageRaidStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     ClassRaidStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "high threat",
-        NextAction::array(0, new NextAction("invisibility", ACTION_INTERRUPT), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "multiple attackers",
-        NextAction::array(0, new NextAction("invisibility", ACTION_INTERRUPT), NULL)));
+        "has aggro and low health",
+        NextAction::array(0, new NextAction("ice block", ACTION_EMERGENCY), NULL)));
 
     triggers.push_back(new TriggerNode(
         "has aggro",
@@ -260,10 +259,6 @@ void MageBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "frost ward",
         NextAction::array(0, new NextAction("frost ward", ACTION_HIGH), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "low health",
-        NextAction::array(0, new NextAction("mana shield", ACTION_HIGH), NULL)));
 }
 
 void MageBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -334,11 +329,19 @@ void MageBuffPveStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigger
 void MageBuffRaidStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     BuffRaidStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "mage armor",
+        NextAction::array(0, new NextAction("mage armor", ACTION_HIGH), NULL)));
 }
 
 void MageBuffRaidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     BuffRaidStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "mage armor",
+        NextAction::array(0, new NextAction("mage armor", ACTION_NORMAL), NULL)));
 }
 
 void MageBoostStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

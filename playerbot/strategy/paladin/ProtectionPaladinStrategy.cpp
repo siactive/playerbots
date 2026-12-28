@@ -204,6 +204,10 @@ void ProtectionPaladinAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
     PaladinAoeStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
+        "melee light aoe and consecration",
+        NextAction::array(0, new NextAction("consecration", static_cast<float>(ACTION_HIGH) + 3.5f), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "melee light aoe",
         NextAction::array(0, new NextAction("oil of immolation", ACTION_HIGH + 1), NULL)));
 

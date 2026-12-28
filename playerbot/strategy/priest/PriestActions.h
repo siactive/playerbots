@@ -63,7 +63,12 @@ namespace ai
     HEAL_PARTY_ACTION(CastPrayerOfMendingAction, "prayer of mending");
     HEAL_PARTY_ACTION(CastBindingHealAction, "binding heal");
     
-    AOE_HEAL_ACTION(CastPrayerOfHealingAction, "prayer of healing");
+    class CastPrayerOfHealingAction : public CastAoeHealSpellAction
+    {
+    public:
+        CastPrayerOfHealingAction(PlayerbotAI* ai) : CastAoeHealSpellAction(ai, "prayer of healing") {}
+        virtual std::string GetTargetName() override { return "self target"; }
+    };
     AOE_HEAL_ACTION(CastLightwellAction, "lightwell");
     AOE_HEAL_ACTION(CastCircleOfHealingAction, "circle of healing");
 
@@ -82,7 +87,20 @@ namespace ai
     // shadow
     RANGED_DEBUFF_ACTION(CastPowerWordPainAction, "shadow word: pain");
     RANGED_DEBUFF_ENEMY_ACTION(CastPowerWordPainOnAttackerAction, "shadow word: pain");
-    SPELL_ACTION(CastMindBlastAction, "mind blast");
+    class CastMindBlastAction : public CastSpellAction
+    {
+    public:
+        CastMindBlastAction(PlayerbotAI* ai) : CastSpellAction(ai, "mind blast") {}
+        virtual bool isUseful() override
+        {
+            if (!CastSpellAction::isUseful())
+                return false;
+            // Mind Blast has 2x threat in Classic; hold it when grouped with a tank and threat is already high.
+            if (bot->GetGroup() && !ai->IsTank(bot) && AI_VALUE2(uint8, "threat", "current target") >= 80)
+                return false;
+            return true;
+        }
+    };
     SPELL_ACTION(CastPsychicScreamAction, "psychic scream");
     RANGED_DEBUFF_ACTION(CastMindSootheAction, "mind soothe");
     BUFF_ACTION_U(CastFadeAction, "fade", bot->GetGroup());
@@ -97,7 +115,12 @@ namespace ai
     SPELL_ACTION(CastMindFlayAction, "mind flay");
     RANGED_DEBUFF_ACTION(CastVampiricEmbraceAction, "vampiric embrace");
     BUFF_ACTION(CastShadowformAction, "shadowform");
-    SPELL_ACTION(CastSilenceAction, "silence");
+    class CastSilenceAction : public CastSpellAction
+    {
+    public:
+        CastSilenceAction(PlayerbotAI* ai) : CastSpellAction(ai, "silence") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+    };
     ENEMY_HEALER_ACTION(CastSilenceOnEnemyHealerAction, "silence");
     // shadow talents 2.4.3
     RANGED_DEBUFF_ACTION(CastVampiricTouchAction, "vampiric touch");

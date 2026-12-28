@@ -13,9 +13,7 @@ public:
         creators["sinister strike"] = &sinister_strike;
         creators["kick"] = &kick;
         creators["kidney shot"] = &kidney_shot;
-        creators["slice and dice"] = &slice_and_dice;
         creators["eviscerate"] = &eviscerate;
-        creators["sap"] = &sap;
     }
 
 private:
@@ -26,10 +24,6 @@ private:
     ACTION_NODE_A(kidney_shot, "kidney shot", "gouge");
 
     ACTION_NODE_A(eviscerate, "eviscerate", "rupture");
-
-    ACTION_NODE_A(slice_and_dice, "slice and dice", "eviscerate");
-
-    ACTION_NODE_A(sap, "sap", "blind");
 };
 
 class RogueStealthStrategyActionNodeFactory : public NamedObjectFactory<ActionNode>
@@ -38,16 +32,13 @@ public:
     RogueStealthStrategyActionNodeFactory()
     {
         creators["ambush"] = &ambush;
-        creators["backstab"] = &backstab;
         creators["cheap shot"] = &cheap_shot;
     }
 
 private:
-    ACTION_NODE_A(ambush, "ambush", "backstab");
+    ACTION_NODE_A(ambush, "ambush", "cheap shot");
 
-    ACTION_NODE_A(backstab, "backstab", "cheap shot");
-
-    ACTION_NODE_A(cheap_shot, "cheap shot", "sinister strike");
+    ACTION_NODE_A(cheap_shot, "cheap shot", "garrote");
 };
 
 RogueStrategy::RogueStrategy(PlayerbotAI* ai) : ClassStrategy(ai)
@@ -74,8 +65,7 @@ void RogueStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "critical health",
         NextAction::array(0, new NextAction("blind", ACTION_EMERGENCY + 2), 
-                             new NextAction("vanish", ACTION_EMERGENCY + 1), 
-                             new NextAction("vanish", ACTION_EMERGENCY), NULL)));
+                             new NextAction("vanish", ACTION_EMERGENCY + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "low health",
@@ -323,7 +313,7 @@ void RogueCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("sap", ACTION_INTERRUPT + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "medium health",
+        "gouge defense",
         NextAction::array(0, new NextAction("gouge", ACTION_INTERRUPT), NULL)));
 }
 
@@ -383,15 +373,15 @@ void RogueStealthStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("check stealth", ACTION_EMERGENCY), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "behind target",
+        "in stealth behind target",
         NextAction::array(0, new NextAction("ambush", ACTION_NORMAL + 3), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "not behind target",
+        "in stealth not behind target",
         NextAction::array(0, new NextAction("cheap shot", ACTION_NORMAL + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "kick",
+        "in stealth kick",
         NextAction::array(0, new NextAction("cheap shot", ACTION_NORMAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
@@ -402,6 +392,10 @@ void RogueStealthStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void RogueStealthStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     StealthStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "stealth",
+        NextAction::array(0, new NextAction("stealth", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "no stealth",
@@ -501,8 +495,8 @@ void RoguePoisonsRaidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& tr
         NextAction::array(0, new NextAction("apply instant poison main hand", ACTION_NORMAL), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "apply deadly poison off hand",
-        NextAction::array(0, new NextAction("apply deadly poison off hand", ACTION_NORMAL), NULL)));
+        "apply instant poison off hand",
+        NextAction::array(0, new NextAction("apply instant poison off hand", ACTION_NORMAL), NULL)));
 }
 
 #endif
@@ -1397,7 +1391,11 @@ public:
 
     float GetValue(Action* action) override
     {
-        // Only allow stealth actions
+        // Once stealth breaks, immediately unblock the normal combat rotation without waiting for check stealth
+        if (!ai->HasAura("stealth", bot))
+            return 1.0f;
+
+        // Only allow stealth, movement, and emergency survival actions while actively stealthed
         const std::string& actionName = action->getName();
         if ((actionName == "unstealth") ||
             (actionName == "check stealth") ||
@@ -1406,6 +1404,10 @@ public:
             (actionName == "premeditation") ||
             (actionName == "shadowstep") ||
             (actionName == "sprint") ||
+            (actionName == "evasion") ||
+            (actionName == "vanish") ||
+            (actionName == "blind") ||
+            (actionName == "health potion") ||
             (actionName == "ambush") ||
             (actionName == "cheap shot") ||
             (actionName == "sap") ||

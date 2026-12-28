@@ -13,6 +13,7 @@ public:
         creators["banish"] = &banish;
         creators["fel armor"] = &fel_armor;
         creators["demon armor"] = &demon_armor;
+        creators["shadow bolt"] = &shadow_bolt;
     }
 
 private:
@@ -21,6 +22,8 @@ private:
     ACTION_NODE_A(fel_armor, "fel armor", "demon armor");
 
     ACTION_NODE_A(demon_armor, "demon armor", "demon skin");
+
+    ACTION_NODE_A(shadow_bolt, "shadow bolt", "shoot");
 };
 
 WarlockStrategy::WarlockStrategy(PlayerbotAI* ai) : ClassStrategy(ai)
@@ -135,6 +138,10 @@ void WarlockPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "critical health",
         NextAction::array(0, new NextAction("drain life", ACTION_LIGHT_HEAL), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "health funnel",
+        NextAction::array(0, new NextAction("health funnel", ACTION_LIGHT_HEAL), NULL)));
 }
 
 void WarlockPveStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -182,7 +189,7 @@ void WarlockAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
     triggers.push_back(new TriggerNode(
         "corruption on attacker",
-        NextAction::array(0, new NextAction("corruption on attacker", ACTION_HIGH + 1), NULL)));
+        NextAction::array(0, new NextAction("corruption on attacker", ACTION_NORMAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "ranged high aoe",
@@ -239,7 +246,7 @@ void WarlockBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigger
 
     triggers.push_back(new TriggerNode(
         "demon armor",
-        NextAction::array(0, new NextAction("fel armor", ACTION_NORMAL + 2), NULL)));
+        NextAction::array(0, new NextAction("demon armor", ACTION_NORMAL + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
         "soulstone",
@@ -290,7 +297,7 @@ void WarlockBoostStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
     triggers.push_back(new TriggerNode(
         "inferno",
-        NextAction::array(0, new NextAction("inferno", ACTION_HIGH), NULL)));
+        NextAction::array(0, new NextAction("summon inferno", ACTION_HIGH), NULL)));
 }
 
 void WarlockBoostStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -425,11 +432,19 @@ void WarlockPetPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigg
 {
     triggers.push_back(new TriggerNode(
         "no pet",
-        NextAction::array(0, new NextAction("summon succubus", ACTION_NORMAL), NULL)));
+        NextAction::array(0, new NextAction("summon succubus", ACTION_NORMAL + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
         "no pet",
-        NextAction::array(0, new NextAction("summon felhunter", ACTION_NORMAL), NULL)));
+        NextAction::array(0, new NextAction("summon felhunter", ACTION_NORMAL + 2), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "no pet",
+        NextAction::array(0, new NextAction("summon voidwalker", ACTION_NORMAL + 1), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "no pet",
+        NextAction::array(0, new NextAction("summon imp", ACTION_NORMAL), NULL)));
 }
 
 void WarlockPetPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -466,7 +481,7 @@ void WarlockCursesStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
     {
         triggers.push_back(new TriggerNode(
             "no curse on attacker",
-            NextAction::array(0, new NextAction("curse of agony on attacker", ACTION_HIGH + 1), NULL)));
+            NextAction::array(0, new NextAction("curse of agony on attacker", ACTION_NORMAL), NULL)));
     }
 
     triggers.push_back(new TriggerNode(
@@ -705,7 +720,7 @@ void WarlockBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigger
 
     triggers.push_back(new TriggerNode(
         "demon armor",
-        NextAction::array(0, new NextAction("fel armor", ACTION_NORMAL + 2), NULL)));
+        NextAction::array(0, new NextAction("demon armor", ACTION_NORMAL + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
         "soulstone",
@@ -756,7 +771,7 @@ void WarlockBoostStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
     triggers.push_back(new TriggerNode(
         "inferno",
-        NextAction::array(0, new NextAction("inferno", ACTION_HIGH), NULL)));
+        NextAction::array(0, new NextAction("summon inferno", ACTION_HIGH), NULL)));
 }
 
 void WarlockBoostStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1174,7 +1189,7 @@ void WarlockBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigger
 
     triggers.push_back(new TriggerNode(
         "demon armor",
-        NextAction::array(0, new NextAction("fel armor", ACTION_NORMAL + 2), NULL)));
+        NextAction::array(0, new NextAction("demon armor", ACTION_NORMAL + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
         "soulstone",
@@ -1225,7 +1240,7 @@ void WarlockBoostStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
     triggers.push_back(new TriggerNode(
         "inferno",
-        NextAction::array(0, new NextAction("inferno", ACTION_HIGH), NULL)));
+        NextAction::array(0, new NextAction("summon inferno", ACTION_HIGH), NULL)));
 }
 
 void WarlockBoostStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

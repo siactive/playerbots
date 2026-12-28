@@ -30,7 +30,13 @@ private:
 
     ACTION_NODE_A(heroic_strike, "heroic strike", "melee");
 
-    ACTION_NODE_A(berserker_rage_fear, "berserker rage", "death wish");
+    static ActionNode* berserker_rage_fear(PlayerbotAI* ai)
+    {
+        return new ActionNode("berserker rage",
+            /*P*/ NextAction::array(0, new NextAction("berserker stance"), NULL),
+            /*A*/ NextAction::array(0, new NextAction("death wish"), NULL),
+            /*C*/ NULL);
+    }
 
     ACTION_NODE_P(whirlwind, "whirlwind", "berserker stance");
 
@@ -182,11 +188,11 @@ void ArmsWarriorAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigger
     WarriorAoeStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "melee light aoe",
+        "melee light aoe and sweeping strikes",
         NextAction::array(0, new NextAction("sweeping strikes", ACTION_HIGH + 5), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "melee light aoe",
+        "melee light aoe and whirlwind",
         NextAction::array(0, new NextAction("whirlwind", ACTION_HIGH + 4), NULL)));
 
     triggers.push_back(new TriggerNode(
@@ -343,6 +349,14 @@ void ArmsWarriorBoostRaidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>
 void ArmsWarriorCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     WarriorCcStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "pummel",
+        NextAction::array(0, new NextAction("pummel", ACTION_INTERRUPT), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "pummel on enemy healer",
+        NextAction::array(0, new NextAction("pummel on enemy healer", ACTION_INTERRUPT), NULL)));
 
     triggers.push_back(new TriggerNode(
         "hamstring",
@@ -1077,90 +1091,21 @@ void ArmsWarriorCcRaidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& t
 
 #endif
 
-class WarriorSweepingStrikesPveMultiplier : public Multiplier
+class WarriorSweepingStrikesMultiplier : public Multiplier
 {
 public:
-    WarriorSweepingStrikesPveMultiplier(PlayerbotAI* ai) : Multiplier(ai, "aoe arms pve") {}
+    WarriorSweepingStrikesMultiplier(PlayerbotAI* ai) : Multiplier(ai, "aoe arms sweeping strikes") {}
 
     float GetValue(Action* action) override
     {
-        // Disable Berserker Stance
+        // Pool rage and stay in Battle Stance while Sweeping Strikes is ready on AoE pulls
         const std::string& actionName = action->getName();
         if ((actionName == "berserker stance" ||
             actionName == "whirlwind" ||
             actionName == "mortal strike" ||
             actionName == "heroic strike" ||
-            actionName == "cleave") &&
-            AI_VALUE2(bool, "trigger active", "melee light aoe") &&
-            bot->HasSpell(12292) &&
-            bot->IsSpellReady(12292) &&
-            !bot->HasAura(12292))
-        {
-            return 0.0f;
-        }
-
-        // Disable Battle Stance spam if SS is on CD
-        if ((actionName == "battle stance") &&
-            AI_VALUE2(bool, "trigger active", "melee light aoe") &&
-            bot->HasSpell(12292) &&
-            !bot->IsSpellReady(12292))
-        {
-            return 0.0f;
-        }
-
-        return 1.0f;
-    }
-};
-
-class WarriorSweepingStrikesRaidMultiplier : public Multiplier
-{
-public:
-    WarriorSweepingStrikesRaidMultiplier(PlayerbotAI* ai) : Multiplier(ai, "aoe arms raid") {}
-
-    float GetValue(Action* action) override
-    {
-        // Disable Berserker Stance
-        const std::string& actionName = action->getName();
-        if ((actionName == "berserker stance" ||
-            actionName == "whirlwind" ||
-            actionName == "mortal strike" ||
-            actionName == "heroic strike" ||
-            actionName == "cleave") &&
-            AI_VALUE2(bool, "trigger active", "melee light aoe") &&
-            bot->HasSpell(12292) &&
-            bot->IsSpellReady(12292) &&
-            !bot->HasAura(12292))
-        {
-            return 0.0f;
-        }
-
-        // Disable Battle Stance spam if SS is on CD
-        if ((actionName == "battle stance") &&
-            AI_VALUE2(bool, "trigger active", "melee light aoe") &&
-            bot->HasSpell(12292) &&
-            !bot->IsSpellReady(12292))
-        {
-            return 0.0f;
-        }
-
-        return 1.0f;
-    }
-};
-
-class WarriorSweepingStrikesPvpMultiplier : public Multiplier
-{
-public:
-    WarriorSweepingStrikesPvpMultiplier(PlayerbotAI* ai) : Multiplier(ai, "aoe arms pvp") {}
-
-    float GetValue(Action* action) override
-    {
-        // Disable Berserker Stance
-        const std::string& actionName = action->getName();
-        if ((actionName == "berserker stance" ||
-            actionName == "whirlwind" ||
-            actionName == "mortal strike" ||
-            actionName == "heroic strike" ||
-            actionName == "cleave") &&
+            actionName == "cleave" ||
+            actionName == "thunder clap") &&
             AI_VALUE2(bool, "trigger active", "melee light aoe") &&
             bot->HasSpell(12292) &&
             bot->IsSpellReady(12292) &&
@@ -1184,7 +1129,5 @@ public:
 
 void ArmsWarriorAoeStrategy::InitCombatMultipliers(std::list<Multiplier*>& multipliers)
 {
-    multipliers.push_back(new WarriorSweepingStrikesPveMultiplier(ai));
-    multipliers.push_back(new WarriorSweepingStrikesRaidMultiplier(ai));
-    multipliers.push_back(new WarriorSweepingStrikesPvpMultiplier(ai));
+    multipliers.push_back(new WarriorSweepingStrikesMultiplier(ai));
 }

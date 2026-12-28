@@ -88,6 +88,9 @@ namespace ai
     {
     public:
         CastRockbiterWeaponAction(PlayerbotAI* ai) : CastEnchantItemAction(ai, "rockbiter weapon") {}
+#ifdef MANGOSBOT_ZERO
+        virtual bool isUseful() override { return !bot->GetGroup() && CastEnchantItemAction::isUseful(); }
+#endif
     };
 
     class CastFlametongueWeaponAction : public CastEnchantItemAction 
@@ -221,6 +224,8 @@ namespace ai
 	public:
 		CastManaTideTotemAction(PlayerbotAI* ai) : CastTotemAction(ai, "mana tide totem") {}
 		virtual std::string GetTargetName() override { return "self target"; }
+		virtual bool isUseful() override { return CastBuffSpellAction::isUseful() && !AI_VALUE2(bool, "has totem", name); }
+		virtual NextAction** getPrerequisites() override { return CastBuffSpellAction::getPrerequisites(); }
 	};
 
 	class CastHealingStreamTotemAction : public CastTotemAction
@@ -313,13 +318,19 @@ namespace ai
 
         virtual bool isUseful() override
         {
+#ifdef MANGOSBOT_ZERO
+            return (!bot->GetGroup() || !bot->HasSpell(8512) || ai->HasStrategy("totem air grace", BotState::BOT_STATE_COMBAT)) &&
+                !AI_VALUE2(bool, "has totem", "windfury totem") &&
+                CastTotemAction::isUseful();
+#else
             return (!bot->GetGroup() || ai->HasStrategy("totem air grace", BotState::BOT_STATE_COMBAT)) && CastTotemAction::isUseful();
+#endif
         }
     };
 
     inline bool HasBreakableCCInRange(PlayerbotAI* ai, Player* bot, float range)
     {
-        std::list<ObjectGuid> targets = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
+        std::list<ObjectGuid> targets = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get();
         for (const ObjectGuid& guid : targets)
         {
             Unit* unit = ai->GetUnit(guid);
@@ -356,14 +367,45 @@ namespace ai
     class CastFireNovaAction : public CastSpellAction 
     {
     public:
+#ifdef MANGOSBOT_ZERO
+        CastFireNovaAction(PlayerbotAI* ai) : CastSpellAction(ai, "fire nova totem") {}
+        virtual std::string GetTargetName() override { return "self target"; }
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_AOE; }
+#else
         CastFireNovaAction(PlayerbotAI* ai) : CastSpellAction(ai, "fire nova") {}
+#endif
     };
 
     class CastWindShearAction : public CastSpellAction 
     {
     public:
         CastWindShearAction(PlayerbotAI* ai) : CastSpellAction(ai, "wind shear") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
     };
+
+    class CastEarthShockInterruptAction : public CastSpellAction
+    {
+    public:
+        CastEarthShockInterruptAction(PlayerbotAI* ai) : CastSpellAction(ai, "earth shock") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+        virtual bool Execute(Event& event) override
+        {
+            // Use Rank 1 Earth Shock (8042) when interrupting in groups to save mana and avoid 2x threat.
+            if (bot->GetGroup() && bot->HasSpell(8042) && ai->CanCastSpell(8042, GetTarget(), 0))
+                return ai->CastSpell(8042, GetTarget());
+            return CastSpellAction::Execute(event);
+        }
+    };
+
+    class CastEarthShockOnEnemyHealerAction : public CastSpellOnEnemyHealerAction
+    {
+    public:
+        CastEarthShockOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "earth shock") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+    };
+
+    BUFF_ACTION(CastShamanNaturesSwiftnessAction, "nature's swiftness");
+    BUFF_ACTION(CastElementalMasteryAction, "elemental mastery");
 
 	class CastAncestralSpiritAction : public ResurrectPartyMemberAction
 	{
@@ -451,6 +493,15 @@ namespace ai
     {
     public:
         CastEarthShockAction(PlayerbotAI* ai) : CastRangedDebuffSpellAction(ai, "earth shock") {}
+#ifdef MANGOSBOT_ZERO
+        // Earth Shock generates 2x threat in Vanilla; once Flame Shock (8050) is learned, reserve Earth Shock for interrupts in groups.
+        virtual bool isUseful() override
+        {
+            if (bot->GetGroup() && !ai->IsTank(bot) && bot->HasSpell(8050))
+                return false;
+            return CastRangedDebuffSpellAction::isUseful();
+        }
+#endif
     };
 
     class CastFrostShockAction : public CastSnareSpellAction
@@ -782,8 +833,8 @@ namespace ai
             strategiesToUpdate.emplace_back(BotState::BOT_STATE_NON_COMBAT, "aoe restoration pvp", strategiesRequired);
 
             strategiesRequired = { "restoration", "cc" };
-            strategiesToUpdate.emplace_back(BotState::BOT_STATE_COMBAT, "cc elemental pvp", strategiesRequired);
-            strategiesToUpdate.emplace_back(BotState::BOT_STATE_NON_COMBAT, "cc elemental pvp", strategiesRequired);
+            strategiesToUpdate.emplace_back(BotState::BOT_STATE_COMBAT, "cc restoration pvp", strategiesRequired);
+            strategiesToUpdate.emplace_back(BotState::BOT_STATE_NON_COMBAT, "cc restoration pvp", strategiesRequired);
 
             strategiesRequired = { "restoration", "cure" };
             strategiesToUpdate.emplace_back(BotState::BOT_STATE_COMBAT, "cure restoration pvp", strategiesRequired);

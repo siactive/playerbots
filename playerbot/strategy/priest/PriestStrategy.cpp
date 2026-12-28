@@ -10,6 +10,11 @@ public:
     {
         creators["abolish disease"] = &abolish_disease;
         creators["abolish disease on party"] = &abolish_disease_on_party;
+        creators["cure disease"] = &cure_disease;
+        creators["cure disease on party"] = &cure_disease_on_party;
+        creators["desperate prayer"] = &desperate_prayer;
+        creators["lesser heal"] = &lesser_heal;
+        creators["lesser heal on party"] = &lesser_heal_on_party;
         creators["greater heal"] = &greater_heal;
         creators["greater heal on party"] = &greater_heal_on_party;
         creators["heal"] = &heal;
@@ -22,9 +27,27 @@ public:
     }
 
 private:
-    ACTION_NODE_A(abolish_disease, "abolish disease", "cure disease");
+    static ActionNode* abolish_disease(PlayerbotAI* ai)
+    {
+        return new ActionNode("abolish disease",
+            /*P*/ NextAction::array(0, new NextAction("remove shadowform"), NULL),
+            /*A*/ NextAction::array(0, new NextAction("cure disease"), NULL),
+            /*C*/ NULL);
+    }
 
-    ACTION_NODE_A(abolish_disease_on_party, "abolish disease on party", "cure disease on party");
+    static ActionNode* abolish_disease_on_party(PlayerbotAI* ai)
+    {
+        return new ActionNode("abolish disease on party",
+            /*P*/ NextAction::array(0, new NextAction("remove shadowform"), NULL),
+            /*A*/ NextAction::array(0, new NextAction("cure disease on party"), NULL),
+            /*C*/ NULL);
+    }
+
+    ACTION_NODE_P(cure_disease, "cure disease", "remove shadowform");
+    ACTION_NODE_P(cure_disease_on_party, "cure disease on party", "remove shadowform");
+    ACTION_NODE_P(desperate_prayer, "desperate prayer", "remove shadowform");
+    ACTION_NODE_P(lesser_heal, "lesser heal", "remove shadowform");
+    ACTION_NODE_P(lesser_heal_on_party, "lesser heal on party", "remove shadowform");
 
     static ActionNode* greater_heal(PlayerbotAI* ai)
     {
@@ -107,6 +130,10 @@ void PriestStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "target of attacker",
         NextAction::array(0, new NextAction("power word: shield", ACTION_HIGH), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "medium threat",
+        NextAction::array(0, new NextAction("fade", ACTION_DISPEL), NULL)));
 }
 
 void PriestStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -358,7 +385,7 @@ void PriestBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
     triggers.push_back(new TriggerNode(
         "fear ward",
-        NextAction::array(0, new NextAction("fear ward", ACTION_EMERGENCY), NULL)));
+        NextAction::array(0, new NextAction("fear ward", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
         "target of attacker",
@@ -472,7 +499,7 @@ void PriestBoostStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
     triggers.push_back(new TriggerNode(
         "inner focus",
-        NextAction::array(0, new NextAction("inner focus", ACTION_HIGH), NULL)));
+        NextAction::array(0, new NextAction("inner focus", ACTION_CRITICAL_HEAL + 2), NULL)));
 }
 
 void PriestBoostStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -514,18 +541,11 @@ void PriestOffhealStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
 {
     OffhealStrategy::InitCombatTriggers(triggers);
 
+    // Restrict off-healing to critical emergencies so Shadow Priests don't drop Shadowform & OOM for minor splash damage.
     triggers.push_back(new TriggerNode(
         "party member critical health",
         NextAction::array(0, new NextAction("power word: shield on party", ACTION_CRITICAL_HEAL + 1),
                              new NextAction("flash heal on party", ACTION_CRITICAL_HEAL), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "party member low health",
-        NextAction::array(0, new NextAction("greater heal on party", ACTION_MEDIUM_HEAL), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "party member medium health",
-        NextAction::array(0, new NextAction("renew on party", ACTION_LIGHT_HEAL), NULL)));
 }
 
 void PriestOffhealStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -582,10 +602,6 @@ void PriestOffdpsStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         triggers.push_back(new TriggerNode(
             "shadow word: pain on attacker",
             NextAction::array(0, new NextAction("shadow word: pain on attacker", ACTION_HIGH + 1), NULL)));
-
-        triggers.push_back(new TriggerNode(
-            "melee medium aoe",
-            NextAction::array(0, new NextAction("holy nova", ACTION_HIGH), NULL)));
     }
 
     triggers.push_back(new TriggerNode(
@@ -672,6 +688,10 @@ void PriestStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "target of attacker",
         NextAction::array(0, new NextAction("power word: shield", ACTION_HIGH), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "medium threat",
+        NextAction::array(0, new NextAction("fade", ACTION_DISPEL), NULL)));
 }
 
 void PriestStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1087,18 +1107,11 @@ void PriestOffhealStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
 {
     OffhealStrategy::InitCombatTriggers(triggers);
 
+    // Restrict off-healing to critical emergencies so Shadow Priests don't drop Shadowform & OOM for minor splash damage.
     triggers.push_back(new TriggerNode(
         "party member critical health",
         NextAction::array(0, new NextAction("power word: shield on party", ACTION_CRITICAL_HEAL + 1),
                              new NextAction("flash heal on party", ACTION_CRITICAL_HEAL), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "party member low health",
-        NextAction::array(0, new NextAction("greater heal on party", ACTION_MEDIUM_HEAL), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "party member medium health",
-        NextAction::array(0, new NextAction("renew on party", ACTION_LIGHT_HEAL), NULL)));
 }
 
 void PriestOffhealStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1155,10 +1168,6 @@ void PriestOffdpsStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         triggers.push_back(new TriggerNode(
             "shadow word: pain on attacker",
             NextAction::array(0, new NextAction("shadow word: pain on attacker", ACTION_HIGH + 1), NULL)));
-
-        triggers.push_back(new TriggerNode(
-            "melee medium aoe",
-            NextAction::array(0, new NextAction("holy nova", ACTION_HIGH), NULL)));
     }
 
     triggers.push_back(new TriggerNode(
@@ -1245,6 +1254,10 @@ void PriestStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "target of attacker",
         NextAction::array(0, new NextAction("power word: shield", ACTION_HIGH), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "medium threat",
+        NextAction::array(0, new NextAction("fade", ACTION_DISPEL), NULL)));
 }
 
 void PriestStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1652,18 +1665,11 @@ void PriestOffhealStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
 {
     OffhealStrategy::InitCombatTriggers(triggers);
 
+    // Restrict off-healing to critical emergencies so Shadow Priests don't drop Shadowform & OOM for minor splash damage.
     triggers.push_back(new TriggerNode(
         "party member critical health",
         NextAction::array(0, new NextAction("power word: shield on party", ACTION_CRITICAL_HEAL + 1),
                              new NextAction("flash heal on party", ACTION_CRITICAL_HEAL), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "party member low health",
-        NextAction::array(0, new NextAction("greater heal on party", ACTION_MEDIUM_HEAL), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "party member medium health",
-        NextAction::array(0, new NextAction("renew on party", ACTION_LIGHT_HEAL), NULL)));
 }
 
 void PriestOffhealStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1720,10 +1726,6 @@ void PriestOffdpsStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         triggers.push_back(new TriggerNode(
             "shadow word: pain on attacker",
             NextAction::array(0, new NextAction("shadow word: pain on attacker", ACTION_HIGH + 1), NULL)));
-
-        triggers.push_back(new TriggerNode(
-            "melee medium aoe",
-            NextAction::array(0, new NextAction("holy nova", ACTION_HIGH), NULL)));
     }
 
     triggers.push_back(new TriggerNode(

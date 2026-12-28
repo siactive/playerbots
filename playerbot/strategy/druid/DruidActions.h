@@ -94,6 +94,33 @@ namespace ai
 		CastRebirthAction(PlayerbotAI* ai) : CastSpellTargetAction(ai, "rebirth", "revive targets") {}
         std::string GetReachActionName() override { return "reach party member to heal"; }
         std::string GetTargetName() override { return "party member to resurrect"; }
+        ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+        bool isUseful() override
+        {
+            if (!CastSpellTargetAction::isUseful())
+                return false;
+
+            // Out of combat: save 30m Rebirth CD if an alive Priest/Paladin/Shaman in the group can normal-rez.
+            if (!bot->IsInCombat())
+            {
+                if (Group* group = bot->GetGroup())
+                {
+                    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+                    {
+                        Player* member = itr->getSource();
+                        if (!member || member == bot || !member->IsAlive() || !member->IsInWorld())
+                            continue;
+                        if (member->GetMapId() != bot->GetMapId())
+                            continue;
+                        uint8 cls = member->getClass();
+                        if (cls == CLASS_PRIEST || cls == CLASS_PALADIN || cls == CLASS_SHAMAN)
+                            return false;
+                    }
+                }
+            }
+
+            return true;
+        }
 	};
 
 	BUFF_ACTION(CastMarkOfTheWildAction, "mark of the wild");
@@ -112,10 +139,10 @@ namespace ai
 		CastThornsAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "thorns") {}
 	};
 
-    class CastThornsOnPartyAction : public BuffOnPartyAction 
+    class CastThornsOnPartyAction : public BuffOnTankAction 
 	{
     public:
-        CastThornsOnPartyAction(PlayerbotAI* ai) : BuffOnPartyAction(ai, "thorns") {}
+        CastThornsOnPartyAction(PlayerbotAI* ai) : BuffOnTankAction(ai, "thorns") {}
     };
 
 	class CastOmenOfClarityAction : public CastBuffSpellAction 
@@ -197,33 +224,48 @@ namespace ai
 	{
 	public:
 		CastCurePoisonAction(PlayerbotAI* ai) : CastCureSpellAction(ai, "cure poison") {}
+        virtual bool isUseful() override { return !(ai->IsTank(bot) && bot->IsInCombat()) && CastCureSpellAction::isUseful(); }
 	};
 
     class CastCurePoisonOnPartyAction : public CurePartyMemberAction
     {
     public:
         CastCurePoisonOnPartyAction(PlayerbotAI* ai) : CurePartyMemberAction(ai, "cure poison", DISPEL_POISON) {}
+        virtual bool isUseful() override { return !(ai->IsTank(bot) && bot->IsInCombat()) && CurePartyMemberAction::isUseful(); }
     };
 
 	class CastAbolishPoisonAction : public CastCureSpellAction
 	{
 	public:
 		CastAbolishPoisonAction(PlayerbotAI* ai) : CastCureSpellAction(ai, "abolish poison") {}
+        virtual bool isUseful() override { return !(ai->IsTank(bot) && bot->IsInCombat()) && CastCureSpellAction::isUseful(); }
 	};
 
     class CastAbolishPoisonOnPartyAction : public CurePartyMemberAction
     {
     public:
         CastAbolishPoisonOnPartyAction(PlayerbotAI* ai) : CurePartyMemberAction(ai, "abolish poison", DISPEL_POISON) {}
+        virtual bool isUseful() override { return !(ai->IsTank(bot) && bot->IsInCombat()) && CurePartyMemberAction::isUseful(); }
     };
 
-	CURE_ACTION(CastRemoveCurseAction, "remove curse");
-	CURE_PARTY_ACTION(CastRemoveCurseOnPartyAction, "remove curse", DISPEL_CURSE);
-
-    class CastBarskinAction : public CastBuffSpellAction
+    class CastRemoveCurseAction : public CastCureSpellAction
     {
     public:
-        CastBarskinAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "barskin") {}
+        CastRemoveCurseAction(PlayerbotAI* ai) : CastCureSpellAction(ai, "remove curse") {}
+        virtual bool isUseful() override { return !(ai->IsTank(bot) && bot->IsInCombat()) && CastCureSpellAction::isUseful(); }
+    };
+
+    class CastRemoveCurseOnPartyAction : public CurePartyMemberAction
+    {
+    public:
+        CastRemoveCurseOnPartyAction(PlayerbotAI* ai) : CurePartyMemberAction(ai, "remove curse", DISPEL_CURSE) {}
+        virtual bool isUseful() override { return !(ai->IsTank(bot) && bot->IsInCombat()) && CurePartyMemberAction::isUseful(); }
+    };
+
+    class CastBarkskinAction : public CastBuffSpellAction
+    {
+    public:
+        CastBarkskinAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "barkskin") {}
     };
 
     class CastInnervateAction : public CastSpellTargetAction
@@ -242,6 +284,7 @@ namespace ai
     {
     public:
         CastTranquilityAction(PlayerbotAI* ai) : CastAoeHealSpellAction(ai, "tranquility") {}
+        virtual std::string GetTargetName() override { return "self target"; }
     };
 
     class CastNaturesSwiftnessAction : public CastBuffSpellAction
@@ -379,10 +422,11 @@ namespace ai
         CastFeralChargeCatAction(PlayerbotAI* ai) : CastReachTargetSpellAction(ai, "feral charge - cat", 1.5f) {}
     };
 
-    class CastCowerAction : public CastBuffSpellAction
+    class CastCowerAction : public CastMeleeSpellAction
     {
     public:
-        CastCowerAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "cower") {}
+        CastCowerAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "cower") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
     };
 
     class CastBerserkAction : public CastBuffSpellAction

@@ -10,6 +10,14 @@ using namespace ai;
 void BeastMasteryHunterStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     HunterStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "target of attacker close",
+        NextAction::array(0, new NextAction("intimidation", ACTION_HIGH + 3), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "intimidation on snare target",
+        NextAction::array(0, new NextAction("intimidation", ACTION_HIGH + 2), NULL)));
 }
 
 void BeastMasteryHunterStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

@@ -35,7 +35,7 @@ private:
     {
         return new ActionNode("swiftmend",
             /*P*/ NextAction::array(0, new NextAction("restoration caster form"), NULL),
-            /*A*/ NextAction::array(0, new NextAction("healing touch"), NULL),
+            /*A*/ NULL,
             /*C*/ NULL);
     }
 
@@ -43,7 +43,7 @@ private:
     {
         return new ActionNode("swiftmend on party",
             /*P*/ NextAction::array(0, new NextAction("restoration caster form"), NULL),
-            /*A*/ NextAction::array(0, new NextAction("healing touch on party"), NULL),
+            /*A*/ NULL,
             /*C*/ NULL);
     }
     static ActionNode* regrowth(PlayerbotAI* ai)
@@ -90,9 +90,14 @@ void RestorationDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigg
 
     triggers.push_back(new TriggerNode(
         "critical health",
-        NextAction::array(0, new NextAction("swiftmend", ACTION_CRITICAL_HEAL + 2),
+        NextAction::array(0, new NextAction("barkskin", ACTION_CRITICAL_HEAL + 3),
+                             new NextAction("swiftmend", ACTION_CRITICAL_HEAL + 2),
                              new NextAction("regrowth", ACTION_CRITICAL_HEAL + 1),
                              new NextAction("healing touch", ACTION_CRITICAL_HEAL), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "target of attacker",
+        NextAction::array(0, new NextAction("barkskin", ACTION_HIGH + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member critical health",
@@ -102,25 +107,26 @@ void RestorationDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigg
 
     triggers.push_back(new TriggerNode(
         "low health",
-        NextAction::array(0, new NextAction("healing touch", ACTION_MEDIUM_HEAL),
-                             new NextAction("regrowth", ACTION_MEDIUM_HEAL - 1), NULL)));
+        NextAction::array(0, new NextAction("healing touch", ACTION_MEDIUM_HEAL + 1),
+                             new NextAction("regrowth", ACTION_MEDIUM_HEAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member low health",
-        NextAction::array(0, new NextAction("healing touch on party", ACTION_MEDIUM_HEAL),
-                             new NextAction("regrowth on party", ACTION_MEDIUM_HEAL - 1), NULL)));
+        NextAction::array(0, new NextAction("healing touch on party", ACTION_MEDIUM_HEAL + 2),
+                             new NextAction("regrowth on party", ACTION_MEDIUM_HEAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "medium aoe heal",
-        NextAction::array(0, new NextAction("tranquility", ACTION_MEDIUM_HEAL + 2), NULL)));
+        NextAction::array(0, new NextAction("tranquility", ACTION_MEDIUM_HEAL + 3), NULL)));
 
     triggers.push_back(new TriggerNode(
         "medium health",
-        NextAction::array(0, new NextAction("healing touch", ACTION_MEDIUM_HEAL + 1), NULL)));
+        NextAction::array(0, new NextAction("healing touch", ACTION_MEDIUM_HEAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "party member medium health",
-        NextAction::array(0, new NextAction("healing touch on party", ACTION_MEDIUM_HEAL), NULL)));
+        NextAction::array(0, new NextAction("healing touch on party", ACTION_MEDIUM_HEAL),
+                             new NextAction("rejuvenation on party", ACTION_LIGHT_HEAL + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
         "almost full health",
@@ -358,7 +364,7 @@ void RestorationDruidBoostStrategy::InitCombatTriggers(std::list<TriggerNode*>& 
 
     triggers.push_back(new TriggerNode(
         "nature's swiftness",
-        NextAction::array(0, new NextAction("nature's swiftness", ACTION_HIGH), NULL)));
+        NextAction::array(0, new NextAction("nature's swiftness", ACTION_CRITICAL_HEAL + 3), NULL)));
 }
 
 void RestorationDruidBoostStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -800,7 +806,7 @@ void RestorationDruidBoostStrategy::InitCombatTriggers(std::list<TriggerNode*>& 
 
     triggers.push_back(new TriggerNode(
         "nature's swiftness",
-        NextAction::array(0, new NextAction("nature's swiftness", ACTION_HIGH), NULL)));
+        NextAction::array(0, new NextAction("nature's swiftness", ACTION_CRITICAL_HEAL + 3), NULL)));
 }
 
 void RestorationDruidBoostStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1258,7 +1264,7 @@ void RestorationDruidBoostStrategy::InitCombatTriggers(std::list<TriggerNode*>& 
 
     triggers.push_back(new TriggerNode(
         "nature's swiftness",
-        NextAction::array(0, new NextAction("nature's swiftness", ACTION_HIGH), NULL)));
+        NextAction::array(0, new NextAction("nature's swiftness", ACTION_CRITICAL_HEAL + 3), NULL)));
 }
 
 void RestorationDruidBoostStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

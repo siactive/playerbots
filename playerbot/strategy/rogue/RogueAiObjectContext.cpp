@@ -202,6 +202,11 @@ namespace ai
                 creators["unstealth"] = [](PlayerbotAI* ai) { return new RogueUnstealthTrigger(ai); };
                 creators["sap"] = [](PlayerbotAI* ai) { return new SapTrigger(ai); };
                 creators["in stealth"] = [](PlayerbotAI* ai) { return new InStealthTrigger(ai); };
+                creators["in stealth behind target"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "in stealth", "behind target"); };
+                creators["in stealth not behind target"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "in stealth", "not behind target"); };
+                creators["in stealth kick"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "in stealth", "kick"); };
+                creators["cold blood"] = [](PlayerbotAI* ai) { return new ColdBloodTrigger(ai); };
+                creators["gouge defense"] = [](PlayerbotAI* ai) { return new GougeDefenseTrigger(ai); };
                 creators["no stealth"] = [](PlayerbotAI* ai) { return new NoStealthTrigger(ai); };
                 creators["stealth"] = [](PlayerbotAI* ai) { return new StealthTrigger(ai); };
                 creators["sprint"] = [](PlayerbotAI* ai) { return new SprintTrigger(ai); };

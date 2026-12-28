@@ -316,7 +316,7 @@ void DemonologyWarlockCcRaidStrategy::InitNonCombatTriggers(std::list<TriggerNod
 
 void DemonologyWarlockPetStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-    WarlockPetStrategy::InitNonCombatTriggers(triggers);
+    WarlockPetStrategy::InitCombatTriggers(triggers);
 }
 
 void DemonologyWarlockPetStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -356,10 +356,12 @@ void DemonologyWarlockPetRaidStrategy::InitCombatTriggers(std::list<TriggerNode*
 
 void DemonologyWarlockPetRaidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-    /* NO PET BECAUSE OF DEMONIC SACRIFICE
-    DemonologyWarlockPetStrategy::InitNonCombatTriggers(triggers);
-    WarlockPetRaidStrategy::InitNonCombatTriggers(triggers);
-    */
+    // If Demonic Sacrifice (18788) isn't learned yet, keep Imp summoned for Blood Pact / DPS
+    if (!ai->GetBot()->HasSpell(18788))
+    {
+        DemonologyWarlockPetStrategy::InitNonCombatTriggers(triggers);
+        WarlockPetRaidStrategy::InitNonCombatTriggers(triggers);
+    }
 }
 
 void DemonologyWarlockCursesStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

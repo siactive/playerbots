@@ -82,11 +82,19 @@ int AiFactory::GetPlayerSpecTab(const Player* bot)
             tab = 1;
             break;
         case CLASS_WARRIOR:
-            tab = 2;
+            tab = 0;
             break;
         }
         return tab;
     }
+}
+
+static bool IsFeralTankSpec(const Player* player)
+{
+    // Primal Fury (16958/16961), Feral Instinct (16947-16951), Thick Hide (16929-16931)
+    return player->HasSpell(16961) || player->HasSpell(16958) ||
+           player->HasSpell(16947) || player->HasSpell(16948) || player->HasSpell(16949) || player->HasSpell(16950) || player->HasSpell(16951) ||
+           player->HasSpell(16929) || player->HasSpell(16930) || player->HasSpell(16931);
 }
 
 std::map<uint32, int32> AiFactory::GetPlayerSpecTabs(const Player* bot)
@@ -261,7 +269,7 @@ BotRoles AiFactory::GetPlayerRoles(const Player* player)
         case CLASS_DRUID: {
             PlayerbotAI* botAi = player->GetPlayerbotAI();
             if (player->HasAura(5487) || player->HasAura(9634) || // Bear form, Dire bear form
-                (tab == 1 && (player->HasSpell(16961) || player->HasSpell(16958))) ||
+                (tab == 1 && IsFeralTankSpec(player)) ||
                 (botAi && botAi->HasStrategy("tank feral", BotState::BOT_STATE_COMBAT)))
             {
                 role = BOT_ROLE_TANK;
@@ -303,7 +311,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
 
     if (!player->InBattleGround())
     {
-        combatEngine->addStrategies("racials", "default", "duel", "pvp", NULL);
+        combatEngine->addStrategies("racials", "default", "duel", "pvp", "threat", NULL);
     }
 
     switch (player->getClass())
@@ -314,7 +322,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
             {
                 combatEngine->addStrategy("discipline");
                 if (sPlayerbotAIConfig.enableOffSpecStrategies)
-                    combatEngine->addStrategy("offheal");
+                    combatEngine->addStrategy("offdps");
             }
             else if (tab == 1)
             {
@@ -360,11 +368,11 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
             }
             else if (player->GetLevel() < 30 || tab == 0)
             {
-                combatEngine->addStrategies("arms", "dps assist", "behind", NULL);
+                combatEngine->addStrategies("arms", "dps assist", "close", "behind", NULL);
             }
             else
             {
-                combatEngine->addStrategies("fury", "dps assist", "behind", NULL);
+                combatEngine->addStrategies("fury", "dps assist", "close", "behind", NULL);
             }
 
             combatEngine->addStrategies("aoe", "cc", "buff", "boost", NULL);
@@ -382,12 +390,10 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
             else if (tab == 2)
             {
                 combatEngine->addStrategies("restoration", "flee", "ranged", NULL);
-                if (sPlayerbotAIConfig.enableOffSpecStrategies)
-                    combatEngine->addStrategy("offdps");
             }
             else
             {
-                combatEngine->addStrategies("enhancement", "aoe", "cc", "close", NULL);
+                combatEngine->addStrategies("enhancement", "aoe", "cc", "close", "behind", NULL);
                 if (sPlayerbotAIConfig.enableOffSpecStrategies)
                     combatEngine->addStrategy("offheal");
             }
@@ -405,12 +411,10 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
             else if(tab == 0)
             {
                 combatEngine->addStrategies("holy", "dps assist", "flee", "ranged", NULL);
-                if (sPlayerbotAIConfig.enableOffSpecStrategies)
-                    combatEngine->addStrategy("offdps");
             }
             else
             {
-                combatEngine->addStrategies("retribution", "dps assist", "close", NULL);
+                combatEngine->addStrategies("retribution", "dps assist", "close", "behind", NULL);
                 if (sPlayerbotAIConfig.enableOffSpecStrategies)
                     combatEngine->addStrategy("offheal");
             }
@@ -423,7 +427,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
         {
             if (tab == 1)
             {
-                if (player->HasSpell(16961) || player->HasSpell(16958))
+                if (IsFeralTankSpec(player))
                 {
                     combatEngine->addStrategies("tank feral", "tank assist", "pull", "pull back", "close", NULL);
                 }
@@ -437,8 +441,6 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
             else if (tab == 2)
             {
                 combatEngine->addStrategies("restoration", "dps assist", "flee", "ranged", NULL);
-                if (sPlayerbotAIConfig.enableOffSpecStrategies)
-                    combatEngine->addStrategy("offdps");
             }
             else
             {
@@ -553,11 +555,13 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
 
             if (player->getClass() == CLASS_DRUID && tab == 1 && urand(0, 100) > 50 && player->GetLevel() >= 20)
             {
-                if (player->HasSpell(16961) || player->HasSpell(16958))
+                if (IsFeralTankSpec(player))
                 {
-                    combatEngine->addStrategies("dps feral", "close", "stealth", "behind", NULL);
+                    combatEngine->addStrategies("dps feral", "dps assist", "close", "stealth", "behind", NULL);
                     combatEngine->removeStrategy("tank feral");
                     combatEngine->removeStrategy("tank assist");
+                    combatEngine->removeStrategy("pull");
+                    combatEngine->removeStrategy("pull back");
                 }
                 else
                 {
@@ -565,6 +569,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
                     combatEngine->removeStrategy("dps feral");
                     combatEngine->removeStrategy("dps assist");
                     combatEngine->removeStrategy("behind");
+                    combatEngine->removeStrategy("offheal");
                 }
             }
 
@@ -582,6 +587,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
             {
                 combatEngine->addStrategies("retribution", "close", NULL);
                 combatEngine->removeStrategy("ranged");
+                combatEngine->removeStrategy("flee");
             }
         }
 
@@ -664,19 +670,10 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
         combatEngine->removeStrategy("conserve mana");
         combatEngine->removeStrategy("cast time");
 
-        if (player->getClass() == CLASS_SHAMAN && tab == 2)
-        {
-            combatEngine->addStrategies("elemental", "aoe", "cc", NULL);
-        }
-
-        if (player->getClass() == CLASS_DRUID && tab == 2)
-        {
-            combatEngine->addStrategies("balance", NULL);
-        }
-
+        // Keep Resto Shamans and Resto Druids as healers in BGs (matching Holy Priest and Holy Paladin)
         if (player->getClass() == CLASS_DRUID && tab == 1)
         {
-            if (player->HasSpell(16961) || player->HasSpell(16958))
+            if (IsFeralTankSpec(player))
             {
                 combatEngine->addStrategies("tank feral", "close", NULL);
             }
@@ -842,7 +839,7 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         {
             if (tab == 1)
             {
-                if (player->HasSpell(16961) || player->HasSpell(16958))
+                if (IsFeralTankSpec(player))
                 {
                     nonCombatEngine->addStrategies("tank feral", "tank assist", NULL);
                 }
@@ -1243,7 +1240,7 @@ void AiFactory::AddDefaultDeadStrategies(Player* player, PlayerbotAI* const faca
             {
                 deadEngine->addStrategy("protection");
             }
-            else if (tab == 0)
+            else if (player->GetLevel() < 30 || tab == 0)
             {
                 deadEngine->addStrategy("arms");
             }
@@ -1259,7 +1256,7 @@ void AiFactory::AddDefaultDeadStrategies(Player* player, PlayerbotAI* const faca
         {
             if (tab == 1)
             {
-                if (player->HasSpell(16961) || player->HasSpell(16958))
+                if (IsFeralTankSpec(player))
                 {
                     deadEngine->addStrategy("tank feral");
                 }
@@ -1437,7 +1434,7 @@ void AiFactory::AddDefaultReactionStrategies(Player* player, PlayerbotAI* const 
             {
                 reactionEngine->addStrategy("protection");
             }
-            else if (tab == 0)
+            else if (player->GetLevel() < 30 || tab == 0)
             {
                 reactionEngine->addStrategy("arms");
             }
@@ -1453,7 +1450,7 @@ void AiFactory::AddDefaultReactionStrategies(Player* player, PlayerbotAI* const 
         {
             if (tab == 1)
             {
-                if (player->HasSpell(16961) || player->HasSpell(16958))
+                if (IsFeralTankSpec(player))
                 {
                     reactionEngine->addStrategy("tank feral");
                 }

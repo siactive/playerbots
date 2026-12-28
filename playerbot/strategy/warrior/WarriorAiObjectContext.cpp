@@ -173,10 +173,15 @@ namespace ai
                 creators["thunder clap and rage"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "thunder clap", "medium rage available"); };
                 creators["thunder clap and rage and aoe"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "thunder clap and rage", "ranged light aoe"); };
                 creators["intercept can cast"] = [](PlayerbotAI* ai) { return new InterceptCanCastTrigger(ai); };
-                creators["intercept and far enemy"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "enemy is out of melee", "intercept can cast"); };
+                creators["intercept and far enemy"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "enemy out of melee", "intercept can cast"); };
                 creators["intercept and rage"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "intercept and far enemy", "light rage available"); };
                 creators["recklessness"] = [](PlayerbotAI* ai) { return new RecklessnessTrigger(ai); };
                 creators["slam"] = [](PlayerbotAI* ai) { return new SlamTrigger(ai); };
+                creators["sweeping strikes"] = [](PlayerbotAI* ai) { return new SweepingStrikesTrigger(ai); };
+                creators["cleave"] = [](PlayerbotAI* ai) { return new CleaveTrigger(ai); };
+                creators["melee light aoe and cleave"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "melee light aoe", "cleave"); };
+                creators["melee light aoe and sweeping strikes"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "melee light aoe", "sweeping strikes"); };
+                creators["melee light aoe and whirlwind"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "melee light aoe", "whirlwind"); };
             }
         };
 

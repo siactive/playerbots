@@ -12,11 +12,9 @@ namespace ai
     DEBUFF_TRIGGER(DisarmDebuffTrigger, "disarm");
     DEBUFF_TRIGGER_A(SunderArmorDebuffTrigger, "sunder armor");
     DEBUFF_TRIGGER_A(DemoralizingShoutDebuffTrigger, "demoralizing shout");
-    DEBUFF_TRIGGER(MortalStrikeDebuffTrigger, "mortal strike");
     DEBUFF_ENEMY_TRIGGER(RendDebuffOnAttackerTrigger, "rend");
     CAN_CAST_TRIGGER(DevastateAvailableTrigger, "devastate");
     CAN_CAST_TRIGGER(RevengeAvailableTrigger, "revenge");
-    CAN_CAST_TRIGGER(OverpowerAvailableTrigger, "overpower");
     BUFF_TRIGGER(RampageAvailableTrigger, "rampage");
     BUFF_TRIGGER_A(BloodrageBuffTrigger, "bloodrage");
     CAN_CAST_TRIGGER(VictoryRushTrigger, "victory rush");
@@ -89,7 +87,68 @@ namespace ai
         SweepingStrikesTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "sweeping strikes") {}
         bool IsActive() override
         {
+#ifdef MANGOSBOT_ZERO
+            return bot->HasSpell(12292) && bot->IsSpellReady(12292) && !bot->HasAura(12292);
+#else
             return SpellCanBeCastedTrigger::IsActive();
+#endif
+        }
+    };
+
+    class MortalStrikeDebuffTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        MortalStrikeDebuffTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "mortal strike") {}
+        bool IsActive() override
+        {
+#ifdef MANGOSBOT_ZERO
+            return SpellCanBeCastedTrigger::IsActive() && (AI_VALUE2(uint8, "health", "current target") >= 20 || ai->IsTank(bot));
+#else
+            return SpellCanBeCastedTrigger::IsActive();
+#endif
+        }
+    };
+
+    class OverpowerAvailableTrigger : public Trigger
+    {
+    public:
+        OverpowerAvailableTrigger(PlayerbotAI* ai) : Trigger(ai, "overpower") {}
+        bool IsActive() override
+        {
+#ifdef MANGOSBOT_ZERO
+            uint32 spellId = AI_VALUE2(uint32, "spell id", "overpower");
+            if (!spellId || !bot->IsSpellReady(spellId))
+                return false;
+            Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
+            if (!target || !target->IsAlive() || !bot->CanReachWithMeleeAttack(target))
+                return false;
+            // CMaNGOS Classic marks Warrior Overpower proc via GetComboTargetGuid() == target->GetObjectGuid()
+            if (bot->GetComboTargetGuid() != target->GetObjectGuid())
+                return false;
+            uint8 rage = AI_VALUE2(uint8, "rage", "self target");
+            if (rage < 5)
+                return false;
+            if (bot->HasAura(2457))
+                return true;
+            return rage <= 30;
+#else
+            return ai->CanCastSpell("overpower", ai->GetUnit(AI_VALUE(ObjectGuid, "current target")), 0);
+#endif
+        }
+    };
+
+    class CleaveTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        CleaveTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "cleave") {}
+        bool IsActive() override
+        {
+#ifdef MANGOSBOT_ZERO
+            uint8 minRage = ai->IsTank(bot) ? 40 : 50;
+            return AI_VALUE2(uint8, "rage", "self target") >= minRage && SpellCanBeCastedTrigger::IsActive();
+#else
+            return SpellCanBeCastedTrigger::IsActive();
+#endif
         }
     };
 
@@ -100,7 +159,7 @@ namespace ai
         bool IsActive() override
         {
 #ifdef MANGOSBOT_ZERO
-            return SpellCanBeCastedTrigger::IsActive() && (AI_VALUE2(uint8, "health", "current target") > 20 || ai->IsTank(bot));
+            return SpellCanBeCastedTrigger::IsActive() && (AI_VALUE2(uint8, "health", "current target") >= 20 || ai->IsTank(bot));
 #elif MANGOSBOT_ONE
             return SpellCanBeCastedTrigger::IsActive()
                 && (AI_VALUE2(uint8, "health", "current target") > 20 || AI_VALUE2(uint8, "rage", "self target") >= 40);
@@ -119,6 +178,14 @@ namespace ai
         {
 #ifdef MANGOSBOT_TWO
             return SpellCanBeCastedTrigger::IsActive();
+#elif defined(MANGOSBOT_ZERO)
+            uint32 spellId = AI_VALUE2(uint32, "spell id", "whirlwind");
+            if (!spellId || !bot->IsSpellReady(spellId))
+                return false;
+            Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
+            if (!target || !target->IsAlive() || !bot->CanReachWithMeleeAttack(target))
+                return false;
+            return AI_VALUE2(uint8, "rage", "self target") >= 25 && AI_VALUE2(uint8, "health", "current target") >= 20;
 #else
             return SpellCanBeCastedTrigger::IsActive() && AI_VALUE2(uint8, "health", "current target") > 20;
 #endif
@@ -144,7 +211,7 @@ namespace ai
             if ((hasTalents && AI_VALUE2(uint8, "rage", "self target") > 60) || (!hasTalents && AI_VALUE2(uint8, "rage", "self target") >= 15))
             {
                 return SpellCanBeCastedTrigger::IsActive()
-                    && (AI_VALUE2(uint8, "health", "current target") > 20 || ai->IsTank(bot));
+                    && (AI_VALUE2(uint8, "health", "current target") >= 20 || ai->IsTank(bot));
             }
             return false;
 #endif

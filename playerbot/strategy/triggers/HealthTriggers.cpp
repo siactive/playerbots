@@ -45,7 +45,7 @@ bool HealthInRangeTrigger::IsActive()
 
     return healthCheck
         && !AI_VALUE2(bool, "dead", GetTargetName())
-        && (!isTankRequired || (GetTarget()->IsPlayer() && ai->IsTank((Player*)GetTarget(), false)));
+        && (!isTankRequired || (GetTarget() && GetTarget()->IsPlayer() && ai->IsTank((Player*)GetTarget(), false)));
 }
 
 bool PartyMemberDeadTrigger::IsActive()
@@ -71,6 +71,17 @@ bool HealTargetFullHealthTrigger::IsActive()
         // Interrupt pre casted heals if target is not injured.
         if (PlayerbotAI::IsHealSpell(currentSpell->m_spellInfo) && !bot->HasAura(14751)) // never cancel free Inner Focus
         {
+            // Never cancel multi-target AoE heals (Prayer of Healing / Chain Heal) while >= 2 party members still need healing.
+            if (currentSpell->m_spellInfo && currentSpell->m_spellInfo->SpellName[0])
+            {
+                const char* sname = currentSpell->m_spellInfo->SpellName[0];
+                if ((strcmp(sname, "Prayer of Healing") == 0 || strcmp(sname, "Chain Heal") == 0) &&
+                    AI_VALUE2(uint8, "aoe heal", "medium") >= 2)
+                {
+                    return false;
+                }
+            }
+
             std::string status = "fullhp";
             if (Unit* pTarget = currentSpell->m_targets.getUnitTarget())
             {

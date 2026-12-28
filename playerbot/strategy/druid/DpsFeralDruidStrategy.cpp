@@ -19,13 +19,17 @@ public:
     }
 
 private:
-    ACTION_NODE_A(survival_instincts, "survival instincts", "barskin");
+    ACTION_NODE_A(survival_instincts, "survival instincts", "barkskin");
 
     ACTION_NODE_P(omen_of_clarity, "omen of clarity", "caster form");
 
     ACTION_NODE_A(feral_charge_cat, "feral charge - cat", "reach melee");
 
+#ifdef MANGOSBOT_ZERO
+    ACTION_NODE_A(shred, "shred", "claw");
+#else
     ACTION_NODE_A(shred, "shred", "mangle (cat)");
+#endif
 
     ACTION_NODE_A(mangle_cat, "mangle (cat)", "claw");
 
@@ -56,7 +60,11 @@ public:
 private:
     ACTION_NODE_A(feral_charge_cat, "feral charge - cat", "reach melee");
 
+#ifdef MANGOSBOT_ZERO
+    ACTION_NODE_A(shred, "shred", "claw");
+#else
     ACTION_NODE_A(shred, "shred", "mangle (cat)");
+#endif
 
     ACTION_NODE_A(mangle_cat, "mangle (cat)", "claw");
 
@@ -96,7 +104,8 @@ void DpsFeralDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
 
     triggers.push_back(new TriggerNode(
         "low health",
-        NextAction::array(0, new NextAction("regrowth", ACTION_MEDIUM_HEAL), NULL)));
+        NextAction::array(0, new NextAction("regrowth", ACTION_MEDIUM_HEAL),
+                             new NextAction("healing touch", ACTION_MEDIUM_HEAL - 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "faerie fire (feral)",
@@ -112,7 +121,7 @@ void DpsFeralDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
 
     triggers.push_back(new TriggerNode(
         "not behind target",
-        NextAction::array(0, new NextAction("mangle (cat)", ACTION_NORMAL), NULL)));
+        NextAction::array(0, new NextAction("claw", ACTION_NORMAL), NULL)));
 }
 
 void DpsFeralDruidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -121,7 +130,8 @@ void DpsFeralDruidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigg
 
     triggers.push_back(new TriggerNode(
         "low health",
-        NextAction::array(0, new NextAction("regrowth", ACTION_MEDIUM_HEAL), NULL)));
+        NextAction::array(0, new NextAction("regrowth", ACTION_MEDIUM_HEAL),
+                             new NextAction("healing touch", ACTION_MEDIUM_HEAL - 1), NULL)));
 }
 
 void DpsFeralDruidStrategy::InitReactionTriggers(std::list<TriggerNode*>& triggers)
@@ -138,6 +148,10 @@ void DpsFeralDruidPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigg
 {
     DpsFeralDruidStrategy::InitCombatTriggers(triggers);
     DruidPveStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "high threat",
+        NextAction::array(0, new NextAction("cower", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "rip",
@@ -224,6 +238,10 @@ void DpsFeralDruidRaidStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
     DruidRaidStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
+        "high threat",
+        NextAction::array(0, new NextAction("cower", ACTION_HIGH + 1), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "medium threat",
         NextAction::array(0, new NextAction("cower", ACTION_HIGH), NULL)));
 }
@@ -249,10 +267,6 @@ void DpsFeralDruidRaidStrategy::InitDeadTriggers(std::list<TriggerNode*>& trigge
 void DpsFeralDruidAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     DruidAoeStrategy::InitCombatTriggers(triggers);
-
-    triggers.push_back(new TriggerNode(
-        "melee medium aoe",
-        NextAction::array(0, new NextAction("swipe (cat)", ACTION_HIGH), NULL)));
 }
 
 void DpsFeralDruidAoeStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -506,11 +520,11 @@ void DpsFeralDruidStealthStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
 
     triggers.push_back(new TriggerNode(
         "behind target",
-        NextAction::array(0, new NextAction("pounce", ACTION_NORMAL + 3), NULL)));
+        NextAction::array(0, new NextAction("ravage", ACTION_NORMAL + 3), NULL)));
 
     triggers.push_back(new TriggerNode(
         "not behind target",
-        NextAction::array(0, new NextAction("ravage", ACTION_NORMAL + 2), NULL)));
+        NextAction::array(0, new NextAction("pounce", ACTION_NORMAL + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
         "kick",
@@ -723,6 +737,10 @@ void DpsFeralDruidRaidStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
     DruidRaidStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
+        "high threat",
+        NextAction::array(0, new NextAction("cower", ACTION_HIGH + 1), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "medium threat",
         NextAction::array(0, new NextAction("cower", ACTION_HIGH), NULL)));
 }
@@ -748,10 +766,6 @@ void DpsFeralDruidRaidStrategy::InitDeadTriggers(std::list<TriggerNode*>& trigge
 void DpsFeralDruidAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     DruidAoeStrategy::InitCombatTriggers(triggers);
-
-    triggers.push_back(new TriggerNode(
-        "melee medium aoe",
-        NextAction::array(0, new NextAction("swipe (cat)", ACTION_HIGH), NULL)));
 }
 
 void DpsFeralDruidAoeStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1226,6 +1240,10 @@ void DpsFeralDruidRaidStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
     DruidRaidStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
+        "high threat",
+        NextAction::array(0, new NextAction("cower", ACTION_HIGH + 1), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "medium threat",
         NextAction::array(0, new NextAction("cower", ACTION_HIGH), NULL)));
 }
@@ -1251,10 +1269,6 @@ void DpsFeralDruidRaidStrategy::InitDeadTriggers(std::list<TriggerNode*>& trigge
 void DpsFeralDruidAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     DruidAoeStrategy::InitCombatTriggers(triggers);
-
-    triggers.push_back(new TriggerNode(
-        "melee medium aoe",
-        NextAction::array(0, new NextAction("swipe (cat)", ACTION_HIGH), NULL)));
 }
 
 void DpsFeralDruidAoeStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

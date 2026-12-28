@@ -172,12 +172,43 @@ namespace ai
     {
     public:
         HasHealthstoneTrigger(PlayerbotAI* ai) : WarlockConjuredItemTrigger(ai, "healthstone") {}
+#ifdef MANGOSBOT_ZERO
+        virtual bool IsActive() override
+        {
+            if (!bot->HasSpell(6201) && !bot->HasSpell(6202) && !bot->HasSpell(5699) && !bot->HasSpell(11729) && !bot->HasSpell(11730))
+                return false;
+            return WarlockConjuredItemTrigger::IsActive();
+        }
+#endif
     };
 
     class HasSoulstoneTrigger : public WarlockConjuredItemTrigger
     {
     public:
         HasSoulstoneTrigger(PlayerbotAI* ai) : WarlockConjuredItemTrigger(ai, "soulstone") {}
+#ifdef MANGOSBOT_ZERO
+        virtual bool IsActive() override
+        {
+            if (!bot->HasSpell(693) && !bot->HasSpell(20752) && !bot->HasSpell(20755) && !bot->HasSpell(20756) && !bot->HasSpell(20757))
+                return false;
+            return WarlockConjuredItemTrigger::IsActive();
+        }
+#endif
+    };
+
+    class HealthFunnelTrigger : public Trigger
+    {
+    public:
+        HealthFunnelTrigger(PlayerbotAI* ai) : Trigger(ai, "health funnel", 2) {}
+        virtual bool IsActive() override
+        {
+            if (bot->GetGroup())
+                return false;
+            Unit* pet = ai->GetUnit(AI_VALUE(ObjectGuid, "pet target"));
+            return pet && pet->IsAlive() &&
+                AI_VALUE2(uint8, "health", "pet target") < 50 &&
+                AI_VALUE2(uint8, "health", "self target") > 50;
+        }
     };
 
     class FearTrigger : public HasCcTargetTrigger

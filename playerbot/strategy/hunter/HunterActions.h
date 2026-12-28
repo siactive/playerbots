@@ -57,11 +57,59 @@ namespace ai
     BEGIN_RANGED_SPELL_ACTION(CastDistractingShotAction, "distracting shot")
     END_SPELL_ACTION()
 
-    BEGIN_RANGED_SPELL_ACTION(CastMultiShotAction, "multi-shot")
-    END_SPELL_ACTION()
+    class CastMultiShotAction : public CastSpellAction
+    {
+    public:
+        CastMultiShotAction(PlayerbotAI* ai) : CastSpellAction(ai, "multi-shot") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_AOE; }
+        virtual bool isUseful() override
+        {
+            if (!CastSpellAction::isUseful())
+                return false;
+            Unit* target = GetTarget();
+            if (!target)
+                return false;
 
-    BEGIN_RANGED_SPELL_ACTION(CastVolleyAction, "volley")
-    END_SPELL_ACTION()
+            // Never break nearby CC with Multi-Shot in groups
+            if (bot->GetGroup())
+            {
+                const std::list<ObjectGuid>& attackers = AI_VALUE(std::list<ObjectGuid>, "attackers");
+                for (const ObjectGuid& guid : attackers)
+                {
+                    Unit* unit = ai->GetUnit(guid);
+                    if (unit && unit != target && unit->IsAlive() && unit->HasBreakableByDamageCrowdControlAura() &&
+                        sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(target, unit), 15.0f))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            // Inside dungeons/raids, never pull unaggroed nearby packs with Multi-Shot bounce
+            if (bot->GetMap() && (bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid()))
+            {
+                const std::list<ObjectGuid>& possibleTargets = AI_VALUE(std::list<ObjectGuid>, "possible targets");
+                for (const ObjectGuid& guid : possibleTargets)
+                {
+                    Unit* unit = ai->GetUnit(guid);
+                    if (unit && unit != target && unit->IsAlive() && !unit->IsInCombat() && sServerFacade.IsHostileTo(bot, unit) &&
+                        sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(target, unit), 15.0f))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+    };
+
+    class CastVolleyAction : public CastSpellAction
+    {
+    public:
+        CastVolleyAction(PlayerbotAI* ai) : CastSpellAction(ai, "volley") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_AOE; }
+    };
 
     BEGIN_RANGED_DEBUFF_ACTION(CastSerpentStingAction, "serpent sting")
         virtual bool isUseful();
@@ -167,6 +215,7 @@ namespace ai
     {
     public:
         CastFeignDeathAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "feign death") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
     };
 
     REMOVE_BUFF_ACTION(RemoveFeignDeathAction, "feign death");
@@ -307,10 +356,7 @@ namespace ai
     public:
 #ifdef MANGOSBOT_ZERO
         // For vanilla, bots need to feign death before dropping the trap
-        TrapOnTargetAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, "feign death"), trapSpell(spell)
-        {
-            trapSpellID = AI_VALUE2(uint32, "spell id", trapSpell);
-        }
+        TrapOnTargetAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, "feign death"), trapSpell(spell) {}
 #else
         TrapOnTargetAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, spell), trapSpell(spell) {}
 #endif
@@ -344,8 +390,12 @@ namespace ai
 #ifdef MANGOSBOT_ZERO
         bool isPossible() override
         {
-            // If the trap spell and feign death are not on cooldown
-            return sServerFacade.IsSpellReady(bot, trapSpellID) && sServerFacade.IsSpellReady(bot, 5384);
+            uint32 trapId = AI_VALUE2(uint32, "spell id", trapSpell);
+            if (!trapId || !bot->HasSpell(trapId) || !sServerFacade.IsSpellReady(bot, trapId))
+                return false;
+            if (!bot->HasSpell(5384) || !sServerFacade.IsSpellReady(bot, 5384))
+                return false;
+            return CastSpellAction::isPossible();
         }
 
         NextAction** getContinuers() override
@@ -356,7 +406,6 @@ namespace ai
 
 private:
         std::string trapSpell;
-        uint32 trapSpellID;
     };
 
     class TrapOnCcTargetAction : public TrapOnTargetAction
@@ -384,9 +433,11 @@ private:
 #ifdef MANGOSBOT_ZERO
         bool Execute(Event& event) override
         {
-            // The trap could come just after feign death, so better remove it
-            ai->RemoveAura("feign death");
-            return CastSpellAction::Execute(event);
+            // Cast the trap while still out of combat from Feign Death, then strip Feign Death afterward
+            bool result = CastSpellAction::Execute(event);
+            if (ai->HasAura("feign death", bot))
+                ai->RemoveAura("feign death");
+            return result;
         }
 #endif
     };

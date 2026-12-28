@@ -98,6 +98,7 @@ namespace ai
         }
 
         virtual bool isUseful() override;
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_AOE; }
 
     protected:
         virtual std::string GetReachActionName() override { return ""; }
@@ -161,6 +162,7 @@ namespace ai
 	{
 	public:
 		CastBuffSpellAction(PlayerbotAI* ai, std::string spell) : CastAuraSpellAction(ai, spell) { }
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
         virtual std::string GetTargetName() override { return "self target"; }
 	};
 
@@ -201,6 +203,7 @@ namespace ai
 	{
 	public:
 	    CastEnchantItemAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, spell) { }
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
         virtual std::string GetTargetName() override { return "self target"; }
         virtual bool isPossible() override;
 	};
@@ -251,6 +254,7 @@ namespace ai
 	{
 	public:
 		CastCureSpellAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, spell) {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
 		virtual std::string GetTargetName() override { return "self target"; }
 	};
 
@@ -283,6 +287,7 @@ namespace ai
 	{
 	public:
 		ResurrectPartyMemberAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, spell) {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
 		
     protected:
         virtual std::string GetTargetName() override { return "party member to resurrect"; }
@@ -294,6 +299,7 @@ namespace ai
     {
     public:
         CurePartyMemberAction(PlayerbotAI* ai, std::string spell, uint32 dispelType) : CastSpellAction(ai, spell), PartyMemberActionNameSupport(spell), dispelType(dispelType) {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
     
     protected:
         virtual std::string GetReachActionName() override { return "reach party member to heal"; }

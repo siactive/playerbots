@@ -19,7 +19,7 @@ void AfflictionWarlockStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
 
     triggers.push_back(new TriggerNode(
         "low mana",
-        NextAction::array(0, new NextAction("dark pact", ACTION_HIGH + 2), NULL)));
+        NextAction::array(0, new NextAction("dark pact", ACTION_HIGH + 4), NULL)));
 
     triggers.push_back(new TriggerNode(
         "siphon life",
@@ -119,7 +119,7 @@ void AfflictionWarlockAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
 
     triggers.push_back(new TriggerNode(
         "siphon life on attacker",
-        NextAction::array(0, new NextAction("siphon life on attacker", ACTION_HIGH + 3), NULL)));
+        NextAction::array(0, new NextAction("siphon life on attacker", ACTION_NORMAL - 1), NULL)));
 }
 
 void AfflictionWarlockAoeStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -307,7 +307,7 @@ void AfflictionWarlockCcRaidStrategy::InitNonCombatTriggers(std::list<TriggerNod
 
 void AfflictionWarlockPetStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-    WarlockPetStrategy::InitNonCombatTriggers(triggers);
+    WarlockPetStrategy::InitCombatTriggers(triggers);
 }
 
 void AfflictionWarlockPetStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

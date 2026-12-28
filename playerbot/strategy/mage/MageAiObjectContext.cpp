@@ -186,6 +186,9 @@ namespace ai
                 creators["ice lance"] = [](PlayerbotAI* ai) { return new IceLanceTrigger(ai); };
                 creators["fire spells locked"] = [](PlayerbotAI* ai) { return new FireSpellsLocked(ai); };
                 creators["frost spells locked"] = [](PlayerbotAI* ai) { return new FrostSpellsLocked(ai); };
+                creators["ranged high aoe and fire spells locked"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "ranged high aoe", "fire spells locked"); };
+                creators["ranged high aoe and frost spells locked"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "ranged high aoe", "frost spells locked"); };
+                creators["has aggro and low health"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "has aggro", "low health"); };
                 creators["cold snap"] = [](PlayerbotAI* ai) { return new ColdSnapTrigger(ai); };
                 creators["ice barrier"] = [](PlayerbotAI* ai) { return new IceBarrierTrigger(ai); };
                 creators["hot streak"] = [](PlayerbotAI* ai) { return new HotStreakTrigger(ai); };

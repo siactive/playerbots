@@ -268,9 +268,6 @@ bool HammerOfJusticeOnEnemyTrigger::IsActive()
     if (isMoving && target->IsPlayer())
         return true;
 
-    if (targetHP < 10)
-        return true;
-
     if (selfHP < sPlayerbotAIConfig.lowHealth && selfMP > 10)
         return true;
 

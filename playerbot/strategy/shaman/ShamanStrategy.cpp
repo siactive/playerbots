@@ -14,14 +14,22 @@ public:
         creators["frostbrand weapon"] = &frostbrand_weapon;
         creators["lesser healing wave"] = &lesser_healing_wave;
         creators["lesser healing wave on party"] = &lesser_healing_wave_on_party;
+#ifdef MANGOSBOT_ZERO
+        creators["flame shock"] = &flame_shock;
+#else
         creators["earth shock"] = &earth_shock;
+#endif
         creators["wind shear"] = &wind_shear;
     }
 
 private:
     ACTION_NODE_A(wind_shear, "wind shear", "earth shock");
 
+#ifdef MANGOSBOT_ZERO
+    ACTION_NODE_A(flame_shock, "flame shock", "earth shock");
+#else
     ACTION_NODE_A(earth_shock, "earth shock", "flame shock");
+#endif
 
     ACTION_NODE_A(flametongue_weapon, "flametongue weapon", "frostbrand weapon");
 
@@ -42,6 +50,10 @@ ShamanStrategy::ShamanStrategy(PlayerbotAI* ai) : ClassStrategy(ai)
 void ShamanStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     ClassStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "critical health",
+        NextAction::array(0, new NextAction("lesser healing wave", ACTION_CRITICAL_HEAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "low health",
@@ -188,12 +200,12 @@ void ShamanCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     CcStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "wind shear",
-        NextAction::array(0, new NextAction("wind shear", ACTION_INTERRUPT), NULL)));
+        "earth shock interrupt",
+        NextAction::array(0, new NextAction("earth shock interrupt", ACTION_INTERRUPT), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "wind shear on enemy healer",
-        NextAction::array(0, new NextAction("wind shear on enemy healer", ACTION_INTERRUPT), NULL)));
+        "earth shock on enemy healer",
+        NextAction::array(0, new NextAction("earth shock on enemy healer", ACTION_INTERRUPT), NULL)));
 }
 
 void ShamanCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -668,12 +680,12 @@ void ShamanCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     CcStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "wind shear",
-        NextAction::array(0, new NextAction("wind shear", ACTION_INTERRUPT), NULL)));
+        "earth shock interrupt",
+        NextAction::array(0, new NextAction("earth shock interrupt", ACTION_INTERRUPT), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "wind shear on enemy healer",
-        NextAction::array(0, new NextAction("wind shear on enemy healer", ACTION_INTERRUPT), NULL)));
+        "earth shock on enemy healer",
+        NextAction::array(0, new NextAction("earth shock on enemy healer", ACTION_INTERRUPT), NULL)));
 }
 
 void ShamanCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1178,12 +1190,12 @@ void ShamanCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     CcStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "wind shear",
-        NextAction::array(0, new NextAction("wind shear", ACTION_INTERRUPT), NULL)));
+        "earth shock interrupt",
+        NextAction::array(0, new NextAction("earth shock interrupt", ACTION_INTERRUPT), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "wind shear on enemy healer",
-        NextAction::array(0, new NextAction("wind shear on enemy healer", ACTION_INTERRUPT), NULL)));
+        "earth shock on enemy healer",
+        NextAction::array(0, new NextAction("earth shock on enemy healer", ACTION_INTERRUPT), NULL)));
 }
 
 void ShamanCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
