@@ -169,7 +169,10 @@ bool PossibleAttackTargetsValue::IsImmuneToDamage(Unit* target, Player* player)
     // Charmed
     if (sServerFacade.IsCharmed(target) && target->IsInTeam(player, true))
     {
-        return true;
+        // Baroness Anastari (Stratholme): bots must damage the possessed ally down to <= 50% HP to break possession
+        const bool anastariPossessBreak = (target->HasAura(17244) || target->HasAura(17246)) && target->GetHealthPercent() > 49.0f;
+        if (!anastariPossessBreak)
+            return true;
     }
 
     // Immune to damage

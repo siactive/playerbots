@@ -3167,6 +3167,11 @@ void DungeonStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode("enter zulfarrak", NextAction::array(0, new NextAction("enable zulfarrak strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("enter maraudon", NextAction::array(0, new NextAction("enable maraudon strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("enter sunken temple", NextAction::array(0, new NextAction("enable sunken temple strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter blackrock depths", NextAction::array(0, new NextAction("enable blackrock depths strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter blackrock spire", NextAction::array(0, new NextAction("enable blackrock spire strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter dire maul", NextAction::array(0, new NextAction("enable dire maul strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter scholomance", NextAction::array(0, new NextAction("enable scholomance strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter stratholme", NextAction::array(0, new NextAction("enable stratholme strategy", 100.0f), NULL)));
 }
 
 void DungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -3271,4 +3276,14 @@ void DungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode("leave maraudon", NextAction::array(0, new NextAction("disable maraudon strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("enter sunken temple", NextAction::array(0, new NextAction("enable sunken temple strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("leave sunken temple", NextAction::array(0, new NextAction("disable sunken temple strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter blackrock depths", NextAction::array(0, new NextAction("enable blackrock depths strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("leave blackrock depths", NextAction::array(0, new NextAction("disable blackrock depths strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter blackrock spire", NextAction::array(0, new NextAction("enable blackrock spire strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("leave blackrock spire", NextAction::array(0, new NextAction("disable blackrock spire strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter dire maul", NextAction::array(0, new NextAction("enable dire maul strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("leave dire maul", NextAction::array(0, new NextAction("disable dire maul strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter scholomance", NextAction::array(0, new NextAction("enable scholomance strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("leave scholomance", NextAction::array(0, new NextAction("disable scholomance strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter stratholme", NextAction::array(0, new NextAction("enable stratholme strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("leave stratholme", NextAction::array(0, new NextAction("disable stratholme strategy", 100.0f), NULL)));
 }

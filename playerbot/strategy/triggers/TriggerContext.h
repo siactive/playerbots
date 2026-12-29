@@ -17,6 +17,7 @@
 #include "WorldBossTriggers.h"
 #include "ScarletMonasteryDungeonTriggers.h"
 #include "ClassicMidDungeonTriggers.h"
+#include "ClassicHighDungeonTriggers.h"
 #include "OnyxiasLairDungeonTriggers.h"
 #include "MoltenCoreDungeonTriggers.h"
 #include "BlackwingLairDungeonTriggers.h"
@@ -869,6 +870,168 @@ namespace ai
             creators["st jammalan totem ogom"] = [](PlayerbotAI* ai) { return new StJammalanTotemOgomTrigger(ai); };
             creators["st jammalan dispel hex"] = [](PlayerbotAI* ai) { return new StJammalanDispelHexTrigger(ai); };
             creators["st drakes flank taunt"] = [](PlayerbotAI* ai) { return new StDrakesFlankTauntTrigger(ai); };
+
+            // Classic High-Tier Endgame Dungeon triggers (5 dungeons, 45 boss strategies)
+            creators["enter blackrock depths"] = [](PlayerbotAI* ai) { return new BlackrockDepthsEnterDungeonTrigger(ai); };
+            creators["leave blackrock depths"] = [](PlayerbotAI* ai) { return new BlackrockDepthsLeaveDungeonTrigger(ai); };
+            creators["enter blackrock spire"] = [](PlayerbotAI* ai) { return new BlackrockSpireEnterDungeonTrigger(ai); };
+            creators["leave blackrock spire"] = [](PlayerbotAI* ai) { return new BlackrockSpireLeaveDungeonTrigger(ai); };
+            creators["enter dire maul"] = [](PlayerbotAI* ai) { return new DireMaulEnterDungeonTrigger(ai); };
+            creators["leave dire maul"] = [](PlayerbotAI* ai) { return new DireMaulLeaveDungeonTrigger(ai); };
+            creators["enter scholomance"] = [](PlayerbotAI* ai) { return new ScholomanceEnterDungeonTrigger(ai); };
+            creators["leave scholomance"] = [](PlayerbotAI* ai) { return new ScholomanceLeaveDungeonTrigger(ai); };
+            creators["enter stratholme"] = [](PlayerbotAI* ai) { return new StratholmeEnterDungeonTrigger(ai); };
+            creators["leave stratholme"] = [](PlayerbotAI* ai) { return new StratholmeLeaveDungeonTrigger(ai); };
+
+            creators["brd start emperor"] = [](PlayerbotAI* ai) { return new BrdStartEmperorTrigger(ai); };
+            creators["brd end emperor"] = [](PlayerbotAI* ai) { return new BrdEndEmperorTrigger(ai); };
+            creators["brd start flamelash"] = [](PlayerbotAI* ai) { return new BrdStartFlamelashTrigger(ai); };
+            creators["brd end flamelash"] = [](PlayerbotAI* ai) { return new BrdEndFlamelashTrigger(ai); };
+            creators["brd start angerforge"] = [](PlayerbotAI* ai) { return new BrdStartAngerforgeTrigger(ai); };
+            creators["brd end angerforge"] = [](PlayerbotAI* ai) { return new BrdEndAngerforgeTrigger(ai); };
+            creators["brd start baelgar"] = [](PlayerbotAI* ai) { return new BrdStartBaelgarTrigger(ai); };
+            creators["brd end baelgar"] = [](PlayerbotAI* ai) { return new BrdEndBaelgarTrigger(ai); };
+            creators["brd start loregrain"] = [](PlayerbotAI* ai) { return new BrdStartLoregrainTrigger(ai); };
+            creators["brd end loregrain"] = [](PlayerbotAI* ai) { return new BrdEndLoregrainTrigger(ai); };
+            creators["brd start gerstahn"] = [](PlayerbotAI* ai) { return new BrdStartGerstahnTrigger(ai); };
+            creators["brd end gerstahn"] = [](PlayerbotAI* ai) { return new BrdEndGerstahnTrigger(ai); };
+            creators["brd start incendius"] = [](PlayerbotAI* ai) { return new BrdStartIncendiusTrigger(ai); };
+            creators["brd end incendius"] = [](PlayerbotAI* ai) { return new BrdEndIncendiusTrigger(ai); };
+            creators["brd start darkvire magmus"] = [](PlayerbotAI* ai) { return new BrdStartDarkvireMagmusTrigger(ai); };
+            creators["brd end darkvire magmus"] = [](PlayerbotAI* ai) { return new BrdEndDarkvireMagmusTrigger(ai); };
+            creators["brd emperor interrupt purge"] = [](PlayerbotAI* ai) { return new BrdEmperorInterruptPurgeTrigger(ai); };
+            creators["brd emperor focus"] = [](PlayerbotAI* ai) { return new BrdEmperorFocusTrigger(ai); };
+            creators["brd flamelash spirits"] = [](PlayerbotAI* ai) { return new BrdFlamelashSpiritsTrigger(ai); };
+            creators["brd angerforge adds"] = [](PlayerbotAI* ai) { return new BrdAngerforgeAddsTrigger(ai); };
+            creators["brd baelgar adds"] = [](PlayerbotAI* ai) { return new BrdBaelgarAddsTrigger(ai); };
+            creators["brd loregrain mechanics"] = [](PlayerbotAI* ai) { return new BrdLoregrainMechanicsTrigger(ai); };
+            creators["brd gerstahn mechanics"] = [](PlayerbotAI* ai) { return new BrdGerstahnMechanicsTrigger(ai); };
+            creators["brd incendius mechanics"] = [](PlayerbotAI* ai) { return new BrdIncendiusMechanicsTrigger(ai); };
+            creators["brd darkvire magmus mechanics"] = [](PlayerbotAI* ai) { return new BrdDarkvireMagmusMechanicsTrigger(ai); };
+
+            creators["brs start drakkisath"] = [](PlayerbotAI* ai) { return new BrsStartDrakkisathTrigger(ai); };
+            creators["brs end drakkisath"] = [](PlayerbotAI* ai) { return new BrsEndDrakkisathTrigger(ai); };
+            creators["brs start rend gyth"] = [](PlayerbotAI* ai) { return new BrsStartRendGythTrigger(ai); };
+            creators["brs end rend gyth"] = [](PlayerbotAI* ai) { return new BrsEndRendGythTrigger(ai); };
+            creators["brs start beast"] = [](PlayerbotAI* ai) { return new BrsStartBeastTrigger(ai); };
+            creators["brs end beast"] = [](PlayerbotAI* ai) { return new BrsEndBeastTrigger(ai); };
+            creators["brs start emberseer"] = [](PlayerbotAI* ai) { return new BrsStartEmberseerTrigger(ai); };
+            creators["brs end emberseer"] = [](PlayerbotAI* ai) { return new BrsEndEmberseerTrigger(ai); };
+            creators["brs start wyrmthalak"] = [](PlayerbotAI* ai) { return new BrsStartWyrmthalakTrigger(ai); };
+            creators["brs end wyrmthalak"] = [](PlayerbotAI* ai) { return new BrsEndWyrmthalakTrigger(ai); };
+            creators["brs start smolderweb"] = [](PlayerbotAI* ai) { return new BrsStartSmolderwebTrigger(ai); };
+            creators["brs end smolderweb"] = [](PlayerbotAI* ai) { return new BrsEndSmolderwebTrigger(ai); };
+            creators["brs start voshgajin"] = [](PlayerbotAI* ai) { return new BrsStartVoshgajinTrigger(ai); };
+            creators["brs end voshgajin"] = [](PlayerbotAI* ai) { return new BrsEndVoshgajinTrigger(ai); };
+            creators["brs start voone"] = [](PlayerbotAI* ai) { return new BrsStartVooneTrigger(ai); };
+            creators["brs end voone"] = [](PlayerbotAI* ai) { return new BrsEndVooneTrigger(ai); };
+            creators["brs start omokk"] = [](PlayerbotAI* ai) { return new BrsStartOmokkTrigger(ai); };
+            creators["brs end omokk"] = [](PlayerbotAI* ai) { return new BrsEndOmokkTrigger(ai); };
+            creators["brs drakkisath conflag taunt"] = [](PlayerbotAI* ai) { return new BrsDrakkisathConflagTauntTrigger(ai); };
+            creators["brs drakkisath guards"] = [](PlayerbotAI* ai) { return new BrsDrakkisathGuardsTrigger(ai); };
+            creators["brs drakkisath flank"] = [](PlayerbotAI* ai) { return new BrsDrakkisathFlankTrigger(ai); };
+            creators["brs rend evade"] = [](PlayerbotAI* ai) { return new BrsRendEvadeTrigger(ai); };
+            creators["brs rend dispel flank taunt"] = [](PlayerbotAI* ai) { return new BrsRendDispelFlankTauntTrigger(ai); };
+            creators["brs beast fear dispel taunt"] = [](PlayerbotAI* ai) { return new BrsBeastFearDispelTauntTrigger(ai); };
+            creators["brs emberseer mechanics"] = [](PlayerbotAI* ai) { return new BrsEmberseerMechanicsTrigger(ai); };
+            creators["brs wyrmthalak adds flank taunt"] = [](PlayerbotAI* ai) { return new BrsWyrmthalakAddsFlankTauntTrigger(ai); };
+            creators["brs smolderweb cleanse"] = [](PlayerbotAI* ai) { return new BrsSmolderwebCleanseTrigger(ai); };
+            creators["brs voshgajin dispel"] = [](PlayerbotAI* ai) { return new BrsVoshgajinDispelTrigger(ai); };
+            creators["brs voone flank taunt"] = [](PlayerbotAI* ai) { return new BrsVooneFlankTauntTrigger(ai); };
+            creators["brs omokk taunt frenzy"] = [](PlayerbotAI* ai) { return new BrsOmokkTauntFrenzyTrigger(ai); };
+
+            creators["dm start alzzin"] = [](PlayerbotAI* ai) { return new DmStartAlzzinTrigger(ai); };
+            creators["dm end alzzin"] = [](PlayerbotAI* ai) { return new DmEndAlzzinTrigger(ai); };
+            creators["dm start hydrospawn"] = [](PlayerbotAI* ai) { return new DmStartHydrospawnTrigger(ai); };
+            creators["dm end hydrospawn"] = [](PlayerbotAI* ai) { return new DmEndHydrospawnTrigger(ai); };
+            creators["dm start zevrim"] = [](PlayerbotAI* ai) { return new DmStartZevrimTrigger(ai); };
+            creators["dm end zevrim"] = [](PlayerbotAI* ai) { return new DmEndZevrimTrigger(ai); };
+            creators["dm start lethtendris"] = [](PlayerbotAI* ai) { return new DmStartLethtendrisTrigger(ai); };
+            creators["dm end lethtendris"] = [](PlayerbotAI* ai) { return new DmEndLethtendrisTrigger(ai); };
+            creators["dm start tendris"] = [](PlayerbotAI* ai) { return new DmStartTendrisTrigger(ai); };
+            creators["dm end tendris"] = [](PlayerbotAI* ai) { return new DmEndTendrisTrigger(ai); };
+            creators["dm start immolthar"] = [](PlayerbotAI* ai) { return new DmStartImmoltharTrigger(ai); };
+            creators["dm end immolthar"] = [](PlayerbotAI* ai) { return new DmEndImmoltharTrigger(ai); };
+            creators["dm start tortheldrin"] = [](PlayerbotAI* ai) { return new DmStartTortheldrinTrigger(ai); };
+            creators["dm end tortheldrin"] = [](PlayerbotAI* ai) { return new DmEndTortheldrinTrigger(ai); };
+            creators["dm start kalendris"] = [](PlayerbotAI* ai) { return new DmStartKalendrisTrigger(ai); };
+            creators["dm end kalendris"] = [](PlayerbotAI* ai) { return new DmEndKalendrisTrigger(ai); };
+            creators["dm start gordok"] = [](PlayerbotAI* ai) { return new DmStartGordokTrigger(ai); };
+            creators["dm end gordok"] = [](PlayerbotAI* ai) { return new DmEndGordokTrigger(ai); };
+            creators["dm start kromcrush"] = [](PlayerbotAI* ai) { return new DmStartKromcrushTrigger(ai); };
+            creators["dm end kromcrush"] = [](PlayerbotAI* ai) { return new DmEndKromcrushTrigger(ai); };
+            creators["dm start guards"] = [](PlayerbotAI* ai) { return new DmStartGuardsTrigger(ai); };
+            creators["dm end guards"] = [](PlayerbotAI* ai) { return new DmEndGuardsTrigger(ai); };
+            creators["dm alzzin interrupt purge"] = [](PlayerbotAI* ai) { return new DmAlzzinInterruptPurgeTrigger(ai); };
+            creators["dm alzzin minions taunt"] = [](PlayerbotAI* ai) { return new DmAlzzinMinionsTauntTrigger(ai); };
+            creators["dm hydrospawn adds dispel taunt"] = [](PlayerbotAI* ai) { return new DmHydrospawnAddsDispelTauntTrigger(ai); };
+            creators["dm zevrim mechanics"] = [](PlayerbotAI* ai) { return new DmZevrimMechanicsTrigger(ai); };
+            creators["dm lethtendris mechanics"] = [](PlayerbotAI* ai) { return new DmLethtendrisMechanicsTrigger(ai); };
+            creators["dm tendris adds taunt"] = [](PlayerbotAI* ai) { return new DmTendrisAddsTauntTrigger(ai); };
+            creators["dm immolthar eye"] = [](PlayerbotAI* ai) { return new DmImmoltharEyeTrigger(ai); };
+            creators["dm immolthar disease frenzy"] = [](PlayerbotAI* ai) { return new DmImmoltharDiseaseFrenzyTrigger(ai); };
+            creators["dm tortheldrin taunt"] = [](PlayerbotAI* ai) { return new DmTortheldrinTauntTrigger(ai); };
+            creators["dm kalendris mechanics"] = [](PlayerbotAI* ai) { return new DmKalendrisMechanicsTrigger(ai); };
+            creators["dm gordok chorush"] = [](PlayerbotAI* ai) { return new DmGordokChorushTrigger(ai); };
+            creators["dm gordok flank taunt"] = [](PlayerbotAI* ai) { return new DmGordokFlankTauntTrigger(ai); };
+            creators["dm kromcrush adds fear flank"] = [](PlayerbotAI* ai) { return new DmKromcrushAddsFearFlankTrigger(ai); };
+            creators["dm guards taunt frenzy"] = [](PlayerbotAI* ai) { return new DmGuardsTauntFrenzyTrigger(ai); };
+
+            creators["scholo start jandice"] = [](PlayerbotAI* ai) { return new ScholoStartJandiceTrigger(ai); };
+            creators["scholo end jandice"] = [](PlayerbotAI* ai) { return new ScholoEndJandiceTrigger(ai); };
+            creators["scholo start ras"] = [](PlayerbotAI* ai) { return new ScholoStartRasTrigger(ai); };
+            creators["scholo end ras"] = [](PlayerbotAI* ai) { return new ScholoEndRasTrigger(ai); };
+            creators["scholo start rattlegore"] = [](PlayerbotAI* ai) { return new ScholoStartRattlegoreTrigger(ai); };
+            creators["scholo end rattlegore"] = [](PlayerbotAI* ai) { return new ScholoEndRattlegoreTrigger(ai); };
+            creators["scholo start kirtonos"] = [](PlayerbotAI* ai) { return new ScholoStartKirtonosTrigger(ai); };
+            creators["scholo end kirtonos"] = [](PlayerbotAI* ai) { return new ScholoEndKirtonosTrigger(ai); };
+            creators["scholo start vectus marduk"] = [](PlayerbotAI* ai) { return new ScholoStartVectusMardukTrigger(ai); };
+            creators["scholo end vectus marduk"] = [](PlayerbotAI* ai) { return new ScholoEndVectusMardukTrigger(ai); };
+            creators["scholo start minibosses"] = [](PlayerbotAI* ai) { return new ScholoStartMinibossesTrigger(ai); };
+            creators["scholo end minibosses"] = [](PlayerbotAI* ai) { return new ScholoEndMinibossesTrigger(ai); };
+            creators["scholo start gandling"] = [](PlayerbotAI* ai) { return new ScholoStartGandlingTrigger(ai); };
+            creators["scholo end gandling"] = [](PlayerbotAI* ai) { return new ScholoEndGandlingTrigger(ai); };
+            creators["scholo jandice illusions"] = [](PlayerbotAI* ai) { return new ScholoJandiceIllusionsTrigger(ai); };
+            creators["scholo ras interrupt purge dispel"] = [](PlayerbotAI* ai) { return new ScholoRasInterruptPurgeDispelTrigger(ai); };
+            creators["scholo ras taunt"] = [](PlayerbotAI* ai) { return new ScholoRasTauntTrigger(ai); };
+            creators["scholo rattlegore taunt"] = [](PlayerbotAI* ai) { return new ScholoRattlegoreTauntTrigger(ai); };
+            creators["scholo kirtonos mechanics"] = [](PlayerbotAI* ai) { return new ScholoKirtonosMechanicsTrigger(ai); };
+            creators["scholo vectus marduk mechanics"] = [](PlayerbotAI* ai) { return new ScholoVectusMardukMechanicsTrigger(ai); };
+            creators["scholo minibosses mechanics"] = [](PlayerbotAI* ai) { return new ScholoMinibossesMechanicsTrigger(ai); };
+            creators["scholo gandling mechanics"] = [](PlayerbotAI* ai) { return new ScholoGandlingMechanicsTrigger(ai); };
+
+            creators["strat start anastari"] = [](PlayerbotAI* ai) { return new StratStartAnastariTrigger(ai); };
+            creators["strat end anastari"] = [](PlayerbotAI* ai) { return new StratEndAnastariTrigger(ai); };
+            creators["strat start balnazzar"] = [](PlayerbotAI* ai) { return new StratStartBalnazzarTrigger(ai); };
+            creators["strat end balnazzar"] = [](PlayerbotAI* ai) { return new StratEndBalnazzarTrigger(ai); };
+            creators["strat start willey"] = [](PlayerbotAI* ai) { return new StratStartWilleyTrigger(ai); };
+            creators["strat end willey"] = [](PlayerbotAI* ai) { return new StratEndWilleyTrigger(ai); };
+            creators["strat start ramstein"] = [](PlayerbotAI* ai) { return new StratStartRamsteinTrigger(ai); };
+            creators["strat end ramstein"] = [](PlayerbotAI* ai) { return new StratEndRamsteinTrigger(ai); };
+            creators["strat start rivendare"] = [](PlayerbotAI* ai) { return new StratStartRivendareTrigger(ai); };
+            creators["strat end rivendare"] = [](PlayerbotAI* ai) { return new StratEndRivendareTrigger(ai); };
+            creators["strat start maleki"] = [](PlayerbotAI* ai) { return new StratStartMalekiTrigger(ai); };
+            creators["strat end maleki"] = [](PlayerbotAI* ai) { return new StratEndMalekiTrigger(ai); };
+            creators["strat start nerubenkan"] = [](PlayerbotAI* ai) { return new StratStartNerubenkanTrigger(ai); };
+            creators["strat end nerubenkan"] = [](PlayerbotAI* ai) { return new StratEndNerubenkanTrigger(ai); };
+            creators["strat start barthilas"] = [](PlayerbotAI* ai) { return new StratStartBarthilasTrigger(ai); };
+            creators["strat end barthilas"] = [](PlayerbotAI* ai) { return new StratEndBarthilasTrigger(ai); };
+            creators["strat start galford"] = [](PlayerbotAI* ai) { return new StratStartGalfordTrigger(ai); };
+            creators["strat end galford"] = [](PlayerbotAI* ai) { return new StratEndGalfordTrigger(ai); };
+            creators["strat start forresten timmy"] = [](PlayerbotAI* ai) { return new StratStartForrestenTimmyTrigger(ai); };
+            creators["strat end forresten timmy"] = [](PlayerbotAI* ai) { return new StratEndForrestenTimmyTrigger(ai); };
+            creators["strat anastari possess"] = [](PlayerbotAI* ai) { return new StratAnastariPossessTrigger(ai); };
+            creators["strat anastari dispel interrupt"] = [](PlayerbotAI* ai) { return new StratAnastariDispelInterruptTrigger(ai); };
+            creators["strat balnazzar mechanics"] = [](PlayerbotAI* ai) { return new StratBalnazzarMechanicsTrigger(ai); };
+            creators["strat willey riflemen taunt"] = [](PlayerbotAI* ai) { return new StratWilleyRiflemenTauntTrigger(ai); };
+            creators["strat ramstein taunt"] = [](PlayerbotAI* ai) { return new StratRamsteinTauntTrigger(ai); };
+            creators["strat rivendare skeletons"] = [](PlayerbotAI* ai) { return new StratRivendareSkeletonsTrigger(ai); };
+            creators["strat rivendare flank"] = [](PlayerbotAI* ai) { return new StratRivendareFlankTrigger(ai); };
+            creators["strat maleki interrupt taunt"] = [](PlayerbotAI* ai) { return new StratMalekiInterruptTauntTrigger(ai); };
+            creators["strat nerubenkan scarabs"] = [](PlayerbotAI* ai) { return new StratNerubenkanScarabsTrigger(ai); };
+            creators["strat barthilas flank taunt"] = [](PlayerbotAI* ai) { return new StratBarthilasFlankTauntTrigger(ai); };
+            creators["strat galford mechanics"] = [](PlayerbotAI* ai) { return new StratGalfordMechanicsTrigger(ai); };
+            creators["strat forresten timmy mechanics"] = [](PlayerbotAI* ai) { return new StratForrestenTimmyMechanicsTrigger(ai); };
 
             // Test framework triggers
 #ifdef GenerateBotTests
