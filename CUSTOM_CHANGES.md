@@ -255,6 +255,25 @@ Paired with `siactive/mangos-classic@2d79779ba`.
 
 ---
 
+## 4c. Part 6 Classic Raid Mechanics (`bbc894d9`, `local-custom`)
+
+Paired with `siactive/mangos-classic@944b371f3` (Part 6 ScriptDevAI/DB/Orb fixes).
+
+- **Config & `SenseThreads = 8` Safety (`PlayerbotAIConfig.{h,cpp}`, `aiplayerbot.conf.dist.in`, `TravelStrategy.cpp`, `DungeonStrategy.cpp`, `DungeonActions.{h,cpp}`, `BlackwingLairDungeonTriggers.h`):** Added `AiPlayerbot.ClassicRaidMechanics` (`bool classicRaidMechanics`, C++ & `.dist.in` default `0`/`false`, staged `1` in `server\aiplayerbot.conf`); passed `ai::IsInParallelBotSense()` to `Cell::VisitAllObjects` in dungeon/travel helpers and gated all raid triggers O(1) by `bot->GetMapId()` / active raid strategy before `AI_VALUE` or bag scans for zero overworld continent tick overhead.
+- **Shared Raid Infrastructure (`PlayerbotAI.{h,cpp}`, `PartyMemberToHeal.cpp`, `ItemUsageValue.cpp`, `MovementActions.cpp`, `TravelNode.{h,cpp}`, `KarazhanDungeonTriggers.h`, `DungeonTriggers.cpp`):**
+  - Channeled possession (`19832` Razorgore Orb, `10912` Mind Control on `12435`/`16506`/`16803`) guarded via `IsPossessingRaidUnit()` so AI continues driving possessed units without breaking channels/charms, plus `PartyMemberToHeal` healing for `player->GetCharm()` (`16803`/`12435` tank priority) and AQ20 `15471 General Andorov`.
+  - Raid-wipe dispel/totem guards blocking `24306` (*Delusions of Jin'do*) and `24321` (*Poisonous Blood* + `8166`/`2893` during Hakkar), restricting `26180` (*Wyvern Sting*) strictly to Tanks, and gating `28169` (*Mutating Injection*) cleanse on `>= 22y` from Grobbulus (`15931`) & `>= 12y` from non-tank allies.
+  - Boss-scoped AQ40 NR (`15509`/`15299`) & Naxx FrR (`Y < -5000.0f && TYPE_SAPPHIRON != DONE`) gear with automatic normal-gear re-equip, plus lvl-60 caster Frost Wand retention & Unfrozen `15299` Viscidus equip.
+  - `GAMEOBJECT_TYPE_GOOBER` portal support (`!GO_FLAG_NO_INTERACT`), synchronous `GO 179879 Orb of Command` BWL entry (`> 10`-man raid UBRS bypass in `TravelNodePath::getCost`/`getCostSnapshot`), `TravelNodeMap::loadNodeStore()` graph repairs (`BWL/ZG/AQ40/Naxx`: BWL `Orb of Command -> 243`, ZG `755<->1798` & `Temple of Bethekk GO 180526<->1789`, AQ40 `Ouro Chamber<->1462/1461`, and Naxx `725<->881`, `734->708`, `723<->1455`, `995<->1466`, `Sapphiron<->987/814`, `181575..181578->986`), `VoidZoneTooCloseTrigger` `90s` TTL, and urgent hazard interrupts past `ReachMelee`/`Follow`.
+- **5 Classic Raid Boss Suites (`StrategyContext.h`, `ActionContext.h`, `TriggerContext.h`, `TravelMgr.cpp`, `TravelValues.cpp`, `DungeonStrategy.cpp`, `TravelStrategy.cpp`):**
+  - **Blackwing Lair (`469`, `BlackwingLairDungeon*`):** Linear progression locks, multi-step gossip (`Vaelastrasz 13020`, `Nefarius 10162`, `GO 179148` Lever), `SuppressionRoomStrategy`, and all 8 boss strategies (`Razorgore`, `Vaelastrasz`, `Broodlord`, `Firemaw`, `Ebonroc`, `Flamegor`, `Chromaggus` w/ `19183` Sand, `Nefarian` w/ all 9 Class Calls incl. Shaman totems `14662..14664, 14666, 14667`).
+  - **Zul'Gurub (`309`, `ZulGurubDungeon*`):** `-180526` Gong of Bethekk & `11391` Speaker gates, Hakkar 5-Priest lock, 8 standard boss strategies (`Jeklik`, `Venoxis`, `Marli`, `Mandokir` w/ `24314` freeze, `Thekal` HP balancer, `Arlokk`, `Jindo`, `Hakkar` w/ Son soak) + optional `Edge of Madness` & `Gahz'ranka`.
+  - **Ruins of Ahn'Qiraj (`509`, `RuinsOfAhnqirajDungeon*`):** `IsAq20ProgressionEntryLocked`, `15471` Andorov start & 8-wave hold, `15355` Anubisath reflect/evacuate multiplier, and all 6 boss strategies (`Kurinnaxx`, `Rajaxx`, `Moam`, `Buru`, `Ayamiss`, `Ossirian`).
+  - **Temple of Ahn'Qiraj (`531`, `TempleOfAhnqirajDungeon*`):** Linear progression locks, `15957` Ouro Spawner, `15502` Andorgos wipe shortcut, Sentinel/Defender/Mindslayer trash, and all 9 boss strategies (`Skeram`, `Bug Trio`, `Sartura`, `Fankriss`, `Viscidus`, `Huhuran`, `Twin Emperors`, `Ouro`, `C'Thun`).
+  - **Naxxramas (`533`, `NaxxramasDungeon*`):** O(1) protection potion pre-checks, `16027` Living Poison dodge, `FourHorsemanStartFightTrigger` multi-entry, and all 15 boss strategies (`Anub'Rekhan`, `Faerlina`, `Maexxna`, `Noth`, `Heigan`, `Loatheb`, `Razuvious`, `Gothik`, `Four Horsemen`, `Patchwerk`, `Grobbulus`, `Gluth`, `Thaddius`, `Sapphiron`, `Kel'Thuzad`).
+
+---
+
 ## 5. Quick-Start `aiplayerbot.conf` Options
 
 All options below are documented in `playerbot/aiplayerbot.conf.dist.in` with their upstream-compatible defaults.
@@ -318,3 +337,4 @@ All options below are documented in `playerbot/aiplayerbot.conf.dist.in` with th
 | `AiPlayerbot.PvpTacticsOverhaul` | `0` | `1` | WSG FC/escort/regroup, AB 5-node split/3-cap/node caps/inc callouts, PvP targeting/interrupts, Insignias, BG healer queue balance |
 | `AiPlayerbot.LlmReactiveChat` | `0` | `1` | Grounded LLM context, `/p` & `/raid` bot banter in human groups, reactive boss/wipe/loot/levelup/downtime chat, Trade ads, dock/landmark crowds |
 | `AiPlayerbot.EndgameEconomyAndResistance` | `0` | `1` | Multi-day craft CDs/Salt Shaker/Alchemy Lab & Moonwell focus, white/essence/lotus caps, Onyxia Scale Cloak + FR/NR/FrR gear + protection potions + raid tier tokens |
+| `AiPlayerbot.ClassicRaidMechanics` | `0` | `1` | Part 6 Classic raid boss strategies (BWL, ZG, AQ20, AQ40, Naxxramas), progression locks, `GOOBER` / `GO 179879 Orb of Command` portals, possession/MC & dispel guards, boss-scoped NR/FrR + Frost Wands |
