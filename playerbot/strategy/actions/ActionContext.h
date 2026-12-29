@@ -77,6 +77,7 @@
 
 #include "WorldBossActions.h"
 #include "ScarletMonasteryDungeonActions.h"
+#include "ClassicMidDungeonActions.h"
 #include "OnyxiasLairDungeonActions.h"
 #include "MoltenCoreDungeonActions.h"
 #include "BlackwingLairDungeonActions.h"
@@ -794,6 +795,130 @@ namespace ai
             creators["sm cathedral tank both"] = [](PlayerbotAI* ai) { return new SmCathedralTankBothAction(ai); };
             creators["sm cathedral purge"] = [](PlayerbotAI* ai) { return new SmCathedralPurgeAction(ai); };
             creators["sm cathedral dispel mc"] = [](PlayerbotAI* ai) { return new SmCathedralDispelMcAction(ai); };
+
+            // Classic Mid-Tier Dungeon actions (8 dungeons, 24 bosses)
+            creators["enable shadowfang keep strategy"] = [](PlayerbotAI* ai) { return new SfkEnableDungeonAction(ai); };
+            creators["disable shadowfang keep strategy"] = [](PlayerbotAI* ai) { return new SfkDisableDungeonAction(ai); };
+            creators["enable blackfathom deeps strategy"] = [](PlayerbotAI* ai) { return new BfdEnableDungeonAction(ai); };
+            creators["disable blackfathom deeps strategy"] = [](PlayerbotAI* ai) { return new BfdDisableDungeonAction(ai); };
+            creators["enable gnomeregan strategy"] = [](PlayerbotAI* ai) { return new GnomerEnableDungeonAction(ai); };
+            creators["disable gnomeregan strategy"] = [](PlayerbotAI* ai) { return new GnomerDisableDungeonAction(ai); };
+            creators["enable razorfen downs strategy"] = [](PlayerbotAI* ai) { return new RfdEnableDungeonAction(ai); };
+            creators["disable razorfen downs strategy"] = [](PlayerbotAI* ai) { return new RfdDisableDungeonAction(ai); };
+            creators["enable uldaman strategy"] = [](PlayerbotAI* ai) { return new UldEnableDungeonAction(ai); };
+            creators["disable uldaman strategy"] = [](PlayerbotAI* ai) { return new UldDisableDungeonAction(ai); };
+            creators["enable zulfarrak strategy"] = [](PlayerbotAI* ai) { return new ZfEnableDungeonAction(ai); };
+            creators["disable zulfarrak strategy"] = [](PlayerbotAI* ai) { return new ZfDisableDungeonAction(ai); };
+            creators["enable maraudon strategy"] = [](PlayerbotAI* ai) { return new MaraEnableDungeonAction(ai); };
+            creators["disable maraudon strategy"] = [](PlayerbotAI* ai) { return new MaraDisableDungeonAction(ai); };
+            creators["enable sunken temple strategy"] = [](PlayerbotAI* ai) { return new StEnableDungeonAction(ai); };
+            creators["disable sunken temple strategy"] = [](PlayerbotAI* ai) { return new StDisableDungeonAction(ai); };
+
+            creators["enable sfk arugal fight strategy"] = [](PlayerbotAI* ai) { return new SfkEnableArugalAction(ai); };
+            creators["disable sfk arugal fight strategy"] = [](PlayerbotAI* ai) { return new SfkDisableArugalAction(ai); };
+            creators["enable sfk nandos fight strategy"] = [](PlayerbotAI* ai) { return new SfkEnableNandosAction(ai); };
+            creators["disable sfk nandos fight strategy"] = [](PlayerbotAI* ai) { return new SfkDisableNandosAction(ai); };
+            creators["enable sfk odo fight strategy"] = [](PlayerbotAI* ai) { return new SfkEnableOdoAction(ai); };
+            creators["disable sfk odo fight strategy"] = [](PlayerbotAI* ai) { return new SfkDisableOdoAction(ai); };
+            creators["sfk arugal decurse"] = [](PlayerbotAI* ai) { return new SfkArugalDecurseAction(ai); };
+            creators["sfk arugal interrupt"] = [](PlayerbotAI* ai) { return new SfkArugalInterruptAction(ai); };
+            creators["sfk arugal reposition"] = [](PlayerbotAI* ai) { return new SfkArugalRepositionAction(ai); };
+            creators["sfk nandos worgs"] = [](PlayerbotAI* ai) { return new SfkNandosWorgsAction(ai); };
+            creators["sfk odo rage"] = [](PlayerbotAI* ai) { return new SfkOdoRageAction(ai); };
+
+            creators["enable bfd kelris fight strategy"] = [](PlayerbotAI* ai) { return new BfdEnableKelrisAction(ai); };
+            creators["disable bfd kelris fight strategy"] = [](PlayerbotAI* ai) { return new BfdDisableKelrisAction(ai); };
+            creators["enable bfd akumai fight strategy"] = [](PlayerbotAI* ai) { return new BfdEnableAkumaiAction(ai); };
+            creators["disable bfd akumai fight strategy"] = [](PlayerbotAI* ai) { return new BfdDisableAkumaiAction(ai); };
+            creators["bfd kelris interrupt"] = [](PlayerbotAI* ai) { return new BfdKelrisInterruptAction(ai); };
+            creators["bfd kelris dispel"] = [](PlayerbotAI* ai) { return new BfdKelrisDispelAction(ai); };
+            creators["bfd akumai poison"] = [](PlayerbotAI* ai) { return new BfdAkumaiPoisonAction(ai); };
+            creators["bfd akumai flank"] = [](PlayerbotAI* ai) { return new BfdAkumaiFlankAction(ai); };
+
+            creators["enable gnomer electrocutioner fight strategy"] = [](PlayerbotAI* ai) { return new GnomerEnableElectrocutionerAction(ai); };
+            creators["disable gnomer electrocutioner fight strategy"] = [](PlayerbotAI* ai) { return new GnomerDisableElectrocutionerAction(ai); };
+            creators["enable gnomer pummeler fight strategy"] = [](PlayerbotAI* ai) { return new GnomerEnablePummelerAction(ai); };
+            creators["disable gnomer pummeler fight strategy"] = [](PlayerbotAI* ai) { return new GnomerDisablePummelerAction(ai); };
+            creators["enable gnomer thermaplugg fight strategy"] = [](PlayerbotAI* ai) { return new GnomerEnableThermapluggAction(ai); };
+            creators["disable gnomer thermaplugg fight strategy"] = [](PlayerbotAI* ai) { return new GnomerDisableThermapluggAction(ai); };
+            creators["gnomer electrocutioner interrupt"] = [](PlayerbotAI* ai) { return new GnomerElectrocutionerInterruptAction(ai); };
+            creators["gnomer electrocutioner spread"] = [](PlayerbotAI* ai) { return new GnomerElectrocutionerSpreadAction(ai); };
+            creators["gnomer pummeler flank"] = [](PlayerbotAI* ai) { return new GnomerPummelerFlankAction(ai); };
+            creators["gnomer thermaplugg bomb evade"] = [](PlayerbotAI* ai) { return new GnomerThermapluggBombEvadeAction(ai); };
+            creators["gnomer thermaplugg bomb focus"] = [](PlayerbotAI* ai) { return new GnomerThermapluggBombFocusAction(ai); };
+            creators["gnomer thermaplugg taunt"] = [](PlayerbotAI* ai) { return new GnomerThermapluggTauntAction(ai); };
+
+            creators["enable rfd amnennar fight strategy"] = [](PlayerbotAI* ai) { return new RfdEnableAmnennarAction(ai); };
+            creators["disable rfd amnennar fight strategy"] = [](PlayerbotAI* ai) { return new RfdDisableAmnennarAction(ai); };
+            creators["enable rfd plaguemaw fight strategy"] = [](PlayerbotAI* ai) { return new RfdEnablePlaguemawAction(ai); };
+            creators["disable rfd plaguemaw fight strategy"] = [](PlayerbotAI* ai) { return new RfdDisablePlaguemawAction(ai); };
+            creators["enable rfd mordresh fight strategy"] = [](PlayerbotAI* ai) { return new RfdEnableMordreshAction(ai); };
+            creators["disable rfd mordresh fight strategy"] = [](PlayerbotAI* ai) { return new RfdDisableMordreshAction(ai); };
+            creators["rfd amnennar interrupt"] = [](PlayerbotAI* ai) { return new RfdAmnennarInterruptAction(ai); };
+            creators["rfd amnennar spectres"] = [](PlayerbotAI* ai) { return new RfdAmnennarSpectresAction(ai); };
+            creators["rfd amnennar dispel"] = [](PlayerbotAI* ai) { return new RfdAmnennarDispelAction(ai); };
+            creators["rfd plaguemaw disease"] = [](PlayerbotAI* ai) { return new RfdPlaguemawDiseaseAction(ai); };
+            creators["rfd mordresh interrupt"] = [](PlayerbotAI* ai) { return new RfdMordreshInterruptAction(ai); };
+
+            creators["enable uld archaedas fight strategy"] = [](PlayerbotAI* ai) { return new UldEnableArchaedasAction(ai); };
+            creators["disable uld archaedas fight strategy"] = [](PlayerbotAI* ai) { return new UldDisableArchaedasAction(ai); };
+            creators["enable uld ironaya fight strategy"] = [](PlayerbotAI* ai) { return new UldEnableIronayaAction(ai); };
+            creators["disable uld ironaya fight strategy"] = [](PlayerbotAI* ai) { return new UldDisableIronayaAction(ai); };
+            creators["enable uld stone keeper fight strategy"] = [](PlayerbotAI* ai) { return new UldEnableStoneKeeperAction(ai); };
+            creators["disable uld stone keeper fight strategy"] = [](PlayerbotAI* ai) { return new UldDisableStoneKeeperAction(ai); };
+            creators["uld archaedas adds"] = [](PlayerbotAI* ai) { return new UldArchaedasAddsAction(ai); };
+            creators["uld ironaya flank taunt"] = [](PlayerbotAI* ai) { return new UldIronayaFlankTauntAction(ai); };
+            creators["uld stone keeper evade"] = [](PlayerbotAI* ai) { return new UldStoneKeeperEvadeAction(ai); };
+
+            creators["enable zf zumrah fight strategy"] = [](PlayerbotAI* ai) { return new ZfEnableZumrahAction(ai); };
+            creators["disable zf zumrah fight strategy"] = [](PlayerbotAI* ai) { return new ZfDisableZumrahAction(ai); };
+            creators["enable zf gahzrilla fight strategy"] = [](PlayerbotAI* ai) { return new ZfEnableGahzrillaAction(ai); };
+            creators["disable zf gahzrilla fight strategy"] = [](PlayerbotAI* ai) { return new ZfDisableGahzrillaAction(ai); };
+            creators["enable zf antusul fight strategy"] = [](PlayerbotAI* ai) { return new ZfEnableAntusulAction(ai); };
+            creators["disable zf antusul fight strategy"] = [](PlayerbotAI* ai) { return new ZfDisableAntusulAction(ai); };
+            creators["enable zf ukorz fight strategy"] = [](PlayerbotAI* ai) { return new ZfEnableUkorzAction(ai); };
+            creators["disable zf ukorz fight strategy"] = [](PlayerbotAI* ai) { return new ZfDisableUkorzAction(ai); };
+            creators["zf zumrah interrupt"] = [](PlayerbotAI* ai) { return new ZfZumrahInterruptAction(ai); };
+            creators["zf zumrah ward adds"] = [](PlayerbotAI* ai) { return new ZfZumrahWardAddsAction(ai); };
+            creators["zf gahzrilla dispel"] = [](PlayerbotAI* ai) { return new ZfGahzrillaDispelAction(ai); };
+            creators["zf gahzrilla taunt"] = [](PlayerbotAI* ai) { return new ZfGahzrillaTauntAction(ai); };
+            creators["zf antusul interrupt"] = [](PlayerbotAI* ai) { return new ZfAntusulInterruptAction(ai); };
+            creators["zf antusul totems adds"] = [](PlayerbotAI* ai) { return new ZfAntusulTotemsAddsAction(ai); };
+            creators["zf ukorz adds flank"] = [](PlayerbotAI* ai) { return new ZfUkorzAddsFlankAction(ai); };
+
+            creators["enable mara princess fight strategy"] = [](PlayerbotAI* ai) { return new MaraEnablePrincessAction(ai); };
+            creators["disable mara princess fight strategy"] = [](PlayerbotAI* ai) { return new MaraDisablePrincessAction(ai); };
+            creators["enable mara noxxion fight strategy"] = [](PlayerbotAI* ai) { return new MaraEnableNoxxionAction(ai); };
+            creators["disable mara noxxion fight strategy"] = [](PlayerbotAI* ai) { return new MaraDisableNoxxionAction(ai); };
+            creators["enable mara celebras fight strategy"] = [](PlayerbotAI* ai) { return new MaraEnableCelebrasAction(ai); };
+            creators["disable mara celebras fight strategy"] = [](PlayerbotAI* ai) { return new MaraDisableCelebrasAction(ai); };
+            creators["enable mara gizlock fight strategy"] = [](PlayerbotAI* ai) { return new MaraEnableGizlockAction(ai); };
+            creators["disable mara gizlock fight strategy"] = [](PlayerbotAI* ai) { return new MaraDisableGizlockAction(ai); };
+            creators["enable mara landslide fight strategy"] = [](PlayerbotAI* ai) { return new MaraEnableLandslideAction(ai); };
+            creators["disable mara landslide fight strategy"] = [](PlayerbotAI* ai) { return new MaraDisableLandslideAction(ai); };
+            creators["mara princess evade"] = [](PlayerbotAI* ai) { return new MaraPrincessEvadeAction(ai); };
+            creators["mara princess fear"] = [](PlayerbotAI* ai) { return new MaraPrincessFearAction(ai); };
+            creators["mara princess taunt"] = [](PlayerbotAI* ai) { return new MaraPrincessTauntAction(ai); };
+            creators["mara noxxion spawns"] = [](PlayerbotAI* ai) { return new MaraNoxxionSpawnsAction(ai); };
+            creators["mara noxxion poison"] = [](PlayerbotAI* ai) { return new MaraNoxxionPoisonAction(ai); };
+            creators["mara celebras interrupt"] = [](PlayerbotAI* ai) { return new MaraCelebrasInterruptAction(ai); };
+            creators["mara celebras adds"] = [](PlayerbotAI* ai) { return new MaraCelebrasAddsAction(ai); };
+            creators["mara celebras dispel"] = [](PlayerbotAI* ai) { return new MaraCelebrasDispelAction(ai); };
+            creators["mara gizlock flank spread"] = [](PlayerbotAI* ai) { return new MaraGizlockFlankSpreadAction(ai); };
+            creators["mara landslide adds taunt"] = [](PlayerbotAI* ai) { return new MaraLandslideAddsTauntAction(ai); };
+
+            creators["enable st eranikus fight strategy"] = [](PlayerbotAI* ai) { return new StEnableEranikusAction(ai); };
+            creators["disable st eranikus fight strategy"] = [](PlayerbotAI* ai) { return new StDisableEranikusAction(ai); };
+            creators["enable st jammalan fight strategy"] = [](PlayerbotAI* ai) { return new StEnableJammalanAction(ai); };
+            creators["disable st jammalan fight strategy"] = [](PlayerbotAI* ai) { return new StDisableJammalanAction(ai); };
+            creators["enable st drakes fight strategy"] = [](PlayerbotAI* ai) { return new StEnableDrakesAction(ai); };
+            creators["disable st drakes fight strategy"] = [](PlayerbotAI* ai) { return new StDisableDrakesAction(ai); };
+            creators["st eranikus dispel"] = [](PlayerbotAI* ai) { return new StEranikusDispelAction(ai); };
+            creators["st eranikus flank taunt"] = [](PlayerbotAI* ai) { return new StEranikusFlankTauntAction(ai); };
+            creators["st jammalan interrupt"] = [](PlayerbotAI* ai) { return new StJammalanInterruptAction(ai); };
+            creators["st jammalan totem ogom"] = [](PlayerbotAI* ai) { return new StJammalanTotemOgomAction(ai); };
+            creators["st jammalan dispel hex"] = [](PlayerbotAI* ai) { return new StJammalanDispelHexAction(ai); };
+            creators["st drakes flank taunt"] = [](PlayerbotAI* ai) { return new StDrakesFlankTauntAction(ai); };
 
 #ifdef GenerateBotTests
             creators["test"] = [](PlayerbotAI* ai) { return new TestAction(ai); };

@@ -3158,6 +3158,15 @@ void DungeonStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "enter scarlet monastery",
         NextAction::array(0, new NextAction("enable scarlet monastery strategy", 100.0f), NULL)));
+
+    triggers.push_back(new TriggerNode("enter shadowfang keep", NextAction::array(0, new NextAction("enable shadowfang keep strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter blackfathom deeps", NextAction::array(0, new NextAction("enable blackfathom deeps strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter gnomeregan", NextAction::array(0, new NextAction("enable gnomeregan strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter razorfen downs", NextAction::array(0, new NextAction("enable razorfen downs strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter uldaman", NextAction::array(0, new NextAction("enable uldaman strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter zulfarrak", NextAction::array(0, new NextAction("enable zulfarrak strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter maraudon", NextAction::array(0, new NextAction("enable maraudon strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter sunken temple", NextAction::array(0, new NextAction("enable sunken temple strategy", 100.0f), NULL)));
 }
 
 void DungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -3245,4 +3254,21 @@ void DungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "leave scarlet monastery",
         NextAction::array(0, new NextAction("disable scarlet monastery strategy", 100.0f), NULL)));
+
+    triggers.push_back(new TriggerNode("enter shadowfang keep", NextAction::array(0, new NextAction("enable shadowfang keep strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("leave shadowfang keep", NextAction::array(0, new NextAction("disable shadowfang keep strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter blackfathom deeps", NextAction::array(0, new NextAction("enable blackfathom deeps strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("leave blackfathom deeps", NextAction::array(0, new NextAction("disable blackfathom deeps strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter gnomeregan", NextAction::array(0, new NextAction("enable gnomeregan strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("leave gnomeregan", NextAction::array(0, new NextAction("disable gnomeregan strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter razorfen downs", NextAction::array(0, new NextAction("enable razorfen downs strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("leave razorfen downs", NextAction::array(0, new NextAction("disable razorfen downs strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter uldaman", NextAction::array(0, new NextAction("enable uldaman strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("leave uldaman", NextAction::array(0, new NextAction("disable uldaman strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter zulfarrak", NextAction::array(0, new NextAction("enable zulfarrak strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("leave zulfarrak", NextAction::array(0, new NextAction("disable zulfarrak strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter maraudon", NextAction::array(0, new NextAction("enable maraudon strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("leave maraudon", NextAction::array(0, new NextAction("disable maraudon strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("enter sunken temple", NextAction::array(0, new NextAction("enable sunken temple strategy", 100.0f), NULL)));
+    triggers.push_back(new TriggerNode("leave sunken temple", NextAction::array(0, new NextAction("disable sunken temple strategy", 100.0f), NULL)));
 }
