@@ -170,12 +170,14 @@ bool MoveToRpgTargetAction::Execute(Event& event)
     {
         if (GameObject* go = ai->GetGameObject(guidP))
         {
-            uint32 const goType = go->GetGoType();
-            if (goType == GAMEOBJECT_TYPE_MAILBOX || goType == GAMEOBJECT_TYPE_QUESTGIVER)
+            bool const isWideSpellFocus = (sPlayerbotAIConfig.livingEconomyOverhaul || sPlayerbotAIConfig.endgameEconomyAndResistance) &&
+                go->GetGOInfo() && go->GetGOInfo()->type == GAMEOBJECT_TYPE_SPELL_FOCUS &&
+                go->GetGOInfo()->spellFocus.dist > INTERACTION_DISTANCE;
+            if (!isWideSpellFocus)
                 distance = frand(0.15f, 0.45f);
         }
     }
-    else if (guidP.HasNpcFlag(UNIT_NPC_FLAG_FLIGHTMASTER))
+    else if (unit && !guidP.IsPlayer())
     {
         distance = frand(0.20f, 0.55f);
     }
@@ -296,14 +298,20 @@ bool MoveToRpgTargetAction::isUseful()
                 return false;
     }
 
-    if (go && (go->GetGoType() == GAMEOBJECT_TYPE_MAILBOX || go->GetGoType() == GAMEOBJECT_TYPE_QUESTGIVER))
+    if (go)
     {
-        if (go->IsSpawned() && go->IsWithinDistInMap(bot, go->GetInteractionDistance()))
+        float interactDist = go->GetInteractionDistance();
+        if ((sPlayerbotAIConfig.livingEconomyOverhaul || sPlayerbotAIConfig.endgameEconomyAndResistance) &&
+            go->GetGOInfo() && go->GetGOInfo()->type == GAMEOBJECT_TYPE_SPELL_FOCUS && go->GetGOInfo()->spellFocus.dist > 0)
+        {
+            interactDist = std::max(interactDist, static_cast<float>(go->GetGOInfo()->spellFocus.dist));
+        }
+        if (go->IsSpawned() && go->IsWithinDistInMap(bot, interactDist))
             return false;
     }
-    else if (guidP.HasNpcFlag(UNIT_NPC_FLAG_FLIGHTMASTER))
+    else if (unit && !guidP.IsPlayer())
     {
-        if (unit && unit->IsWithinDistInMap(bot, INTERACTION_DISTANCE))
+        if (unit->IsWithinDistInMap(bot, INTERACTION_DISTANCE))
             return false;
     }
     else if (AI_VALUE2(float, "distance", "rpg target") < INTERACTION_DISTANCE)

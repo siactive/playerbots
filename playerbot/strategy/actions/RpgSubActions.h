@@ -48,7 +48,18 @@ namespace ai
         {
             if (!rpg->InRange())
                 return false;
-            Creature* unit = rpg->guidP().GetCreature(bot->GetInstanceId());
+            GuidPosition gp = rpg->guidP();
+            if (gp.IsGameObject())
+            {
+                GameObject* go = ai->GetGameObject(gp);
+                return go && go->IsSpawned() && go->IsWithinDistInMap(bot, go->GetInteractionDistance());
+            }
+            if (gp.IsPlayer())
+            {
+                Player* player = gp.GetPlayer();
+                return player && player->IsInWorld();
+            }
+            Creature* unit = gp.GetCreature(bot->GetInstanceId());
             return unit && unit->IsWithinDistInMap(bot, INTERACTION_DISTANCE);
         }
 
