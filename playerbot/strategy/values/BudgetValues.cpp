@@ -86,6 +86,7 @@ uint32 MaxGearRepairCostValue::Calculate()
 uint32 MinRepairCostValue::Calculate()
 {
     std::vector<uint8> importantSlots = { EQUIPMENT_SLOT_MAINHAND , EQUIPMENT_SLOT_RANGED, EQUIPMENT_SLOT_OFFHAND };
+    uint32 minBrokenWeaponCost = UINT32_MAX;
     for (uint32 slot : importantSlots)
     {
         uint16 pos = ((INVENTORY_SLOT_BAG_0 << 8) | slot);
@@ -99,14 +100,73 @@ uint32 MinRepairCostValue::Calculate()
             continue;
 
         uint32 curDurability = item->GetUInt32Value(ITEM_FIELD_DURABILITY);
-
         if (curDurability > 0)
             continue;
 
-        return RepairCost(item); //The cost to repair the most important broken item.
+        uint32 cost = RepairCost(item);
+        if (cost > 0 && cost < minBrokenWeaponCost)
+            minBrokenWeaponCost = cost;
     }
 
-    return RepairCostValue::Calculate();
+    if (minBrokenWeaponCost != UINT32_MAX)
+        return minBrokenWeaponCost; // Cheapest broken equipped weapon.
+
+    // DurabilityRepairAll repairs affordable items slot-by-slot, so only require enough copper
+    // to repair at least one broken (or damaged) equipped item rather than all 35 slots at once.
+    uint32 minBrokenEquipCost = UINT32_MAX;
+    uint32 minDamagedEquipCost = UINT32_MAX;
+    for (int i = EQUIPMENT_SLOT_START; i < EQUIPMENT_SLOT_END; ++i)
+    {
+        uint16 pos = ((INVENTORY_SLOT_BAG_0 << 8) | i);
+        Item* item = bot->GetItemByPos(pos);
+        if (!item)
+            continue;
+
+        uint32 maxDurability = item->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
+        if (!maxDurability)
+            continue;
+
+        uint32 curDurability = item->GetUInt32Value(ITEM_FIELD_DURABILITY);
+        if (curDurability >= maxDurability)
+            continue;
+
+        uint32 cost = RepairCost(item);
+        if (cost == 0)
+            continue;
+
+        if (curDurability == 0 && cost < minBrokenEquipCost)
+            minBrokenEquipCost = cost;
+        if (cost < minDamagedEquipCost)
+            minDamagedEquipCost = cost;
+    }
+
+    if (minBrokenEquipCost != UINT32_MAX)
+        return minBrokenEquipCost;
+    if (minDamagedEquipCost != UINT32_MAX)
+        return minDamagedEquipCost;
+
+    uint32 minDamagedBagCost = UINT32_MAX;
+    for (int i = EQUIPMENT_SLOT_END; i < INVENTORY_SLOT_ITEM_END; ++i)
+    {
+        uint16 pos = ((INVENTORY_SLOT_BAG_0 << 8) | i);
+        Item* item = bot->GetItemByPos(pos);
+        if (!item)
+            continue;
+
+        uint32 maxDurability = item->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
+        if (!maxDurability)
+            continue;
+
+        uint32 curDurability = item->GetUInt32Value(ITEM_FIELD_DURABILITY);
+        if (curDurability >= maxDurability)
+            continue;
+
+        uint32 cost = RepairCost(item);
+        if (cost > 0 && cost < minDamagedBagCost)
+            minDamagedBagCost = cost;
+    }
+
+    return (minDamagedBagCost != UINT32_MAX) ? minDamagedBagCost : 0;
 }
 
 

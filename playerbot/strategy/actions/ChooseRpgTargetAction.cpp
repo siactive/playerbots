@@ -158,6 +158,7 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
         maxCheck = 500;
 
     bool const livingEco = sPlayerbotAIConfig.livingEconomyOverhaul;
+    bool const wantsRepair = AI_VALUE(bool, "can repair") && AI_VALUE(bool, "should repair");
     bool const wantsMail = livingEco && AI_VALUE(bool, "can get mail");
     bool const wantsAh = livingEco && (AI_VALUE(bool, "can ah sell") || AI_VALUE(bool, "can ah buy"));
     bool const wantsBank = livingEco && (AI_VALUE(bool, "should bank deposit") || AI_VALUE(bool, "should bank withdraw"));
@@ -198,7 +199,8 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
         bool const isNeededTradeTrainer = wantsTradeTrain &&
             guidP.HasNpcFlag(UNIT_NPC_FLAG_TRAINER) &&
             tradeTrainerEntries.count(int32(guidP.GetEntry())) > 0;
-        bool const isNeededServiceHub = (livingEco && (
+        bool const isNeededServiceHub = (wantsRepair && guidP.HasNpcFlag(UNIT_NPC_FLAG_REPAIR)) ||
+            (livingEco && (
             (wantsMail && guidP.isGoType(GAMEOBJECT_TYPE_MAILBOX)) ||
             (wantsAh && guidP.HasNpcFlag(UNIT_NPC_FLAG_AUCTIONEER)) ||
             (wantsBank && guidP.HasNpcFlag(UNIT_NPC_FLAG_BANKER)) ||

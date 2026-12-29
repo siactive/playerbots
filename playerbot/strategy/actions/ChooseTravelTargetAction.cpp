@@ -1021,6 +1021,7 @@ bool RequestTravelTargetAction::isAllowed() const
     switch (actionPurpose)
     {
     case TravelDestinationPurpose::Repair:
+        return AI_VALUE(bool, "should repair") ? true : (urand(1, 100) < 90);
     case TravelDestinationPurpose::Vendor:
     case TravelDestinationPurpose::AH:
         return urand(1, 100) < 90;

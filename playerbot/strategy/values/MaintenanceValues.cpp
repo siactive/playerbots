@@ -9,6 +9,55 @@
 
 using namespace ai;
 
+bool CanRepairValue::HasBrokenEquippedWeapon(Player const* bot)
+{
+    if (!bot)
+        return false;
+
+    static constexpr uint8 kWeaponSlots[] = { EQUIPMENT_SLOT_MAINHAND, EQUIPMENT_SLOT_RANGED, EQUIPMENT_SLOT_OFFHAND };
+    for (uint8 slot : kWeaponSlots)
+    {
+        Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        if (!item)
+            continue;
+
+        uint32 const maxDur = item->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
+        if (maxDur > 0 && item->GetUInt32Value(ITEM_FIELD_DURABILITY) == 0)
+            return true;
+    }
+
+    return false;
+}
+
+bool CanRepairValue::Calculate()
+{
+    if (!ai->HasStrategy("rpg maintenance", BotState::BOT_STATE_NON_COMBAT))
+        return false;
+
+    if (AI_VALUE(uint8, "durability") >= 100 &&
+        AI_VALUE(uint8, "durability inventory") >= 100 &&
+        AI_VALUE(uint8, "lowest durability") >= 100)
+        return false;
+
+    uint32 const minCost = AI_VALUE(uint32, "min repair cost");
+    uint32 const freeMoney = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::repair);
+    if (minCost > 0 && minCost <= freeMoney)
+        return true;
+
+    // Emergency poverty escape: if an autonomous random bot has a 0-durability equipped weapon,
+    // nothing left to vendor, and no claimable mail gold, let it visit a Repair NPC so RepairAllAction
+    // can drain its remaining copper and restore the broken weapon rather than bricking at 0 DPS.
+    if (!ai->HasRealPlayerMaster() &&
+        HasBrokenEquippedWeapon(bot) &&
+        !AI_VALUE(bool, "can sell") &&
+        !(AI_VALUE(bool, "can get mail") && AI_VALUE(bool, "should get mail")))
+    {
+        return true;
+    }
+
+    return false;
+}
+
 bool ShouldAHSellValue::Calculate() 
 {
     bool const bagsFull = ShouldSellValue::Calculate();

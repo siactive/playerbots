@@ -3,6 +3,7 @@
 #include "RepairAllAction.h"
 
 #include "playerbot/ServerFacade.h"
+#include "playerbot/strategy/values/MaintenanceValues.h"
 
 using namespace ai;
 
@@ -27,6 +28,7 @@ bool RepairAllAction::Execute(Event& event)
         sServerFacade.SetFacingTo(bot, unit);
         float discountMod = bot->GetReputationPriceDiscount(unit);
 
+        uint8 equipDurBefore = AI_VALUE(uint8, "durability");
         float durability = AI_VALUE(uint8, "durability inventory");
 
         uint32 botMoney = bot->GetMoney();
@@ -68,7 +70,38 @@ bool RepairAllAction::Execute(Event& event)
         //Totalcost is bugged in core. For now we use this work-around.
         totalCost = botMoney - bot->GetMoney();
 
-        if (totalCost > 0)
+        bool emergencyWeaponRepaired = false;
+        if (!ai->HasRealPlayerMaster() && !ai->HasCheat(BotCheatMask::gold) && CanRepairValue::HasBrokenEquippedWeapon(bot))
+        {
+            // Broke autonomous bot at a real Repair NPC whose remaining copper still could not cover its
+            // 0-durability weapon: drain remaining copper (0 free gold added) and restore broken equipped weapons.
+            uint32 const remainingCopper = bot->GetMoney();
+            if (remainingCopper > 0)
+            {
+                bot->SetMoney(0);
+                totalCost += remainingCopper;
+            }
+
+            static constexpr uint8 kWeaponSlots[] = { EQUIPMENT_SLOT_MAINHAND, EQUIPMENT_SLOT_RANGED, EQUIPMENT_SLOT_OFFHAND };
+            for (uint8 slot : kWeaponSlots)
+            {
+                Item* wItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+                if (!wItem)
+                    continue;
+
+                if (wItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY) > 0 && wItem->GetUInt32Value(ITEM_FIELD_DURABILITY) == 0)
+                {
+                    bot->DurabilityRepair((INVENTORY_SLOT_BAG_0 << 8) | slot, false, 1.0f
+#ifndef MANGOSBOT_ZERO
+                        , false
+#endif
+                    );
+                    emergencyWeaponRepaired = true;
+                }
+            }
+        }
+
+        if (totalCost > 0 || emergencyWeaponRepaired)
         {
             std::ostringstream out;
             out << "Repair: " << chat->formatMoney(totalCost) << " (" << unit->GetName() << ")";
@@ -82,9 +115,13 @@ bool RepairAllAction::Execute(Event& event)
         }
 
         SET_AI_VALUE(uint32, "death count", 0);
+        RESET_AI_VALUE(uint8, "durability");
+        RESET_AI_VALUE(uint8, "lowest durability");
         RESET_AI_VALUE(uint8, "durability inventory");
 
-        return durability < 100 && AI_VALUE(uint8, "durability inventory") > durability;
+        return totalCost > 0 || emergencyWeaponRepaired ||
+            (durability < 100 && AI_VALUE(uint8, "durability inventory") > durability) ||
+            (equipDurBefore < 100 && AI_VALUE(uint8, "durability") > equipDurBefore);
     }
 
     ai->TellPlayerNoFacing(requester, "Cannot find any npc to repair at");

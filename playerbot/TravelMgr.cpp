@@ -721,6 +721,14 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
 #endif
     }
 
+    if (IsOverWorld(info.GetPosition()) &&
+        info.GetBoolValue("should repair") &&
+        info.GetBoolValue("can repair") &&
+        info.GetUint8Value("durability") <= 20)
+    {
+        return false;
+    }
+
     if (!forceThisQuest)
     {
         if ((int32)GetQuestTemplate()->GetQuestLevel() > (int32)info.GetLevel() + (int32)1)
@@ -1055,6 +1063,14 @@ AreaTableEntry const* ZoneTravelDestination::GetArea() const
 
 bool ExploreTravelDestination::IsPossible(const PlayerTravelInfo& info) const
 {
+    if (info.GetPosition().isOverworld() &&
+        info.GetBoolValue("should repair") &&
+        info.GetBoolValue("can repair") &&
+        info.GetUint8Value("durability") <= 20)
+    {
+        return false;
+    }
+
     AreaTableEntry const* area = GetArea();
 
     if (GetLevel() && (uint32)GetLevel() > info.GetLevel() && info.GetLevel() < DEFAULT_MAX_LEVEL)
@@ -1082,6 +1098,9 @@ bool ExploreTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& inf
 
 bool GrindTravelDestination::IsPossible(const PlayerTravelInfo& info) const
 {
+    if (info.GetBoolValue("should repair") && info.GetBoolValue("can repair"))
+        return false;
+
     if (info.GetBoolValue("should sell") && (info.GetBoolValue("can sell") || info.GetBoolValue("can ah sell")))
         return false;
 
@@ -1590,6 +1609,14 @@ std::string BossTravelDestination::GetTitle() const
 
 bool GatherTravelDestination::IsPossible(const PlayerTravelInfo& info) const
 {
+    if (info.GetPosition().isOverworld() &&
+        info.GetBoolValue("should repair") &&
+        info.GetBoolValue("can repair") &&
+        info.GetUint8Value("durability") <= 20)
+    {
+        return false;
+    }
+
     uint32 skillId = SKILL_NONE;
     uint32 reqSkillValue = 0;
 
@@ -1996,11 +2023,12 @@ void TravelTarget::CheckStatus()
         {
             if (IsForced())
             {
+                bool const needUrgentRepair = AI_VALUE(uint8, "durability") <= 15 && AI_VALUE(bool, "can repair");
                 for (auto const& cond : travelConditions)
                 {
                     if (cond == "should travel named::pvp" || cond == "should travel named::pvp defense")
                     {
-                        if (bot->GetGroup() || bot->InBattleGround())
+                        if (bot->GetGroup() || bot->InBattleGround() || needUrgentRepair)
                         {
                             forced = false;
                             SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
@@ -2009,7 +2037,7 @@ void TravelTarget::CheckStatus()
                     }
                     else if (cond == "should travel named::world event" || cond == "should travel named::duel gate")
                     {
-                        if (bot->GetGroup() || bot->InBattleGround() || ai->HasRealPlayerMaster() || (statusTime != 0 && GetTimeLeft() <= 0))
+                        if (bot->GetGroup() || bot->InBattleGround() || ai->HasRealPlayerMaster() || needUrgentRepair || (statusTime != 0 && GetTimeLeft() <= 0))
                         {
                             forced = false;
                             SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
@@ -4025,7 +4053,7 @@ bool TravelMgr::IsOwnFactionHomeZone(const WorldPosition& position, Team team)
 bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const PlayerTravelInfo& info)
 {
     bool canFightElite = info.GetBoolValue("can fight elite");
-    uint32 botLevel = info.GetLevel();
+    int32 botLevel = static_cast<int32>(info.GetLevel());
 
     if (position.getMapId() == 530 && info.GetLevel() < 58) //Outland
         return false;
@@ -4048,7 +4076,7 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
             botLevel += 2;
         else if (!info.GetBoolValue("can fight equal"))
         {
-            botLevel -= (2 + info.GetUint32Value("death count"));
+            botLevel -= static_cast<int32>(2 + std::min<uint32>(info.GetUint32Value("death count"), 10u));
         }
 
         if (botLevel < 6)
@@ -4300,7 +4328,19 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
             if (skipKazzakZone && IsWithinLordKazzakAvoidance(*position))
                 continue;
 
-            if (!bypassAreaLevelForBookVendor && !bypassAreaLevelForArtisanTrainer && !IsLocationLevelValid(*position, info))
+            constexpr uint32 kTownServicePurposes =
+                static_cast<uint32>(TravelDestinationPurpose::Repair) |
+                static_cast<uint32>(TravelDestinationPurpose::Vendor) |
+                static_cast<uint32>(TravelDestinationPurpose::AH) |
+                static_cast<uint32>(TravelDestinationPurpose::Mail) |
+                static_cast<uint32>(TravelDestinationPurpose::Bank);
+            bool const bypassAreaLevelForServiceErrand =
+                ((purposeFlag & kTownServicePurposes) != 0) &&
+                position->isOverworld() &&
+                (position->HasAreaFlag(AREA_FLAG_CAPITAL) ||
+                 (position->getAreaLevel() > 0 && position->getAreaLevel() <= static_cast<int32>(info.GetLevel()) + 2));
+
+            if (!bypassAreaLevelForBookVendor && !bypassAreaLevelForArtisanTrainer && !bypassAreaLevelForServiceErrand && !IsLocationLevelValid(*position, info))
                 continue;
 
             float distance = position->distance(center);
