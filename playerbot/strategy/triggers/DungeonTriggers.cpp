@@ -7,6 +7,7 @@
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/values/HazardsValue.h"
 #include "playerbot/strategy/actions/MovementActions.h"
+#include "playerbot/strategy/actions/DungeonActions.h"
 #include "Grids/GridNotifiers.h"
 #include "Grids/GridNotifiersImpl.h"
 #include "Grids/CellImpl.h"
@@ -110,14 +111,21 @@ bool CloseToHazardTrigger::IsActive()
         }
     }
 
-    // Don't trigger if the bot is moving
+    // Don't trigger if already evading a hazard (avoid interrupting ReachMelee/Follow when classicRaidMechanics is enabled)
     if (closeToHazard)
     {
         const Action* lastExecutedAction = ai->GetLastExecutedAction(BotState::BOT_STATE_COMBAT);
         if (lastExecutedAction)
         {
-            const MovementAction* movementAction = dynamic_cast<const MovementAction*>(lastExecutedAction);
-            if (movementAction)
+            if (sPlayerbotAIConfig.classicRaidMechanics)
+            {
+                if (dynamic_cast<const MoveAwayFromHazard*>(lastExecutedAction) ||
+                    dynamic_cast<const MoveAwayFromCreature*>(lastExecutedAction))
+                {
+                    closeToHazard = false;
+                }
+            }
+            else if (dynamic_cast<const MovementAction*>(lastExecutedAction))
             {
                 closeToHazard = false;
             }

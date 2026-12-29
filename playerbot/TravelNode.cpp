@@ -24,6 +24,7 @@
 #include "strategy/values/HazardsValue.h"
 #include "playerbot/RandomPlayerbotMgr.h"
 #include "Chat/Channel.h"
+#include "World/World.h"
 
 using namespace ai;
 using namespace MaNGOS;
@@ -333,6 +334,11 @@ float TravelNodePath::getCost(Unit* unit, uint32 cGold)
         //Check if we can use this area trigger.
         if (getPathType() == TravelNodePathType::areaTrigger && pathObject)
         {
+            if (sPlayerbotAIConfig.classicRaidMechanics && (pathObject == 1468 || pathObject == 3726))
+            {
+                if (Group const* grp = bot->GetGroup(); grp && grp->GetMembersCount() > 10)
+                    return -1;
+            }
 #ifdef MANGOSBOT_ZERO
             if (pathObject == 2532 && (bot->GetTeam() != ALLIANCE || bot->GetHonorRankInfo().visualRank < ENTER_HALL_RANK))
                 return -1;
@@ -354,6 +360,33 @@ float TravelNodePath::getCost(Unit* unit, uint32 cGold)
         if (getPathType() == TravelNodePathType::staticPortal && pathObject)
         {
             uint32 goEntry = getPathObject();
+
+            if (goEntry == 179879)
+            {
+                bool const hasOrbAccess = bot->GetQuestRewardStatus(7761) ||
+                    (!bot->isRealPlayer() && sPlayerbotAIConfig.classicRaidMechanics && World::IsMapUnlockedByContentPhase(469));
+                if (!hasOrbAccess)
+                    return -1;
+            }
+
+            if (goEntry >= 181575 && goEntry <= 181578 &&
+                bot->IsInWorld() && bot->GetMapId() == 533 && bot->GetMap())
+            {
+                if (InstanceData const* inst = bot->GetMap()->GetInstanceData())
+                {
+                    uint32 reqEnc = 0;
+                    switch (goEntry)
+                    {
+                        case 181575: reqEnc = 2;  break; // TYPE_MAEXXNA
+                        case 181576: reqEnc = 12; break; // TYPE_THADDIUS
+                        case 181577: reqEnc = 5;  break; // TYPE_LOATHEB
+                        case 181578: reqEnc = 8;  break; // TYPE_FOUR_HORSEMEN
+                        default: break;
+                    }
+                    if (inst->GetData(reqEnc) != 3 /*DONE*/)
+                        return -1;
+                }
+            }
 
             auto data = sGOStorage.LookupEntry<GameObjectInfo>(goEntry);
 
@@ -491,6 +524,9 @@ TravelPathRequest TravelPathRequest::FromPlayer(Player* bot, const WorldPosition
 
     req.botGuidLow = bot->GetObjectGuid().GetCounter();
     req.botLevel = bot->GetLevel();
+    req.groupSize = bot->GetGroup() ? bot->GetGroup()->GetMembersCount() : 1;
+    req.hasBwlOrbAccess = bot->GetQuestRewardStatus(7761) ||
+        (!bot->isRealPlayer() && sPlayerbotAIConfig.classicRaidMechanics && World::IsMapUnlockedByContentPhase(469));
     req.factionTemplate = bot->GetFactionTemplateEntry();
     req.team = bot->GetTeam();
     req.isTaxiCheater = bot->isTaxiCheater();
@@ -577,6 +613,9 @@ float TravelNodePath::getCostSnapshot(const TravelPathRequest& req, uint32 cGold
 
         if (pathType == TravelNodePathType::areaTrigger && pathObject)
         {
+            if (sPlayerbotAIConfig.classicRaidMechanics && req.groupSize > 10 &&
+                (pathObject == 1468 || pathObject == 3726))
+                return -1;
 #ifdef MANGOSBOT_ZERO
             if (pathObject == 2532 && req.team != ALLIANCE)
                 return -1;
@@ -594,6 +633,9 @@ float TravelNodePath::getCostSnapshot(const TravelPathRequest& req, uint32 cGold
 
         if (pathType == TravelNodePathType::staticPortal && pathObject)
         {
+            if (pathObject == 179879 && !req.hasBwlOrbAccess)
+                return -1;
+
             auto data = sGOStorage.LookupEntry<GameObjectInfo>(pathObject);
             if (!data)
                 return -1;
@@ -5425,6 +5467,7 @@ void TravelNodeMap::loadNodeStore()
                     TravelNodePath revPath(*skumToSerp);
                     revPath.setPath(revPts);
                     revPath.setComplete(true);
+                    revPath.setCalculated(true);
                     wcSerpentis->setPathTo(wcSkum, revPath, true);
                     ++addedDungeonLinks;
                 }
@@ -5673,6 +5716,336 @@ void TravelNodeMap::loadNodeStore()
             hasToSave = true;
             sLog.outString(">> Classic dungeon travelnode repair: +%u nodes, +%u links, -%u cliff/pit links.",
                 addedDungeonNodes, addedDungeonLinks, removedHazardLinks);
+        }
+
+        // 8. Classic raid travelnode graph repairs (Part 6 Phase 1: BWL Map 0->469 Orb of Command & ZG Map 309).
+        uint32 addedRaidNodes = 0;
+        uint32 addedRaidLinks = 0;
+
+        auto ensureRaidNode = [&](uint32 mapId, std::string const& name, float x, float y, float z, float matchDist = 12.0f) -> TravelNode*
+        {
+            if (TravelNode* existing = findNodeNear(mapId, x, y, z, matchDist))
+                return existing;
+
+            TravelNode* created = addNode(WorldPosition(mapId, x, y, z), name, true);
+            if (created)
+            {
+                created->setLinked(true);
+                ++addedRaidNodes;
+            }
+            return created;
+        };
+
+        auto ensureDirectBidirFallback = [&](TravelNode* a, TravelNode* b)
+        {
+            if (!a || !b || a == b)
+                return;
+            uint32 const beforeLinks = addedDungeonLinks;
+            bool const ok = ensureBidirLink(a, b);
+            addedRaidLinks += (addedDungeonLinks - beforeLinks);
+            addedDungeonLinks = beforeLinks;
+            if (!ok)
+            {
+                if (!a->hasLinkTo(b) || !a->hasCompletePathTo(b))
+                {
+                    TravelNodePath p;
+                    p.setPath({ *a->getPosition(), *b->getPosition() });
+                    p.calculateCost(true);
+                    p.setComplete(true);
+                    p.setCalculated(true);
+                    a->setPathTo(b, p);
+                    ++addedRaidLinks;
+                }
+                else if (!a->getPathTo(b)->getCalculated())
+                {
+                    a->getPathTo(b)->setCalculated(true);
+                    ++addedRaidLinks;
+                }
+                if (!b->hasLinkTo(a) || !b->hasCompletePathTo(a))
+                {
+                    TravelNodePath p;
+                    p.setPath({ *b->getPosition(), *a->getPosition() });
+                    p.calculateCost(true);
+                    p.setComplete(true);
+                    p.setCalculated(true);
+                    b->setPathTo(a, p);
+                    ++addedRaidLinks;
+                }
+                else if (!b->getPathTo(a)->getCalculated())
+                {
+                    b->getPathTo(a)->setCalculated(true);
+                    ++addedRaidLinks;
+                }
+            }
+            else
+            {
+                if (a->hasPathTo(b) && !a->getPathTo(b)->getCalculated())
+                {
+                    a->getPathTo(b)->setCalculated(true);
+                    ++addedRaidLinks;
+                }
+                if (b->hasPathTo(a) && !b->getPathTo(a)->getCalculated())
+                {
+                    b->getPathTo(a)->setCalculated(true);
+                    ++addedRaidLinks;
+                }
+            }
+        };
+
+        // 8a. BWL (Map 0 -> Map 469): Orb of Command (GO 179879 at -7662.91, -1218.73, 287.79) -> Blackwing Lair exit (243).
+        TravelNode* brmBalconyExit = findNodeNear(0, -7524.7f, -1228.4f, 287.2f, 15.0f);
+        TravelNode* bwlExitNode    = findNodeNear(469, -7676.1f, -1109.7f, 395.1f, 15.0f);
+        if (brmBalconyExit && bwlExitNode)
+        {
+            TravelNode* orbNode = ensureRaidNode(0, "Orb of Command", -7662.91f, -1218.73f, 287.79f, 10.0f);
+            if (orbNode)
+            {
+                uint32 const beforeLinks = addedDungeonLinks;
+                ensureBidirLink(brmBalconyExit, orbNode);
+                addedRaidLinks += (addedDungeonLinks - beforeLinks);
+                addedDungeonLinks = beforeLinks;
+
+                TravelNodePath* existingOrbLink = orbNode->hasLinkTo(bwlExitNode) ? orbNode->getPathTo(bwlExitNode) : nullptr;
+                if (!existingOrbLink || existingOrbLink->getPathType() != TravelNodePathType::staticPortal || existingOrbLink->getPathObject() != 179879)
+                {
+                    TravelNodePath orbPortalPath(0.1f, 3.0f, (uint8)TravelNodePathType::staticPortal, 179879, true);
+                    orbPortalPath.setPath({ *orbNode->getPosition(), *bwlExitNode->getPosition() });
+                    orbPortalPath.setComplete(true);
+                    orbPortalPath.setCalculated(true);
+                    orbNode->setPathTo(bwlExitNode, orbPortalPath);
+                    ++addedRaidLinks;
+                }
+                else if (!existingOrbLink->getCalculated())
+                {
+                    existingOrbLink->setCalculated(true);
+                    ++addedRaidLinks;
+                }
+            }
+        }
+
+        // 8b. Zul'Gurub (Map 309): connect Jeklik (755) <-> 1798, and Temple of Bethekk (GO 180526) <-> 1789.
+        TravelNode* zgJeklik = findNodeNear(309, -12291.9f, -1380.1f, 144.9f, 15.0f);
+        TravelNode* zg1798   = findNodeNear(309, -12209.7f, -1459.7f, 131.1f, 15.0f);
+        if (zgJeklik && zg1798)
+            ensureDirectBidirFallback(zgJeklik, zg1798);
+
+        TravelNode* zg1789 = findNodeNear(309, -11522.6f, -1636.7f, 49.5f, 15.0f);
+        if (zg1789)
+        {
+            TravelNode* templeBethekk = ensureRaidNode(309, "Temple of Bethekk", -11569.2f, -1627.9f, 41.3f, 12.0f);
+            if (templeBethekk)
+            {
+                uint32 const beforeLinks = addedDungeonLinks;
+                ensureBidirLink(templeBethekk, zg1789);
+                addedRaidLinks += (addedDungeonLinks - beforeLinks);
+                addedDungeonLinks = beforeLinks;
+            }
+        }
+
+        // 8c. AQ40 (Map 531): ensure Ouro Chamber (-9173.6, 2103.9, -64.8) linked bidirectionally with Twin Emps TP (1462) / Final Chamber TP (1461).
+        TravelNode* aq40TwinEmpsTp     = findNodeNear(531, -8971.81f, 1321.47f, -104.249f, 15.0f);
+        TravelNode* aq40FinalChamberTp = findNodeNear(531, -8632.84f, 2055.87f, 108.86f, 15.0f);
+        if (aq40TwinEmpsTp || aq40FinalChamberTp)
+        {
+            TravelNode* ouroChamber = ensureRaidNode(531, "Ouro Chamber", -9173.6f, 2103.9f, -64.8f, 12.0f);
+            if (ouroChamber)
+            {
+                uint32 const beforeLinks = addedDungeonLinks;
+                if (aq40TwinEmpsTp)
+                    ensureBidirLink(ouroChamber, aq40TwinEmpsTp);
+                if (aq40FinalChamberTp)
+                    ensureBidirLink(ouroChamber, aq40FinalChamberTp);
+                addedRaidLinks += (addedDungeonLinks - beforeLinks);
+                addedDungeonLinks = beforeLinks;
+            }
+        }
+
+        // 8d. Naxxramas (Map 533):
+        //     - 725 Faerlina <-> 881 Maexxna (bidirectional)
+        //     - One-way pipe drop 734 Grobbulus -> 708 Gluth (NOT reverse)
+        //     - 723 Gothik <-> 1455 Teleport Left (bidirectional)
+        //     - Sapphiron (3522.6, -5236.8, 137.6) linked bidirectionally between 987 & 814 Kel'Thuzad
+        //     - Wing return portals 181575..181578 -> 986 Naxxramas entrance center (one-way staticPortal)
+        //       and reachable from wing end-bosses (881 Maexxna, 849 Loatheb, 759/1252/1480 Horsemen, 1478 Thaddius)
+        //     - 995 Noth <-> 1466 Teleport (prevent isolated Plague node)
+        {
+            auto ensureStaticPortalLink = [&](TravelNode* portalNode, TravelNode* destNode, uint32 goEntry)
+            {
+                if (!portalNode || !destNode)
+                    return;
+                TravelNodePath* existing = portalNode->hasLinkTo(destNode) ? portalNode->getPathTo(destNode) : nullptr;
+                if (!existing || existing->getPathType() != TravelNodePathType::staticPortal || existing->getPathObject() != goEntry)
+                {
+                    TravelNodePath portalPath(0.1f, 3.0f, (uint8)TravelNodePathType::staticPortal, goEntry, true);
+                    portalPath.setPath({ *portalNode->getPosition(), *destNode->getPosition() });
+                    portalPath.setComplete(true);
+                    portalPath.setCalculated(true);
+                    portalNode->setPathTo(destNode, portalPath);
+                    ++addedRaidLinks;
+                }
+                else if (!existing->getCalculated())
+                {
+                    existing->setCalculated(true);
+                    ++addedRaidLinks;
+                }
+            };
+
+            TravelNode* naxxFaerlina     = findNodeNear(533, 3353.25f, -3620.10f, 261.08f, 15.0f);
+            TravelNode* naxxMaexxna      = findNodeNear(533, 3503.04f, -3919.22f, 297.60f, 15.0f);
+            TravelNode* naxxGrobbulus    = findNodeNear(533, 3253.28f, -3310.71f, 292.68f, 15.0f);
+            TravelNode* naxxGluth        = findNodeNear(533, 3283.09f, -3156.96f, 297.79f, 15.0f);
+            TravelNode* naxxGothik       = findNodeNear(533, 2642.20f, -3388.39f, 285.60f, 15.0f);
+            TravelNode* naxxTeleportLeft = findNodeNear(533, 2692.00f, -3399.27f, 267.69f, 15.0f);
+            TravelNode* naxxFrostLobby   = findNodeNear(533, 3498.28f, -5349.90f, 144.97f, 15.0f);
+            TravelNode* naxxKelThuzad    = findNodeNear(533, 3746.41f, -5113.35f, 142.03f, 15.0f);
+            TravelNode* naxxCenterEntr   = findNodeNear(533, 3006.09f, -3434.17f, 302.20f, 5.0f);
+            TravelNode* naxxLoatheb      = findNodeNear(533, 2909.43f, -3999.46f, 274.28f, 15.0f);
+            TravelNode* naxxThaddius     = findNodeNear(533, 3508.02f, -2931.33f, 303.02f, 15.0f);
+            TravelNode* naxxMograine     = findNodeNear(533, 2524.32f, -2951.28f, 245.63f, 5.0f);
+            TravelNode* naxxZeliek       = findNodeNear(533, 2528.79f, -2948.58f, 245.63f, 5.0f);
+            TravelNode* naxxKorthazz     = findNodeNear(533, 2520.50f, -2955.38f, 245.63f, 5.0f);
+            TravelNode* naxxNoth         = findNodeNear(533, 2677.99f, -3485.05f, 261.29f, 15.0f);
+            TravelNode* naxxPlagueTp     = findNodeNear(533, 2633.49f, -3529.56f, 274.11f, 10.0f);
+
+            if (naxxFaerlina && naxxMaexxna)
+                ensureDirectBidirFallback(naxxFaerlina, naxxMaexxna);
+
+            if (naxxGrobbulus && naxxGluth)
+            {
+                bool const haveDrop = naxxGrobbulus->hasLinkTo(naxxGluth) &&
+                    naxxGrobbulus->hasCompletePathTo(naxxGluth) &&
+                    naxxGrobbulus->getPathTo(naxxGluth)->getPath().size() >= 2;
+                if (!haveDrop)
+                {
+                    if (naxxGrobbulus->hasPathTo(naxxGluth))
+                        naxxGrobbulus->removeLinkTo(naxxGluth, true);
+                    naxxGrobbulus->buildPath(naxxGluth, nullptr, true);
+                    bool const okDrop = naxxGrobbulus->hasLinkTo(naxxGluth) &&
+                        naxxGrobbulus->hasCompletePathTo(naxxGluth) &&
+                        naxxGrobbulus->getPathTo(naxxGluth)->getPath().size() >= 2;
+                    if (!okDrop)
+                    {
+                        if (naxxGrobbulus->hasPathTo(naxxGluth))
+                            naxxGrobbulus->removeLinkTo(naxxGluth, true);
+                        TravelNodePath pipeDropPath;
+                        pipeDropPath.setPath({ *naxxGrobbulus->getPosition(), *naxxGluth->getPosition() });
+                        pipeDropPath.calculateCost(true);
+                        pipeDropPath.setComplete(true);
+                        pipeDropPath.setCalculated(true);
+                        naxxGrobbulus->setPathTo(naxxGluth, pipeDropPath);
+                    }
+                    else if (!naxxGrobbulus->getPathTo(naxxGluth)->getCalculated())
+                    {
+                        naxxGrobbulus->getPathTo(naxxGluth)->setCalculated(true);
+                    }
+                    ++addedRaidLinks;
+                }
+                else if (!naxxGrobbulus->getPathTo(naxxGluth)->getCalculated())
+                {
+                    naxxGrobbulus->getPathTo(naxxGluth)->setCalculated(true);
+                    ++addedRaidLinks;
+                }
+                if (naxxGluth->hasPathTo(naxxGrobbulus))
+                {
+                    naxxGluth->removeLinkTo(naxxGrobbulus, true);
+                    ++addedRaidLinks;
+                }
+            }
+
+            if (naxxGothik && naxxTeleportLeft)
+                ensureDirectBidirFallback(naxxGothik, naxxTeleportLeft);
+
+            if (naxxNoth && naxxPlagueTp)
+                ensureDirectBidirFallback(naxxNoth, naxxPlagueTp);
+
+            if (naxxFrostLobby || naxxKelThuzad)
+            {
+                TravelNode* naxxSapphiron = ensureRaidNode(533, "Sapphiron", 3522.6f, -5236.8f, 137.6f, 12.0f);
+                if (naxxSapphiron)
+                {
+                    if (naxxFrostLobby)
+                        ensureDirectBidirFallback(naxxSapphiron, naxxFrostLobby);
+                    if (naxxKelThuzad)
+                        ensureDirectBidirFallback(naxxSapphiron, naxxKelThuzad);
+                }
+            }
+
+            if (naxxCenterEntr)
+            {
+                if (naxxMaexxna)
+                {
+                    if (TravelNode* p181575 = ensureRaidNode(533, "Naxxramas Arachnid Portal", 3465.2f, -3940.4f, 308.8f, 10.0f))
+                    {
+                        ensureDirectBidirFallback(naxxMaexxna, p181575);
+                        ensureStaticPortalLink(p181575, naxxCenterEntr, 181575);
+                    }
+                }
+                if (naxxThaddius)
+                {
+                    if (TravelNode* p181576 = ensureRaidNode(533, "Naxxramas Construct Portal", 3539.0f, -2936.8f, 302.5f, 10.0f))
+                    {
+                        ensureDirectBidirFallback(naxxThaddius, p181576);
+                        ensureStaticPortalLink(p181576, naxxCenterEntr, 181576);
+                    }
+                }
+                if (naxxLoatheb)
+                {
+                    if (TravelNode* p181577 = ensureRaidNode(533, "Naxxramas Plague Portal", 2909.0f, -4025.0f, 273.5f, 10.0f))
+                    {
+                        ensureDirectBidirFallback(naxxLoatheb, p181577);
+                        ensureStaticPortalLink(p181577, naxxCenterEntr, 181577);
+                    }
+                }
+                if (naxxMograine || naxxZeliek || naxxKorthazz)
+                {
+                    if (TravelNode* p181578 = ensureRaidNode(533, "Naxxramas Military Portal", 2493.0f, -2921.8f, 241.2f, 10.0f))
+                    {
+                        if (naxxMograine)
+                            ensureDirectBidirFallback(naxxMograine, p181578);
+                        if (naxxZeliek)
+                            ensureDirectBidirFallback(naxxZeliek, p181578);
+                        if (naxxKorthazz)
+                            ensureDirectBidirFallback(naxxKorthazz, p181578);
+                        ensureStaticPortalLink(p181578, naxxCenterEntr, 181578);
+                    }
+                }
+            }
+        }
+
+        if (addedRaidNodes || addedRaidLinks)
+        {
+            hasToSave = true;
+            sLog.outString(">> Classic raid travelnode repair (M1/M2/M3): +%u nodes, +%u links.",
+                addedRaidNodes, addedRaidLinks);
+        }
+
+        // If surgical repairs resolved all uncalculated DB links and no unlinked nodes remain,
+        // clear hasToGen so generateAll() does not trigger full-graph generatePaths()/removeUselessPaths().
+        if (hasToGen && !hasToFullGen)
+        {
+            bool anyUncalculated = false;
+            for (TravelNode* node : m_nodes)
+            {
+                if (!node)
+                    continue;
+                if (!node->isLinked())
+                {
+                    anyUncalculated = true;
+                    break;
+                }
+                for (auto const& [endNode, linkPath] : *node->getLinks())
+                {
+                    if (linkPath && !linkPath->getCalculated())
+                    {
+                        anyUncalculated = true;
+                        break;
+                    }
+                }
+                if (anyUncalculated)
+                    break;
+            }
+            if (!anyUncalculated)
+                hasToGen = false;
         }
     }
 

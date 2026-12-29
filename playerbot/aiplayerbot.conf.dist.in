@@ -1118,6 +1118,9 @@ AiPlayerbot.RandomBotCountChangeMaxInterval = 7200
 #(0-1) enable Classic 50-60 endgame economy & resistance (multi-day craft CDs/Salt Shaker/Alchemy Lab & Moonwell focus, white/essence/lotus caps, Onyxia Scale Cloak + FR/NR/FrR gear + protection potions + raid tier tokens; C++ default 0 = upstream)
 # AiPlayerbot.EndgameEconomyAndResistance = 0
 
+#(0-1) enable Part 6 Classic raid boss mechanics, progression locks, raid portals, and dispel/possession guards (C++ default 0 = upstream)
+# AiPlayerbot.ClassicRaidMechanics = 0
+
 # How far random bots are teleported after death
 AiPlayerbot.RandomBotTeleportDistance = 100
 

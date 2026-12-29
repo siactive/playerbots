@@ -1,4 +1,5 @@
 #include "DungeonActions.h"
+#include "Maps/BotSenseState.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/PlayerbotAI.h"
@@ -129,7 +130,7 @@ bool MoveAwayFromCreature::CreatureSearchHelperFunction(Event& event, uint32 cre
     std::list<Unit*> units;
     MaNGOS::AllCreaturesOfEntryInRangeCheck u_check(bot, creatureID, range);
     MaNGOS::UnitListSearcher<MaNGOS::AllCreaturesOfEntryInRangeCheck> searcher(units, u_check);
-    Cell::VisitAllObjects(bot, searcher, range);
+    Cell::VisitAllObjects(bot, searcher, range, ai::IsInParallelBotSense());
 
     for (Unit* unit : units)
     {

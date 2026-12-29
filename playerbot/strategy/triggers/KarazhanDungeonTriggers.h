@@ -32,7 +32,7 @@ namespace ai
 	class VoidZoneTooCloseTrigger : public CloseToCreatureHazardTrigger
 	{
 	public:
-		VoidZoneTooCloseTrigger(PlayerbotAI* ai) : CloseToCreatureHazardTrigger(ai, "void zone too close", 16697, 5.0f, 99999999.0f) {}
+		VoidZoneTooCloseTrigger(PlayerbotAI* ai) : CloseToCreatureHazardTrigger(ai, "void zone too close", 16697, 5.0f, 90) {}
 	};
 
 	class NetherspiteBeamsCheatNeedRefreshTrigger : public Trigger

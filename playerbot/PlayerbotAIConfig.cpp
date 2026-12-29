@@ -282,6 +282,7 @@ bool PlayerbotAIConfig::Initialize()
     fairHumanGroupLoot = config.GetBoolDefault("AiPlayerbot.FairHumanGroupLoot", false);
     pvpTacticsOverhaul = config.GetBoolDefault("AiPlayerbot.PvpTacticsOverhaul", false);
     endgameEconomyAndResistance = config.GetBoolDefault("AiPlayerbot.EndgameEconomyAndResistance", false);
+    classicRaidMechanics = config.GetBoolDefault("AiPlayerbot.ClassicRaidMechanics", false);
     enableMinimalMove = config.GetBoolDefault("AiPlayerbot.EnableMinimalMove", true);
     
     randomBotTeleportDistance = config.GetIntDefault("AiPlayerbot.RandomBotTeleportDistance", 1000);

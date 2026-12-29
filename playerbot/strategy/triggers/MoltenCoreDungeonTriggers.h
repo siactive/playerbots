@@ -177,7 +177,8 @@ namespace ai
 
         bool IsActive() override
         {
-            if (!sPlayerbotAIConfig.endgameEconomyAndResistance || !bot || !bot->IsAlive() || bot->IsInCombat() || bot->GetLevel() < 55)
+            if (!sPlayerbotAIConfig.endgameEconomyAndResistance || !bot || !bot->IsInWorld() || bot->IsBeingTeleported() ||
+                !bot->IsAlive() || bot->IsInCombat() || bot->GetLevel() < 55)
                 return false;
 
             if (ItemUsageValue::IsOnyxiaCloakRequired(bot))
@@ -189,7 +190,58 @@ namespace ai
 
             SpellSchools const school = ItemUsageValue::GetActiveRaidResistanceSchool(bot);
             if (school == SPELL_SCHOOL_NORMAL)
+            {
+                if (!sPlayerbotAIConfig.classicRaidMechanics || (bot->GetMapId() != 531 && bot->GetMapId() != 533))
+                    return false;
+
+                SpellSchools const mapResSchool = (bot->GetMapId() == 531) ? SPELL_SCHOOL_NATURE : SPELL_SCHOOL_FROST;
+                bool wearingResGear = false;
+                for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+                {
+                    Item* eq = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+                    if (!eq)
+                        continue;
+                    ItemResistanceValues const res = RandomItemMgr::GetItemResistances(
+                        eq->GetProto(), eq->GetItemRandomPropertyId(), eq->GetEnchantmentId(PERM_ENCHANTMENT_SLOT));
+                    if (RandomItemMgr::GetSchoolResistance(res, mapResSchool) > 0)
+                    {
+                        wearingResGear = true;
+                        break;
+                    }
+                }
+                if (!wearingResGear)
+                    return false;
+
+                auto checkNormalUpgrade = [&](Item* item) -> bool
+                {
+                    if (!item)
+                        return false;
+                    ItemPrototype const* proto = item->GetProto();
+                    if (!proto || (proto->Class != ITEM_CLASS_ARMOR && proto->Class != ITEM_CLASS_WEAPON))
+                        return false;
+                    ItemQualifier qualifier(item);
+                    return ItemUsageValue::QueryItemUsageForEquip(qualifier, bot) == ItemUsage::ITEM_USAGE_EQUIP;
+                };
+
+                for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+                {
+                    if (checkNormalUpgrade(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot)))
+                        return true;
+                }
+                for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+                {
+                    Item* bagItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag);
+                    if (!bagItem || !bagItem->IsBag())
+                        continue;
+                    Bag* pBag = static_cast<Bag*>(bagItem);
+                    for (uint32 slot = 0; slot < pBag->GetBagSize(); ++slot)
+                    {
+                        if (checkNormalUpgrade(pBag->GetItemByPos(slot)))
+                            return true;
+                    }
+                }
                 return false;
+            }
 
             auto checkBagItem = [&](Item* item) -> bool
             {

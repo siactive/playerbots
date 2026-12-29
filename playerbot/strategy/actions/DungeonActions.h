@@ -11,6 +11,8 @@ namespace ai
         MoveAwayFromHazard(PlayerbotAI* ai, std::string name = "move away from hazard") : MovementAction(ai, name) {}
         bool Execute(Event& event) override;
         bool isPossible() override;
+        bool ShouldReactionInterruptCast() const override { return sPlayerbotAIConfig.classicRaidMechanics; }
+        bool ShouldReactionInterruptMovement() const override { return sPlayerbotAIConfig.classicRaidMechanics; }
 
 #ifdef GenerateBotHelp
         virtual std::string GetHelpName() { return "move away from hazard"; }
@@ -33,6 +35,8 @@ namespace ai
         MoveAwayFromCreature(PlayerbotAI* ai, std::string name, uint32 creatureID, float range, bool ignoreVictim = false, bool healersSafe = false) : MovementAction(ai, name), creatureID(creatureID), range(range), ignoreVictim(ignoreVictim), healersSafe(healersSafe) {}
         bool Execute(Event& event) override;
         bool isPossible() override;
+        bool ShouldReactionInterruptCast() const override { return sPlayerbotAIConfig.classicRaidMechanics; }
+        bool ShouldReactionInterruptMovement() const override { return sPlayerbotAIConfig.classicRaidMechanics; }
 
 #ifdef GenerateBotHelp
         virtual std::string GetHelpName() { return "move away from creature"; }

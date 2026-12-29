@@ -248,6 +248,9 @@ EntryTravelPurposeMap EntryTravelPurposeMapValue::Calculate()
                 purpose |= (uint32)TravelDestinationPurpose::Boss;
         }
 
+        if (entry == 15957) // Ouro Spawner (AQ40 -> spawns Ouro 15517)
+            purpose |= (uint32)TravelDestinationPurpose::Boss;
+
         if (cInfo->SkinningLootId && cInfo->GetRequiredLootSkill() == SKILL_SKINNING)
         {
             purpose |= (uint32)TravelDestinationPurpose::GatherSkinning;
@@ -317,6 +320,12 @@ EntryTravelPurposeMap EntryTravelPurposeMapValue::Calculate()
             if (skillId == SKILL_HERBALISM)
                 purpose |= (uint32)TravelDestinationPurpose::GatherHerbalism;
         }
+
+        if (entry == 180526) // Gong of Bethekk (Zul'Gurub -> summons High Priestess Arlokk 14515)
+            purpose |= (uint32)TravelDestinationPurpose::Boss;
+
+        if (entry == 181356) // Sapphiron Birth (Naxxramas -> summons Sapphiron 15989)
+            purpose |= (uint32)TravelDestinationPurpose::Boss;
 
         if (purpose > 0)
             entryPurposeMap[goEntry] = purpose;

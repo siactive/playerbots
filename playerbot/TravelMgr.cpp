@@ -1,4 +1,5 @@
 #include "playerbot/TravelMgr.h"
+#include "playerbot/strategy/generic/RuinsOfAhnqirajDungeonStrategies.h"
 #include <sstream>
 #include <ctime>
 #include <cstdio>
@@ -19,6 +20,7 @@
 #include "Grids/CellImpl.h"
 #include "Grids/GridNotifiers.h"
 #include "Grids/GridNotifiersImpl.h"
+#include "Maps/BotSenseState.h"
 #include "Chat/Channel.h"
 #include "Maps/MapManager.h"
 #include "Maps/SpawnGroupDefines.h"
@@ -214,6 +216,136 @@ namespace
                  inst->GetData(3 /*TYPE_PALLID*/) != kEncSpecial ||
                  inst->GetData(4 /*TYPE_RAMSTEIN*/) != kEncDone ||
                  inst->GetData(8 /*TYPE_BLACK_GUARDS*/) != kEncDone))
+                return true;
+        }
+        else if (mapId == 469 && sPlayerbotAIConfig.classicRaidMechanics) // Blackwing Lair
+        {
+            if (entry == 13020 /*Vaelastrasz*/ && inst->GetData(0 /*TYPE_RAZORGORE*/) != kEncDone)
+                return true;
+            if (entry == 12017 /*Broodlord Lashlayer*/ && inst->GetData(1 /*TYPE_VAELASTRASZ*/) != kEncDone)
+                return true;
+            if ((entry == 11983 /*Firemaw*/ || entry == 14601 /*Ebonroc*/ || entry == 11981 /*Flamegor*/) &&
+                inst->GetData(2 /*TYPE_LASHLAYER*/) != kEncDone)
+                return true;
+            if (entry == 14020 /*Chromaggus*/ &&
+                (inst->GetData(3 /*TYPE_FIREMAW*/) != kEncDone ||
+                 inst->GetData(4 /*TYPE_EBONROC*/) != kEncDone ||
+                 inst->GetData(5 /*TYPE_FLAMEGOR*/) != kEncDone))
+                return true;
+            if ((entry == 10162 /*Lord Victor Nefarius*/ || entry == 11583 /*Nefarian*/) &&
+                inst->GetData(6 /*TYPE_CHROMAGGUS*/) != kEncDone)
+                return true;
+        }
+        else if (mapId == 309 && sPlayerbotAIConfig.classicRaidMechanics) // Zul'Gurub
+        {
+            if (entry == 14834 /*Hakkar*/ &&
+                (inst->GetData(0 /*TYPE_JEKLIK*/) != kEncDone ||
+                 inst->GetData(1 /*TYPE_VENOXIS*/) != kEncDone ||
+                 inst->GetData(2 /*TYPE_MARLI*/) != kEncDone ||
+                 inst->GetData(3 /*TYPE_THEKAL*/) != kEncDone ||
+                 inst->GetData(4 /*TYPE_ARLOKK*/) != kEncDone))
+                return true;
+
+            if (entry == 11382 /*Bloodlord Mandokir*/ &&
+                bot->IsWithinDist3d(-12196.3f, -1948.4f, 130.4f, 120.0f))
+            {
+                std::list<Unit*> speakerList;
+                MaNGOS::AllCreaturesOfEntryInRangeCheck u_check(bot, 11391 /*Vilebranch Speaker*/, 80.0f);
+                MaNGOS::UnitListSearcher<MaNGOS::AllCreaturesOfEntryInRangeCheck> searcher(speakerList, u_check);
+                Cell::VisitAllObjects(bot, searcher, 80.0f, ai::IsInParallelBotSense());
+                for (Unit* u : speakerList)
+                {
+                    if (u && u->IsAlive())
+                        return true;
+                }
+            }
+        }
+        else if (mapId == 509 && sPlayerbotAIConfig.classicRaidMechanics) // Ruins of Ahn'Qiraj
+        {
+            if (entry > 0 && ai::RuinsOfAhnqiraj::IsAq20ProgressionEntryLocked(static_cast<uint32>(entry), inst))
+                return true;
+        }
+        else if (mapId == 531 && sPlayerbotAIConfig.classicRaidMechanics) // Temple of Ahn'Qiraj
+        {
+            if (entry == 15378 || entry == 15379 || entry == 15380 || entry == 15963)
+                return true;
+
+            if (entry == 15516 /*Battleguard Sartura*/ && inst->GetData(0 /*TYPE_SKERAM*/) != kEncDone)
+                return true;
+            if (entry == 15510 /*Fankriss the Unyielding*/ && inst->GetData(2 /*TYPE_SARTURA*/) != kEncDone)
+                return true;
+            if (entry == 15509 /*Princess Huhuran*/ && inst->GetData(3 /*TYPE_FANKRISS*/) != kEncDone)
+                return true;
+            if ((entry == 15275 /*Emperor Vek'nilash*/ || entry == 15276 /*Emperor Vek'lor*/) &&
+                inst->GetData(5 /*TYPE_HUHURAN*/) != kEncDone)
+                return true;
+            if ((entry == 15517 /*Ouro*/ || entry == 15957 /*Ouro Spawner*/ ||
+                 entry == 15589 /*Eye of C'Thun*/ || entry == 15727 /*C'Thun*/) &&
+                inst->GetData(6 /*TYPE_TWINS*/) != kEncDone)
+                return true;
+            if (entry == 15957 /*Ouro Spawner*/ &&
+                (inst->GetData(7 /*TYPE_OURO*/) == 1 /*IN_PROGRESS*/ || inst->GetData(7 /*TYPE_OURO*/) == kEncDone))
+                return true;
+            if (entry == 15727 /*C'Thun*/)
+            {
+                if (inst->GetData(8 /*TYPE_CTHUN*/) != 1 /*IN_PROGRESS*/)
+                    return true;
+                std::list<Unit*> eyeList;
+                MaNGOS::AllCreaturesOfEntryInRangeCheck u_check(bot, 15589 /*Eye of C'Thun*/, 250.0f);
+                MaNGOS::UnitListSearcher<MaNGOS::AllCreaturesOfEntryInRangeCheck> searcher(eyeList, u_check);
+                Cell::VisitAllObjects(bot, searcher, 250.0f, ai::IsInParallelBotSense());
+                for (Unit* u : eyeList)
+                {
+                    if (u && u->IsAlive())
+                        return true;
+                }
+            }
+            if (entry == 15589 /*Eye of C'Thun*/ && inst->GetData(8 /*TYPE_CTHUN*/) == 1 /*IN_PROGRESS*/)
+            {
+                std::list<Unit*> cthunList;
+                MaNGOS::AllCreaturesOfEntryInRangeCheck u_check(bot, 15727 /*C'Thun*/, 250.0f);
+                MaNGOS::UnitListSearcher<MaNGOS::AllCreaturesOfEntryInRangeCheck> searcher(cthunList, u_check);
+                Cell::VisitAllObjects(bot, searcher, 250.0f, ai::IsInParallelBotSense());
+                for (Unit* u : cthunList)
+                {
+                    if (u && u->IsAlive() && !u->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_UNINTERACTIBLE))
+                        return true;
+                }
+            }
+        }
+        else if (mapId == 533 && sPlayerbotAIConfig.classicRaidMechanics) // Naxxramas
+        {
+            if (entry == 15953 /*Grand Widow Faerlina*/ && inst->GetData(0 /*TYPE_ANUB_REKHAN*/) != kEncDone)
+                return true;
+            if (entry == 15952 /*Maexxna*/ && inst->GetData(1 /*TYPE_FAERLINA*/) != kEncDone)
+                return true;
+            if (entry == 15936 /*Heigan the Unclean*/ && inst->GetData(3 /*TYPE_NOTH*/) != kEncDone)
+                return true;
+            if (entry == 16011 /*Loatheb*/ && inst->GetData(4 /*TYPE_HEIGAN*/) != kEncDone)
+                return true;
+            if (entry == 16060 /*Gothik the Harvester*/ && inst->GetData(6 /*TYPE_RAZUVIOUS*/) != kEncDone)
+                return true;
+            if ((entry == 16062 /*Mograine*/ || entry == 16063 /*Zeliek*/ ||
+                 entry == 16064 /*Thane Korth'azz*/ || entry == 16065 /*Blaumeux*/) &&
+                inst->GetData(7 /*TYPE_GOTHIK*/) != kEncDone)
+                return true;
+            if ((entry == 15931 /*Grobbulus*/ || entry == 15932 /*Gluth*/) &&
+                inst->GetData(9 /*TYPE_PATCHWERK*/) != kEncDone)
+                return true;
+            if ((entry == 15928 /*Thaddius*/ || entry == 15929 /*Stalagg*/ || entry == 15930 /*Feugen*/) &&
+                inst->GetData(11 /*TYPE_GLUTH*/) != kEncDone)
+                return true;
+
+            bool const allWingsDone =
+                inst->GetData(2 /*TYPE_MAEXXNA*/) == kEncDone &&
+                inst->GetData(5 /*TYPE_LOATHEB*/) == kEncDone &&
+                inst->GetData(8 /*TYPE_FOUR_HORSEMEN*/) == kEncDone &&
+                inst->GetData(12 /*TYPE_THADDIUS*/) == kEncDone;
+            if ((entry == -181356 /*GO Sapphiron Birth*/ || entry == 15989 /*Sapphiron*/) && !allWingsDone)
+                return true;
+            if (entry == 15989 /*Sapphiron*/ && inst->GetData(13 /*TYPE_SAPPHIRON*/) == kEncNotStarted)
+                return true;
+            if (entry == 15990 /*Kel'Thuzad*/ && inst->GetData(13 /*TYPE_SAPPHIRON*/) != kEncDone)
                 return true;
         }
 
@@ -1038,14 +1170,26 @@ bool BossTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     if (!info.GetBoolValue("can fight boss"))
         return false;
 
-    CreatureInfo const* cInfo = ObjectMgr::GetCreatureTemplate(GetEntry());
     const MapEntry* mapEntry = ClosetMapEntry(info.GetPosition());
-
     bool const inSameDungeon = mapEntry && mapEntry->IsDungeon() && info.GetPosition().getMapId() == mapEntry->MapID;
-    int32 const maxLevelDelta = inSameDungeon ? 6 : 3;
 
-    if ((int32)cInfo->MaxLevel > info.GetLevel() + maxLevelDelta)
-        return false;
+    if (GetEntry() < 0)
+    {
+        GameObjectInfo const* goInfo = ObjectMgr::GetGameObjectInfo(static_cast<uint32>(-GetEntry()));
+        if (!goInfo || info.GetLevel() < 55)
+            return false;
+    }
+    else
+    {
+        CreatureInfo const* cInfo = ObjectMgr::GetCreatureTemplate(GetEntry());
+        if (!cInfo)
+            return false;
+
+        int32 const maxLevelDelta = inSameDungeon ? 6 : 3;
+
+        if ((int32)cInfo->MaxLevel > info.GetLevel() + maxLevelDelta)
+            return false;
+    }
     
     if (mapEntry)
     {
@@ -1196,6 +1340,65 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
     if (IsDungeonProgressionEntryLocked(bot, ClosestMapId(WorldPosition(bot)), GetEntry()))
         return false;
 
+    if (GetEntry() < 0)
+    {
+        if (!sPlayerbotAIConfig.classicRaidMechanics)
+            return false;
+
+        if (GetEntry() == -180526 && bot->IsInWorld() && !bot->IsBeingTeleported() &&
+            bot->GetMapId() == 309 && ClosestMapId(WorldPosition(bot)) == 309)
+        {
+            InstanceData* inst = bot->GetMap() ? bot->GetMap()->GetInstanceData() : nullptr;
+            if (inst && inst->GetData(4 /*TYPE_ARLOKK*/) == 3 /*DONE*/)
+                return false;
+
+            std::list<Unit*> arlokkList;
+            MaNGOS::AllCreaturesOfEntryInRangeCheck u_check(bot, 14515, 120.0f);
+            MaNGOS::UnitListSearcher<MaNGOS::AllCreaturesOfEntryInRangeCheck> searcher(arlokkList, u_check);
+            Cell::VisitAllObjects(bot, searcher, 120.0f, ai::IsInParallelBotSense());
+            for (Unit* u : arlokkList)
+            {
+                if (u && u->IsAlive())
+                    return false;
+            }
+
+            return !bot->IsWithinDist3d(-11569.2f, -1627.9f, 41.3f, 25.0f);
+        }
+
+        if (GetEntry() == -181356)
+        {
+            if (!bot->IsInWorld() || bot->IsBeingTeleported() ||
+                bot->GetMapId() != 533 || ClosestMapId(WorldPosition(bot)) != 533)
+                return false;
+
+            InstanceData* inst = bot->GetMap() ? bot->GetMap()->GetInstanceData() : nullptr;
+            if (!inst)
+                return false;
+
+            uint32 const sapphState = inst->GetData(13 /*TYPE_SAPPHIRON*/);
+            if (sapphState != 0 /*NOT_STARTED*/ && sapphState != 2 /*FAIL*/)
+                return false;
+
+            std::list<Unit*> sapphList;
+            MaNGOS::AllCreaturesOfEntryInRangeCheck u_check(bot, 15989, 150.0f);
+            MaNGOS::UnitListSearcher<MaNGOS::AllCreaturesOfEntryInRangeCheck> searcher(sapphList, u_check);
+            Cell::VisitAllObjects(bot, searcher, 150.0f, ai::IsInParallelBotSense());
+            for (Unit* u : sapphList)
+            {
+                if (u && u->IsAlive())
+                    return false;
+            }
+
+            return !bot->IsWithinDist3d(3522.6f, -5236.8f, 137.6f, 25.0f);
+        }
+
+        if (bot->IsInWorld() && !bot->IsBeingTeleported() && bot->GetMap() && bot->GetMap()->IsDungeon() &&
+            ClosestMapId(WorldPosition(bot)) == bot->GetMapId())
+            return false;
+
+        return bot->GetGroup() && bot->GetGroup()->GetMembersCount() >= 4 && AI_VALUE(bool, "can fight boss");
+    }
+
     GuidPosition const bossGp(HIGHGUID_UNIT, GetEntry());
     ReputationRank const reaction = GuidPosition(bot).GetReactionTo(bossGp, bot->GetInstanceId());
     if (reaction >= REP_NEUTRAL)
@@ -1209,10 +1412,19 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
             // - Witch Doctor Zum'rah (7271, ZF): turns hostile at < 9y LOS
             // - Prince Tortheldrin (11486, DM West): turns hostile once Immol'thar (TYPE_IMMOLTHAR == DONE) dies
             // - Vectus (10432) & Marduk Blackpool (10433, Scholomance): neutral fac=15 with NpcFlags=1
+            // - Vaelastrasz (13020) & Lord Victor Nefarius (10162, BWL): friendly gossip triggers
             if ((bossMap->MapID == 209 && bossEntry == 7271) ||
                 (bossMap->MapID == 289 && (bossEntry == 10432 || bossEntry == 10433)))
             {
                 allowNeutralDungeonBoss = true;
+            }
+            else if (sPlayerbotAIConfig.classicRaidMechanics && bossMap->MapID == 469 &&
+                     (bossEntry == 13020 || bossEntry == 10162))
+            {
+                InstanceData* inst = (bot->IsInWorld() && bot->GetMapId() == 469 && bot->GetMap()) ? bot->GetMap()->GetInstanceData() : nullptr;
+                uint32 const encIdx = (bossEntry == 13020) ? 1u /*TYPE_VAELASTRASZ*/ : 7u /*TYPE_NEFARIAN*/;
+                if (!inst || inst->GetData(encIdx) != 3 /*DONE*/)
+                    allowNeutralDungeonBoss = true;
             }
             else if (bossMap->MapID == 429 && bossEntry == 11486 &&
                      bot->IsInWorld() && bot->GetMapId() == 429 &&
@@ -1262,10 +1474,25 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
                         {
                             bool const isApproachTriggerBoss = (GetEntry() == 7271 /*Witch Doctor Zum'rah*/ &&
                                 !creature->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SPAWNING | UNIT_FLAG_UNTARGETABLE | UNIT_FLAG_UNINTERACTIBLE));
-                            bool const isAttackable = isApproachTriggerBoss ||
+                            bool const isOuroSpawnerTrigger = (sPlayerbotAIConfig.classicRaidMechanics &&
+                                GetEntry() == 15957 && bot->GetMapId() == 531 &&
+                                bot->GetMap() && bot->GetMap()->GetInstanceData() &&
+                                bot->GetMap()->GetInstanceData()->GetData(7 /*TYPE_OURO*/) != 3 /*DONE*/);
+                            bool const isKtTriggerBoss = (sPlayerbotAIConfig.classicRaidMechanics &&
+                                GetEntry() == 15990 && bot->GetMapId() == 533 &&
+                                bot->GetMap() && bot->GetMap()->GetInstanceData() &&
+                                bot->GetMap()->GetInstanceData()->GetData(13 /*TYPE_SAPPHIRON*/) == 3 /*DONE*/ &&
+                                bot->GetMap()->GetInstanceData()->GetData(14 /*TYPE_KELTHUZAD*/) != 3 /*DONE*/ &&
+                                !bot->IsWithinDist3d(3716.4f, -5106.5f, 141.3f, 35.0f));
+                            bool const isAttackable = isApproachTriggerBoss || isOuroSpawnerTrigger || isKtTriggerBoss ||
                                 (!creature->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PLAYER | UNIT_FLAG_SPAWNING | UNIT_FLAG_NOT_ATTACKABLE_1 | UNIT_FLAG_UNTARGETABLE | UNIT_FLAG_UNINTERACTIBLE)
                                 && bot->CanAttack(creature));
                             if (isAttackable)
+                                return 1;
+
+                            if (sPlayerbotAIConfig.classicRaidMechanics && (GetEntry() == 13020 || GetEntry() == 10162) &&
+                                creature->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP) &&
+                                !bot->IsWithinDistInMap(creature, 25.0f))
                                 return 1;
 
                             sawBlocked = true;

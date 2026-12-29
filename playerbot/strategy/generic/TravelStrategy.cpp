@@ -1,12 +1,14 @@
 
 #include "playerbot/playerbot.h"
 #include "TravelStrategy.h"
+#include "playerbot/strategy/generic/RuinsOfAhnqirajDungeonStrategies.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "Grids/CellImpl.h"
 #include "Grids/GridNotifiers.h"
 #include "Grids/GridNotifiersImpl.h"
+#include "Maps/BotSenseState.h"
 #include "Maps/InstanceData.h"
 
 using namespace ai;
@@ -40,7 +42,7 @@ namespace
         CreatureList result;
         TravelCreatureEntryRangeCheck check{ bot, entry, range, aliveOnly };
         MaNGOS::CreatureListSearcher<TravelCreatureEntryRangeCheck> searcher(result, check);
-        Cell::VisitAllObjects(bot, searcher, range);
+        Cell::VisitAllObjects(bot, searcher, range, ai::IsInParallelBotSense());
         return !result.empty();
     }
 
@@ -71,7 +73,7 @@ namespace
         GameObjectList result;
         TravelGoEntryRangeCheck check{ bot, entry, range, closedOnly };
         MaNGOS::GameObjectListSearcher<TravelGoEntryRangeCheck> searcher(result, check);
-        Cell::VisitAllObjects(bot, searcher, range);
+        Cell::VisitAllObjects(bot, searcher, range, ai::IsInParallelBotSense());
         return !result.empty();
     }
 
@@ -185,6 +187,67 @@ namespace
                 return ramstein == kEncInProgress ||
                        ramstein == kEncSpecial ||
                        (ramstein == kEncDone && inst->GetData(8 /* TYPE_BLACK_GUARDS */) != kEncDone);
+            }
+            case 469: // Blackwing Lair: Vaelastrasz 36s speech & Nefarian Phase 1 (42 Drakonids + 5s landing)
+            {
+                if (!sPlayerbotAIConfig.classicRaidMechanics)
+                    return false;
+                if (inst->GetData(7 /* TYPE_NEFARIAN */) == kEncInProgress)
+                    return true;
+                if (inst->GetData(0 /* TYPE_RAZORGORE */) == kEncDone &&
+                    inst->GetData(1 /* TYPE_VAELASTRASZ */) != kEncDone)
+                {
+                    uint32 const vaelState = inst->GetData(1 /* TYPE_VAELASTRASZ */);
+                    if (vaelState == kEncInProgress)
+                        return true;
+                    CreatureList vaels;
+                    TravelCreatureEntryRangeCheck check{ bot, 13020, 60.0f, true };
+                    MaNGOS::CreatureListSearcher<TravelCreatureEntryRangeCheck> searcher(vaels, check);
+                    Cell::VisitAllObjects(bot, searcher, 60.0f, ai::IsInParallelBotSense());
+                    for (Creature* vael : vaels)
+                    {
+                        if (vael && !sServerFacade.IsHostileTo(vael, bot) &&
+                            (vaelState == kEncSpecial || bot->IsWithinDistInMap(vael, 40.0f)))
+                            return true;
+                    }
+                }
+                return false;
+            }
+            case 309: // Zul'Gurub: Arlokk stealth / vanish / gong event & Mandokir speaker event
+            {
+                if (!sPlayerbotAIConfig.classicRaidMechanics)
+                    return false;
+                return inst->GetData(4 /* TYPE_ARLOKK */) == kEncInProgress ||
+                       inst->GetData(6 /* TYPE_MANDOKIR */) == kEncInProgress;
+            }
+            case 509: // Ruins of Ahn'Qiraj: Rajaxx 8-wave gauntlet & Andorov intro march
+                return ai::RuinsOfAhnqiraj::ShouldHoldDungeonTravelForAq20Event(bot);
+            case 531: // Temple of Ahn'Qiraj: Twin Emperors intro & C'Thun P1->P2 transition / active fight
+            {
+                if (!sPlayerbotAIConfig.classicRaidMechanics)
+                    return false;
+                return inst->GetData(9 /* TYPE_TWINS_INTRO */) == kEncInProgress ||
+                       inst->GetData(8 /* TYPE_CTHUN */) == kEncInProgress;
+            }
+            case 533: // Naxxramas: Sapphiron 22s spawn & Kel'Thuzad Phase 1 (325s while 15990 uninteractible/immune)
+            {
+                if (!sPlayerbotAIConfig.classicRaidMechanics)
+                    return false;
+                if (inst->GetData(13 /* TYPE_SAPPHIRON */) == kEncSpecial)
+                    return true;
+                if (inst->GetData(14 /* TYPE_KELTHUZAD */) == kEncInProgress)
+                {
+                    CreatureList kts;
+                    TravelCreatureEntryRangeCheck check{ bot, 15990, 150.0f, true };
+                    MaNGOS::CreatureListSearcher<TravelCreatureEntryRangeCheck> searcher(kts, check);
+                    Cell::VisitAllObjects(bot, searcher, 150.0f, ai::IsInParallelBotSense());
+                    for (Creature* kt : kts)
+                    {
+                        if (kt && kt->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_UNINTERACTIBLE | UNIT_FLAG_IMMUNE_TO_PLAYER))
+                            return true;
+                    }
+                }
+                return false;
             }
             default:
                 return false;

@@ -8,6 +8,11 @@
 
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/ServerFacade.h"
+#include "Maps/BotSenseState.h"
+#include "Maps/InstanceData.h"
+#include "Grids/GridNotifiers.h"
+#include "Grids/GridNotifiersImpl.h"
+#include "Grids/CellImpl.h"
 
 using namespace ai;
 
@@ -1212,6 +1217,58 @@ ItemUsage ItemUsageValue::Calculate()
     if (IsReserveTankShieldToKeep(itemQualifier, bot) || IsReserveTankOneHandToKeep(itemQualifier, bot))
         return ItemUsage::ITEM_USAGE_KEEP;
 
+    if (sPlayerbotAIConfig.classicRaidMechanics && itemId == 19183 && bot->GetLevel() >= 55)
+        return ItemUsage::ITEM_USAGE_KEEP;
+
+    auto isFrostWandProto = [](ItemPrototype const* p) -> bool
+    {
+        if (!p || p->Class != ITEM_CLASS_WEAPON || p->SubClass != ITEM_SUBCLASS_WEAPON_WAND)
+            return false;
+        for (uint32 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
+        {
+            if (p->Damage[i].DamageType == SPELL_SCHOOL_FROST)
+                return true;
+        }
+        return false;
+    };
+
+    if (sPlayerbotAIConfig.classicRaidMechanics &&
+        bot->GetLevel() >= 60 &&
+        (bot->getClass() == CLASS_MAGE || bot->getClass() == CLASS_PRIEST || bot->getClass() == CLASS_WARLOCK) &&
+        isFrostWandProto(proto) &&
+        bot->CanUseItem(proto) == EQUIP_ERR_OK)
+    {
+        bool strictlyBetterOwned = false;
+        auto checkWand = [&](Item* other)
+        {
+            if (!other)
+                return;
+            ItemPrototype const* op = other->GetProto();
+            if (!op || op->ItemId == proto->ItemId || !isFrostWandProto(op) || bot->CanUseItem(op) != EQUIP_ERR_OK)
+                return;
+            if (op->ItemLevel > proto->ItemLevel ||
+                (op->ItemLevel == proto->ItemLevel && (op->Quality > proto->Quality || (op->Quality == proto->Quality && op->ItemId > proto->ItemId))))
+                strictlyBetterOwned = true;
+        };
+        checkWand(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED));
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; !strictlyBetterOwned && slot < INVENTORY_SLOT_ITEM_END; ++slot)
+            checkWand(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+        for (uint8 bag = INVENTORY_SLOT_BAG_START; !strictlyBetterOwned && bag < INVENTORY_SLOT_BAG_END; ++bag)
+        {
+            if (Item* bagItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag))
+            {
+                if (bagItem->IsBag())
+                {
+                    Bag* pBag = static_cast<Bag*>(bagItem);
+                    for (uint32 slot = 0; !strictlyBetterOwned && slot < pBag->GetBagSize(); ++slot)
+                        checkWand(pBag->GetItemByPos(slot));
+                }
+            }
+        }
+        if (!strictlyBetterOwned)
+            return ItemUsage::ITEM_USAGE_KEEP;
+    }
+
     if (sPlayerbotAIConfig.endgameEconomyAndResistance)
     {
         if (itemId == 15138 && bot->GetLevel() >= 55)
@@ -1559,9 +1616,51 @@ SpellSchools ItemUsageValue::GetActiveRaidResistanceSchool(Player* bot)
         case 469: // Blackwing Lair
             return SPELL_SCHOOL_FIRE;
         case 531: // Temple of Ahn'Qiraj (AQ40)
-            return SPELL_SCHOOL_NATURE;
+        {
+            if (!sPlayerbotAIConfig.classicRaidMechanics)
+                return SPELL_SCHOOL_NATURE;
+
+            if (bot->IsInWorld() && !bot->IsBeingTeleported())
+            {
+                for (uint32 entry : { 15509u, 15299u }) // Huhuran, Viscidus
+                {
+                    std::list<Unit*> bossList;
+                    MaNGOS::AllCreaturesOfEntryInRangeCheck u_check(bot, entry, 120.0f);
+                    MaNGOS::UnitListSearcher<MaNGOS::AllCreaturesOfEntryInRangeCheck> searcher(bossList, u_check);
+                    Cell::VisitAllObjects(bot, searcher, 120.0f, ai::IsInParallelBotSense());
+                    for (Unit* u : bossList)
+                    {
+                        if (u && u->IsAlive())
+                            return SPELL_SCHOOL_NATURE;
+                    }
+                }
+
+                if (bot->IsWithinDist3d(-8000.2f, 928.6f, -51.9f, 120.0f))
+                {
+                    if (InstanceData* inst = bot->GetInstanceData())
+                    {
+                        if (inst->GetData(4 /* TYPE_VISCIDUS */) != 3 /* DONE */)
+                            return SPELL_SCHOOL_NATURE;
+                    }
+                }
+            }
+            return SPELL_SCHOOL_NORMAL;
+        }
         case 533: // Naxxramas
-            return SPELL_SCHOOL_FROST;
+        {
+            if (!sPlayerbotAIConfig.classicRaidMechanics)
+                return SPELL_SCHOOL_FROST;
+
+            if (bot->IsInWorld() && !bot->IsBeingTeleported() && bot->GetPositionY() < -5000.0f)
+            {
+                if (InstanceData* inst = bot->GetInstanceData())
+                {
+                    if (inst->GetData(13 /* TYPE_SAPPHIRON */) != 3 /* DONE */)
+                        return SPELL_SCHOOL_FROST;
+                }
+            }
+            return SPELL_SCHOOL_NORMAL;
+        }
         default:
             return SPELL_SCHOOL_NORMAL;
     }
@@ -2090,6 +2189,31 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
              !MustEquipForQuest(oldProtoCheck, bot)))
         {
             oldItem = nullptr;
+        }
+    }
+
+    if (sPlayerbotAIConfig.classicRaidMechanics &&
+        bot->GetLevel() >= 60 &&
+        bot->GetMapId() == 531 &&
+        (bot->getClass() == CLASS_MAGE || bot->getClass() == CLASS_PRIEST || bot->getClass() == CLASS_WARLOCK) &&
+        itemProto->Class == ITEM_CLASS_WEAPON &&
+        itemProto->SubClass == ITEM_SUBCLASS_WEAPON_WAND &&
+        (itemProto->Damage[0].DamageType == SPELL_SCHOOL_FROST || itemProto->Damage[1].DamageType == SPELL_SCHOOL_FROST))
+    {
+        bool const oldIsFrostWand = oldItem && oldItem->GetProto() &&
+            oldItem->GetProto()->Class == ITEM_CLASS_WEAPON &&
+            oldItem->GetProto()->SubClass == ITEM_SUBCLASS_WEAPON_WAND &&
+            (oldItem->GetProto()->Damage[0].DamageType == SPELL_SCHOOL_FROST ||
+             oldItem->GetProto()->Damage[1].DamageType == SPELL_SCHOOL_FROST);
+        if (!oldIsFrostWand)
+        {
+            auto isUnfrozenViscidus = [](Unit* u) -> bool
+            {
+                return u && u->GetEntry() == 15299 && u->IsAlive() && !u->HasAura(25937);
+            };
+            if (isUnfrozenViscidus(ai->GetUnit(AI_VALUE(ObjectGuid, "current target"))) ||
+                isUnfrozenViscidus(ai->GetUnit(AI_VALUE(ObjectGuid, "tank target"))))
+                return ItemUsage::ITEM_USAGE_EQUIP;
         }
     }
 

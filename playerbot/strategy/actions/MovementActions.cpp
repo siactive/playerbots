@@ -18,6 +18,8 @@
 #include "Entities/Vehicle.h"
 #endif
 #include "playerbot/strategy/generic/CombatStrategy.h"
+#include "Entities/GossipDef.h"
+#include "World/World.h"
 
 using namespace ai;
 
@@ -1700,14 +1702,68 @@ bool MovementAction::HandleSpecialMovement(TravelPath& path)
     if (currentPoint.type == PathNodeType::NODE_STATIC_PORTAL && currentPoint.entry)
     {
         GameObjectInfo const* goInfo = sGOStorage.LookupEntry<GameObjectInfo>(currentPoint.entry);
-        if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_SPELLCASTER)
+        if (!goInfo)
             return false;
 
-        uint32 spellId = goInfo->spellcaster.spellId;
+        if (currentPoint.entry == 179879 && goInfo->type == GAMEOBJECT_TYPE_QUESTGIVER)
+        {
+            if (bot->IsMounted())
+            {
+                if (bot->IsFlying() && WorldPosition(bot).currentHeight() > 10.0f)
+                    return false;
+                ai->Unmount();
+            }
+
+            std::list<ObjectGuid> gos = *context->GetValue<std::list<ObjectGuid>>("nearest game objects");
+            for (auto i = gos.begin(); i != gos.end(); ++i)
+            {
+                GameObject* go = ai->GetGameObject(*i);
+                if (!go || go->GetEntry() != 179879)
+                    continue;
+
+                if (!bot->GetGameObjectIfCanInteractWith(go->GetObjectGuid(), MAX_GAMEOBJECT_TYPE))
+                    continue;
+
+                WorldPacket usePkt(CMSG_GAMEOBJ_USE);
+                usePkt << go->GetObjectGuid();
+                bot->GetSession()->HandleGameObjectUseOpcode(usePkt);
+
+                if (bot->GetPlayerMenu() && bot->GetPlayerMenu()->GetGossipMenu().MenuItemCount() > 0)
+                {
+                    WorldPacket selectPkt(CMSG_GOSSIP_SELECT_OPTION);
+                    selectPkt << go->GetObjectGuid() << uint32(0);
+                    bot->GetSession()->HandleGossipSelectOptionOpcode(selectPkt);
+                }
+                else if (!bot->isRealPlayer() && sPlayerbotAIConfig.classicRaidMechanics && World::IsMapUnlockedByContentPhase(469))
+                {
+                    bot->CastSpell(bot, 23460, TRIGGERED_OLD_TRIGGERED);
+                }
+
+                if (bot->GetPlayerMenu())
+                    bot->GetPlayerMenu()->ClearMenus();
+
+                return true;
+            }
+            return false;
+        }
+
+        uint32 spellId = 0;
+        if (goInfo->type == GAMEOBJECT_TYPE_SPELLCASTER)
+            spellId = goInfo->spellcaster.spellId;
+        else if (goInfo->type == GAMEOBJECT_TYPE_GOOBER)
+            spellId = goInfo->goober.spellId;
+        else
+            return false;
+
         const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+        if (!pSpellInfo)
+            return false;
 
         if (pSpellInfo->EffectTriggerSpell[0])
-            pSpellInfo = sServerFacade.LookupSpellInfo(pSpellInfo->EffectTriggerSpell[0]);
+        {
+            if (const SpellEntry* triggered = sServerFacade.LookupSpellInfo(pSpellInfo->EffectTriggerSpell[0]))
+                pSpellInfo = triggered;
+        }
 
         bool hasTeleportEffect = pSpellInfo->Effect[0] == SPELL_EFFECT_TELEPORT_UNITS || pSpellInfo->Effect[1] == SPELL_EFFECT_TELEPORT_UNITS || pSpellInfo->Effect[2] == SPELL_EFFECT_TELEPORT_UNITS;
         if (!hasTeleportEffect)
@@ -1725,6 +1781,9 @@ bool MovementAction::HandleSpecialMovement(TravelPath& path)
         {
             GameObject* go = ai->GetGameObject(*i);
             if (!go || go->GetEntry() != currentPoint.entry)
+                continue;
+
+            if (goInfo->type == GAMEOBJECT_TYPE_GOOBER && go->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_NO_INTERACT))
                 continue;
 
             if (!bot->GetGameObjectIfCanInteractWith(go->GetObjectGuid(), MAX_GAMEOBJECT_TYPE))

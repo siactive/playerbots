@@ -5,6 +5,7 @@
 #include "Grids/CellImpl.h"
 #include "Grids/GridNotifiers.h"
 #include "Grids/GridNotifiersImpl.h"
+#include "Maps/BotSenseState.h"
 #include "Maps/InstanceData.h"
 #include "Server/DBCStores.h"
 #include "Spells/SpellMgr.h"
@@ -12,6 +13,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <mutex>
+#include <unordered_map>
 #include <vector>
 
 using namespace ai;
@@ -19,6 +22,42 @@ using namespace ai;
 namespace
 {
     constexpr float CLASSIC_PROGRESS_SCAN_RANGE = 45.0f;
+    constexpr uint32 CLASSIC_VAEL_GOSSIP_COOLDOWN_SEC = 60;
+
+    std::mutex& GetVaelGossipCooldownMutex()
+    {
+        static std::mutex mutex;
+        return mutex;
+    }
+
+    std::unordered_map<uint32, time_t>& GetVaelGossipCooldownMap()
+    {
+        static std::unordered_map<uint32, time_t> cooldowns;
+        return cooldowns;
+    }
+
+    bool IsVaelGossipOnCooldown(uint32 instanceId, time_t now)
+    {
+        std::lock_guard<std::mutex> lock(GetVaelGossipCooldownMutex());
+        auto const& cooldowns = GetVaelGossipCooldownMap();
+        auto const it = cooldowns.find(instanceId);
+        return it != cooldowns.end() && it->second > now;
+    }
+
+    void RecordVaelGossipCooldown(uint32 instanceId, time_t cooldownUntil)
+    {
+        time_t const now = time(nullptr);
+        std::lock_guard<std::mutex> lock(GetVaelGossipCooldownMutex());
+        auto& cooldowns = GetVaelGossipCooldownMap();
+        for (auto it = cooldowns.begin(); it != cooldowns.end(); )
+        {
+            if (it->second <= now)
+                it = cooldowns.erase(it);
+            else
+                ++it;
+        }
+        cooldowns[instanceId] = cooldownUntil;
+    }
 
     enum ClassicDungeonMapId : uint32
     {
@@ -36,8 +75,11 @@ namespace
         MAP_BLACKROCK_SPIRE   = 229,
         MAP_BLACKROCK_DEPTHS  = 230,
         MAP_SCHOLOMANCE       = 289,
+        MAP_ZUL_GURUB         = 309,
         MAP_STRATHOLME        = 329,
         MAP_DIRE_MAUL         = 429,
+        MAP_BLACKWING_LAIR    = 469,
+        MAP_NAXXRAMAS         = 533,
     };
 
     enum ClassicProgressEncounterState : uint32
@@ -116,6 +158,10 @@ namespace
             case MAP_STRATHOLME:
             case MAP_DIRE_MAUL:
                 return true;
+            case MAP_ZUL_GURUB:
+            case MAP_BLACKWING_LAIR:
+            case MAP_NAXXRAMAS:
+                return sPlayerbotAIConfig.classicRaidMechanics;
             default:
                 return false;
         }
@@ -217,7 +263,7 @@ namespace
 
         GameObjectEntryRangeCheck check{ center, entry, maxRange, spawnedOnly };
         MaNGOS::GameObjectListSearcher<GameObjectEntryRangeCheck> searcher(result, check);
-        Cell::VisitAllObjects(center, searcher, maxRange);
+        Cell::VisitAllObjects(center, searcher, maxRange, ai::IsInParallelBotSense());
         return result;
     }
 
@@ -248,7 +294,7 @@ namespace
 
         CreatureEntryRangeCheck check{ center, entry, maxRange, aliveOnly };
         MaNGOS::CreatureListSearcher<CreatureEntryRangeCheck> searcher(result, check);
-        Cell::VisitAllObjects(center, searcher, maxRange);
+        Cell::VisitAllObjects(center, searcher, maxRange, ai::IsInParallelBotSense());
         return result;
     }
 
@@ -2012,6 +2058,215 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
 
             return {};
         }
+        case MAP_ZUL_GURUB:
+        {
+            if (!sPlayerbotAIConfig.classicRaidMechanics || !inst)
+                return {};
+
+            constexpr uint32 TYPE_ARLOKK = 4;
+            constexpr uint32 TYPE_MANDOKIR = 6;
+            constexpr uint32 NPC_VILEBRANCH_SPEAKER = 11391;
+            constexpr uint32 NPC_ARLOKK = 14515;
+            constexpr uint32 GO_GONG_OF_BETHEKK = 180526;
+
+            if (IsLeaderOrSolo(ai, bot) && !HasAliveHostileWithinRange(ai, bot, 25.0f))
+            {
+                if (inst->GetData(TYPE_ARLOKK) != ENC_DONE)
+                {
+                    if (FindCreaturesByEntry(bot, NPC_ARLOKK, 120.0f, true).empty())
+                    {
+                        if (GameObject* gong = FindNearestProgressGameObject(bot, { GO_GONG_OF_BETHEKK }, 80.0f))
+                            return MakeGoTarget(gong, 15);
+                    }
+                }
+
+                if (inst->GetData(TYPE_MANDOKIR) != ENC_DONE)
+                {
+                    CreatureList speakers = FindCreaturesByEntry(bot, NPC_VILEBRANCH_SPEAKER, 80.0f, true);
+                    if (!speakers.empty())
+                    {
+                        Creature* speaker = speakers.front();
+                        if (!bot->IsWithinDistInMap(speaker, 12.0f))
+                            return MakeMoveTarget(speaker->GetPositionX(), speaker->GetPositionY(), speaker->GetPositionZ(), 2);
+                    }
+                }
+            }
+
+            return {};
+        }
+        case MAP_BLACKWING_LAIR:
+        {
+            if (!sPlayerbotAIConfig.classicRaidMechanics || !inst)
+                return {};
+
+            constexpr uint32 TYPE_RAZORGORE = 0;
+            constexpr uint32 TYPE_VAELASTRASZ = 1;
+            constexpr uint32 TYPE_FIREMAW = 3;
+            constexpr uint32 TYPE_EBONROC = 4;
+            constexpr uint32 TYPE_FLAMEGOR = 5;
+            constexpr uint32 TYPE_CHROMAGGUS = 6;
+            constexpr uint32 TYPE_NEFARIAN = 7;
+            constexpr uint32 NPC_VAELASTRASZ = 13020;
+            constexpr uint32 NPC_VICTOR_NEFARIUS = 10162;
+            constexpr uint32 GO_CHROMAGGUS_LEVER = 179148;
+            constexpr uint32 AREATRIGGER_VAEL_INTRO = 3626;
+            constexpr float BWL_VAEL_X = -7483.79f;
+            constexpr float BWL_VAEL_Y = -1015.99f;
+            constexpr float BWL_VAEL_Z = 408.65f;
+            constexpr float BWL_LEVER_X = -7510.98f;
+            constexpr float BWL_LEVER_Y = -1094.69f;
+            constexpr float BWL_LEVER_Z = 476.55f;
+            constexpr float BWL_NEFARIUS_X = -7588.27f;
+            constexpr float BWL_NEFARIUS_Y = -1261.92f;
+            constexpr float BWL_NEFARIUS_Z = 482.03f;
+
+            if (IsLeaderOrSolo(ai, bot) && !HasAliveHostileWithinRange(ai, bot, 25.0f))
+            {
+                if (inst->GetData(TYPE_RAZORGORE) == ENC_DONE && inst->GetData(TYPE_VAELASTRASZ) != ENC_DONE)
+                {
+                    CreatureList vaels = FindCreaturesByEntry(bot, NPC_VAELASTRASZ, 80.0f, true);
+                    for (Creature* vael : vaels)
+                    {
+                        if (sServerFacade.IsHostileTo(vael, bot) || vael->IsInCombat())
+                            continue;
+
+                        if (vael->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP))
+                        {
+                            if (!IsVaelGossipOnCooldown(map->GetInstanceId(), time(nullptr)))
+                                return MakeCreatureTarget(vael, CLASSIC_VAEL_GOSSIP_COOLDOWN_SEC);
+
+                            if (bot->IsWithinDistInMap(vael, 65.0f))
+                                return MakeHoldTarget();
+
+                            continue;
+                        }
+
+                        if (bot->IsWithinDistInMap(vael, 65.0f))
+                            return MakeHoldTarget();
+                    }
+
+                    if (AreaTriggerEntry const* atVael = sAreaTriggerStore.LookupEntry(AREATRIGGER_VAEL_INTRO))
+                    {
+                        if (atVael->mapid == mapId &&
+                            bot->IsWithinDist3d(atVael->x, atVael->y, atVael->z, 80.0f) &&
+                            !bot->IsWithinDist3d(BWL_VAEL_X, BWL_VAEL_Y, BWL_VAEL_Z, 20.0f))
+                            return MakeMoveTarget(BWL_VAEL_X, BWL_VAEL_Y, BWL_VAEL_Z, 2);
+                    }
+                }
+
+                if (inst->GetData(TYPE_FIREMAW) == ENC_DONE &&
+                    inst->GetData(TYPE_EBONROC) == ENC_DONE &&
+                    inst->GetData(TYPE_FLAMEGOR) == ENC_DONE &&
+                    inst->GetData(TYPE_CHROMAGGUS) != ENC_DONE)
+                {
+                    if (GameObject* lever = FindNearestProgressGameObject(bot, { GO_CHROMAGGUS_LEVER }, 80.0f))
+                        return MakeGoTarget(lever, 10);
+
+                    if (HasClosedGameObjectNearby(bot, GO_CHROMAGGUS_LEVER, 120.0f) &&
+                        bot->IsWithinDist3d(BWL_LEVER_X, BWL_LEVER_Y, BWL_LEVER_Z, 120.0f) &&
+                        !bot->IsWithinDist3d(BWL_LEVER_X, BWL_LEVER_Y, BWL_LEVER_Z, 8.0f))
+                        return MakeMoveTarget(BWL_LEVER_X, BWL_LEVER_Y, BWL_LEVER_Z, 2);
+                }
+
+                if (inst->GetData(TYPE_CHROMAGGUS) == ENC_DONE && inst->GetData(TYPE_NEFARIAN) != ENC_DONE)
+                {
+                    if (inst->GetData(TYPE_NEFARIAN) == ENC_IN_PROGRESS &&
+                        bot->IsWithinDist3d(BWL_NEFARIUS_X, BWL_NEFARIUS_Y, BWL_NEFARIUS_Z, 150.0f))
+                        return MakeHoldTarget();
+
+                    if (inst->GetData(TYPE_NEFARIAN) == ENC_NOT_STARTED)
+                    {
+                        CreatureList nefs = FindCreaturesByEntry(bot, NPC_VICTOR_NEFARIUS, 80.0f, true);
+                        for (Creature* nef : nefs)
+                        {
+                            if (nef->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP))
+                                return MakeCreatureTarget(nef, 15);
+                        }
+                    }
+                }
+            }
+
+            return {};
+        }
+        case MAP_NAXXRAMAS:
+        {
+            if (!sPlayerbotAIConfig.classicRaidMechanics || !inst)
+                return {};
+
+            constexpr uint32 TYPE_MAEXXNA = 2;
+            constexpr uint32 TYPE_LOATHEB = 5;
+            constexpr uint32 TYPE_FOUR_HORSEMEN = 8;
+            constexpr uint32 TYPE_THADDIUS = 12;
+            constexpr uint32 TYPE_SAPPHIRON = 13;
+            constexpr uint32 TYPE_KELTHUZAD = 14;
+            constexpr uint32 GO_SAPPHIRON_BIRTH = 181356;
+            constexpr uint32 NPC_SAPPHIRON = 15989;
+            constexpr uint32 NPC_KELTHUZAD = 15990;
+            constexpr uint32 AREATRIGGER_KELTHUZAD = 4112;
+            constexpr float SAPPH_X = 3522.6f;
+            constexpr float SAPPH_Y = -5236.8f;
+            constexpr float SAPPH_Z = 137.6f;
+            constexpr float KT_AT_X = 3716.4f;
+            constexpr float KT_AT_Y = -5106.5f;
+            constexpr float KT_AT_Z = 141.3f;
+
+            if (IsLeaderOrSolo(ai, bot) && !HasAliveHostileWithinRange(ai, bot, 25.0f))
+            {
+                bool const allWingsDone =
+                    inst->GetData(TYPE_MAEXXNA) == ENC_DONE &&
+                    inst->GetData(TYPE_LOATHEB) == ENC_DONE &&
+                    inst->GetData(TYPE_FOUR_HORSEMEN) == ENC_DONE &&
+                    inst->GetData(TYPE_THADDIUS) == ENC_DONE;
+
+                if (allWingsDone && inst->GetData(TYPE_SAPPHIRON) == ENC_NOT_STARTED)
+                {
+                    if (FindCreaturesByEntry(bot, NPC_SAPPHIRON, 150.0f, true).empty())
+                    {
+                        if (GameObject* sapphBirth = FindNearestProgressGameObject(bot, { GO_SAPPHIRON_BIRTH }, 140.0f))
+                            return MakeGoTarget(sapphBirth, 15);
+
+                        if (bot->IsWithinDist3d(SAPPH_X, SAPPH_Y, SAPPH_Z, 160.0f) &&
+                            !bot->IsWithinDist3d(SAPPH_X, SAPPH_Y, SAPPH_Z, 20.0f))
+                            return MakeMoveTarget(SAPPH_X, SAPPH_Y, SAPPH_Z, 2);
+                    }
+                }
+
+                if (inst->GetData(TYPE_SAPPHIRON) == ENC_SPECIAL &&
+                    bot->IsWithinDist3d(SAPPH_X, SAPPH_Y, SAPPH_Z, 160.0f) &&
+                    FindCreaturesByEntry(bot, NPC_SAPPHIRON, 160.0f, true).empty())
+                {
+                    return MakeHoldTarget();
+                }
+
+                if (inst->GetData(TYPE_SAPPHIRON) == ENC_DONE &&
+                    (inst->GetData(TYPE_KELTHUZAD) == ENC_NOT_STARTED || inst->GetData(TYPE_KELTHUZAD) == ENC_FAIL))
+                {
+                    if (AreaTriggerEntry const* atKt = sAreaTriggerStore.LookupEntry(AREATRIGGER_KELTHUZAD))
+                    {
+                        if (atKt->mapid == mapId && bot->IsWithinDist3d(KT_AT_X, KT_AT_Y, KT_AT_Z, 160.0f))
+                            return MakeAreaTriggerTarget(AREATRIGGER_KELTHUZAD, KT_AT_X, KT_AT_Y, KT_AT_Z, 15);
+                    }
+                    else if (bot->IsWithinDist3d(KT_AT_X, KT_AT_Y, KT_AT_Z, 160.0f) &&
+                             !bot->IsWithinDist3d(KT_AT_X, KT_AT_Y, KT_AT_Z, 8.0f))
+                    {
+                        return MakeMoveTarget(KT_AT_X, KT_AT_Y, KT_AT_Z, 2);
+                    }
+                }
+
+                if (inst->GetData(TYPE_KELTHUZAD) == ENC_IN_PROGRESS &&
+                    bot->IsWithinDist3d(KT_AT_X, KT_AT_Y, KT_AT_Z, 80.0f))
+                {
+                    CreatureList kts = FindCreaturesByEntry(bot, NPC_KELTHUZAD, 120.0f, true);
+                    for (Creature* kt : kts)
+                    {
+                        if (kt && kt->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_UNINTERACTIBLE | UNIT_FLAG_IMMUNE_TO_PLAYER))
+                            return MakeHoldTarget();
+                    }
+                }
+            }
+
+            return {};
+        }
         default:
             return {};
     }
@@ -2237,8 +2492,11 @@ bool ClassicDungeonProgressAction::Execute(Event& event)
         helloPkt << creature->GetObjectGuid();
         bot->GetSession()->HandleGossipHelloOpcode(helloPkt);
 
-        if (bot->GetPlayerMenu() && bot->GetPlayerMenu()->GetGossipMenu().MenuItemCount() > 0)
+        for (uint32 step = 0; step < 4; ++step)
         {
+            if (!bot->GetPlayerMenu() || bot->GetPlayerMenu()->GetGossipMenu().MenuItemCount() == 0)
+                break;
+
             WorldPacket selectPkt;
             std::string code;
             selectPkt << creature->GetObjectGuid();
@@ -2254,7 +2512,11 @@ bool ClassicDungeonProgressAction::Execute(Event& event)
         if (bot->GetPlayerMenu())
             bot->GetPlayerMenu()->ClearMenus();
 
-        SET_AI_VALUE2(time_t, "manual time", "classic dungeon progress", time(nullptr) + static_cast<time_t>(target.cooldownSeconds));
+        time_t const now = time(nullptr);
+        if (creature->GetEntry() == 13020 && bot->GetMap())
+            RecordVaelGossipCooldown(bot->GetMap()->GetInstanceId(), now + static_cast<time_t>(target.cooldownSeconds));
+
+        SET_AI_VALUE2(time_t, "manual time", "classic dungeon progress", now + static_cast<time_t>(target.cooldownSeconds));
         return true;
     }
 
@@ -2632,6 +2894,18 @@ void DungeonStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("enable blackwing lair strategy", 100.0f), NULL)));
 
     triggers.push_back(new TriggerNode(
+        "enter zulgurub",
+        NextAction::array(0, new NextAction("enable zulgurub strategy", 100.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "enter ruins of ahnqiraj",
+        NextAction::array(0, new NextAction("enable ruins of ahnqiraj strategy", 100.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "enter temple of ahnqiraj",
+        NextAction::array(0, new NextAction("enable temple of ahnqiraj strategy", 100.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "enter karazhan",
         NextAction::array(0, new NextAction("enable karazhan strategy", 100.0f), NULL)));
     
@@ -2673,6 +2947,30 @@ void DungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "leave blackwing lair",
         NextAction::array(0, new NextAction("disable blackwing lair strategy", 100.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "enter zulgurub",
+        NextAction::array(0, new NextAction("enable zulgurub strategy", 100.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "leave zulgurub",
+        NextAction::array(0, new NextAction("disable zulgurub strategy", 100.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "enter ruins of ahnqiraj",
+        NextAction::array(0, new NextAction("enable ruins of ahnqiraj strategy", 100.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "leave ruins of ahnqiraj",
+        NextAction::array(0, new NextAction("disable ruins of ahnqiraj strategy", 100.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "enter temple of ahnqiraj",
+        NextAction::array(0, new NextAction("enable temple of ahnqiraj strategy", 100.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "leave temple of ahnqiraj",
+        NextAction::array(0, new NextAction("disable temple of ahnqiraj strategy", 100.0f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "enter karazhan",

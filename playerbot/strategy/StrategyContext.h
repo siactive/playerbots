@@ -55,6 +55,9 @@
 #include "generic/OnyxiasLairDungeonStrategies.h"
 #include "generic/MoltenCoreDungeonStrategies.h"
 #include "generic/BlackwingLairDungeonStrategies.h"
+#include "generic/ZulGurubDungeonStrategies.h"
+#include "generic/RuinsOfAhnqirajDungeonStrategies.h"
+#include "generic/TempleOfAhnqirajDungeonStrategies.h"
 #include "generic/KarazhanDungeonStrategies.h"
 #include "generic/NaxxramasDungeonStrategies.h"
 #include "generic/MechanarDungeonStrategies.h"
@@ -175,6 +178,9 @@ namespace ai
             creators["onyxias lair"] = [](PlayerbotAI* ai) { return new OnyxiasLairDungeonStrategy(ai); };
             creators["molten core"] = [](PlayerbotAI* ai) { return new MoltenCoreDungeonStrategy(ai); };
             creators["blackwing lair"] = [](PlayerbotAI* ai) { return new BlackwingLairDungeonStrategy(ai); };
+            creators["zulgurub"] = [](PlayerbotAI* ai) { return new ZulGurubDungeonStrategy(ai); };
+            creators["ruins of ahnqiraj"] = [](PlayerbotAI* ai) { return new RuinsOfAhnqirajDungeonStrategy(ai); };
+            creators["temple of ahnqiraj"] = [](PlayerbotAI* ai) { return new TempleOfAhnqirajDungeonStrategy(ai); };
             creators["karazhan"] = [](PlayerbotAI* ai) { return new KarazhanDungeonStrategy(ai); };
             creators["naxxramas"] = [](PlayerbotAI* ai) { return new NaxxramasDungeonStrategy(ai); };
             creators["mechanar"] = [](PlayerbotAI* ai) { return new MechanarDungeonStrategy(ai); };
@@ -185,11 +191,58 @@ namespace ai
             creators["geddon"] = [](PlayerbotAI* ai) { return new GeddonFightStrategy(ai); };
             creators["ragnaros"] = [](PlayerbotAI* ai) { return new RagnarosFightStrategy(ai); };
             creators["suppression room"] = [](PlayerbotAI* ai) { return new SuppressionRoomStrategy(ai); };
+            creators["razorgore"] = [](PlayerbotAI* ai) { return new RazorgoreFightStrategy(ai); };
+            creators["vaelastrasz"] = [](PlayerbotAI* ai) { return new VaelastraszFightStrategy(ai); };
+            creators["broodlord"] = [](PlayerbotAI* ai) { return new BroodlordFightStrategy(ai); };
+            creators["firemaw"] = [](PlayerbotAI* ai) { return new FiremawFightStrategy(ai); };
+            creators["ebonroc"] = [](PlayerbotAI* ai) { return new EbonrocFightStrategy(ai); };
+            creators["flamegor"] = [](PlayerbotAI* ai) { return new FlamegorFightStrategy(ai); };
+            creators["chromaggus"] = [](PlayerbotAI* ai) { return new ChromaggusFightStrategy(ai); };
+            creators["nefarian"] = [](PlayerbotAI* ai) { return new NefarianFightStrategy(ai); };
+            creators["jeklik"] = [](PlayerbotAI* ai) { return new JeklikFightStrategy(ai); };
+            creators["venoxis"] = [](PlayerbotAI* ai) { return new VenoxisFightStrategy(ai); };
+            creators["marli"] = [](PlayerbotAI* ai) { return new MarliFightStrategy(ai); };
+            creators["mandokir"] = [](PlayerbotAI* ai) { return new MandokirFightStrategy(ai); };
+            creators["thekal"] = [](PlayerbotAI* ai) { return new ThekalFightStrategy(ai); };
+            creators["arlokk"] = [](PlayerbotAI* ai) { return new ArlokkFightStrategy(ai); };
+            creators["jindo"] = [](PlayerbotAI* ai) { return new JindoFightStrategy(ai); };
+            creators["hakkar"] = [](PlayerbotAI* ai) { return new HakkarFightStrategy(ai); };
+            creators["edge of madness"] = [](PlayerbotAI* ai) { return new EdgeOfMadnessFightStrategy(ai); };
+            creators["gahzranka"] = [](PlayerbotAI* ai) { return new GahzrankaFightStrategy(ai); };
+            creators["kurinnaxx"] = [](PlayerbotAI* ai) { return new KurinnaxxFightStrategy(ai); };
+            creators["rajaxx"] = [](PlayerbotAI* ai) { return new RajaxxFightStrategy(ai); };
+            creators["moam"] = [](PlayerbotAI* ai) { return new MoamFightStrategy(ai); };
+            creators["buru"] = [](PlayerbotAI* ai) { return new BuruFightStrategy(ai); };
+            creators["ayamiss"] = [](PlayerbotAI* ai) { return new AyamissFightStrategy(ai); };
+            creators["ossirian"] = [](PlayerbotAI* ai) { return new OssirianFightStrategy(ai); };
+            creators["skeram"] = [](PlayerbotAI* ai) { return new SkeramFightStrategy(ai); };
+            creators["bug trio"] = [](PlayerbotAI* ai) { return new BugTrioFightStrategy(ai); };
+            creators["sartura"] = [](PlayerbotAI* ai) { return new SarturaFightStrategy(ai); };
+            creators["fankriss"] = [](PlayerbotAI* ai) { return new FankrissFightStrategy(ai); };
+            creators["viscidus"] = [](PlayerbotAI* ai) { return new ViscidusFightStrategy(ai); };
+            creators["huhuran"] = [](PlayerbotAI* ai) { return new HuhuranFightStrategy(ai); };
+            creators["twin emperors"] = [](PlayerbotAI* ai) { return new TwinEmperorsFightStrategy(ai); };
+            creators["ouro"] = [](PlayerbotAI* ai) { return new OuroFightStrategy(ai); };
+            creators["cthun"] = [](PlayerbotAI* ai) { return new CthunFightStrategy(ai); };
             creators["netherspite"] = [](PlayerbotAI* ai) { return new NetherspiteFightStrategy(ai); };
             creators["shade of aran"] = [](PlayerbotAI* ai) { return new ShadeOfAranFightStrategy(ai); };
             creators["big bad wolf"] = [](PlayerbotAI* ai) { return new BigBadWolfFightStrategy(ai); };
             creators["prince malchezaar"] = [](PlayerbotAI* ai) { return new PrinceMalchezaarFightStrategy(ai); };
+            creators["anubrekhan"] = [](PlayerbotAI* ai) { return new AnubRekhanFightStrategy(ai); };
+            creators["faerlina"] = [](PlayerbotAI* ai) { return new FaerlinaFightStrategy(ai); };
+            creators["maexxna"] = [](PlayerbotAI* ai) { return new MaexxnaFightStrategy(ai); };
+            creators["noth"] = [](PlayerbotAI* ai) { return new NothFightStrategy(ai); };
+            creators["heigan"] = [](PlayerbotAI* ai) { return new HeiganFightStrategy(ai); };
+            creators["loatheb"] = [](PlayerbotAI* ai) { return new LoathebFightStrategy(ai); };
+            creators["razuvious"] = [](PlayerbotAI* ai) { return new RazuviousFightStrategy(ai); };
+            creators["gothik"] = [](PlayerbotAI* ai) { return new GothikFightStrategy(ai); };
             creators["four horseman"] = [](PlayerbotAI* ai) { return new FourHorsemanFightStrategy(ai); };
+            creators["patchwerk"] = [](PlayerbotAI* ai) { return new PatchwerkFightStrategy(ai); };
+            creators["grobbulus"] = [](PlayerbotAI* ai) { return new GrobbulusFightStrategy(ai); };
+            creators["gluth"] = [](PlayerbotAI* ai) { return new GluthFightStrategy(ai); };
+            creators["thaddius"] = [](PlayerbotAI* ai) { return new ThaddiusFightStrategy(ai); };
+            creators["sapphiron"] = [](PlayerbotAI* ai) { return new SapphironFightStrategy(ai); };
+            creators["kelthuzad"] = [](PlayerbotAI* ai) { return new KelThuzadFightStrategy(ai); };
             creators["nethermancer sepethrea"] = [](PlayerbotAI* ai) { return new NethermancerSepethreaFightStrategy(ai); };
 
 #ifdef GenerateBotTests

@@ -392,14 +392,16 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         e->OnUpdateAI(this, bot->GetName());
 #endif
 
+    const bool possessingRaidUnit = IsPossessingRaidUnit();
+
     // Only update the internal ai when no reaction is running and the internal ai can be updated
     const MapProf::TimePoint reactT0 = profTopLevel ? MapProf::Clock::now() : MapProf::TimePoint{};
-    bool reactionRunning = UpdateAIReaction(elapsed, doMinimalReaction, bot->IsTaxiFlying());
+    bool reactionRunning = possessingRaidUnit ? false : UpdateAIReaction(elapsed, doMinimalReaction, bot->IsTaxiFlying());
     if (profTopLevel)
         mapProf->aiReactionWallUs += MapProf::ElapsedUs(reactT0, MapProf::Clock::now());
 
     if (Group const* group = bot->GetGroup();
-        group && !reactionRunning && !inCombat && !isWaiting)
+        group && !possessingRaidUnit && !reactionRunning && !inCombat && !isWaiting)
     {
         const MapProf::TimePoint mgT0 = profTopLevel ? MapProf::Clock::now() : MapProf::TimePoint{};
         const bool mounted = TryMountWithGroupMaster(*group);
@@ -427,9 +429,9 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
             }
         } aiIntWallGuard(mapProf, profTopLevel);
 
-        // Update the delay with the spell cast time
+        // Update the delay with the spell cast time (do not gate out active raid possession control)
         Spell* currentSpell = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-        if (currentSpell && (currentSpell->getState() == SPELL_STATE_CASTING) && (currentSpell->GetCastedTime() > 0U))
+        if (!possessingRaidUnit && currentSpell && (currentSpell->getState() == SPELL_STATE_CASTING) && (currentSpell->GetCastedTime() > 0U))
         {
             SetAIInternalUpdateDelay(currentSpell->GetCastedTime() + sPlayerbotAIConfig.reactDelay + sWorld.GetAverageDiff());
 
@@ -1015,11 +1017,13 @@ bool PlayerbotAI::UpdateAIPreSense(uint32 elapsed, bool minimal, BotSenseJob& ou
         e->OnUpdateAI(this, bot->GetName());
 #endif
 
+    const bool possessingRaidUnit = IsPossessingRaidUnit();
+
     // Stage 0 Reaction: tick ongoing reaction, start prior tick's incoming reaction,
     // and drain chat commands via HandleCommands() if a new reaction search is needed.
     const MapProf::TimePoint reactT0 = profTopLevel ? MapProf::Clock::now() : MapProf::TimePoint{};
     bool needReactionFind = false;
-    const bool reactionRunning = reactionEngine->UpdatePreSense(elapsed, doMinimalReaction, needReactionFind);
+    const bool reactionRunning = possessingRaidUnit ? false : reactionEngine->UpdatePreSense(elapsed, doMinimalReaction, needReactionFind);
     if (profTopLevel)
         mapProf->aiReactionWallUs += MapProf::ElapsedUs(reactT0, MapProf::Clock::now());
 
@@ -1029,7 +1033,7 @@ bool PlayerbotAI::UpdateAIPreSense(uint32 elapsed, bool minimal, BotSenseJob& ou
     // Per #24 Catch #4: evaluate TryMountWithGroupMaster serially in Stage 0; if it triggers
     // a mount cast, return false so no parallel work runs for this bot this tick.
     if (Group const* group = bot->GetGroup();
-        group && !inCombat && !isWaiting)
+        group && !possessingRaidUnit && !inCombat && !isWaiting)
     {
         const MapProf::TimePoint mgT0 = profTopLevel ? MapProf::Clock::now() : MapProf::TimePoint{};
         const bool mounted = TryMountWithGroupMaster(*group);
@@ -1052,7 +1056,7 @@ bool PlayerbotAI::UpdateAIPreSense(uint32 elapsed, bool minimal, BotSenseJob& ou
         bool allowInternal = true;
 
         Spell* currentSpell = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-        if (currentSpell && (currentSpell->getState() == SPELL_STATE_CASTING) && (currentSpell->GetCastedTime() > 0U))
+        if (!possessingRaidUnit && currentSpell && (currentSpell->getState() == SPELL_STATE_CASTING) && (currentSpell->GetCastedTime() > 0U))
         {
             SetAIInternalUpdateDelay(currentSpell->GetCastedTime() + sPlayerbotAIConfig.reactDelay + sWorld.GetAverageDiff());
             if (!CanUpdateAIInternal())
@@ -6661,6 +6665,9 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     if (!spellId)
         return false;
 
+    if (IsPossessingRaidUnit())
+        return false;
+
     if (!target)
         target = bot;
 
@@ -6908,6 +6915,9 @@ bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarg
     if (!spellId)
         return false;
 
+    if (IsPossessingRaidUnit())
+        return false;
+
     aiObjectContext->GetValue<LastMovement&>("last movement")->Get().Set(NULL);
     aiObjectContext->GetValue<time_t>("stay time")->Set(0);
 
@@ -7053,6 +7063,9 @@ bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarg
 bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
     if (!spellId)
+        return false;
+
+    if (IsPossessingRaidUnit())
         return false;
 
     Pet* pet = bot->GetPet();
@@ -7557,8 +7570,34 @@ void PlayerbotAI::WaitForSpellCast(Spell *spell)
     SetAIInternalUpdateDelay(GetSpellCastDuration(spell));
 }
 
+bool PlayerbotAI::IsPossessingRaidUnit() const
+{
+    if (!sPlayerbotAIConfig.classicRaidMechanics || !bot)
+        return false;
+
+    Spell* chanSpell = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    if (chanSpell && chanSpell->m_spellInfo &&
+        (chanSpell->m_spellInfo->Id == 19832 || chanSpell->m_spellInfo->Id == 10912))
+        return true;
+
+    if (Unit* charm = bot->GetCharm())
+    {
+        if (charm->IsAlive())
+        {
+            uint32 const entry = charm->GetEntry();
+            if (entry == 12435 || entry == 16506 || entry == 16803)
+                return true;
+        }
+    }
+
+    return false;
+}
+
 void PlayerbotAI::InterruptSpell(bool withMeleeAndAuto)
 {
+    if (IsPossessingRaidUnit())
+        return;
+
     for (int type = CURRENT_MELEE_SPELL; type < CURRENT_CHANNELED_SPELL; type++)
     {
         if (!withMeleeAndAuto)
@@ -7641,6 +7680,74 @@ bool PlayerbotAI::HasAuraToDispel(Unit* target, uint32 dispelType)
 			if (sPlayerbotAIConfig.dispelAuraDuration && aura->GetAuraDuration() && aura->GetAuraDuration() < (int32)sPlayerbotAIConfig.dispelAuraDuration)
 			    continue;
 
+			if (sPlayerbotAIConfig.classicRaidMechanics)
+			{
+			    // Never dispel Delusions of Jin'do (24306) or Hakkar Poisonous Blood (24321).
+			    if (spellId == 24306 || spellId == 24321)
+			        continue;
+
+			    // Princess Huhuran Wyvern Sting (26180): restrict cleanse strictly to active Tanks.
+			    if (spellId == 26180)
+			    {
+			        Player* targetPlayer = dynamic_cast<Player*>(target);
+			        bool isTankTarget = targetPlayer && PlayerbotAI::IsTank(targetPlayer);
+			        if (!isTankTarget)
+			        {
+			            for (Unit* attacker : target->getAttackers())
+			            {
+			                if (attacker && attacker->GetEntry() == 15509 && attacker->GetVictim() == target)
+			                {
+			                    isTankTarget = true;
+			                    break;
+			                }
+			            }
+			        }
+			        if (!isTankTarget)
+			            continue;
+			    }
+
+			    // Grobbulus Mutating Injection (28169): block cleanse until target is >= 22y from Grobbulus and >= 12y from non-tank allies.
+			    if (spellId == 28169 && target->IsInWorld())
+			    {
+			        bool tooClose = false;
+			        std::list<Unit*> grobbulusList;
+			        MaNGOS::AllCreaturesOfEntryInRangeCheck u_check(target, 15931, 25.0f);
+			        MaNGOS::UnitListSearcher<MaNGOS::AllCreaturesOfEntryInRangeCheck> searcher(grobbulusList, u_check);
+			        Cell::VisitAllObjects(target, searcher, 25.0f, ai::IsInParallelBotSense());
+			        for (Unit* u : grobbulusList)
+			        {
+			            if (u && u->IsAlive() && target->GetDistance(u) < 22.0f)
+			            {
+			                tooClose = true;
+			                break;
+			            }
+			        }
+
+			        if (!tooClose)
+			        {
+			            if (Group* group = bot->GetGroup())
+			            {
+			                for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+			                {
+			                    Player* member = ref->getSource();
+			                    if (!member || member == target || !member->IsInWorld() || member->GetMap() != target->GetMap())
+			                        continue;
+			                    if (!sServerFacade.IsAlive(member) || PlayerbotAI::IsTank(member))
+			                        continue;
+			                    if (target->GetDistance(member) < 12.0f)
+			                    {
+			                        tooClose = true;
+			                        break;
+			                    }
+			                }
+			            }
+			        }
+
+			        if (tooClose)
+			            continue;
+			    }
+			}
+
 			if (canDispel(entry, dispelType))
 				return true;
 		}
@@ -7659,6 +7766,9 @@ inline int strcmpi(const char* s1, const char* s2)
 bool PlayerbotAI::canDispel(const SpellEntry* entry, uint32 dispelType)
 {
     if (entry->Dispel != dispelType)
+        return false;
+
+    if (sPlayerbotAIConfig.classicRaidMechanics && (entry->Id == 24306 || entry->Id == 24321))
         return false;
 
     return !entry->SpellName[0] ||
@@ -10621,6 +10731,9 @@ uint32 PlayerbotAI::GetBuffedCount(Player* player, std::string spellname)
 
 bool PlayerbotAI::CanMove()
 {
+    if (IsPossessingRaidUnit())
+        return false;
+
     // do not allow if not vehicle driver
     if (IsInVehicle() && !IsInVehicle(true))
     {

@@ -59,6 +59,7 @@ namespace ai
         WorldPosition endPos;
         uint32 botGuidLow = 0;
         uint32 botLevel = 1;
+        uint32 groupSize = 1;
         uint32 currentGold = 0;
         uint32 deathCount = 0;
         FactionTemplateEntry const* factionTemplate = nullptr;
@@ -68,6 +69,7 @@ namespace ai
         bool isInCombat = false;
         bool isAlliance = true;
         bool canHearthstone = false;
+        bool hasBwlOrbAccess = false;
         float runSpeed = 8.0f;
         float swimSpeed = 4.0f;
         WorldPosition homeBind;

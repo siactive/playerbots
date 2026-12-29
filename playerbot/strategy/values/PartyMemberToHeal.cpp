@@ -5,6 +5,10 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/strategy/generic/KarazhanDungeonStrategies.h"
+#include "Maps/BotSenseState.h"
+#include "Grids/GridNotifiers.h"
+#include "Grids/GridNotifiersImpl.h"
+#include "Grids/CellImpl.h"
 #if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
 #include "BattleGround/BattleGround.h"
 #include "BattleGround/BattleGroundAV.h"
@@ -212,9 +216,52 @@ ObjectGuid PartyMemberToHeal::Calculate()
                 }
             }
 
+            if (sPlayerbotAIConfig.classicRaidMechanics)
+            {
+                if (Unit* charm = player->GetCharm())
+                {
+                    if (charm->IsAlive() && !sServerFacade.IsHostileTo(bot, charm) && Check(charm))
+                    {
+                        uint8 const charmHealth = charm->GetHealthPercent();
+                        if (charmHealth < sPlayerbotAIConfig.almostFullHealth &&
+                            (!IsTargetOfSpellCast(charm, predicate) || charmHealth < sPlayerbotAIConfig.criticalHealth))
+                        {
+                            needHeals.push_back(charm);
+                        }
+
+                        uint32 const charmEntry = charm->GetEntry();
+                        if ((charmEntry == 16803 || charmEntry == 12435) && bot->IsInGroup(player))
+                        {
+                            tankTargets.push_back(charm);
+                        }
+                    }
+                }
+            }
+
             if (isTank && bot->IsInGroup(player))
             {
                 tankTargets.push_back(player);
+            }
+        }
+    }
+
+    if (sPlayerbotAIConfig.classicRaidMechanics && bot->IsInWorld() && !bot->IsBeingTeleported() && bot->GetMapId() == 509)
+    {
+        IsTargetOfHealingSpell andorovPred;
+        std::list<Unit*> andorovList;
+        MaNGOS::AllCreaturesOfEntryInRangeCheck u_check(bot, 15471, sPlayerbotAIConfig.sightDistance);
+        MaNGOS::UnitListSearcher<MaNGOS::AllCreaturesOfEntryInRangeCheck> searcher(andorovList, u_check);
+        Cell::VisitAllObjects(bot, searcher, sPlayerbotAIConfig.sightDistance, ai::IsInParallelBotSense());
+        for (Unit* u : andorovList)
+        {
+            if (u && u->IsAlive() && u->IsInCombat() && !sServerFacade.IsHostileTo(bot, u) && Check(u))
+            {
+                uint8 const hPct = u->GetHealthPercent();
+                if (hPct < sPlayerbotAIConfig.almostFullHealth &&
+                    (!IsTargetOfSpellCast(u, andorovPred) || hPct < sPlayerbotAIConfig.criticalHealth))
+                {
+                    needHeals.push_back(u);
+                }
             }
         }
     }
