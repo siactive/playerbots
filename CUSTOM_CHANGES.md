@@ -274,6 +274,16 @@ Paired with `siactive/mangos-classic@944b371f3` (Part 6 ScriptDevAI/DB/Orb fixes
 
 ---
 
+## 4d. Scarlet Monastery 4-Wing Overhaul (`cdd93a2e`, `local-custom`)
+
+`PlayerBots`-only update (`0` core edits, `0` DB migrations, `SenseThreads = 8`-safe).
+
+- **Graveyard Rare & Bubble Immunity (`CapitalDungeonLfmMgr.cpp`, `PossibleAttackTargetsValue.{h,cpp}`, `DpsTargetValue.cpp`):** Added rare `6489` (*Ironspine*) to `IsBossInDungeonWing(189, 1)`; updated `IsImmuneToDamage` (now public) to inspect `EffectMechanic[]`, `SPELL_AURA_SCHOOL_IMMUNITY` (`SPELL_SCHOOL_MASK_ALL`), and explicit Vanilla `642` (*Divine Shield*) / `9438` (*Arcane Bubble*) auras whose top-level `Mechanic == 0`; added an `immuneTargets` fallback bucket in `RemoveNonThreating` (trimmed to 1 when `getOne`) and filtered immune tank targets in `DpsTargetValue::Calculate`.
+- **Doors, Torch, Strongbox, Pre-Mograine Trash Clear & Event Hold (`DungeonStrategy.cpp`, `GrindTargetValue.cpp`, `TravelStrategy.cpp`):** Filtered Tirisfal Vestibule `101850` (Cathedral) and `101851` (Armory) doors by real-player `12y` proximity or autonomous wing intent (`4s` cooldown) so Graveyard/Library runs never detour; unlocked `GO_HEROD_DOOR (101854)` and `GO_CHAPEL_DOOR (104591)` for any keyed/picklock party bot via `FindNearestLockOpenableGameObject`; allowed `GO_FAIRBANKS_TORCH (97701)` for leader/solo OR the lowest-GUID bot when a real player is within `15y` of `97700`; looted `GO_DOANS_STRONGBOX (103821)` for `7146` (*The Scarlet Key*) in autonomous Library runs post-Doan; cleared `4299..4303`/`4540` Chapel trash within `80y` of `(1153.9, 1398.4, 32.6)` (excluding Fairbanks' room) before autonomous Mograine (`3976`) pulls; added `case 189:` Wing `4` hold in `ShouldHoldDungeonTravelForEvent` during `TYPE_MOGRAINE_AND_WHITE_EVENT` `IN_PROGRESS`/`SPECIAL`.
+- **Dedicated 4-Wing Boss Strategies (`ScarletMonasteryDungeon{Strategies,Triggers,Actions}.{h,cpp}`, `StrategyContext.h`, `TriggerContext.h`, `ActionContext.h`, `DungeonStrategy.cpp`):** Added `ScarletMonasteryDungeonStrategy`, `ThalnosFightStrategy`, `LokseyFightStrategy`, `DoanFightStrategy` (`9438`/`9435` room-clamped `>= 17.5y` evade, pet recall/restore, bubble offense block, `13323`/`8988` dispel), `HerodFightStrategy` (`8989` room-clamped `>= 13.0y` evade, pet recall/restore, Whirlwind offense block), `FairbanksFightStrategy` (`12039` interrupt, `8282` decurse, `8399`/`12096` dispel, `11647` purge), and `MograineWhitemaneFightStrategy` (`12039`/`9232`/`14515` interrupt, hard-switch onto `3977`, tank-both taunt, `22187` purge, `14515` MC dispel, instance-state-gated end trigger).
+
+---
+
 ## 5. Quick-Start `aiplayerbot.conf` Options
 
 All options below are documented in `playerbot/aiplayerbot.conf.dist.in` with their upstream-compatible defaults.
