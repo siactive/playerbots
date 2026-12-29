@@ -28,6 +28,7 @@
 #include "BattleGround/BattleGroundMgr.h"
 #include "BattleGroundJoinAction.h"
 #include "BattleGroundTactics.h"
+#include "playerbot/strategy/values/MaintenanceValues.h"
 #ifndef MANGOSBOT_ZERO
 #ifdef CMANGOS
 #include "Arena/ArenaTeam.h"
@@ -346,6 +347,32 @@ bool BGJoinAction::canJoinBg(Player* player, BattleGroundQueueTypeId queueTypeId
     if (IsBlockedByDungeonRun(player))
         return false;
 
+    if (sPlayerbotAIConfig.livingEconomyOverhaul && !player->isRealPlayer())
+    {
+        PlayerbotAI* playerAi = player->GetPlayerbotAI();
+        if (playerAi && !playerAi->HasRealPlayerMaster())
+        {
+            if (CanRepairValue::HasBrokenEquippedWeapon(player))
+                return false;
+
+            uint32 totalMax = 0;
+            uint32 totalCur = 0;
+            for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+            {
+                Item const* eqItem = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+                if (!eqItem)
+                    continue;
+                uint32 const maxDur = eqItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
+                if (!maxDur)
+                    continue;
+                totalMax += maxDur;
+                totalCur += eqItem->GetUInt32Value(ITEM_FIELD_DURABILITY);
+            }
+            if (totalMax > 0 && (totalCur * 100u / totalMax) <= 20u)
+                return false;
+        }
+    }
+
     // check Deserter debuff (prevents group-queue loops when a party member has Deserter)
     if (!player->CanJoinToBattleground())
         return false;
@@ -660,6 +687,9 @@ bool BGJoinAction::isUseful()
 
     // do not try if in dungeon or committed to an active CapitalDungeonLfm run
     if (IsBlockedByDungeonRun(bot))
+        return false;
+
+    if (sPlayerbotAIConfig.livingEconomyOverhaul && !ai->HasRealPlayerMaster() && !AI_VALUE(bool, "can fight equal"))
         return false;
 
     bgList.clear();
@@ -1470,7 +1500,11 @@ bool BGStatusAction::Execute(Event& event)
     }
     if (statusid == STATUS_WAIT_JOIN) //bot may join
     {
-        if (BGJoinAction::IsBlockedByDungeonRun(bot))
+        bool const brokenWeaponInviteBlock = sPlayerbotAIConfig.livingEconomyOverhaul &&
+            !ai->HasRealPlayerMaster() &&
+            !bot->InBattleGround() &&
+            CanRepairValue::HasBrokenEquippedWeapon(bot);
+        if (BGJoinAction::IsBlockedByDungeonRun(bot) || brokenWeaponInviteBlock)
         {
             sLog.outDetail("Bot #%u %s:%d <%s>: Declining BG invite for %s %s (active dungeon run/LFM commitment)",
                 bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(),

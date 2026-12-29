@@ -15,6 +15,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/strategy/generic/WorldBuffTravelStrategy.h"
+#include "playerbot/strategy/values/MaintenanceValues.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -32,6 +33,9 @@ namespace
     bool HasGoodRaidDurability(Player const* player)
     {
         if (!player)
+            return false;
+
+        if (sPlayerbotAIConfig.livingEconomyOverhaul && CanRepairValue::HasBrokenEquippedWeapon(player))
             return false;
 
         uint32 totalMax = 0;

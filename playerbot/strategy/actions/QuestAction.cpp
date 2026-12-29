@@ -3,6 +3,7 @@
 #include "QuestAction.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/strategy/values/QuestValues.h"
 
 using namespace ai;
 
@@ -218,6 +219,10 @@ bool QuestAction::AcceptQuest(Player* requester, Quest const* quest, uint64 ques
     if (bot->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE)
     {
         outputMessage = BOT_TEXT2("quest_error_completed", args);
+    }
+    else if (NeedQuestRewardValue::ShouldAutonomousBotSkipQuest(bot, quest))
+    {
+        return false;
     }
     else if (! bot->CanTakeQuest(quest, false))
     {

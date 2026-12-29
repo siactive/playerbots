@@ -159,6 +159,7 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
 
     bool const livingEco = sPlayerbotAIConfig.livingEconomyOverhaul;
     bool const wantsRepair = AI_VALUE(bool, "can repair") && AI_VALUE(bool, "should repair");
+    bool const wantsUrgentRepair = wantsRepair && livingEco && !AI_VALUE(bool, "can fight equal");
     bool const wantsMail = livingEco && AI_VALUE(bool, "can get mail");
     bool const wantsAh = livingEco && (AI_VALUE(bool, "can ah sell") || AI_VALUE(bool, "can ah buy"));
     bool const wantsBank = livingEco && (AI_VALUE(bool, "should bank deposit") || AI_VALUE(bool, "should bank withdraw"));
@@ -282,12 +283,17 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
         }
 
         //If this rpg target is our travel target increase the relevance by 50% to make it more likely to be picked.
+        bool const isUrgentRepairNpc = wantsUrgentRepair && guidP.HasNpcFlag(UNIT_NPC_FLAG_REPAIR);
         if (isEffectiveTravelTarget)
         {
             if (focusList.empty() && !travelHasQuest)
-                relevance *= 1.5f;
+                relevance *= (isUrgentRepairNpc ? 4.0f : 1.5f);
             else
                 relevance *= 10.0f;
+        }
+        else if (isUrgentRepairNpc)
+        {
+            relevance *= 4.0f;
         }
 
         //If we already had a different target with a relevance above 1 and this only has 1 (trivial) skip this target.
@@ -298,7 +304,7 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
             //Scale relevance based on distance
             hasGoodRelevance = true;
 
-            bool skipDistanceScaling = isEffectiveTravelTarget && (!focusList.empty() || travelHasQuest);
+            bool skipDistanceScaling = isUrgentRepairNpc || (isEffectiveTravelTarget && (!focusList.empty() || travelHasQuest));
             if (!skipDistanceScaling)
             {
                 newRelevance = newRelevance / (1 + sqrt(guidP.sqDistance(bot)) / 30);

@@ -515,6 +515,7 @@ namespace ai
 		static bool IsOppositeFactionHomeZone(const WorldPosition& position, Team team);
 		static bool IsOwnFactionHomeZone(uint32 areaOrZoneId, Team team);
 		static bool IsOwnFactionHomeZone(const WorldPosition& position, Team team);
+		static bool IsStarterNurseryLocation(const WorldPosition& position);
 		static bool IsLocationLevelValid(const WorldPosition& position, const PlayerTravelInfo& info);
 		static bool IsLordKazzakAlive();
 		static bool IsWithinLordKazzakAvoidance(const WorldPosition& pos);

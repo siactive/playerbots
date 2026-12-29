@@ -592,7 +592,8 @@ bool QuestRelationTravelDestination::IsPossible(const PlayerTravelInfo& info) co
 
     if (GetRelation() == 0)
     {
-        if (!forceThisQuest && (int32)quest->GetQuestLevel() >= (int32)info.GetLevel() + (int32)5)
+        int32 const maxQuestAbove = (sPlayerbotAIConfig.safeTravelAndGraduation && info.GetLevel() < 57) ? 4 : 5;
+        if (!forceThisQuest && (int32)quest->GetQuestLevel() >= (int32)info.GetLevel() + maxQuestAbove)
             return false;
 
         if ((int32)info.GetLevel() < quest->GetMinLevel() || (int32)info.GetLevel() > quest->GetMaxLevel())
@@ -664,6 +665,13 @@ bool QuestRelationTravelDestination::IsActive(Player* bot, const PlayerTravelInf
             }
             else
             {
+                if (sPlayerbotAIConfig.safeTravelAndGraduation && !ai->HasRealPlayerMaster())
+                {
+                    if (info.GetBoolValue("can repair") ||
+                        (bot->GetLevel() >= 10 && TravelMgr::IsStarterNurseryLocation(WorldPosition(bot))))
+                        return false;
+                }
+
                 if (!AI_VALUE2(bool, "group or", "following party,can accept quest low level npc::" + std::to_string(GetEntry()))) //Noone can pick up this quest for money.
                     return false;
             }
@@ -724,7 +732,8 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
     if (IsOverWorld(info.GetPosition()) &&
         info.GetBoolValue("should repair") &&
         info.GetBoolValue("can repair") &&
-        info.GetUint8Value("durability") <= 20)
+        (info.GetUint8Value("durability") <= 20 ||
+         (sPlayerbotAIConfig.livingEconomyOverhaul && !info.GetBoolValue("can fight equal"))))
     {
         return false;
     }
@@ -2023,12 +2032,24 @@ void TravelTarget::CheckStatus()
         {
             if (IsForced())
             {
-                bool const needUrgentRepair = AI_VALUE(uint8, "durability") <= 15 && AI_VALUE(bool, "can repair");
+                bool const needUrgentRepair =
+                    ((sPlayerbotAIConfig.livingEconomyOverhaul && !AI_VALUE(bool, "can fight equal")) ||
+                     AI_VALUE(uint8, "durability") <= 15) &&
+                    AI_VALUE(bool, "can repair");
                 for (auto const& cond : travelConditions)
                 {
                     if (cond == "should travel named::pvp" || cond == "should travel named::pvp defense")
                     {
                         if (bot->GetGroup() || bot->InBattleGround() || needUrgentRepair)
+                        {
+                            forced = false;
+                            SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
+                            return;
+                        }
+                    }
+                    else if (cond == "should travel named::guild order" || cond == "should travel named::guild meeting")
+                    {
+                        if (needUrgentRepair && !ai->HasRealPlayerMaster())
                         {
                             forced = false;
                             SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
@@ -4050,6 +4071,59 @@ bool TravelMgr::IsOwnFactionHomeZone(const WorldPosition& position, Team team)
     return IsOwnFactionHomeZone(area->ID, team);
 }
 
+bool TravelMgr::IsStarterNurseryLocation(const WorldPosition& position)
+{
+    if (!position.isOverworld())
+        return false;
+
+    uint32 const mapId = position.getMapId();
+    if (mapId != 0 && mapId != 1)
+        return false;
+
+    float const x = position.getX();
+    float const y = position.getY();
+
+    // Fast coordinate bounding boxes matching BotHealth starter-spawn stranding monitors:
+    if (mapId == 0)
+    {
+        if ((x >= -9050.0f && x <= -8800.0f && y >= -250.0f && y <= -50.0f) ||   // Northshire
+            (x >= -6350.0f && x <= -6050.0f && y >= 250.0f  && y <= 550.0f) ||   // Coldridge
+            (x >= 1600.0f  && x <= 1950.0f  && y >= 1550.0f && y <= 1800.0f))    // Deathknell
+            return true;
+    }
+    else
+    {
+        if ((x >= 10200.0f && x <= 10500.0f && y >= 700.0f   && y <= 950.0f)   || // Shadowglen
+            (x >= -700.0f  && x <= -450.0f  && y >= -4400.0f && y <= -4100.0f) || // Valley of Trials
+            (x >= -3050.0f && x <= -2800.0f && y >= -350.0f  && y <= -150.0f))    // Camp Narache / Red Cloud Mesa
+            return true;
+    }
+
+    if (AreaTableEntry const* area = position.GetArea())
+    {
+        switch (area->ID)
+        {
+            // Human: Northshire Valley, River, Abbey, Echo Ridge Mine, Vineyards
+            case 9: case 23: case 24: case 34: case 59:
+            // Dwarf/Gnome: Anvilmar, Coldridge Valley, Coldridge Pass
+            case 77: case 132: case 800:
+            // Undead: Deathknell, Night Web's Hollow, Shadow Grave
+            case 154: case 155: case 2117:
+            // Night Elf: Shadowglen, Aldrassil, Shadowthread Cave
+            case 188: case 256: case 257:
+            // Tauren: Red Cloud Mesa, Camp Narache, Brambleblade Ravine
+            case 220: case 221: case 358:
+            // Orc/Troll: Valley of Trials, The Den, Burning Blade Coven
+            case 363: case 364: case 365:
+                return true;
+            default:
+                break;
+        }
+    }
+
+    return false;
+}
+
 bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const PlayerTravelInfo& info)
 {
     bool canFightElite = info.GetBoolValue("can fight elite");
@@ -4233,6 +4307,10 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
 
     const bool filterOppositeHomeZones = sPlayerbotAIConfig.avoidOppositeFactionHomeZones && entries.empty();
     const bool filterKazzakAvoidance = !info.IsInRaid() && !info.HasRealPlayer() && IsLordKazzakAlive();
+    const bool filterStarterNurseries = sPlayerbotAIConfig.safeTravelAndGraduation &&
+        info.GetLevel() >= 10 &&
+        !info.HasRealPlayer() &&
+        purposeFlag != static_cast<uint32>(TravelDestinationPurpose::QuestTaker);
 
     for (auto& dest : destinations)
     {
@@ -4328,17 +4406,23 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
             if (skipKazzakZone && IsWithinLordKazzakAvoidance(*position))
                 continue;
 
-            constexpr uint32 kTownServicePurposes =
+            if (filterStarterNurseries && IsStarterNurseryLocation(*position))
+                continue;
+
+            constexpr uint32 kRepairVendorPurposes =
                 static_cast<uint32>(TravelDestinationPurpose::Repair) |
-                static_cast<uint32>(TravelDestinationPurpose::Vendor) |
+                static_cast<uint32>(TravelDestinationPurpose::Vendor);
+            constexpr uint32 kTownServicePurposes =
+                kRepairVendorPurposes |
                 static_cast<uint32>(TravelDestinationPurpose::AH) |
                 static_cast<uint32>(TravelDestinationPurpose::Mail) |
                 static_cast<uint32>(TravelDestinationPurpose::Bank);
+            int32 const serviceLevelSlack = ((purposeFlag & kRepairVendorPurposes) != 0) ? 5 : 2;
             bool const bypassAreaLevelForServiceErrand =
                 ((purposeFlag & kTownServicePurposes) != 0) &&
                 position->isOverworld() &&
                 (position->HasAreaFlag(AREA_FLAG_CAPITAL) ||
-                 (position->getAreaLevel() > 0 && position->getAreaLevel() <= static_cast<int32>(info.GetLevel()) + 2));
+                 (position->getAreaLevel() > 0 && position->getAreaLevel() <= static_cast<int32>(info.GetLevel()) + serviceLevelSlack));
 
             if (!bypassAreaLevelForBookVendor && !bypassAreaLevelForArtisanTrainer && !bypassAreaLevelForServiceErrand && !IsLocationLevelValid(*position, info))
                 continue;

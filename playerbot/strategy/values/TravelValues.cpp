@@ -419,6 +419,8 @@ bool NeedTravelPurposeValue::Calculate()
         {
             if (AI_VALUE2(bool, "group or", sPlayerbotAIConfig.safeTravelAndGraduation ? "should repair,can repair,following party,near leader" : "should repair,can repair,following party"))
                 return true;
+            if (sPlayerbotAIConfig.livingEconomyOverhaul && AI_VALUE2(bool, "group or", "not::can fight equal,can repair,following party"))
+                return true;
             if (((!ai->HasRealPlayerMaster() && !bot->GetGroup()) || AI_VALUE2(bool, "has strategy", "free")) && AI_VALUE(bool, "should repair") && AI_VALUE(bool, "can repair"))
                 return true;
         }

@@ -152,6 +152,13 @@ bool RpgStartQuestTrigger::IsActive()
     }
     else
     {
+        if (sPlayerbotAIConfig.safeTravelAndGraduation && !ai->HasRealPlayerMaster())
+        {
+            if (AI_VALUE(bool, "can repair") ||
+                (bot->GetLevel() >= 10 && TravelMgr::IsStarterNurseryLocation(WorldPosition(bot))))
+                return false;
+        }
+
         if (AI_VALUE2(bool, "can accept quest low level npc", entry))
             return true;
     }

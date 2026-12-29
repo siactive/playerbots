@@ -842,7 +842,9 @@ bool RefreshTravelTargetAction::Execute(Event& event)
     {
         std::list<uint8> chancesToGoFar = { 10,20,90 }; //Closest map, grid, cell.
         newPosition = oldDestination->GetNextPoint(*target->GetPosition(), chancesToGoFar);
-        if (newPosition && sTravelMgr.IsLocationLevelValid(*newPosition, info))
+        if (newPosition &&
+            !(sPlayerbotAIConfig.safeTravelAndGraduation && bot->GetLevel() >= 10 && !ai->HasRealPlayerMaster() && TravelMgr::IsStarterNurseryLocation(*newPosition)) &&
+            sTravelMgr.IsLocationLevelValid(*newPosition, info))
             break;        
     }
 
@@ -2042,7 +2044,7 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
 
         QuestStatusMap& questMap = player->getQuestStatusMap();
 
-        bool onlyClassQuest = bot == player && !urand(0, 10);
+        bool onlyClassQuest = !safeGrad && bot == player && !urand(0, 10);
 
         //Find destinations related to the active quests.
         for (auto& [questId, questStatus] : questMap)
@@ -2069,6 +2071,9 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
             }
             else
             {
+                if (safeGrad && NeedQuestRewardValue::ShouldAutonomousBotSkipQuest(player, questTemplate))
+                    continue;
+
                 for (uint32 objective = 0; objective < 4; objective++)
                 {
                     TravelDestinationPurpose purposeFlag = (TravelDestinationPurpose)(1 << (objective + 1));
@@ -2081,6 +2086,12 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
 
                 if (flag && isNearLevelQuest)
                     hasNearLevelObjective = true;
+
+                if (flag && safeGrad && player == bot && questTemplate->GetRequiredClasses() &&
+                    isNearLevelQuest && static_cast<int32>(questTemplate->GetQuestLevel()) <= static_cast<int32>(bot->GetLevel()) + 1)
+                {
+                    partitionShift = std::max<uint8>(partitionShift, 1u);
+                }
 
                 if (flag && smartMilestones && player == bot)
                 {

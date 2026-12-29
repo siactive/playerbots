@@ -230,6 +230,9 @@ std::list<GuidPosition> ActiveQuestGiversValue::Calculate()
 		if (!bot->CanTakeQuest(quest, false))
 			continue;
 
+		if (NeedQuestRewardValue::ShouldAutonomousBotSkipQuest(bot, quest))
+			continue;
+
 		QuestStatus status = bot->GetQuestStatus(questId);
 
 		if (status != QUEST_STATUS_NONE)
@@ -988,6 +991,9 @@ uint32 DialogStatusValue::getDialogStatus(Player* bot, int32 questgiver, uint32 
 
 		if (status == QUEST_STATUS_NONE)                    // For all other cases the mark is handled either at some place else, or with involved-relations already
 		{
+			if (NeedQuestRewardValue::ShouldAutonomousBotSkipQuest(bot, pQuest))
+				continue;
+
 			if (bot->CanSeeStartQuest(pQuest))
 			{
 				if (bot->SatisfyQuestLevel(pQuest, false))
@@ -1259,6 +1265,9 @@ bool NeedQuestRewardValue::Calculate()
     if (!pQuest)
         return false;
 
+    if (ShouldAutonomousBotSkipQuest(bot, pQuest))
+        return false;
+
     if (pQuest->GetRequiredClasses()) //Always try to do class quests.
         return true;
 
@@ -1271,6 +1280,137 @@ bool NeedQuestRewardValue::Calculate()
         if (usage == ItemUsage::ITEM_USAGE_EQUIP || usage == ItemUsage::ITEM_USAGE_BAD_EQUIP)
             return true;
     }
+
+    return false;
+}
+
+bool NeedQuestRewardValue::ShouldAutonomousBotSkipQuest(Player const* bot, Quest const* quest)
+{
+    if (!sPlayerbotAIConfig.safeTravelAndGraduation || !bot || !quest)
+        return false;
+
+    PlayerbotAI* botAi = bot->GetPlayerbotAI();
+    if (!botAi || bot->isRealPlayer() || botAi->HasRealPlayerMaster())
+        return false;
+
+    uint32 const qId = quest->GetQuestId();
+    if (IsClassicRaidAttunementQuest(qId))
+        return false;
+
+    // 1. Defer deep-Orange / Red quests (QuestLevel >= botLevel + 4) until the bot levels up into range
+    //    (e.g. Lvl-30 Brutal Armor offered at MinLevel 20 -> wait until Lvl 27+; Lvl-40 Whirlwind Weapon at Lvl 37+).
+    uint32 const botLvl = bot->GetLevel();
+    int32 const qLvl = quest->GetQuestLevel();
+    if (qLvl > 0 && botLvl < 57 && static_cast<uint32>(qLvl) >= botLvl + 4u)
+        return true;
+
+#ifdef MANGOSBOT_ZERO
+    // 2. Uncompletable Classic scripted RP / Lockpicking / Pickpocketing / invisible-manifestation traps (0% bot completion).
+    switch (qId)
+    {
+        // Mage: invisible Rift Spawn / Manifestation scroll quests in Stormwind
+        case 1919: case 1920: case 1921:
+        case 1959: case 1960: case 1961:
+        // Rogue: Pickpocket / Lockpicking / /salute flare / Polly / Touch of Zanzil curse chains
+        case 1885: case 1886: case 1898: case 1899:
+        case 1998: case 1999:
+        case 2281: case 2282:
+        case 2359: case 2360: case 2607: case 2608: case 2609:
+        case 2381: case 2382:
+        case 2458: case 2460: case 2478: case 2479: case 2480:
+        case 6701: case 8249:
+            return true;
+        default:
+            break;
+    }
+
+    // 3. Pure class spell / totem / pet / stance / form unlock chains already granted automatically by AutoLearnQuestSpells.
+    if (sPlayerbotAIConfig.autoLearnQuestSpells)
+    {
+        // Hunter: Taming the Beast / Training the Beast (1515 & pet skills auto-learned at lvl 10)
+        if ((qId >= 6061 && qId <= 6089) || (qId >= 6101 && qId <= 6103))
+            return true;
+
+        // Shaman: Call of Earth / Fire / Water / Air (all 4 totem items & spells auto-granted)
+        if ((qId >= 1516 && qId <= 1536) || qId == 63 || qId == 100 || qId == 220 || qId == 2983 || qId == 2984)
+            return true;
+
+        // Druid: Bear Form / Cure Poison / Aquatic Form (forms &Cure Poison auto-learned)
+        if ((qId >= 5921 && qId <= 5932) || qId == 6001 || qId == 6002 ||
+            (qId >= 6121 && qId <= 6130) || (qId >= 26 && qId <= 30) || qId == 272 || qId == 5061)
+            return true;
+
+        // Warrior: Defensive Stance (lvl 10) & Berserker Stance / The Affray (lvl 30) — keeps Brutal/Whirlwind gear chains!
+        if (qId == 1498 || qId == 1502 || qId == 1503 ||
+            (qId >= 1638 && qId <= 1640) || (qId >= 1665 && qId <= 1667) ||
+            (qId >= 1678 && qId <= 1681) || qId == 1683 || qId == 1684 ||
+            (qId >= 1818 && qId <= 1822) || qId == 1718 || qId == 1719)
+            return true;
+
+        // Warlock: Imp / Voidwalker / Succubus / Felhunter summoning chains — keeps Soran'ruk/Bloodrobe/Orahil gear chains!
+        if (qId == 1598 || qId == 1599 || qId == 1470 || qId == 1471 || qId == 1472 || qId == 1473 ||
+            qId == 1476 || qId == 1478 || qId == 1501 || qId == 1504 || qId == 1506 ||
+            (qId >= 1507 && qId <= 1513) || qId == 1515 || qId == 1685 || qId == 1688 || qId == 1689 ||
+            qId == 1715 || qId == 1717 || qId == 1758 || qId == 1795 || qId == 1796 || qId == 1798 ||
+            (qId >= 1801 && qId <= 1806) || (qId >= 4736 && qId <= 4739))
+            return true;
+
+        // Paladin: Tome of Divinity (Redemption 7328 auto-learned) — keeps Verigan's Fist / Tome of Valor!
+        if ((qId >= 1641 && qId <= 1648) || (qId >= 1780 && qId <= 1790) || (qId >= 2997 && qId <= 3000))
+            return true;
+
+        // Generic NextQuestInChain check (<= 8 hops) for class chains ending solely in an already-known spell
+        if (quest->GetRequiredClasses() != 0)
+        {
+            auto knowsTaughtSpell = [bot](uint32 spellId) -> bool
+            {
+                if (!spellId)
+                    return false;
+                if (bot->HasSpell(spellId))
+                    return true;
+                if (SpellEntry const* sp = sServerFacade.LookupSpellInfo(spellId))
+                {
+                    for (int j = 0; j < MAX_EFFECT_INDEX; ++j)
+                    {
+                        if (sp->Effect[j] == SPELL_EFFECT_LEARN_SPELL && sp->EffectTriggerSpell[j] && bot->HasSpell(sp->EffectTriggerSpell[j]))
+                            return true;
+                    }
+                }
+                return false;
+            };
+
+            Quest const* cur = quest;
+            for (uint8 hop = 0; hop < 8 && cur; ++hop)
+            {
+                bool hasEquippableReward = false;
+                for (uint8 i = 0; i < cur->GetRewItemsCount(); ++i)
+                {
+                    if (ItemPrototype const* p = sObjectMgr.GetItemPrototype(cur->RewItemId[i]))
+                        if (p->Class == ITEM_CLASS_WEAPON || p->Class == ITEM_CLASS_ARMOR)
+                            hasEquippableReward = true;
+                }
+                for (uint8 i = 0; i < cur->GetRewChoiceItemsCount(); ++i)
+                {
+                    if (ItemPrototype const* p = sObjectMgr.GetItemPrototype(cur->RewChoiceItemId[i]))
+                        if (p->Class == ITEM_CLASS_WEAPON || p->Class == ITEM_CLASS_ARMOR)
+                            hasEquippableReward = true;
+                }
+                if (hasEquippableReward)
+                    break;
+
+                uint32 const rewSp = cur->GetRewSpell();
+                uint32 const rewCast = cur->GetRewSpellCast();
+                if ((rewSp && knowsTaughtSpell(rewSp)) || (rewCast && knowsTaughtSpell(rewCast)))
+                    return true;
+
+                uint32 const nextId = cur->GetNextQuestInChain();
+                if (!nextId || nextId == cur->GetQuestId())
+                    break;
+                cur = sObjectMgr.GetQuestTemplate(nextId);
+            }
+        }
+    }
+#endif
 
     return false;
 }

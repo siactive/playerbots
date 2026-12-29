@@ -66,6 +66,34 @@ bool CleanQuestLogAction::Execute(Event& event)
     //quests holding slots whenever the log is between 4 and 6 slots from full.
     DropQuestType(requester, totalQuests, MAX_QUEST_LOG_SIZE, true, true);
 
+    // Unconditionally prune incomplete uncompletable, obsolete auto-learned, or premature-Red (+4..+10 lvl) quests
+    // so autonomous bots self-heal stuck class quests without waiting for a nearly-full quest log.
+    if (sPlayerbotAIConfig.safeTravelAndGraduation && !ai->HasRealPlayerMaster())
+    {
+        for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+        {
+            uint32 const questId = bot->GetQuestSlotQuestId(slot);
+            if (!questId)
+                continue;
+
+            Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+            if (!quest)
+                continue;
+
+            if (bot->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE || bot->CanRewardQuest(quest, false))
+                continue;
+
+            if (!NeedQuestRewardValue::ShouldAutonomousBotSkipQuest(bot, quest))
+                continue;
+
+            bot->GetPlayerbotAI()->DropQuest(questId);
+            if (totalQuests)
+                totalQuests--;
+
+            ai->TellPlayer(requester, BOT_TEXT("quest_remove") + " " + chat->formatQuest(quest), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        }
+    }
+
     if (MAX_QUEST_LOG_SIZE - totalQuests > 6)
         return true;
 

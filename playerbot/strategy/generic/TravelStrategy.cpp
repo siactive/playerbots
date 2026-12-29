@@ -364,6 +364,9 @@ void TravelStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
     const std::vector<std::tuple<std::string, TravelDestinationPurpose, float>> PurposeActions =
     {
         {"val::and::{in dungeon,need travel purpose::" + std::to_string((uint32)TravelDestinationPurpose::Boss) + "}", TravelDestinationPurpose::Boss, 6.96f},
+        {sPlayerbotAIConfig.livingEconomyOverhaul
+            ? ("val::and::{need travel purpose::" + std::to_string((uint32)TravelDestinationPurpose::Repair) + ",not::group and::can fight equal}")
+            : "val::manual bool::never_urgent_repair", TravelDestinationPurpose::Repair, 6.962f},
         {"",TravelDestinationPurpose::AH, 6.95f},                                                //See isAllowed  90%
         {"",TravelDestinationPurpose::Vendor, 6.94f},                                                          // 90%
         {"",TravelDestinationPurpose::Repair, 6.93f},                                                          // 90%

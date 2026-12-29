@@ -66,6 +66,13 @@ void AutoLearnSpellAction::LearnSpells(std::ostringstream* out)
             bot->learnSpell(6991, false); //Feed pet
             bot->learnSpell(1515, false); //Tame beast
         }
+
+#ifdef MANGOSBOT_ZERO
+        if (sPlayerbotAIConfig.autoLearnQuestSpells && bot->getClass() == CLASS_ROGUE && bot->GetLevel() >= 20 && !bot->HasSpell(2842))
+        {
+            bot->learnSpell(2842, false); // Poisons
+        }
+#endif
     }
 
     if (sPlayerbotAIConfig.autoLearnHunterPetSpells && bot->getClass() == CLASS_HUNTER)

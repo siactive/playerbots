@@ -51,19 +51,24 @@ namespace ai
     };
 
 
-    class ShouldRepairValue : public BoolCalculatedValue
-	{
-	public:
-        ShouldRepairValue(PlayerbotAI* ai) : BoolCalculatedValue(ai,"should repair",2) {}
-        virtual bool Calculate() override { return AI_VALUE(uint8, "durability") < 30 || AI_VALUE(uint8, "lowest durability") < 10; };
-    };
-
     class CanRepairValue : public BoolCalculatedValue
     {
     public:
         CanRepairValue(PlayerbotAI* ai) : BoolCalculatedValue(ai, "can repair",2) {}
         virtual bool Calculate() override;
         static bool HasBrokenEquippedWeapon(Player const* bot);
+    };
+
+    class ShouldRepairValue : public BoolCalculatedValue
+	{
+	public:
+        ShouldRepairValue(PlayerbotAI* ai) : BoolCalculatedValue(ai,"should repair",2) {}
+        virtual bool Calculate() override
+        {
+            return (sPlayerbotAIConfig.livingEconomyOverhaul && CanRepairValue::HasBrokenEquippedWeapon(bot)) ||
+                   AI_VALUE(uint8, "durability") < 30 ||
+                   AI_VALUE(uint8, "lowest durability") < 10;
+        };
     };
 
     class ShouldSellValue : public BoolCalculatedValue
@@ -161,7 +166,12 @@ namespace ai
     {
     public:
         CanFightEqualValue(PlayerbotAI* ai) : BoolCalculatedValue(ai, "can fight equal",2) {}
-        virtual bool Calculate() override { return AI_VALUE(uint8, "durability") > 20 && !ai->HasAura(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS,bot); };
+        virtual bool Calculate() override
+        {
+            if (sPlayerbotAIConfig.livingEconomyOverhaul && CanRepairValue::HasBrokenEquippedWeapon(bot))
+                return false;
+            return AI_VALUE(uint8, "durability") > 20 && !ai->HasAura(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS,bot);
+        };
     };
 
     class CanFightEliteValue : public BoolCalculatedValue

@@ -192,6 +192,7 @@ namespace ai
 
         static bool IsClassicRaidAttunementQuest(uint32 questId);
         static bool IsClassicTimelessMilestoneQuest(uint32 questId);
+        static bool ShouldAutonomousBotSkipQuest(Player const* bot, Quest const* quest);
         static QuestMilestoneEval EvaluateQuestMilestone(Player* bot, Quest const* quest);
     };
 
