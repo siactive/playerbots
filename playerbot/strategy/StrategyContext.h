@@ -51,6 +51,7 @@
 #endif
 
 #include "generic/DungeonStrategy.h"
+#include "generic/ScarletMonasteryDungeonStrategies.h"
 #include "generic/WorldBossStrategies.h"
 #include "generic/OnyxiasLairDungeonStrategies.h"
 #include "generic/MoltenCoreDungeonStrategies.h"
@@ -174,6 +175,13 @@ namespace ai
 
             // Dungeon Strategies
             creators["dungeon"] = [](PlayerbotAI* ai) { return new DungeonStrategy(ai); };
+            creators["scarlet monastery"] = [](PlayerbotAI* ai) { return new ScarletMonasteryDungeonStrategy(ai); };
+            creators["sm thalnos"] = [](PlayerbotAI* ai) { return new ThalnosFightStrategy(ai); };
+            creators["sm loksey"] = [](PlayerbotAI* ai) { return new LokseyFightStrategy(ai); };
+            creators["sm doan"] = [](PlayerbotAI* ai) { return new DoanFightStrategy(ai); };
+            creators["sm herod"] = [](PlayerbotAI* ai) { return new HerodFightStrategy(ai); };
+            creators["sm fairbanks"] = [](PlayerbotAI* ai) { return new FairbanksFightStrategy(ai); };
+            creators["sm cathedral"] = [](PlayerbotAI* ai) { return new MograineWhitemaneFightStrategy(ai); };
             creators["world boss"] = [](PlayerbotAI* ai) { return new WorldBossStrategy(ai); };
             creators["onyxias lair"] = [](PlayerbotAI* ai) { return new OnyxiasLairDungeonStrategy(ai); };
             creators["molten core"] = [](PlayerbotAI* ai) { return new MoltenCoreDungeonStrategy(ai); };

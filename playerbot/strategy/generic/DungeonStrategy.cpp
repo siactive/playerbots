@@ -1,6 +1,9 @@
 
 #include "playerbot/playerbot.h"
 #include "DungeonStrategy.h"
+#include "playerbot/CapitalDungeonLfmMgr.h"
+#include "playerbot/RandomPlayerbotMgr.h"
+#include "playerbot/TravelMgr.h"
 #include "Entities/GossipDef.h"
 #include "Grids/CellImpl.h"
 #include "Grids/GridNotifiers.h"
@@ -234,6 +237,134 @@ namespace
             return false;
 
         return !bot->GetGroup() || ai->IsGroupLeader();
+    }
+
+    struct RealPlayerRangeCheck
+    {
+        WorldObject const* center;
+        float range;
+
+        bool operator()(Player* p) const
+        {
+            if (!p || !p->IsInWorld() || !p->IsAlive())
+                return false;
+
+            PlayerbotAI* pAi = p->GetPlayerbotAI();
+            if (pAi && !pAi->IsRealPlayer())
+                return false;
+
+            return center->IsWithinDistInMap(p, range);
+        }
+    };
+
+    bool HasRealPlayerNearPoint(Player const* bot, float x, float y, float z, float pointRange, float searchRange = 65.0f)
+    {
+        if (!bot || !bot->IsInWorld())
+            return false;
+
+        std::list<Player*> players;
+        RealPlayerRangeCheck check{ bot, searchRange };
+        MaNGOS::PlayerListSearcher<RealPlayerRangeCheck> searcher(players, check);
+        Cell::VisitAllObjects(bot, searcher, searchRange, ai::IsInParallelBotSense());
+        for (Player* p : players)
+        {
+            if (p && p->IsWithinDist3d(x, y, z, pointRange))
+                return true;
+        }
+        return false;
+    }
+
+    bool IsLowestGuidGroupBotNearObject(PlayerbotAI* ai, Player* bot, WorldObject const* target, float maxRange)
+    {
+        if (!ai || !bot || !target)
+            return false;
+
+        Group* group = bot->GetGroup();
+        if (!group)
+            return true;
+
+        Player* best = nullptr;
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+        {
+            Player* member = ref->getSource();
+            if (!member || !member->IsAlive() || member->IsInCombat())
+                continue;
+
+            if (member->GetMapId() != bot->GetMapId() || !member->IsWithinDistInMap(target, maxRange))
+                continue;
+
+            PlayerbotAI* memberAi = member->GetPlayerbotAI();
+            if (!memberAi || memberAi->IsRealPlayer())
+                continue;
+
+            if (!best || member->GetObjectGuid() < best->GetObjectGuid())
+                best = member;
+        }
+        return best == bot;
+    }
+
+    bool IsScarletChapelTrashEntry(uint32 entry)
+    {
+        switch (entry)
+        {
+            case 4299: // Scarlet Chaplain
+            case 4300: // Scarlet Wizard
+            case 4301: // Scarlet Centurion
+            case 4302: // Scarlet Champion
+            case 4303: // Scarlet Abbot
+            case 4540: // Scarlet Monk
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    struct ScarletChapelTrashRangeCheck
+    {
+        Player const* bot;
+
+        bool operator()(Creature* c) const
+        {
+            if (!c || !c->IsInWorld() || !c->IsAlive() || !IsScarletChapelTrashEntry(c->GetEntry()))
+                return false;
+            if (c->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PLAYER | UNIT_FLAG_SPAWNING))
+                return false;
+            if (!bot->CanAttack(c))
+                return false;
+            float const x = c->GetPositionX();
+            float const y = c->GetPositionY();
+            float const z = c->GetPositionZ();
+            if (x <= 1070.5f || std::fabs(z - 32.6f) >= 15.0f)
+                return false;
+            if (x > 1154.0f && y < 1356.0f)
+                return false;
+            float const dx = x - 1153.9f;
+            float const dy = y - 1398.4f;
+            float const dz = z - 32.6f;
+            return (dx * dx + dy * dy + dz * dz) <= 80.0f * 80.0f;
+        }
+    };
+
+    Creature* FindNearestScarletChapelTrash(Player const* bot)
+    {
+        if (!bot || bot->GetMapId() != MAP_SCARLET_MONASTERY)
+            return nullptr;
+        CreatureList list;
+        ScarletChapelTrashRangeCheck check{ bot };
+        MaNGOS::CreatureListSearcher<ScarletChapelTrashRangeCheck> searcher(list, check);
+        Cell::VisitAllObjects(bot, searcher, 120.0f, ai::IsInParallelBotSense());
+        Creature* best = nullptr;
+        float bestDist = FLT_MAX;
+        for (Creature* c : list)
+        {
+            float const d = bot->GetDistance(c, true, DIST_CALC_NONE);
+            if (!best || d < bestDist)
+            {
+                best = c;
+                bestDist = d;
+            }
+        }
+        return best;
     }
 
     struct GameObjectEntryRangeCheck
@@ -1105,6 +1236,75 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
         if (!spot)
             return {};
 
+        // Tirisfal SM Vestibule: filter Cathedral (101850) and Armory (101851) doors by real-player proximity
+        // or autonomous wing intent so Graveyard/Library runs never detour into the locked wing doors.
+        if (spot->mapId == 0 && spot->entries[0] == 101850 && spot->entries[1] == 101851)
+        {
+            constexpr float CATH_X = 2908.18f;
+            constexpr float CATH_Y = -818.20f;
+            constexpr float CATH_Z = 160.33f;
+            constexpr float ARM_X  = 2886.31f;
+            constexpr float ARM_Y  = -827.26f;
+            constexpr float ARM_Z  = 160.34f;
+
+            uint32 allowedDoorEntry = 0;
+            bool const playerNearCath = HasRealPlayerNearPoint(bot, CATH_X, CATH_Y, CATH_Z, 12.0f);
+            bool const playerNearArm  = HasRealPlayerNearPoint(bot, ARM_X, ARM_Y, ARM_Z, 12.0f);
+            if (playerNearCath && playerNearArm)
+            {
+                allowedDoorEntry = bot->GetDistance(CATH_X, CATH_Y, CATH_Z) <= bot->GetDistance(ARM_X, ARM_Y, ARM_Z) ? 101850u : 101851u;
+            }
+            else if (playerNearCath)
+            {
+                allowedDoorEntry = 101850u;
+            }
+            else if (playerNearArm)
+            {
+                allowedDoorEntry = 101851u;
+            }
+            else
+            {
+                uint8 wingId = 0;
+                uint32 orderMapId = 0;
+                std::string orderName;
+                if (sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().GetActiveDungeonOrder(bot->GetGUIDLow(), orderMapId, orderName, &wingId) &&
+                    orderMapId == MAP_SCARLET_MONASTERY)
+                {
+                    if (wingId == 4)
+                        allowedDoorEntry = 101850u;
+                    else if (wingId == 3)
+                        allowedDoorEntry = 101851u;
+                }
+                else if (TravelTarget* tt = AI_VALUE(TravelTarget*, "travel target"))
+                {
+                    if (WorldPosition* pos = tt->GetPosition())
+                    {
+                        if (*pos && pos->getMapId() == MAP_SCARLET_MONASTERY)
+                        {
+                            uint8 const inferred = CapitalDungeonLfmMgr::InferPhysicalDungeonWing(MAP_SCARLET_MONASTERY, pos->getX(), pos->getY());
+                            if (inferred == 4)
+                                allowedDoorEntry = 101850u;
+                            else if (inferred == 3)
+                                allowedDoorEntry = 101851u;
+                        }
+                    }
+                }
+
+                if (allowedDoorEntry == 101850u && !bot->IsWithinDist3d(CATH_X, CATH_Y, CATH_Z, 22.0f))
+                    allowedDoorEntry = 0;
+                else if (allowedDoorEntry == 101851u && !bot->IsWithinDist3d(ARM_X, ARM_Y, ARM_Z, 22.0f))
+                    allowedDoorEntry = 0;
+            }
+
+            if (!allowedDoorEntry)
+                return {};
+
+            if (GameObject* door = FindNearestLockOpenableGameObject(ai, bot, { allowedDoorEntry }, 28.0f))
+                return MakeGoTarget(door, 4);
+
+            return {};
+        }
+
         if (GameObject* door = FindNearestLockOpenableGameObject(ai, bot, spot->entries, spot->count, 65.0f))
             return MakeGoTarget(door, 10);
 
@@ -1502,22 +1702,60 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
             constexpr uint32 GO_CHAPEL_DOOR = 104591;
             constexpr uint32 GO_FAIRBANKS_SECRET_DOOR = 97700;
             constexpr uint32 GO_FAIRBANKS_TORCH = 97701;
+            constexpr uint32 GO_DOANS_STRONGBOX = 103821;
+            constexpr uint32 ITEM_SCARLET_KEY = 7146;
+            constexpr uint32 NPC_ARCANIST_DOAN = 6487;
+            constexpr uint32 NPC_MOGRAINE = 3976;
+            constexpr float FAIRBANKS_DOOR_X = 1167.79f;
+            constexpr float FAIRBANKS_DOOR_Y = 1347.26f;
+            constexpr float FAIRBANKS_DOOR_Z = 31.55f;
 
-            if (GameObject* herodDoor = FindNearestLockOpenableGameObject(ai, bot, { GO_HEROD_DOOR }, 55.0f))
-                return MakeGoTarget(herodDoor, 10);
-
-            if (IsLeaderOrSolo(ai, bot) && !HasAliveHostileWithinRange(ai, bot, 25.0f))
+            // Any keyed or picklock party bot may unlock Herod's Door or Chapel Door when clear of immediate melee.
+            if (!HasAliveHostileWithinRange(ai, bot, 20.0f))
             {
-                if (HasClosedGameObjectNearby(bot, GO_CHAPEL_DOOR, 45.0f))
-                {
-                    if (GameObject* chapelDoor = FindNearestProgressGameObject(bot, { GO_CHAPEL_DOOR }, 45.0f))
-                        return MakeGoTarget(chapelDoor, 10);
-                }
+                if (GameObject* lockedDoor = FindNearestLockOpenableGameObject(ai, bot, { GO_HEROD_DOOR, GO_CHAPEL_DOOR }, 55.0f))
+                    return MakeGoTarget(lockedDoor, 10);
+            }
 
+            if (!HasAliveHostileWithinRange(ai, bot, 25.0f))
+            {
+                // Click Fairbanks' Torch if secret door is closed (leader/solo OR lowest-GUID bot when a real player is near the door).
                 if (HasClosedGameObjectNearby(bot, GO_FAIRBANKS_SECRET_DOOR, 45.0f))
                 {
                     if (GameObject* torch = FindNearestProgressGameObject(bot, { GO_FAIRBANKS_TORCH }, 45.0f))
-                        return MakeGoTarget(torch, 10);
+                    {
+                        bool const allowPlayerAssist =
+                            HasRealPlayerNearPoint(bot, FAIRBANKS_DOOR_X, FAIRBANKS_DOOR_Y, FAIRBANKS_DOOR_Z, 15.0f) &&
+                            IsLowestGuidGroupBotNearObject(ai, bot, torch, 45.0f);
+                        if (IsLeaderOrSolo(ai, bot) || allowPlayerAssist)
+                            return MakeGoTarget(torch, 10);
+                    }
+                }
+
+                // Autonomous Library runs: loot The Scarlet Key from Doan's Strongbox after Arcanist Doan dies.
+                if (!ai->HasActivePlayerMaster() && bot->GetPositionX() < 400.0f &&
+                    FindCreaturesByEntry(bot, NPC_ARCANIST_DOAN, 80.0f, true).empty() &&
+                    !FindCreaturesByEntry(bot, NPC_ARCANIST_DOAN, 80.0f, false).empty() &&
+                    !HasSquadItemNearby(bot, ITEM_SCARLET_KEY, 80.0f))
+                {
+                    if (GameObject* strongbox = FindNearestProgressGameObject(bot, { GO_DOANS_STRONGBOX }, 45.0f))
+                    {
+                        if (IsDesignatedChestItemLooter(ai, bot, strongbox, ITEM_SCARLET_KEY, 45.0f))
+                            return MakeGoTarget(strongbox, 10);
+                    }
+                }
+            }
+
+            // Autonomous Cathedral runs: walk to clear remaining Chapel trash within Mograine's 80y Call For Help sphere.
+            if (IsLeaderOrSolo(ai, bot) && !ai->HasActivePlayerMaster() &&
+                bot->GetPositionX() > 1071.0f && bot->GetPositionY() > 1355.0f && bot->GetPositionY() < 1445.0f &&
+                !HasAliveHostileWithinRange(ai, bot, 26.0f) &&
+                !FindCreaturesByEntry(bot, NPC_MOGRAINE, 120.0f, true).empty())
+            {
+                if (Creature* trash = FindNearestScarletChapelTrash(bot))
+                {
+                    if (!bot->IsWithinDistInMap(trash, 22.0f))
+                        return MakeMoveTarget(trash->GetPositionX(), trash->GetPositionY(), trash->GetPositionZ(), 2);
                 }
             }
 
@@ -2916,6 +3154,10 @@ void DungeonStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "enter naxxramas",
         NextAction::array(0, new NextAction("enable naxxramas strategy", 100.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "enter scarlet monastery",
+        NextAction::array(0, new NextAction("enable scarlet monastery strategy", 100.0f), NULL)));
 }
 
 void DungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -2995,4 +3237,12 @@ void DungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "leave naxxramas",
         NextAction::array(0, new NextAction("disable naxxramas strategy", 100.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "enter scarlet monastery",
+        NextAction::array(0, new NextAction("enable scarlet monastery strategy", 100.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "leave scarlet monastery",
+        NextAction::array(0, new NextAction("disable scarlet monastery strategy", 100.0f), NULL)));
 }

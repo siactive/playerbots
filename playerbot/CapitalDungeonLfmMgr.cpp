@@ -510,7 +510,7 @@ bool CapitalDungeonLfmMgr::IsBossInDungeonWing(uint32 mapId, uint8 wingId, int32
             switch (wingId)
             {
                 case 1: // Graveyard
-                    return entry == 3983 || entry == 4543 || entry == 3980 || entry == 6488 || entry == 6490;
+                    return entry == 3983 || entry == 4543 || entry == 3980 || entry == 6488 || entry == 6489 || entry == 6490;
                 case 2: // Library
                     return entry == 3974 || entry == 6487;
                 case 3: // Armory

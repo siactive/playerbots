@@ -51,6 +51,7 @@ void PossibleAttackTargetsValue::RemoveNonThreating(std::list<ObjectGuid>& targe
 {
     std::list<ObjectGuid> breakableCC;
     std::list<ObjectGuid> unbreakableCC;
+    std::list<ObjectGuid> immuneTargets;
 
     for (auto it = targets.begin(); it != targets.end();)
     {
@@ -58,6 +59,18 @@ void PossibleAttackTargetsValue::RemoveNonThreating(std::list<ObjectGuid>& targe
         Unit* target = ai->GetUnit(*candidate);
         if (!IsValid(target, bot, sPlayerbotAIConfig.sightDistance, true, false))
         {
+            // Keep actively attacking immune enemies (e.g. Divine Shield / Arcane Bubble) as a last-resort
+            // fallback so combat does not prematurely drop when they are the only live mob left.
+            if (target && IsImmuneToDamage(target, bot) &&
+                sServerFacade.IsAlive(target) &&
+                bot->IsWithinDistInMap(target, sPlayerbotAIConfig.sightDistance) &&
+                (sServerFacade.GetThreatManager(target).getCurrentVictim() || target->GetGuidValue(UNIT_FIELD_TARGET) || target->GetObjectGuid().IsPlayer()) &&
+                (target->GetObjectGuid().IsPlayer() || IsTapped(target, bot)))
+            {
+                immuneTargets.splice(immuneTargets.end(), targets, candidate);
+                continue;
+            }
+
             targets.erase(candidate);
             continue;
         }
@@ -86,6 +99,12 @@ void PossibleAttackTargetsValue::RemoveNonThreating(std::list<ObjectGuid>& targe
 
     if (targets.empty())
         targets.swap(unbreakableCC.empty() ? breakableCC : unbreakableCC);
+    if (targets.empty() && !immuneTargets.empty())
+    {
+        targets.swap(immuneTargets);
+        if (getOne && targets.size() > 1)
+            targets.resize(1);
+    }
 }
 
 bool PossibleAttackTargetsValue::HasIgnoreCCRti(Unit* target, Player* player)
@@ -179,7 +198,24 @@ bool PossibleAttackTargetsValue::IsImmuneToDamage(Unit* target, Player* player)
             continue;
 
         if (spellInfo->Mechanic == MECHANIC_INVULNERABILITY ||
-            spellInfo->Mechanic == MECHANIC_IMMUNE_SHIELD)
+            spellInfo->Mechanic == MECHANIC_IMMUNE_SHIELD ||
+            spellInfo->Id == 642 /*Divine Shield*/ ||
+            spellInfo->Id == 9438 /*Arcane Bubble*/)
+        {
+            return true;
+        }
+
+        for (uint8 effIdx = 0; effIdx < MAX_EFFECT_INDEX; ++effIdx)
+        {
+            if (spellInfo->EffectMechanic[effIdx] == MECHANIC_INVULNERABILITY ||
+                spellInfo->EffectMechanic[effIdx] == MECHANIC_IMMUNE_SHIELD)
+            {
+                return true;
+            }
+        }
+
+        if (aura->GetModifier()->m_auraname == SPELL_AURA_SCHOOL_IMMUNITY &&
+            (aura->GetModifier()->m_miscvalue & SPELL_SCHOOL_MASK_ALL) == SPELL_SCHOOL_MASK_ALL)
         {
             return true;
         }

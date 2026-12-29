@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "TravelStrategy.h"
+#include "playerbot/CapitalDungeonLfmMgr.h"
 #include "playerbot/strategy/generic/RuinsOfAhnqirajDungeonStrategies.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -148,6 +149,10 @@ namespace
                 return inst->GetData(1 /* TYPE_ALTAR_EVENT */) == kEncInProgress ||
                        inst->GetData(2 /* TYPE_ARCHAEDAS */) == kEncInProgress ||
                        inst->GetData(2 /* TYPE_ARCHAEDAS */) == kEncSpecial;
+            case 189: // Scarlet Monastery: hold Cathedral wing during Mograine & Whitemane event
+                return CapitalDungeonLfmMgr::InferPhysicalDungeonWing(189, bot->GetPositionX(), bot->GetPositionY()) == 4 &&
+                       (inst->GetData(1 /* TYPE_MOGRAINE_AND_WHITE_EVENT */) == kEncInProgress ||
+                        inst->GetData(1 /* TYPE_MOGRAINE_AND_WHITE_EVENT */) == kEncSpecial);
             case 209: // Zul'Farrak: Pyramid defense & Weegli blasting GO_END_DOOR
             {
                 uint32 const pyramid = inst->GetData(8 /* TYPE_PYRAMID_EVENT */);

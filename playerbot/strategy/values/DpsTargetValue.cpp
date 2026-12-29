@@ -70,6 +70,7 @@ ObjectGuid DpsTargetValue::Calculate()
 
             if (tankTarget && sServerFacade.IsAlive(tankTarget) && tankTarget->IsInCombat() &&
                 !sServerFacade.IsFriendlyTo(tankTarget, bot) &&
+                !PossibleAttackTargetsValue::IsImmuneToDamage(tankTarget, bot) &&
                 !tankTarget->HasBreakableByDamageCrowdControlAura() &&
                 !PossibleAttackTargetsValue::HasBreakableCC(tankTarget, bot) &&
                 (RtiTargetValue::IsTarget(bot, tankTarget) || !RtiTargetValue::IsCcTarget(bot, tankTarget)) &&

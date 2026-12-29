@@ -15,6 +15,7 @@
 #include "BotStateTriggers.h"
 #include "PullTriggers.h"
 #include "WorldBossTriggers.h"
+#include "ScarletMonasteryDungeonTriggers.h"
 #include "OnyxiasLairDungeonTriggers.h"
 #include "MoltenCoreDungeonTriggers.h"
 #include "BlackwingLairDungeonTriggers.h"
@@ -713,6 +714,36 @@ namespace ai
             creators["specific creature too close"] = [](PlayerbotAI* ai) { return new CloseToSpecificCreaturesTrigger(ai, "specific creature too close", true); };
             creators["classic dungeon progress"] = [](PlayerbotAI* ai) { return new ClassicDungeonProgressTrigger(ai); };
             creators["classic dungeon combat"] = [](PlayerbotAI* ai) { return new ClassicDungeonCombatTrigger(ai); };
+
+            // Scarlet Monastery triggers
+            creators["enter scarlet monastery"] = [](PlayerbotAI* ai) { return new ScarletMonasteryEnterDungeonTrigger(ai); };
+            creators["leave scarlet monastery"] = [](PlayerbotAI* ai) { return new ScarletMonasteryLeaveDungeonTrigger(ai); };
+            creators["sm start thalnos"] = [](PlayerbotAI* ai) { return new SmStartThalnosTrigger(ai); };
+            creators["sm end thalnos"] = [](PlayerbotAI* ai) { return new SmEndThalnosTrigger(ai); };
+            creators["sm start loksey"] = [](PlayerbotAI* ai) { return new SmStartLokseyTrigger(ai); };
+            creators["sm end loksey"] = [](PlayerbotAI* ai) { return new SmEndLokseyTrigger(ai); };
+            creators["sm start doan"] = [](PlayerbotAI* ai) { return new SmStartDoanTrigger(ai); };
+            creators["sm end doan"] = [](PlayerbotAI* ai) { return new SmEndDoanTrigger(ai); };
+            creators["sm start herod"] = [](PlayerbotAI* ai) { return new SmStartHerodTrigger(ai); };
+            creators["sm end herod"] = [](PlayerbotAI* ai) { return new SmEndHerodTrigger(ai); };
+            creators["sm start fairbanks"] = [](PlayerbotAI* ai) { return new SmStartFairbanksTrigger(ai); };
+            creators["sm end fairbanks"] = [](PlayerbotAI* ai) { return new SmEndFairbanksTrigger(ai); };
+            creators["sm start cathedral"] = [](PlayerbotAI* ai) { return new SmStartCathedralTrigger(ai); };
+            creators["sm end cathedral"] = [](PlayerbotAI* ai) { return new SmEndCathedralTrigger(ai); };
+            creators["sm doan evade"] = [](PlayerbotAI* ai) { return new SmDoanEvadeTrigger(ai); };
+            creators["sm doan restore pet"] = [](PlayerbotAI* ai) { return new SmDoanRestorePetTrigger(ai); };
+            creators["sm doan dispel"] = [](PlayerbotAI* ai) { return new SmDoanDispelTrigger(ai); };
+            creators["sm herod evade"] = [](PlayerbotAI* ai) { return new SmHerodEvadeTrigger(ai); };
+            creators["sm herod restore pet"] = [](PlayerbotAI* ai) { return new SmHerodRestorePetTrigger(ai); };
+            creators["sm fairbanks interrupt"] = [](PlayerbotAI* ai) { return new SmFairbanksInterruptTrigger(ai); };
+            creators["sm fairbanks purge"] = [](PlayerbotAI* ai) { return new SmFairbanksPurgeTrigger(ai); };
+            creators["sm fairbanks decurse"] = [](PlayerbotAI* ai) { return new SmFairbanksDecurseTrigger(ai); };
+            creators["sm fairbanks dispel"] = [](PlayerbotAI* ai) { return new SmFairbanksDispelTrigger(ai); };
+            creators["sm cathedral interrupt"] = [](PlayerbotAI* ai) { return new SmCathedralInterruptTrigger(ai); };
+            creators["sm cathedral switch whitemane"] = [](PlayerbotAI* ai) { return new SmCathedralSwitchWhitemaneTrigger(ai); };
+            creators["sm cathedral tank both"] = [](PlayerbotAI* ai) { return new SmCathedralTankBothTrigger(ai); };
+            creators["sm cathedral purge"] = [](PlayerbotAI* ai) { return new SmCathedralPurgeTrigger(ai); };
+            creators["sm cathedral dispel mc"] = [](PlayerbotAI* ai) { return new SmCathedralDispelMcTrigger(ai); };
 
             // Test framework triggers
 #ifdef GenerateBotTests

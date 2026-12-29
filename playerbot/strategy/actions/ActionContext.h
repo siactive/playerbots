@@ -76,6 +76,7 @@
 #include "WorldBuffTravelActions.h"
 
 #include "WorldBossActions.h"
+#include "ScarletMonasteryDungeonActions.h"
 #include "OnyxiasLairDungeonActions.h"
 #include "MoltenCoreDungeonActions.h"
 #include "BlackwingLairDungeonActions.h"
@@ -763,6 +764,36 @@ namespace ai
             creators["move away from specific creatures"] = [](PlayerbotAI* ai) { return new MoveAwayFromSpecificCreatures(ai); };
             creators["classic dungeon progress"] = [](PlayerbotAI* ai) { return new ClassicDungeonProgressAction(ai); };
             creators["classic dungeon combat"] = [](PlayerbotAI* ai) { return new ClassicDungeonCombatAction(ai); };
+
+            // Scarlet Monastery actions
+            creators["enable scarlet monastery strategy"] = [](PlayerbotAI* ai) { return new SmEnableDungeonStrategyAction(ai); };
+            creators["disable scarlet monastery strategy"] = [](PlayerbotAI* ai) { return new SmDisableDungeonStrategyAction(ai); };
+            creators["enable sm thalnos fight strategy"] = [](PlayerbotAI* ai) { return new SmEnableThalnosAction(ai); };
+            creators["disable sm thalnos fight strategy"] = [](PlayerbotAI* ai) { return new SmDisableThalnosAction(ai); };
+            creators["enable sm loksey fight strategy"] = [](PlayerbotAI* ai) { return new SmEnableLokseyAction(ai); };
+            creators["disable sm loksey fight strategy"] = [](PlayerbotAI* ai) { return new SmDisableLokseyAction(ai); };
+            creators["enable sm doan fight strategy"] = [](PlayerbotAI* ai) { return new SmEnableDoanAction(ai); };
+            creators["disable sm doan fight strategy"] = [](PlayerbotAI* ai) { return new SmDisableDoanAction(ai); };
+            creators["enable sm herod fight strategy"] = [](PlayerbotAI* ai) { return new SmEnableHerodAction(ai); };
+            creators["disable sm herod fight strategy"] = [](PlayerbotAI* ai) { return new SmDisableHerodAction(ai); };
+            creators["enable sm fairbanks fight strategy"] = [](PlayerbotAI* ai) { return new SmEnableFairbanksAction(ai); };
+            creators["disable sm fairbanks fight strategy"] = [](PlayerbotAI* ai) { return new SmDisableFairbanksAction(ai); };
+            creators["enable sm cathedral fight strategy"] = [](PlayerbotAI* ai) { return new SmEnableCathedralAction(ai); };
+            creators["disable sm cathedral fight strategy"] = [](PlayerbotAI* ai) { return new SmDisableCathedralAction(ai); };
+            creators["sm doan evade"] = [](PlayerbotAI* ai) { return new SmDoanEvadeAction(ai); };
+            creators["sm doan restore pet"] = [](PlayerbotAI* ai) { return new SmDoanRestorePetAction(ai); };
+            creators["sm doan dispel"] = [](PlayerbotAI* ai) { return new SmDoanDispelAction(ai); };
+            creators["sm herod evade"] = [](PlayerbotAI* ai) { return new SmHerodEvadeAction(ai); };
+            creators["sm herod restore pet"] = [](PlayerbotAI* ai) { return new SmHerodRestorePetAction(ai); };
+            creators["sm fairbanks interrupt"] = [](PlayerbotAI* ai) { return new SmFairbanksInterruptAction(ai); };
+            creators["sm fairbanks purge"] = [](PlayerbotAI* ai) { return new SmFairbanksPurgeAction(ai); };
+            creators["sm fairbanks decurse"] = [](PlayerbotAI* ai) { return new SmFairbanksDecurseAction(ai); };
+            creators["sm fairbanks dispel"] = [](PlayerbotAI* ai) { return new SmFairbanksDispelAction(ai); };
+            creators["sm cathedral interrupt"] = [](PlayerbotAI* ai) { return new SmCathedralInterruptAction(ai); };
+            creators["sm cathedral switch whitemane"] = [](PlayerbotAI* ai) { return new SmCathedralSwitchWhitemaneAction(ai); };
+            creators["sm cathedral tank both"] = [](PlayerbotAI* ai) { return new SmCathedralTankBothAction(ai); };
+            creators["sm cathedral purge"] = [](PlayerbotAI* ai) { return new SmCathedralPurgeAction(ai); };
+            creators["sm cathedral dispel mc"] = [](PlayerbotAI* ai) { return new SmCathedralDispelMcAction(ai); };
 
 #ifdef GenerateBotTests
             creators["test"] = [](PlayerbotAI* ai) { return new TestAction(ai); };

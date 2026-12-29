@@ -9,11 +9,81 @@
 #include "PossibleAttackTargetsValue.h"
 #include "playerbot/strategy/actions/ChooseTargetActions.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
+#include "Grids/CellImpl.h"
+#include "Grids/GridNotifiers.h"
+#include "Grids/GridNotifiersImpl.h"
 #include "Tools/Formulas.h"
 #include "MotionGenerators/MotionMaster.h"
 #include <cmath>
 
 using namespace ai;
+
+namespace
+{
+    bool IsScarletChapelTrashEntry(uint32 entry)
+    {
+        switch (entry)
+        {
+            case 4299: // Scarlet Chaplain
+            case 4300: // Scarlet Wizard
+            case 4301: // Scarlet Centurion
+            case 4302: // Scarlet Champion
+            case 4303: // Scarlet Abbot
+            case 4540: // Scarlet Monk
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    bool IsInScarletChapelCallForHelpArea(WorldObject const* obj)
+    {
+        if (!obj)
+            return false;
+        float const x = obj->GetPositionX();
+        float const y = obj->GetPositionY();
+        float const z = obj->GetPositionZ();
+        if (x <= 1070.5f || std::fabs(z - 32.6f) >= 15.0f)
+            return false;
+        // Exclude Fairbanks' secret side room.
+        if (x > 1154.0f && y < 1356.0f)
+            return false;
+        float const dx = x - 1153.9f;
+        float const dy = y - 1398.4f;
+        float const dz = z - 32.6f;
+        return (dx * dx + dy * dy + dz * dz) <= 80.0f * 80.0f;
+    }
+
+    struct ScarletChapelTrashCheck
+    {
+        Player const* bot;
+        bool operator()(Creature* c) const
+        {
+            if (!c || !c->IsInWorld() || !c->IsAlive() || !IsScarletChapelTrashEntry(c->GetEntry()))
+                return false;
+            if (c->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PLAYER | UNIT_FLAG_SPAWNING))
+                return false;
+            if (!bot->CanAttack(c))
+                return false;
+            return IsInScarletChapelCallForHelpArea(c);
+        }
+    };
+
+    bool HasAliveScarletChapelTrash(Player const* bot)
+    {
+        if (!bot || bot->GetMapId() != 189)
+            return false;
+        float const x = bot->GetPositionX();
+        float const y = bot->GetPositionY();
+        if (x <= 1070.5f || y <= 1350.0f || y >= 1448.0f)
+            return false;
+        CreatureList found;
+        ScarletChapelTrashCheck check{ bot };
+        MaNGOS::CreatureListSearcher<ScarletChapelTrashCheck> searcher(found, check);
+        Cell::VisitAllObjects(bot, searcher, 120.0f, ai::IsInParallelBotSense());
+        return !found.empty();
+    }
+}
 
 static bool IsPatrollingCreature(Creature const* creature)
 {
@@ -95,6 +165,8 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
     bool isGrindTravelDest = travelTarget && travelTarget->GetDestination() && typeid(*travelTarget->GetDestination()) == typeid(GrindTravelDestination);
     const bool inDungeon = bot->GetMap() && bot->GetMap()->IsDungeon();
     const bool inDungeonPve = inDungeon && !bot->InBattleGround();
+    const bool hasRealMaster = ai->HasActivePlayerMaster();
+    const bool clearSmChapelBeforeMograine = inDungeonPve && HasAliveScarletChapelTrash(bot);
 
     std::vector<DungeonHostileInfo> dungeonHostiles;
     if (inDungeonPve)
@@ -266,7 +338,16 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         }
 
         float newdistance = sServerFacade.GetDistance2d(bot, unit);
-        const bool nearbyDungeonTarget = inDungeon && newdistance <= 30.0f && fabs(bot->GetPositionZ() - unit->GetPositionZ()) < 8.0f;
+        const bool isSmChapelTrash = clearSmChapelBeforeMograine && creature &&
+            IsScarletChapelTrashEntry(creature->GetEntry()) && IsInScarletChapelCallForHelpArea(creature);
+        if (clearSmChapelBeforeMograine && !hasRealMaster && creature && creature->GetEntry() == 3976 /*Scarlet Commander Mograine*/)
+        {
+            if (debugGrind)
+                ai->TellPlayer(GetMaster(), chat->formatWorldobject(unit) + " ignored (clearing Chapel trash before Mograine).");
+            continue;
+        }
+        const bool nearbyDungeonTarget = isSmChapelTrash ||
+            (inDungeon && newdistance <= 30.0f && fabs(bot->GetPositionZ() - unit->GetPositionZ()) < 8.0f);
 
         uint32 entry = unit->GetEntry();
         bool needForQuest = false;
