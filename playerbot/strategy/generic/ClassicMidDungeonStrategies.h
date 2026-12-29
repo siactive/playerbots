@@ -12,6 +12,7 @@ namespace ai
     private:
         void InitCombatTriggers(std::list<TriggerNode*>& triggers) override;
         void InitNonCombatTriggers(std::list<TriggerNode*>& triggers) override;
+        void OnStrategyRemoved(BotState state) override;
     };
 
     class BlackfathomDeepsDungeonStrategy : public Strategy
@@ -22,6 +23,7 @@ namespace ai
     private:
         void InitCombatTriggers(std::list<TriggerNode*>& triggers) override;
         void InitNonCombatTriggers(std::list<TriggerNode*>& triggers) override;
+        void OnStrategyRemoved(BotState state) override;
     };
 
     class GnomereganDungeonStrategy : public Strategy
@@ -32,6 +34,7 @@ namespace ai
     private:
         void InitCombatTriggers(std::list<TriggerNode*>& triggers) override;
         void InitNonCombatTriggers(std::list<TriggerNode*>& triggers) override;
+        void OnStrategyRemoved(BotState state) override;
     };
 
     class RazorfenDownsDungeonStrategy : public Strategy
@@ -42,6 +45,7 @@ namespace ai
     private:
         void InitCombatTriggers(std::list<TriggerNode*>& triggers) override;
         void InitNonCombatTriggers(std::list<TriggerNode*>& triggers) override;
+        void OnStrategyRemoved(BotState state) override;
     };
 
     class UldamanDungeonStrategy : public Strategy
@@ -52,6 +56,7 @@ namespace ai
     private:
         void InitCombatTriggers(std::list<TriggerNode*>& triggers) override;
         void InitNonCombatTriggers(std::list<TriggerNode*>& triggers) override;
+        void OnStrategyRemoved(BotState state) override;
     };
 
     class ZulFarrakDungeonStrategy : public Strategy
@@ -62,6 +67,7 @@ namespace ai
     private:
         void InitCombatTriggers(std::list<TriggerNode*>& triggers) override;
         void InitNonCombatTriggers(std::list<TriggerNode*>& triggers) override;
+        void OnStrategyRemoved(BotState state) override;
     };
 
     class MaraudonDungeonStrategy : public Strategy
@@ -72,6 +78,7 @@ namespace ai
     private:
         void InitCombatTriggers(std::list<TriggerNode*>& triggers) override;
         void InitNonCombatTriggers(std::list<TriggerNode*>& triggers) override;
+        void OnStrategyRemoved(BotState state) override;
     };
 
     class SunkenTempleDungeonStrategy : public Strategy
@@ -82,6 +89,7 @@ namespace ai
     private:
         void InitCombatTriggers(std::list<TriggerNode*>& triggers) override;
         void InitNonCombatTriggers(std::list<TriggerNode*>& triggers) override;
+        void OnStrategyRemoved(BotState state) override;
     };
 
     // 1. Shadowfang Keep (Map 33)

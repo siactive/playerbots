@@ -1562,12 +1562,13 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
         }
     }
 
-    // Inside a dungeon with a 4-5 man squad, clear every uncleared boss in the current instance
-    // even if it has no direct class-matched equippable drop (e.g. Oggleflint, Bazzalan).
+    // Inside a dungeon with a squad (3+ for leveling dungeons if a member dropped mid-run, 4+ otherwise),
+    // clear every uncleared boss in the current instance even if it has no direct class-matched equippable drop (e.g. Oggleflint, Bazzalan).
+    uint32 const minInDungeonSquad = (bot->GetMap() && bot->GetMap()->IsDungeon() && !bot->GetMap()->IsRaid() && bot->GetLevel() < 50) ? 3u : 4u;
     if (bot->IsInWorld() && !bot->IsBeingTeleported() && bot->GetMap()->IsDungeon() &&
         ClosestMapId(botPos) == botPos.getMapId() &&
         bot->GetGroup() &&
-        bot->GetGroup()->GetMembersCount() >= 4 &&
+        bot->GetGroup()->GetMembersCount() >= minInDungeonSquad &&
         AI_VALUE(bool, "can fight boss"))
     {
         return true;

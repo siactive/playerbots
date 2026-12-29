@@ -98,6 +98,27 @@ namespace
     constexpr float LFM_NEAR_RADIUS = 3200.0f; // Stormwind <-> Elwynn <-> Westfall, Orgrimmar <-> Durotar <-> N. Barrens
     constexpr float LFM_WIDE_RADIUS = 5500.0f; // + Loch Modan / Ironforge / S. Barrens / Silverpine
 
+    // Prevent shipping low-level squads across the ocean into opposite-faction starter heartlands
+    // (e.g. EK Alliance -> Barrens Wailing Caverns, or Horde -> Westfall Deadmines / Dun Morogh Gnomeregan).
+    bool IsCrossContinentLowLevelMismatch(Team team, uint32 leaderMap, ClassicDungeonSpec const& spec)
+    {
+        if (spec.preferredMapId == UINT32_MAX || leaderMap == spec.preferredMapId)
+            return false;
+
+        if (team == ALLIANCE && leaderMap == 0)
+        {
+            if (spec.mapId == 43 /*Wailing Caverns*/ || (spec.mapId == 47 /*Razorfen Kraul*/ && spec.minLevel < 32))
+                return true;
+        }
+        else if (team == HORDE)
+        {
+            if (spec.mapId == 36 /*Deadmines*/ || spec.mapId == 90 /*Gnomeregan*/)
+                return true;
+        }
+
+        return false;
+    }
+
     std::string FormatClassRoleHint(Player* player)
     {
         if (PlayerbotAI::IsTank(player, false))
@@ -1118,7 +1139,12 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
                 else
                 {
                     Group* memberGrp = member->GetGroup();
-                    if (!memberGrp || memberGrp->IsRaidGroup() || memberGrp->GetMembersCount() < 4 ||
+                    bool const inTargetLevelingDungeon = member->IsInWorld() && member->GetMap() &&
+                        member->GetMap()->IsDungeon() && !member->GetMap()->IsRaid() &&
+                        member->GetMapId() == it->second.mapId &&
+                        member->GetLevel() < 50;
+                    uint32 const minOrderMembers = inTargetLevelingDungeon ? 3u : 4u;
+                    if (!memberGrp || memberGrp->IsRaidGroup() || memberGrp->GetMembersCount() < minOrderMembers ||
                         (it->second.groupId != 0 && memberGrp->GetId() != it->second.groupId))
                     {
                         stale = true;
@@ -1250,7 +1276,8 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
             {
                 // Retain the Dispatched campaign through the dungeon run so MaxPerDungeon genuinely caps
                 // concurrent instances and HasActiveDungeonCommitment protects stragglers & wipe corpse-runs.
-                if (!group || group->GetMembersCount() < 4 || !group->IsLeader(camp.leaderGuid) || now >= camp.expiresAt)
+                uint32 const minActiveSquad = (camp.enteredDungeon && camp.minLevel < 50) ? 3u : 4u;
+                if (!group || group->GetMembersCount() < minActiveSquad || !group->IsLeader(camp.leaderGuid) || now >= camp.expiresAt)
                 {
                     ClearGroupOrdersLocked(group, camp.leaderGuid);
                     toErase.push_back(id);
@@ -1286,8 +1313,21 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
 
                 uint32 const entryTimeoutSec = sPlayerbotAIConfig.capitalDungeonLfmEntryTimeoutSec;
                 time_t const dispatchBase = camp.dispatchedAt ? camp.dispatchedAt : camp.createdAt;
-                if (entryTimeoutSec > 0 && !camp.enteredDungeon && inTargetDungeonCount == 0 && !anyTeleporting &&
-                    (now - dispatchBase) >= static_cast<time_t>(entryTimeoutSec))
+                uint32 effectiveEntryTimeoutSec = entryTimeoutSec;
+                if (entryTimeoutSec > 0 && !camp.enteredDungeon &&
+                    leaderBot->IsInWorld() && leaderBot->IsAlive() && !leaderBot->InBattleGround())
+                {
+                    if (ClassicDungeonSpec const* spec = FindDungeonByMapId(camp.mapId))
+                    {
+                        if (leaderBot->GetMapId() == spec->preferredMapId &&
+                            spec->hostZoneId != 0 && leaderBot->GetZoneId() == spec->hostZoneId)
+                        {
+                            effectiveEntryTimeoutSec += 600u;
+                        }
+                    }
+                }
+                if (effectiveEntryTimeoutSec > 0 && !camp.enteredDungeon && inTargetDungeonCount == 0 && !anyTeleporting &&
+                    (now - dispatchBase) >= static_cast<time_t>(effectiveEntryTimeoutSec))
                 {
                     time_t const cdUntil = now + static_cast<time_t>(entryTimeoutSec);
                     if (camp.groupId)
@@ -1533,6 +1573,9 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
             for (auto const& spec : GetDungeonCatalog())
             {
                 if (spec.teamMask != 0 && spec.teamMask != static_cast<uint32>(team))
+                    continue;
+
+                if (IsCrossContinentLowLevelMismatch(team, leaderMap, spec))
                     continue;
 
                 if (leaderLvl < spec.minLevel || leaderLvl > spec.maxLevel)
@@ -2336,6 +2379,59 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
     std::vector<Player*> allianceLeaders;
     std::vector<Player*> hordeLeaders;
     std::unordered_set<uint32> capitalLeaderGuids;
+    std::vector<std::pair<Group*, ObjectGuid>> stragglersToPrune;
+
+    sRandomPlayerbotMgr.ForEachPlayerbot([&](Player* bot)
+    {
+        if (!IsEligibleOverworldLfmBotBase(bot) || bot->GetLevel() < 13)
+            return;
+        if (busyLeaderGuids.count(bot->GetGUIDLow()))
+            return;
+        Group* grp = bot->GetGroup();
+        if (!grp || grp->IsRaidGroup() || grp->GetMembersCount() != 5 || !grp->IsLeader(bot->GetObjectGuid()))
+            return;
+        if (busyGroupIds.count(grp->GetId()))
+            return;
+
+        uint32 cohesiveReady = 0;
+        ObjectGuid stragglerGuid;
+        for (auto const& slot : grp->GetMemberSlots())
+        {
+            Player* m = sObjectMgr.GetPlayer(slot.guid);
+            if (!m || m->isRealPlayer())
+                return;
+            if (PlayerbotAI* mAi = m->GetPlayerbotAI())
+                if (mAi->HasRealPlayerMaster())
+                    return;
+
+            bool const isCohesive = m->IsInWorld() && m->IsAlive() && !m->IsDead() &&
+                !m->IsBeingTeleported() && !m->InBattleGround() && !m->IsTaxiFlying() && !m->IsInCombat() &&
+                m->GetMapId() == bot->GetMapId() && m->IsWithinDistInMap(bot, 600.0f) &&
+                !m->HasAura(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS) && HasGoodDurability(m) &&
+                m->GetPlayerbotAI() && m->GetPlayerbotAI()->AllowActivity(TRAVEL_ACTIVITY);
+            if (isCohesive)
+            {
+                ++cohesiveReady;
+                continue;
+            }
+
+            bool const isFarOrBgStraggler = !m->IsInWorld() || m->InBattleGround() ||
+                m->GetMapId() != bot->GetMapId() || !m->IsWithinDistInMap(bot, 2500.0f);
+            if (isFarOrBgStraggler && stragglerGuid.IsEmpty() && slot.guid != bot->GetObjectGuid())
+                stragglerGuid = slot.guid;
+            else
+                return;
+        }
+
+        if (cohesiveReady == 4 && !stragglerGuid.IsEmpty())
+            stragglersToPrune.emplace_back(grp, stragglerGuid);
+    });
+
+    for (auto const& [grp, dropGuid] : stragglersToPrune)
+    {
+        if (grp && grp->IsMember(dropGuid) && grp->GetMembersCount() == 5)
+            grp->RemoveMember(dropGuid, 0);
+    }
 
     sRandomPlayerbotMgr.ForEachPlayerbot([&](Player* bot)
     {
@@ -2356,14 +2452,14 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
             return;
 
         Group* grp = bot->GetGroup();
-        if (!grp || grp->IsRaidGroup() || grp->GetMembersCount() != 5 || !grp->IsLeader(bot->GetObjectGuid()))
+        if (!grp || grp->IsRaidGroup() || grp->GetMembersCount() < 4 || grp->GetMembersCount() > 5 || !grp->IsLeader(bot->GetObjectGuid()))
             return;
 
         if (busyGroupIds.count(grp->GetId()))
             return;
 
         GroupRoleCounts const counts = InspectRoleCounts(bot, grp, bot->GetLevel() <= 55);
-        if (counts.members != 5 || !counts.hasTank || !counts.hasHealer || counts.hasHuman)
+        if (counts.members < 4 || counts.members > 5 || !counts.hasTank || !counts.hasHealer || counts.hasHuman)
             return;
 
         // Verify every member is online, alive, out of BG/combat, and has workable durability.
@@ -2426,7 +2522,7 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
         for (auto [tier, leader] : tiered)
         {
             Group* grp = leader->GetGroup();
-            if (!grp || grp->GetMembersCount() != 5 || !grp->IsLeader(leader->GetObjectGuid()))
+            if (!grp || grp->GetMembersCount() < 4 || grp->GetMembersCount() > 5 || !grp->IsLeader(leader->GetObjectGuid()))
                 continue;
 
             bool const leaderInCapital = capitalLeaderGuids.count(leader->GetGUIDLow()) != 0;
@@ -2444,6 +2540,9 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
             for (auto const& spec : GetDungeonCatalog())
             {
                 if (spec.teamMask != 0 && spec.teamMask != static_cast<uint32>(team))
+                    continue;
+
+                if (IsCrossContinentLowLevelMismatch(team, leaderMap, spec))
                     continue;
 
                 if (leaderLvl < spec.minLevel || leaderLvl > spec.maxLevel)

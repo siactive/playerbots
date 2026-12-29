@@ -129,6 +129,16 @@ void BlackrockDepthsDungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode
     triggers.push_back(new TriggerNode("brd end incendius", NextAction::array(0, new NextAction("disable brd incendius fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("brd end darkvire magmus", NextAction::array(0, new NextAction("disable brd darkvire magmus fight strategy", 100.0f), NULL)));
 }
+void BlackrockDepthsDungeonStrategy::OnStrategyRemoved(BotState state)
+{
+    if (state == BotState::BOT_STATE_NON_COMBAT && ai)
+    {
+        static char const* const kClear = "-brd emperor,-brd flamelash,-brd angerforge,-brd baelgar,-brd loregrain,-brd gerstahn,-brd incendius,-brd darkvire magmus";
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_NON_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_REACTION);
+    }
+}
 
 void BrdEmperorFightStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
@@ -197,6 +207,16 @@ void BlackrockSpireDungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*
     triggers.push_back(new TriggerNode("brs end voshgajin", NextAction::array(0, new NextAction("disable brs voshgajin fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("brs end voone", NextAction::array(0, new NextAction("disable brs voone fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("brs end omokk", NextAction::array(0, new NextAction("disable brs omokk fight strategy", 100.0f), NULL)));
+}
+void BlackrockSpireDungeonStrategy::OnStrategyRemoved(BotState state)
+{
+    if (state == BotState::BOT_STATE_NON_COMBAT && ai)
+    {
+        static char const* const kClear = "-brs drakkisath,-brs rend gyth,-brs beast,-brs emberseer,-brs wyrmthalak,-brs smolderweb,-brs voshgajin,-brs voone,-brs omokk";
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_NON_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_REACTION);
+    }
 }
 
 void BrsDrakkisathFightStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -283,6 +303,16 @@ void DireMaulDungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& tri
     triggers.push_back(new TriggerNode("dm end kromcrush", NextAction::array(0, new NextAction("disable dm kromcrush fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("dm end guards", NextAction::array(0, new NextAction("disable dm guards fight strategy", 100.0f), NULL)));
 }
+void DireMaulDungeonStrategy::OnStrategyRemoved(BotState state)
+{
+    if (state == BotState::BOT_STATE_NON_COMBAT && ai)
+    {
+        static char const* const kClear = "-dm alzzin,-dm hydrospawn,-dm zevrim,-dm lethtendris,-dm tendris,-dm immolthar,-dm tortheldrin,-dm kalendris,-dm gordok,-dm kromcrush,-dm guards";
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_NON_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_REACTION);
+    }
+}
 
 void DmAlzzinFightStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
@@ -360,6 +390,16 @@ void ScholomanceDungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& 
     triggers.push_back(new TriggerNode("scholo end minibosses", NextAction::array(0, new NextAction("disable scholo minibosses fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("scholo end gandling", NextAction::array(0, new NextAction("disable scholo gandling fight strategy", 100.0f), NULL)));
 }
+void ScholomanceDungeonStrategy::OnStrategyRemoved(BotState state)
+{
+    if (state == BotState::BOT_STATE_NON_COMBAT && ai)
+    {
+        static char const* const kClear = "-scholo jandice,-scholo ras,-scholo rattlegore,-scholo kirtonos,-scholo vectus marduk,-scholo minibosses,-scholo gandling";
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_NON_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_REACTION);
+    }
+}
 
 void ScholoJandiceFightStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
@@ -427,6 +467,16 @@ void StratholmeDungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& t
     triggers.push_back(new TriggerNode("strat end barthilas", NextAction::array(0, new NextAction("disable strat barthilas fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("strat end galford", NextAction::array(0, new NextAction("disable strat galford fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("strat end forresten timmy", NextAction::array(0, new NextAction("disable strat forresten timmy fight strategy", 100.0f), NULL)));
+}
+void StratholmeDungeonStrategy::OnStrategyRemoved(BotState state)
+{
+    if (state == BotState::BOT_STATE_NON_COMBAT && ai)
+    {
+        static char const* const kClear = "-strat anastari,-strat balnazzar,-strat willey,-strat ramstein,-strat rivendare,-strat maleki,-strat nerubenkan,-strat barthilas,-strat galford,-strat forresten timmy";
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_NON_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_REACTION);
+    }
 }
 
 void StratAnastariFightStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

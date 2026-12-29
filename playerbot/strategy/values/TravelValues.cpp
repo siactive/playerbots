@@ -441,7 +441,8 @@ bool NeedTravelPurposeValue::Calculate()
                 return true;
         }
         if (sPlayerbotAIConfig.livingEconomyOverhaul &&
-            AI_VALUE2(bool, "has strategy", "free") &&
+            !ai->HasRealPlayerMaster() &&
+            (!bot->GetGroup() || ai->IsGroupLeader()) &&
             WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&
             AI_VALUE(bool, "can ah buy") &&
             bot->GetMoney() >= 500)
@@ -453,7 +454,8 @@ bool NeedTravelPurposeValue::Calculate()
         break;
     case TravelDestinationPurpose::Bank:
         if (sPlayerbotAIConfig.livingEconomyOverhaul &&
-            AI_VALUE2(bool, "has strategy", "free") &&
+            !ai->HasRealPlayerMaster() &&
+            (!bot->GetGroup() || ai->IsGroupLeader()) &&
             WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&
             (AI_VALUE(bool, "should bank deposit") || AI_VALUE(bool, "should bank withdraw")))
             return true;

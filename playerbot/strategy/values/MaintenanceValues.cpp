@@ -2,6 +2,7 @@
 #include "MaintenanceValues.h"
 #include "Mails/Mail.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/RandomPlayerbotMgr.h"
 #include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/values/GuildValues.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
@@ -28,8 +29,8 @@ bool ShouldAHSellValue::Calculate()
 
         if (inCapital || bagsFull)
         {
-            uint32 const minStackCount = inCapital ? 3u : 6u;
-            uint32 const minAhItems = inCapital ? 3u : 4u;
+            uint32 const minStackCount = inCapital ? 2u : 6u;
+            uint32 const minAhItems = inCapital ? 2u : 4u;
             uint32 ahItemCount = 0;
 
             for (auto& item : items)
@@ -64,7 +65,12 @@ bool ShouldAHSellValue::Calculate()
                 return true;
         }
 
-        if (!inCapital && !bagsFull && !bot->GetGroup())
+        bool const canGroupAhTrip = !bot->GetGroup() ||
+            (ai->IsGroupLeader() && !ai->HasRealPlayerMaster() &&
+             !sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot) &&
+             !sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot));
+
+        if (!inCapital && !bagsFull && canGroupAhTrip)
         {
             time_t const lastRawTrip = AI_VALUE2_EXISTS(time_t, "manual time", "last openworld rawmat ah trip", 0);
             time_t const elapsed = lastRawTrip ? (time(nullptr) - lastRawTrip) : 2700;
@@ -241,6 +247,14 @@ bool ShouldGetMailValue::Calculate() {
                         return true;
                 }
             }
+            else
+            {
+                if (hasRealItems && waitingInBoxTime > (inCapital ? (MINUTE * 15) : HOUR))
+                    return true;
+
+                if (inCapital && (*itr)->money >= 50 && waitingInBoxTime > MINUTE * 10)
+                    return true;
+            }
         }
 
         if (!inCapital && oldestAhGoldWait > MINUTE * 30 && unclaimedAhGold >= 200)
@@ -256,7 +270,7 @@ bool ShouldGetMailValue::Calculate() {
 
         if (!hasGuildShareList && waitingInBoxTime < HOUR) //Let mail sit in the inbox for atleast 1 hour
         {
-            return false;
+            continue;
         }
 
         bool const hasRealItems = CanGetMailValue::HasLootableMailItem(bot, *itr);

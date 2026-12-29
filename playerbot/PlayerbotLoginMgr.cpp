@@ -337,9 +337,21 @@ bool PlayerLoginInfo::LogoutBot()
         return false;
     }
 
-    // Do not yank an active bot out of an ongoing BG/queue during login churn
-    if (!World::IsStopped() && (player->InBattleGround() || player->InBattleGroundQueue()))
+    // Do not yank an active bot out of an ongoing BG/queue, dungeon/raid instance, LFM commitment, or human party during login churn
+    bool const inInstanceOrTeleport = player->IsBeingTeleported() ||
+        (player->GetMap() && player->GetMap()->IsDungeon());
+    bool const hasPvECommitment =
+        (sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
+         sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(player)) ||
+        (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
+         sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(player));
+    bool const hasHumanMaster = player->GetPlayerbotAI() && player->GetPlayerbotAI()->HasRealPlayerMaster();
+
+    if (!World::IsStopped() &&
+        (player->InBattleGround() || player->InBattleGroundQueue() ||
+         inInstanceOrTeleport || hasPvECommitment || hasHumanMaster))
     {
+        sRandomPlayerbotMgr.SetValue(guid, "add", 1, "", 300);
         loginState = LoginState::BOT_ONLINE;
         return false;
     }

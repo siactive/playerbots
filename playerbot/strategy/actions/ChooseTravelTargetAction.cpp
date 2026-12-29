@@ -1025,10 +1025,11 @@ bool RequestTravelTargetAction::isAllowed() const
     case TravelDestinationPurpose::AH:
         return urand(1, 100) < 90;
     case TravelDestinationPurpose::Mail:
-        if (!AI_VALUE(bool, "should get money"))
-            return urand(1, 100) < 30;
-        else
+        if (AI_VALUE(bool, "should get money"))
             return true;
+        if (sPlayerbotAIConfig.livingEconomyOverhaul && AI_VALUE(bool, "should get mail"))
+            return urand(1, 100) <= 85;
+        return urand(1, 100) < 30;
     case TravelDestinationPurpose::GatherSkinning:
     case TravelDestinationPurpose::GatherMining:
     case TravelDestinationPurpose::GatherHerbalism:

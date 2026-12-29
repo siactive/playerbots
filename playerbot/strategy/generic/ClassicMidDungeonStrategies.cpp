@@ -108,6 +108,16 @@ void ShadowfangKeepDungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*
     triggers.push_back(new TriggerNode("sfk end nandos", NextAction::array(0, new NextAction("disable sfk nandos fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("sfk end odo", NextAction::array(0, new NextAction("disable sfk odo fight strategy", 100.0f), NULL)));
 }
+void ShadowfangKeepDungeonStrategy::OnStrategyRemoved(BotState state)
+{
+    if (state == BotState::BOT_STATE_NON_COMBAT && ai)
+    {
+        static char const* const kClear = "-sfk arugal,-sfk nandos,-sfk odo";
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_NON_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_REACTION);
+    }
+}
 
 void SfkArugalFightStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
@@ -137,6 +147,16 @@ void BlackfathomDeepsDungeonStrategy::InitNonCombatTriggers(std::list<TriggerNod
     triggers.push_back(new TriggerNode("bfd end kelris", NextAction::array(0, new NextAction("disable bfd kelris fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("bfd end akumai", NextAction::array(0, new NextAction("disable bfd akumai fight strategy", 100.0f), NULL)));
 }
+void BlackfathomDeepsDungeonStrategy::OnStrategyRemoved(BotState state)
+{
+    if (state == BotState::BOT_STATE_NON_COMBAT && ai)
+    {
+        static char const* const kClear = "-bfd kelris,-bfd akumai";
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_NON_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_REACTION);
+    }
+}
 
 void BfdKelrisFightStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
@@ -164,6 +184,16 @@ void GnomereganDungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& t
     triggers.push_back(new TriggerNode("gnomer end electrocutioner", NextAction::array(0, new NextAction("disable gnomer electrocutioner fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("gnomer end pummeler", NextAction::array(0, new NextAction("disable gnomer pummeler fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("gnomer end thermaplugg", NextAction::array(0, new NextAction("disable gnomer thermaplugg fight strategy", 100.0f), NULL)));
+}
+void GnomereganDungeonStrategy::OnStrategyRemoved(BotState state)
+{
+    if (state == BotState::BOT_STATE_NON_COMBAT && ai)
+    {
+        static char const* const kClear = "-gnomer electrocutioner,-gnomer pummeler,-gnomer thermaplugg";
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_NON_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_REACTION);
+    }
 }
 
 void GnomerElectrocutionerFightStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -198,6 +228,16 @@ void RazorfenDownsDungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>
     triggers.push_back(new TriggerNode("rfd end plaguemaw", NextAction::array(0, new NextAction("disable rfd plaguemaw fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("rfd end mordresh", NextAction::array(0, new NextAction("disable rfd mordresh fight strategy", 100.0f), NULL)));
 }
+void RazorfenDownsDungeonStrategy::OnStrategyRemoved(BotState state)
+{
+    if (state == BotState::BOT_STATE_NON_COMBAT && ai)
+    {
+        static char const* const kClear = "-rfd amnennar,-rfd plaguemaw,-rfd mordresh";
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_NON_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_REACTION);
+    }
+}
 
 void RfdAmnennarFightStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
@@ -229,6 +269,16 @@ void UldamanDungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trig
     triggers.push_back(new TriggerNode("uld end archaedas", NextAction::array(0, new NextAction("disable uld archaedas fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("uld end ironaya", NextAction::array(0, new NextAction("disable uld ironaya fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("uld end stone keeper", NextAction::array(0, new NextAction("disable uld stone keeper fight strategy", 100.0f), NULL)));
+}
+void UldamanDungeonStrategy::OnStrategyRemoved(BotState state)
+{
+    if (state == BotState::BOT_STATE_NON_COMBAT && ai)
+    {
+        static char const* const kClear = "-uld archaedas,-uld ironaya,-uld stone keeper";
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_NON_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_REACTION);
+    }
 }
 
 void UldArchaedasFightStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -262,6 +312,16 @@ void ZulFarrakDungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& tr
     triggers.push_back(new TriggerNode("zf end gahzrilla", NextAction::array(0, new NextAction("disable zf gahzrilla fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("zf end antusul", NextAction::array(0, new NextAction("disable zf antusul fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("zf end ukorz", NextAction::array(0, new NextAction("disable zf ukorz fight strategy", 100.0f), NULL)));
+}
+void ZulFarrakDungeonStrategy::OnStrategyRemoved(BotState state)
+{
+    if (state == BotState::BOT_STATE_NON_COMBAT && ai)
+    {
+        static char const* const kClear = "-zf zumrah,-zf gahzrilla,-zf antusul,-zf ukorz";
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_NON_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_REACTION);
+    }
 }
 
 void ZfZumrahFightStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -305,6 +365,16 @@ void MaraudonDungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& tri
     triggers.push_back(new TriggerNode("mara end celebras", NextAction::array(0, new NextAction("disable mara celebras fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("mara end gizlock", NextAction::array(0, new NextAction("disable mara gizlock fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("mara end landslide", NextAction::array(0, new NextAction("disable mara landslide fight strategy", 100.0f), NULL)));
+}
+void MaraudonDungeonStrategy::OnStrategyRemoved(BotState state)
+{
+    if (state == BotState::BOT_STATE_NON_COMBAT && ai)
+    {
+        static char const* const kClear = "-mara princess,-mara noxxion,-mara celebras,-mara gizlock,-mara landslide";
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_NON_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_REACTION);
+    }
 }
 
 void MaraPrincessFightStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -352,6 +422,16 @@ void SunkenTempleDungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>&
     triggers.push_back(new TriggerNode("st end eranikus", NextAction::array(0, new NextAction("disable st eranikus fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("st end jammalan", NextAction::array(0, new NextAction("disable st jammalan fight strategy", 100.0f), NULL)));
     triggers.push_back(new TriggerNode("st end drakes", NextAction::array(0, new NextAction("disable st drakes fight strategy", 100.0f), NULL)));
+}
+void SunkenTempleDungeonStrategy::OnStrategyRemoved(BotState state)
+{
+    if (state == BotState::BOT_STATE_NON_COMBAT && ai)
+    {
+        static char const* const kClear = "-st eranikus,-st jammalan,-st drakes";
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_NON_COMBAT);
+        ai->ChangeStrategy(kClear, BotState::BOT_STATE_REACTION);
+    }
 }
 
 void StEranikusFightStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

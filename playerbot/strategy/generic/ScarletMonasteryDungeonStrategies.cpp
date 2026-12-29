@@ -163,6 +163,17 @@ void ScarletMonasteryDungeonStrategy::InitNonCombatTriggers(std::list<TriggerNod
     triggers.push_back(new TriggerNode("sm end cathedral", NextAction::array(0, new NextAction("disable sm cathedral fight strategy", 100.0f), NULL)));
 }
 
+void ScarletMonasteryDungeonStrategy::OnStrategyRemoved(BotState state)
+{
+    if (state == BotState::BOT_STATE_NON_COMBAT && ai)
+    {
+        static char const* const kClearChildren = "-sm thalnos,-sm loksey,-sm doan,-sm herod,-sm fairbanks,-sm cathedral";
+        ai->ChangeStrategy(kClearChildren, BotState::BOT_STATE_COMBAT);
+        ai->ChangeStrategy(kClearChildren, BotState::BOT_STATE_NON_COMBAT);
+        ai->ChangeStrategy(kClearChildren, BotState::BOT_STATE_REACTION);
+    }
+}
+
 void ThalnosFightStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     (void)triggers;

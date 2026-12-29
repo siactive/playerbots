@@ -3538,7 +3538,7 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
         {
             Player* player = (Player*)target;
 
-            if (ai->IsSafe(player))
+            if (ai->IsSafe(player) && !(botPos.isDungeon() && botPos.getMapId() == tarPos.getMapId()))
             {
                 if (player->GetPlayerbotAI()) //Try to move to where the bot is going if it is closer and in the same direction.
                 {

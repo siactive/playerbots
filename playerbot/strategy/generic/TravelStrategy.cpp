@@ -370,7 +370,7 @@ void TravelStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         {"val::and::{should get money,can get mail,should get mail}", TravelDestinationPurpose::Mail, 6.79f},  //100%
         {sPlayerbotAIConfig.livingEconomyOverhaul ? "" : "val::or::{should bank deposit,should bank withdraw}", TravelDestinationPurpose::Bank, 6.78f},    //100%
         {"val::should get money", TravelDestinationPurpose::Grind, 6.77f},                                     // 90%
-        {"",TravelDestinationPurpose::Mail, 6.6f},                                                             // 30%
+        {"",TravelDestinationPurpose::Mail, sPlayerbotAIConfig.livingEconomyOverhaul ? 6.82f : 6.6f},          // 85% under LivingEconomyOverhaul (30% upstream)
         {"",TravelDestinationPurpose::GatherMining, (sPlayerbotAIConfig.livingEconomyOverhaul && sPlayerbotAIConfig.safeTravelAndGraduation) ? 6.58f : 6.5f},                                                     // 90%/40% in group
         {"",TravelDestinationPurpose::GatherSkinning, 6.5f},                                                   // 90%/40% in group
         {"",TravelDestinationPurpose::GatherHerbalism, (sPlayerbotAIConfig.livingEconomyOverhaul && sPlayerbotAIConfig.safeTravelAndGraduation) ? 6.58f : 6.5f},                                                  // 90%/40% in group

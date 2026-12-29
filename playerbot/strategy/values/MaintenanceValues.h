@@ -201,7 +201,13 @@ namespace ai
             }
 
             const bool inDungeon = bot->IsInWorld() && bot->GetMap() && bot->GetMap()->IsDungeon();
-            return grp && grp->GetMembersCount() > 3 && AI_VALUE2(bool, "group and", "can fight equal") && AI_VALUE2(bool, "group and", "following party") && (inDungeon || !AI_VALUE2(bool, "group or", "should sell,can sell"));
+            const bool hasDungeonOrder = sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
+                sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot);
+            uint32 const minGroupSize = (inDungeon && !bot->GetMap()->IsRaid() && bot->GetLevel() < 50) ? 3u : 4u;
+            return grp && grp->GetMembersCount() >= minGroupSize &&
+                AI_VALUE2(bool, "group and", "can fight equal") &&
+                AI_VALUE2(bool, "group and", "following party") &&
+                (inDungeon || hasDungeonOrder || !AI_VALUE2(bool, "group or", "should sell,can sell"));
         };
     };        
 
