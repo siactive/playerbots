@@ -326,4 +326,15 @@ Paired with `siactive/mangos-classic@944b371f3` (Part 6 ScriptDevAI/DB/Orb fixes
 
 ---
 
+## 4g. Live-Soak Economy, Mail, Dungeon LFM, `AsyncBotLogin` & RFC Regroup Fixes (`015436e6`, `local-custom`)
+
+`PlayerBots`-only update (`0` core edits, `0` DB migrations, `SenseThreads = 8`-safe).
+
+- **Auction House Replenishment & Mailbox Drain (`MaintenanceValues.cpp`, `TravelValues.cpp`, `TravelStrategy.cpp`, `ChooseTravelTargetAction.cpp`):** Fixed `ShouldGetMailValue::Calculate` early-return bug (`return false` -> `continue` on `< 1h` mails), enabled non-AH item (`15m` capital / `60m` world) & capital gold mail pickup under `LivingEconomyOverhaul`, removed dead `"has strategy", "free"` gates on capital AH shopping and Bank trips in `NeedTravelPurposeValue`, raised `LivingEconomyOverhaul` `Mail` travel priority (`6.6f -> 6.82f`, `85%` roll) above `refresh travel target`, lowered capital `ShouldAHSellValue` stack/item threshold (`3 -> 2`), and allowed non-LFM group leaders to run open-world raw-material AH supply trips.
+- **Dungeon LFM Continent Affinity, Arrival Grace & Preformed Squad Cleanup (`CapitalDungeonLfmMgr.cpp`, `MaintenanceValues.h`):** Blocked low-level cross-ocean misrouting into opposite-faction starter heartlands (`WC`/`<32 RFK` for EK Alliance; `Deadmines`/`Gnomeregan` for Horde), added `+600s` `EntryTimeoutSec` arrival grace once a squad leader reaches `hostZoneId`, pruned single BG/cross-continent (`> 2500y`) stragglers from cohesive 4-member bot-only parties (`4–5/5` Tank+Healer dispatch), and exempted `HasActiveDungeonCommitment` parties from `CanFightBossValue`'s overworld `should sell` veto.
+- **`AsyncBotLogin` Mid-Dungeon Protection & In-Dungeon `> 75y` Follow Fix (`PlayerbotLoginMgr.cpp`, `MovementActions.cpp`, `TravelMgr.cpp`):** Extended `PlayerLoginInfo::LogoutBot()` so `AsyncBotLogin` never logs out bots in dungeons/raids, teleporting, holding an active Dungeon/Raid LFM commitment, or following a human player (renewing `"add"` for `300s`); disabled the `PAI_VALUE("last long move")` redirect in `MovementAction::Follow` inside same-map dungeons so followers > `75y` behind the tank always path to the tank's live position instead of deadlocking in caverns like Ragefire Chasm; allowed already-entered `< 50` non-raid squads to finish bosses with `>= 3` members.
+- **Wipe-to-Overworld Child Boss Teardown (`ScarletMonasteryDungeonStrategies.{h,cpp}`, `ClassicMidDungeonStrategies.{h,cpp}`, `ClassicHighDungeonStrategies.{h,cpp}`):** Added `OnStrategyRemoved(BotState)` overrides across all 14 parent dungeon coordinator strategies (`SM` + `8 Mid` + `5 High`) to strip all child boss strategies unconditionally when leaving an instance.
+
+---
+
 </details>
