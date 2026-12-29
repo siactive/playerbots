@@ -1,5 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "SuggestWhatToDoAction.h"
+#include "PlayerServiceAction.h"
 #include "playerbot/AiFactory.h"
 #include "Chat/ChannelMgr.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -288,6 +289,12 @@ bool SuggestTradeAction::isUseful()
 
 bool SuggestTradeAction::Execute(Event& event)
 {
+    if (sPlayerbotAIConfig.playerServicesEnabled && sPlayerbotAIConfig.llmReactiveChat && ai->IsInCapitalCity())
+    {
+        if (PlayerServiceAction::TrySendTradeServiceAd(bot))
+            return true;
+    }
+
     uint32 quality = urand(0, 100);
     if (quality > 95)
         quality = ITEM_QUALITY_LEGENDARY;

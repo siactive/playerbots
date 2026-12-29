@@ -106,6 +106,9 @@ namespace ai
 #ifdef MANGOSBOT_ZERO
         bool IsActive() override
         {
+            if (!bot->IsInCombat() && sPlayerbotAIConfig.smartRtiAndCc)
+                return HasCcTargetTrigger::IsActive();
+
             // Check if feign death is known and not on cooldown
             if (bot->HasSpell(5384) && sServerFacade.IsSpellReady(bot, 5384))
             {

@@ -10,6 +10,83 @@
 
 namespace ai
 {
+    namespace
+    {
+        class ScatterShotOnEnemyHealerTrigger : public InterruptEnemyHealerTrigger
+        {
+        public:
+            ScatterShotOnEnemyHealerTrigger(PlayerbotAI* ai) : InterruptEnemyHealerTrigger(ai, "scatter shot") {}
+            virtual bool IsActive() override
+            {
+                return sPlayerbotAIConfig.pvpTacticsOverhaul && InterruptEnemyHealerTrigger::IsActive();
+            }
+        };
+
+        class IntimidationOnEnemyHealerTrigger : public InterruptEnemyHealerTrigger
+        {
+        public:
+            IntimidationOnEnemyHealerTrigger(PlayerbotAI* ai) : InterruptEnemyHealerTrigger(ai, "intimidation") {}
+            virtual bool IsActive() override
+            {
+                if (!sPlayerbotAIConfig.pvpTacticsOverhaul)
+                    return false;
+                Unit* pet = ai->GetUnit(AI_VALUE(ObjectGuid, "pet target"));
+                return pet && sServerFacade.IsAlive(pet) && InterruptEnemyHealerTrigger::IsActive();
+            }
+        };
+
+        class CastScatterShotOnEnemyHealerAction : public CastSpellOnEnemyHealerAction
+        {
+        public:
+            CastScatterShotOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "scatter shot") {}
+            virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+            virtual bool isUseful() override
+            {
+                return sPlayerbotAIConfig.pvpTacticsOverhaul && CastSpellOnEnemyHealerAction::isUseful();
+            }
+        protected:
+            virtual std::string GetReachActionName() override
+            {
+                return sPlayerbotAIConfig.pvpTacticsOverhaul ? "reach melee" : CastSpellOnEnemyHealerAction::GetReachActionName();
+            }
+        };
+
+        class CastIntimidationOnEnemyHealerAction : public CastSpellOnEnemyHealerAction
+        {
+        public:
+            CastIntimidationOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "intimidation") {}
+            virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+            virtual bool isUseful() override
+            {
+                if (!sPlayerbotAIConfig.pvpTacticsOverhaul)
+                    return false;
+                Unit* pet = ai->GetUnit(AI_VALUE(ObjectGuid, "pet target"));
+                Unit* target = GetTarget();
+                return pet && sServerFacade.IsAlive(pet) && target && sServerFacade.IsAlive(target) &&
+                       pet->IsWithinDistInMap(target, 30.0f);
+            }
+            virtual bool isPossible() override
+            {
+                if (!sPlayerbotAIConfig.pvpTacticsOverhaul)
+                    return false;
+                Unit* pet = ai->GetUnit(AI_VALUE(ObjectGuid, "pet target"));
+                return pet && sServerFacade.IsAlive(pet) && ai->CanCastSpell("intimidation", bot, 0);
+            }
+            virtual bool Execute(Event& event) override
+            {
+                Unit* pet = ai->GetUnit(AI_VALUE(ObjectGuid, "pet target"));
+                Unit* healer = GetTarget();
+                if (!pet || !sServerFacade.IsAlive(pet) || !healer || !sServerFacade.IsAlive(healer))
+                    return false;
+                if (pet->GetVictim() != healer)
+                    pet->Attack(healer, true);
+                return ai->CastSpell("intimidation", bot);
+            }
+        protected:
+            virtual std::string GetReachActionName() override { return ""; }
+        };
+    }
+
     namespace hunter
     {
         class StrategyFactoryInternal : public NamedObjectContext<Strategy>
@@ -230,11 +307,13 @@ namespace ai
                 creators["switch to ranged non combat"] = [](PlayerbotAI* ai) { return new SwitchToRangedNonCombatTrigger(ai); };
                 creators["feign death"] = [](PlayerbotAI* ai) { return new FeignDeathTrigger(ai); };
                 creators["scatter shot on snare target"] = [](PlayerbotAI* ai) { return new ScatterShotSnareTrigger(ai); };
+                creators["scatter shot on enemy healer"] = [](PlayerbotAI* ai) { return new ScatterShotOnEnemyHealerTrigger(ai); };
                 creators["chimera shot"] = [](PlayerbotAI* ai) { return new ChimeraShotCanCastTrigger(ai); };
                 creators["explosive shot"] = [](PlayerbotAI* ai) { return new ExplosiveShotCanCastTrigger(ai); };
                 creators["multi-shot"] = [](PlayerbotAI* ai) { return new MultishotCanCastTrigger(ai); };
                 creators["steady shot"] = [](PlayerbotAI* ai) { return new SteadyShotCanCastTrigger(ai); };
                 creators["intimidation on snare target"] = [](PlayerbotAI* ai) { return new IntimidationSnareTrigger(ai); };
+                creators["intimidation on enemy healer"] = [](PlayerbotAI* ai) { return new IntimidationOnEnemyHealerTrigger(ai); };
                 creators["counterattack"] = [](PlayerbotAI* ai) { return new CounterattackCanCastTrigger(ai); };
                 creators["wyvern sting"] = [](PlayerbotAI* ai) { return new WybernStingSnareTrigger(ai); };
                 creators["mongoose bite"] = [](PlayerbotAI* ai) { return new MongooseBiteCastTrigger(ai); };
@@ -304,7 +383,9 @@ namespace ai
                 creators["remove feign death"] = [](PlayerbotAI* ai) { return new RemoveFeignDeathAction(ai); };
                 creators["scatter shot"] = [](PlayerbotAI* ai) { return new CastScatterShotAction(ai); };
                 creators["scatter shot on closest attacker targeting me"] = [](PlayerbotAI* ai) { return new CastScatterShotOnClosestAttackerTargetingMeAction(ai); };
+                creators["scatter shot on enemy healer"] = [](PlayerbotAI* ai) { return new CastScatterShotOnEnemyHealerAction(ai); };
                 creators["intimidation"] = [](PlayerbotAI* ai) { return new IntimidationAction(ai); };
+                creators["intimidation on enemy healer"] = [](PlayerbotAI* ai) { return new CastIntimidationOnEnemyHealerAction(ai); };
                 creators["deterrence"] = [](PlayerbotAI* ai) { return new DeterrenceAction(ai); };
                 creators["counterattack"] = [](PlayerbotAI* ai) { return new CastCounterattackAction(ai); };
                 creators["wyvern sting"] = [](PlayerbotAI* ai) { return new WyvernStingSnareAction(ai); };

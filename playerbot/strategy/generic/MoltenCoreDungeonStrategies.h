@@ -12,6 +12,8 @@ namespace ai
     private:
         void InitCombatTriggers(std::list<TriggerNode*>& triggers) override;
         void InitNonCombatTriggers(std::list<TriggerNode*>& triggers) override;
+        void OnStrategyAdded(BotState state) override;
+        void OnStrategyRemoved(BotState state) override;
     };
 
     class MagmadarFightStrategy : public Strategy

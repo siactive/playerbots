@@ -8,6 +8,14 @@ void BlackwingLairDungeonStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
     triggers.push_back(new TriggerNode(
         "suppression device close",
         NextAction::array(0, new NextAction("disarm suppression device", 80.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "fire protection potion ready",
+        NextAction::array(0, new NextAction("fire protection potion", 100.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "bwl shadow protection potion ready",
+        NextAction::array(0, new NextAction("shadow protection potion", 95.0f), NULL)));
 }
 
 void BlackwingLairDungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -23,6 +31,42 @@ void BlackwingLairDungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>
     triggers.push_back(new TriggerNode(
         "suppression device close",
         NextAction::array(0, new NextAction("disarm suppression device", ACTION_HIGH + 4), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "fire protection potion ready",
+        NextAction::array(0, new NextAction("fire protection potion", 100.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "bwl shadow protection potion ready",
+        NextAction::array(0, new NextAction("shadow protection potion", 95.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "raid resistance gear ready",
+        NextAction::array(0, new NextAction("equip upgrades", 90.0f), NULL)));
+}
+
+void BlackwingLairDungeonStrategy::OnStrategyAdded(BotState state)
+{
+    Player* bot = ai ? ai->GetBot() : nullptr;
+    if (state == BotState::BOT_STATE_NON_COMBAT && sPlayerbotAIConfig.endgameEconomyAndResistance &&
+        ai && ai->GetAiObjectContext() && bot && bot->IsInWorld() && !bot->IsBeingTeleported() &&
+        bot->IsAlive() && !bot->IsInCombat())
+    {
+        ai->GetAiObjectContext()->ClearValues("item usage");
+        ai->DoSpecificAction("equip upgrades", Event("raid enter"), true);
+    }
+}
+
+void BlackwingLairDungeonStrategy::OnStrategyRemoved(BotState state)
+{
+    Player* bot = ai ? ai->GetBot() : nullptr;
+    if (state == BotState::BOT_STATE_NON_COMBAT && sPlayerbotAIConfig.endgameEconomyAndResistance &&
+        ai && ai->GetAiObjectContext() && bot && bot->IsInWorld() && !bot->IsBeingTeleported() &&
+        bot->IsAlive() && !bot->IsInCombat())
+    {
+        ai->GetAiObjectContext()->ClearValues("item usage");
+        ai->DoSpecificAction("equip upgrades", Event("raid leave"), true);
+    }
 }
 
 class SuppressionRoomPassiveMultiplier : public Multiplier

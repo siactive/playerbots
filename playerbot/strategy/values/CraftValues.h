@@ -80,6 +80,7 @@ namespace ai
         static bool IsMarketFinishedGood(ItemPrototype const* proto);
         static uint8 GetCraftMarketTier(uint32 spellId, Player* bot);
         static uint32 GetNeededSpellFocus(PlayerbotAI* ai, bool inCapital);
+        static bool HasReadySpellForFocus(PlayerbotAI* ai, uint32 focusId);
         static uint32 GetFreeRegularBagSlots(Player* bot);
         static bool HasBagSpaceForCraft(PlayerbotAI* ai, uint32 spellId, SpellEntry const* pSpellInfo, uint8 bagSpace);
     };

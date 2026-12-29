@@ -19,6 +19,7 @@ namespace ai
 
 	public:
         static std::list<ObjectGuid> FindMaxDensity(Player* bot, float range = 100.0f);
+        static bool HasBreakableCCOrCcMarkNearby(PlayerbotAI* ai, Unit* center, float radius);
         virtual uint8 Calculate() override;
     };
 

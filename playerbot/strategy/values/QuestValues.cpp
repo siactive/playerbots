@@ -1074,7 +1074,7 @@ bool NeedQuestRewardValue::IsClassicRaidAttunementQuest(uint32 questId)
     // Onyxia Horde chain
     case 4903: case 4941: case 4974: case 6566: case 6567: case 6601: case 6602:
     // Naxxramas
-    case 9121: case 9122: case 9123:
+    case 9121: case 9122: case 9123: case 9378:
         return true;
     default:
         return false;

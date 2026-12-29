@@ -282,11 +282,33 @@ void PaladinCureStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigger
 void PaladinCurePvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CurePvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "cleanse cc on party",
+            NextAction::array(0, new NextAction("cleanse cc on party", ACTION_DISPEL + 5), NULL)));
+    }
 }
 
 void PaladinCurePvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CurePvpStrategy::InitNonCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "cleanse cc on party",
+            NextAction::array(0, new NextAction("cleanse cc on party", ACTION_DISPEL + 5), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "rooted",
+            NextAction::array(0, new NextAction("blessing of freedom", ACTION_DISPEL + 1), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "party member rooted",
+            NextAction::array(0, new NextAction("blessing of freedom on party", ACTION_DISPEL + 1), NULL)));
+    }
 }
 
 void PaladinCurePveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -338,6 +360,21 @@ void PaladinCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 void PaladinCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcPvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "hammer of justice interrupt",
+            NextAction::array(0, new NextAction("hammer of justice", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "hammer of justice on enemy healer",
+            NextAction::array(0, new NextAction("hammer of justice on enemy healer", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "hammer of justice on snare target",
+            NextAction::array(0, new NextAction("hammer of justice on snare target", ACTION_INTERRUPT), NULL)));
+    }
 }
 
 void PaladinCcPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -855,11 +892,33 @@ void PaladinCureStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigger
 void PaladinCurePvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CurePvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "cleanse cc on party",
+            NextAction::array(0, new NextAction("cleanse cc on party", ACTION_DISPEL + 5), NULL)));
+    }
 }
 
 void PaladinCurePvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CurePvpStrategy::InitNonCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "cleanse cc on party",
+            NextAction::array(0, new NextAction("cleanse cc on party", ACTION_DISPEL + 5), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "rooted",
+            NextAction::array(0, new NextAction("blessing of freedom", ACTION_DISPEL + 1), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "party member rooted",
+            NextAction::array(0, new NextAction("blessing of freedom on party", ACTION_DISPEL + 1), NULL)));
+    }
 }
 
 void PaladinCurePveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -911,6 +970,21 @@ void PaladinCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 void PaladinCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcPvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "hammer of justice interrupt",
+            NextAction::array(0, new NextAction("hammer of justice", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "hammer of justice on enemy healer",
+            NextAction::array(0, new NextAction("hammer of justice on enemy healer", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "hammer of justice on snare target",
+            NextAction::array(0, new NextAction("hammer of justice on snare target", ACTION_INTERRUPT), NULL)));
+    }
 }
 
 void PaladinCcPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1416,11 +1490,33 @@ void PaladinCureStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigger
 void PaladinCurePvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CurePvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "cleanse cc on party",
+            NextAction::array(0, new NextAction("cleanse cc on party", ACTION_DISPEL + 5), NULL)));
+    }
 }
 
 void PaladinCurePvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CurePvpStrategy::InitNonCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "cleanse cc on party",
+            NextAction::array(0, new NextAction("cleanse cc on party", ACTION_DISPEL + 5), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "rooted",
+            NextAction::array(0, new NextAction("blessing of freedom", ACTION_DISPEL + 1), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "party member rooted",
+            NextAction::array(0, new NextAction("blessing of freedom on party", ACTION_DISPEL + 1), NULL)));
+    }
 }
 
 void PaladinCurePveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1472,6 +1568,21 @@ void PaladinCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 void PaladinCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcPvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "hammer of justice interrupt",
+            NextAction::array(0, new NextAction("hammer of justice", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "hammer of justice on enemy healer",
+            NextAction::array(0, new NextAction("hammer of justice on enemy healer", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "hammer of justice on snare target",
+            NextAction::array(0, new NextAction("hammer of justice on snare target", ACTION_INTERRUPT), NULL)));
+    }
 }
 
 void PaladinCcPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

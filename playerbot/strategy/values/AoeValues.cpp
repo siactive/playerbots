@@ -4,7 +4,56 @@
 
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
+#include "PossibleAttackTargetsValue.h"
+#include "RtiTargetValue.h"
+#include <cmath>
 using namespace ai;
+
+bool AoeCountValue::HasBreakableCCOrCcMarkNearby(PlayerbotAI* ai, Unit* center, float radius)
+{
+    if (!ai || !center)
+        return false;
+
+    Player* bot = ai->GetBot();
+    if (!bot || !bot->IsInWorld() || !center->IsInWorld() || bot->GetMapId() != center->GetMapId())
+        return false;
+
+    auto isProtected = [&](Unit* ccUnit) -> bool
+    {
+        if (!ccUnit || !ccUnit->IsInWorld() || ccUnit->GetMapId() != center->GetMapId())
+            return false;
+
+        if (!sServerFacade.IsAlive(ccUnit) || sServerFacade.IsFriendlyTo(ccUnit, bot))
+            return false;
+
+        if (std::fabs(ccUnit->GetPositionZ() - center->GetPositionZ()) > 8.0f)
+            return false;
+
+        if (!sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(center, ccUnit), radius))
+            return false;
+
+        return ccUnit->HasBreakableByDamageCrowdControlAura() ||
+            PossibleAttackTargetsValue::HasBreakableCC(ccUnit, bot) ||
+            RtiTargetValue::IsCcTarget(bot, ccUnit);
+    };
+
+    AiObjectContext* context = ai->GetAiObjectContext();
+    std::list<ObjectGuid> const attackers = *context->GetValue<std::list<ObjectGuid>>("attackers");
+    for (ObjectGuid const& ccGuid : attackers)
+    {
+        if (isProtected(ai->GetUnit(ccGuid)))
+            return true;
+    }
+
+    std::list<ObjectGuid> const possible = *context->GetValue<std::list<ObjectGuid>>("possible targets no los");
+    for (ObjectGuid const& ccGuid : possible)
+    {
+        if (isProtected(ai->GetUnit(ccGuid)))
+            return true;
+    }
+
+    return false;
+}
 
 std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
 {
@@ -15,7 +64,6 @@ std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
     {
         AiObjectContext* context = bot->GetPlayerbotAI()->GetAiObjectContext();
         std::list<ObjectGuid> units = *context->GetValue<std::list<ObjectGuid>>("possible attack targets");
-        std::list<ObjectGuid> allAttackers = *context->GetValue<std::list<ObjectGuid>>("attackers");
 
         for (std::list<ObjectGuid>::iterator i = units.begin(); i != units.end(); ++i)
         {
@@ -25,25 +73,10 @@ std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
                 float distanceToPlayer = sServerFacade.GetDistance2d(unit, bot);
                 if (sServerFacade.IsDistanceLessOrEqualThan(distanceToPlayer, range))
                 {
-                    bool hasBreakableCC = false;
-                    // Scan unfiltered attackers so breakable-CC targets stripped from possible attack targets are still protected.
-                    for (ObjectGuid const& ccGuid : allAttackers)
-                    {
-                        Unit* ccUnit = bot->GetPlayerbotAI()->GetUnit(ccGuid);
-                        if (!ccUnit || !ccUnit->HasBreakableByDamageCrowdControlAura())
-                            continue;
-
-                        float d = sServerFacade.GetDistance2d(unit, ccUnit);
-                        if (sServerFacade.IsDistanceLessOrEqualThan(d, sPlayerbotAIConfig.aoeRadius * 2.0f))
-                        {
-                            hasBreakableCC = true;
-                            break;
-                        }
-                    }
-
-                    if (hasBreakableCC)
+                    if (HasBreakableCCOrCcMarkNearby(bot->GetPlayerbotAI(), unit, sPlayerbotAIConfig.aoeRadius * 2.0f))
                         continue;
 
+                    bool hasBreakableCC = false;
                     for (std::list<ObjectGuid>::iterator j = units.begin(); j != units.end(); ++j)
                     {
                         Unit* other = bot->GetPlayerbotAI()->GetUnit(*j);
@@ -52,7 +85,9 @@ std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
                             float d = sServerFacade.GetDistance2d(unit, other);
                             if (sServerFacade.IsDistanceLessOrEqualThan(d, sPlayerbotAIConfig.aoeRadius * 2.0f))
                             {
-                                if (other->HasBreakableByDamageCrowdControlAura())
+                                if (other->HasBreakableByDamageCrowdControlAura() ||
+                                    PossibleAttackTargetsValue::HasBreakableCC(other, bot) ||
+                                    RtiTargetValue::IsCcTarget(bot, other))
                                 {
                                     hasBreakableCC = true;
                                     break;

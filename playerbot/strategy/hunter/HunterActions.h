@@ -377,6 +377,10 @@ namespace ai
 
         NextAction** getPrerequisites() override
         {
+#ifdef MANGOSBOT_ZERO
+            if (!bot->IsInCombat() && sPlayerbotAIConfig.smartRtiAndCc)
+                return Action::getPrerequisites();
+#endif
             const std::string reachAction = GetReachActionName();
             const std::string spellName = GetSpellName();
             const std::string targetName = GetTrapTargetName();
@@ -388,18 +392,36 @@ namespace ai
         }
 
 #ifdef MANGOSBOT_ZERO
+        bool isUseful() override
+        {
+            if (!bot->IsInCombat() && sPlayerbotAIConfig.smartRtiAndCc)
+                return Action::isUseful();
+            return CastSpellAction::isUseful();
+        }
+
         bool isPossible() override
         {
             uint32 trapId = AI_VALUE2(uint32, "spell id", trapSpell);
             if (!trapId || !bot->HasSpell(trapId) || !sServerFacade.IsSpellReady(bot, trapId))
                 return false;
+            if (!bot->IsInCombat() && sPlayerbotAIConfig.smartRtiAndCc)
+                return ai->CanCastSpell(trapSpell, bot, false, nullptr, false, true);
             if (!bot->HasSpell(5384) || !sServerFacade.IsSpellReady(bot, 5384))
                 return false;
             return CastSpellAction::isPossible();
         }
 
+        bool Execute(Event& event) override
+        {
+            if (!bot->IsInCombat() && sPlayerbotAIConfig.smartRtiAndCc)
+                return ai->CastSpell(trapSpell, bot);
+            return CastSpellAction::Execute(event);
+        }
+
         NextAction** getContinuers() override
         {
+            if (!bot->IsInCombat() && sPlayerbotAIConfig.smartRtiAndCc)
+                return Action::getContinuers();
             return NextAction::merge(NextAction::array(0, new NextAction(trapSpell, ACTION_PASSTROUGH), NULL), CastSpellAction::getContinuers());
         }
 #endif

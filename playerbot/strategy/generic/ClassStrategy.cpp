@@ -68,6 +68,9 @@ void ClassStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 
 void ClassStrategy::InitReactionTriggers(std::list<TriggerNode*>& triggers)
 {
+    if (ai && ai->HasStrategy("react", BotState::BOT_STATE_REACTION))
+        return;
+
     triggers.push_back(new TriggerNode(
         "combat start",
         NextAction::array(0, new NextAction("set combat state", ACTION_PASSTROUGH + 10), NULL)));
@@ -95,11 +98,23 @@ void ClassPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "random",
         NextAction::array(0, new NextAction("free action potion", ACTION_HIGH), NULL)));
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "pvp insignia",
+            NextAction::array(0, new NextAction("pvp insignia", ACTION_EMERGENCY + 5), NULL)));
+    }
 }
 
 void ClassPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "pvp insignia",
+            NextAction::array(0, new NextAction("pvp insignia", ACTION_EMERGENCY + 5), NULL)));
+    }
 }
 
 void ClassPvpStrategy::InitReactionTriggers(std::list<TriggerNode*>& triggers)
@@ -546,6 +561,9 @@ void ClassStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 
 void ClassStrategy::InitReactionTriggers(std::list<TriggerNode*>& triggers)
 {
+    if (ai && ai->HasStrategy("react", BotState::BOT_STATE_REACTION))
+        return;
+
     triggers.push_back(new TriggerNode(
         "combat start",
         NextAction::array(0, new NextAction("set combat state", ACTION_PASSTROUGH + 10), NULL)));
@@ -1025,6 +1043,9 @@ void ClassStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 
 void ClassStrategy::InitReactionTriggers(std::list<TriggerNode*>& triggers)
 {
+    if (ai && ai->HasStrategy("react", BotState::BOT_STATE_REACTION))
+        return;
+
     triggers.push_back(new TriggerNode(
         "combat start",
         NextAction::array(0, new NextAction("set combat state", ACTION_PASSTROUGH + 10), NULL)));

@@ -3,6 +3,8 @@
 #include "DpsTargetValue.h"
 #include "LeastHpTargetValue.h"
 #include "RtiValue.h"
+#include "RtiTargetValue.h"
+#include "PossibleAttackTargetsValue.h"
 #include "MotionGenerators/MotionMaster.h"
 #include <cmath>
 
@@ -28,7 +30,9 @@ ObjectGuid DpsTargetValue::Calculate()
             if (!unit || !unit->IsInWorld() || unit->GetMapId() != bot->GetMapId() || !sServerFacade.IsAlive(unit))
                 continue;
 
-            if (unit->IsPlayer() || sServerFacade.IsFriendlyTo(unit, bot) || unit->HasBreakableByDamageCrowdControlAura())
+            if (unit->IsPlayer() || sServerFacade.IsFriendlyTo(unit, bot) || unit->HasBreakableByDamageCrowdControlAura() ||
+                PossibleAttackTargetsValue::HasBreakableCC(unit, bot) ||
+                (!RtiTargetValue::IsTarget(bot, unit) && RtiTargetValue::IsCcTarget(bot, unit)))
                 continue;
 
             MovementGeneratorType const mt = unit->GetMotionMaster()->GetCurrentMovementGeneratorType();
@@ -61,12 +65,14 @@ ObjectGuid DpsTargetValue::Calculate()
                 continue;
 
             Unit* tankTarget = member->GetVictim();
-            if (!tankTarget && member->GetPlayerbotAI())
-                tankTarget = member->GetPlayerbotAI()->GetUnit(member->GetPlayerbotAI()->GetAiObjectContext()->GetValue<ObjectGuid>("current target")->Get());
+            if (!tankTarget && member->GetSelectionGuid())
+                tankTarget = ai->GetUnit(member->GetSelectionGuid());
 
             if (tankTarget && sServerFacade.IsAlive(tankTarget) && tankTarget->IsInCombat() &&
                 !sServerFacade.IsFriendlyTo(tankTarget, bot) &&
                 !tankTarget->HasBreakableByDamageCrowdControlAura() &&
+                !PossibleAttackTargetsValue::HasBreakableCC(tankTarget, bot) &&
+                (RtiTargetValue::IsTarget(bot, tankTarget) || !RtiTargetValue::IsCcTarget(bot, tankTarget)) &&
                 bot->IsWithinDistInMap(tankTarget, ai->GetRange("sight")))
             {
                 return tankTarget->GetObjectGuid();

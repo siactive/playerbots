@@ -1,6 +1,8 @@
 #pragma once
 #include "DungeonTriggers.h"
 #include "GenericTriggers.h"
+#include "playerbot/RandomItemMgr.h"
+#include "playerbot/strategy/values/ItemUsageValue.h"
 
 namespace ai
 {
@@ -145,6 +147,86 @@ namespace ai
     {
     public:
         FireProtectionPotionReadyTrigger(PlayerbotAI* ai) : ItemBuffReadyTrigger(ai, "fire protection potion ready", 13457, 17543) {}
+    };
+
+    class NatureProtectionPotionReadyTrigger : public ItemBuffReadyTrigger
+    {
+    public:
+        NatureProtectionPotionReadyTrigger(PlayerbotAI* ai) : ItemBuffReadyTrigger(ai, "nature protection potion ready", 13458, 17546) {}
+        bool IsActive() override { return sPlayerbotAIConfig.endgameEconomyAndResistance && ItemBuffReadyTrigger::IsActive(); }
+    };
+
+    class FrostProtectionPotionReadyTrigger : public ItemBuffReadyTrigger
+    {
+    public:
+        FrostProtectionPotionReadyTrigger(PlayerbotAI* ai) : ItemBuffReadyTrigger(ai, "frost protection potion ready", 13456, 17544) {}
+        bool IsActive() override { return sPlayerbotAIConfig.endgameEconomyAndResistance && ItemBuffReadyTrigger::IsActive(); }
+    };
+
+    class ShadowProtectionPotionReadyTrigger : public ItemBuffReadyTrigger
+    {
+    public:
+        ShadowProtectionPotionReadyTrigger(PlayerbotAI* ai) : ItemBuffReadyTrigger(ai, "shadow protection potion ready", 13459, 17548) {}
+        bool IsActive() override { return sPlayerbotAIConfig.endgameEconomyAndResistance && ItemBuffReadyTrigger::IsActive(); }
+    };
+
+    class RaidResistanceGearReadyTrigger : public Trigger
+    {
+    public:
+        RaidResistanceGearReadyTrigger(PlayerbotAI* ai) : Trigger(ai, "raid resistance gear ready", 5) {}
+
+        bool IsActive() override
+        {
+            if (!sPlayerbotAIConfig.endgameEconomyAndResistance || !bot || !bot->IsAlive() || bot->IsInCombat() || bot->GetLevel() < 55)
+                return false;
+
+            if (ItemUsageValue::IsOnyxiaCloakRequired(bot))
+            {
+                Item* back = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_BACK);
+                if ((!back || back->GetProto()->ItemId != 15138) && bot->HasItemCount(15138, 1))
+                    return true;
+            }
+
+            SpellSchools const school = ItemUsageValue::GetActiveRaidResistanceSchool(bot);
+            if (school == SPELL_SCHOOL_NORMAL)
+                return false;
+
+            auto checkBagItem = [&](Item* item) -> bool
+            {
+                if (!item)
+                    return false;
+                ItemPrototype const* proto = item->GetProto();
+                if (!proto || proto->Class != ITEM_CLASS_ARMOR)
+                    return false;
+                ItemResistanceValues const res = RandomItemMgr::GetItemResistances(
+                    proto, item->GetItemRandomPropertyId(), item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT));
+                if (RandomItemMgr::GetSchoolResistance(res, school) < 5u)
+                    return false;
+                ItemQualifier qualifier(item);
+                return ItemUsageValue::QueryItemUsageForEquip(qualifier, bot) == ItemUsage::ITEM_USAGE_EQUIP;
+            };
+
+            for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+            {
+                if (checkBagItem(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot)))
+                    return true;
+            }
+
+            for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+            {
+                Item* bagItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag);
+                if (!bagItem || !bagItem->IsBag())
+                    continue;
+                Bag* pBag = static_cast<Bag*>(bagItem);
+                for (uint32 slot = 0; slot < pBag->GetBagSize(); ++slot)
+                {
+                    if (checkBagItem(pBag->GetItemByPos(slot)))
+                        return true;
+                }
+            }
+
+            return false;
+        }
     };
 
     class MCRuneInSightTrigger : public ValueTrigger

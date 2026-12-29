@@ -8,6 +8,7 @@
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/values/AoeValues.h"
+#include "playerbot/strategy/values/RtiTargetValue.h"
 #include "Tools/Formulas.h"
 
 #include <regex>
@@ -678,10 +679,25 @@ bool IsNotFacingTargetTrigger::IsActive()
 bool HasCcTargetTrigger::IsActive()
 {
     uint32 spellid = AI_VALUE2(uint32, "spell id", getName());
-    if (spellid && sServerFacade.IsSpellReady(bot, spellid))
+    if (!spellid || !sServerFacade.IsSpellReady(bot, spellid))
+        return false;
+
+    if (!bot->IsInCombat())
     {
-        return ai->GetUnit(AI_VALUE(ObjectGuid,"rti cc target"))  || (ai->GetUnit(AI_VALUE2(ObjectGuid, "cc target", getName())) && !ai->GetUnit(AI_VALUE2(ObjectGuid, "current cc target", getName())));
+        if (!sPlayerbotAIConfig.smartRtiAndCc)
+            return false;
+
+        Unit* rtiCcUnit = ai->GetUnit(AI_VALUE(ObjectGuid, "rti cc target"));
+        return rtiCcUnit && RtiTargetValue::IsCcSpellValidForTarget(ai, rtiCcUnit, getName(), true);
     }
+
+    Unit* rtiCcUnit = ai->GetUnit(AI_VALUE(ObjectGuid, "rti cc target"));
+    if (rtiCcUnit)
+        return RtiTargetValue::IsCcSpellValidForTarget(ai, rtiCcUnit, getName(), true);
+
+    Unit* ccUnit = ai->GetUnit(AI_VALUE2(ObjectGuid, "cc target", getName()));
+    if (ccUnit && !ai->GetUnit(AI_VALUE2(ObjectGuid, "current cc target", getName())))
+        return RtiTargetValue::IsCcSpellValidForTarget(ai, ccUnit, getName(), true);
 
     return false;
 }
@@ -1152,6 +1168,125 @@ bool AtWarTrigger::IsActive()
             continue;
 
         return true;
+    }
+
+    return false;
+}
+
+namespace
+{
+    bool IsClassicPvpInsigniaItem(uint32 itemId)
+    {
+        switch (itemId)
+        {
+            case 18834: case 18845: case 18846:
+            case 18849: case 18850: case 18851: case 18852: case 18853: case 18854:
+            case 18856: case 18857: case 18858: case 18859:
+            case 18862: case 18863: case 18864:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    bool HolderHasLossOfControlAura(SpellAuraHolder const* holder)
+    {
+        if (!holder || holder->IsPositive())
+            return false;
+
+        for (int32 i = 0; i < MAX_EFFECT_INDEX; ++i)
+        {
+            Aura const* aura = holder->GetAuraByEffectIndex(SpellEffectIndex(i));
+            if (!aura)
+                continue;
+
+            switch (aura->GetModifier()->m_auraname)
+            {
+                case SPELL_AURA_MOD_STUN:
+                case SPELL_AURA_MOD_FEAR:
+                case SPELL_AURA_MOD_CHARM:
+                case SPELL_AURA_MOD_CONFUSE:
+                case SPELL_AURA_TRANSFORM:
+                case SPELL_AURA_MOD_PACIFY:
+                case SPELL_AURA_MOD_PACIFY_SILENCE:
+                    return true;
+                default:
+                    break;
+            }
+        }
+
+        return false;
+    }
+}
+
+bool PvpInsigniaTrigger::IsActive()
+{
+    if (!sPlayerbotAIConfig.pvpTacticsOverhaul)
+        return false;
+
+    bool hasLossOfControl =
+        bot->hasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL) ||
+        bot->HasAuraType(SPELL_AURA_MOD_STUN) ||
+        bot->HasAuraType(SPELL_AURA_MOD_FEAR) ||
+        bot->HasAuraType(SPELL_AURA_MOD_CHARM) ||
+        bot->HasAuraType(SPELL_AURA_MOD_CONFUSE);
+
+    if (!hasLossOfControl)
+        return false;
+
+    for (uint8 slot = EQUIPMENT_SLOT_TRINKET1; slot <= EQUIPMENT_SLOT_TRINKET2; ++slot)
+    {
+        Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        if (!item || item->IsInTrade() || !IsClassicPvpInsigniaItem(item->GetEntry()))
+            continue;
+
+        ItemPrototype const* proto = item->GetProto();
+        if (!proto || !proto->Spells[0].SpellId)
+            continue;
+
+        uint32 spellId = proto->Spells[0].SpellId;
+        if (!bot->IsSpellReady(spellId, proto) || bot->CanUseItem(item) != EQUIP_ERR_OK)
+            continue;
+
+        SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(spellId);
+        if (!spellInfo)
+            continue;
+
+        bool hasBreakableMechanicEffect = false;
+        for (int32 eff = 0; eff < MAX_EFFECT_INDEX; ++eff)
+        {
+            if (spellInfo->Effect[eff] == SPELL_EFFECT_DISPEL_MECHANIC ||
+                (spellInfo->Effect[eff] == SPELL_EFFECT_APPLY_AURA &&
+                 spellInfo->EffectApplyAuraName[eff] == SPELL_AURA_MECHANIC_IMMUNITY))
+            {
+                hasBreakableMechanicEffect = true;
+                break;
+            }
+        }
+
+        if (!hasBreakableMechanicEffect)
+            return true;
+
+        Unit::SpellAuraHolderMap const& auras = bot->GetSpellAuraHolderMap();
+        for (auto const& kv : auras)
+        {
+            SpellAuraHolder const* holder = kv.second;
+            if (!HolderHasLossOfControlAura(holder))
+                continue;
+
+            for (int32 eff = 0; eff < MAX_EFFECT_INDEX; ++eff)
+            {
+                bool isMechanicBreakEffect =
+                    spellInfo->Effect[eff] == SPELL_EFFECT_DISPEL_MECHANIC ||
+                    (spellInfo->Effect[eff] == SPELL_EFFECT_APPLY_AURA &&
+                     spellInfo->EffectApplyAuraName[eff] == SPELL_AURA_MECHANIC_IMMUNITY);
+
+                if (isMechanicBreakEffect &&
+                    spellInfo->EffectMiscValue[eff] > 0 &&
+                    holder->HasMechanic(spellInfo->EffectMiscValue[eff]))
+                    return true;
+            }
+        }
     }
 
     return false;

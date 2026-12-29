@@ -1,6 +1,8 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/AiFactory.h"
 #include "EnemyPlayerValue.h"
+#include "PossibleAttackTargetsValue.h"
 #include "TargetValue.h"
 
 using namespace ai;
@@ -145,49 +147,163 @@ ObjectGuid EnemyPlayerValue::Calculate()
     if (!enemyPlayers.empty())
     {
         const bool isMelee = !ai->IsRanged(bot);
-        uint32 bestEnemyPlayerHealth = std::numeric_limits<uint32>::max();
-        float bestEnemyPlayerDistance = std::numeric_limits<float>::max();
-      
-        // Use the first enemy player as a base
-        Unit* firstTarget = ai->GetUnit(enemyPlayers.front());
-        if (firstTarget)
+        if (sPlayerbotAIConfig.pvpTacticsOverhaul)
         {
-            bestEnemyPlayerDistance = firstTarget->GetDistance(bot, true);
-            bestEnemyPlayerHealth = firstTarget->GetHealth();
-            bestEnemyPlayer = firstTarget;
-        }
+            bool const isCaster = ai->IsRanged(bot) && bot->getClass() != CLASS_HUNTER;
+            ObjectGuid const currentTargetGuid = AI_VALUE(ObjectGuid, "current target");
+            float bestScore = -std::numeric_limits<float>::max();
 
-        for (const ObjectGuid& targetGuid : enemyPlayers)
-        {
-            Unit* target = ai->GetUnit(targetGuid);
-            if (target)
+            for (const ObjectGuid& targetGuid : enemyPlayers)
             {
-                // Prioritize an enemy player if it has a battleground flag
+                Unit* target = ai->GetUnit(targetGuid);
+                if (!target || !sServerFacade.IsAlive(target))
+                    continue;
+
+                // Skip breakable CC targets
+                if (target->HasBreakableByDamageCrowdControlAura() ||
+                    PossibleAttackTargetsValue::HasBreakableCC(target, bot))
+                    continue;
+
+                // Skip damage-immune targets (Divine Shield, Ice Block, BoP vs physical)
+                if (target->IsImmuneToDamage(SPELL_SCHOOL_MASK_ALL) ||
+                    (!isCaster && target->IsImmuneToDamage(SPELL_SCHOOL_MASK_NORMAL)))
+                    continue;
+
+                float score = 0.0f;
+
+                // 1. Enemy Flag Carrier
                 if ((bot->GetTeam() == HORDE && target->HasAura(23333)) ||
-                    (bot->GetTeam() == ALLIANCE && target->HasAura(23335)))
+                    (bot->GetTeam() == ALLIANCE && target->HasAura(23335)) ||
+                    target->HasAura(34976))
                 {
-                    bestEnemyPlayer = target;
-                    break;
+                    score += 100000.0f;
                 }
 
+                // 2. AB capper channeling SPELL_CAPTURE_BANNER (21651)
+                Spell* genSpell = target->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                Spell* chanSpell = target->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+                if ((genSpell && genSpell->m_spellInfo && genSpell->m_spellInfo->Id == 21651) ||
+                    (chanSpell && chanSpell->m_spellInfo && chanSpell->m_spellInfo->Id == 21651))
+                {
+                    score += 50000.0f;
+                }
+
+                // 3. Enemy healer (by spec/role or active positive/healing cast)
+                bool isEnemyHealer = false;
+                if (Player* ep = dynamic_cast<Player*>(target))
+                {
+                    if (AiFactory::GetPlayerRoles(ep) & BOT_ROLE_HEALER)
+                        isEnemyHealer = true;
+                }
+                bool isCastingHeal = false;
+                if (genSpell && genSpell->m_spellInfo &&
+                    (PlayerbotAI::IsHealSpell(genSpell->m_spellInfo) || IsPositiveSpell(genSpell->m_spellInfo)))
+                {
+                    isEnemyHealer = true;
+                    isCastingHeal = true;
+                }
+                else if (chanSpell && chanSpell->m_spellInfo &&
+                    (PlayerbotAI::IsHealSpell(chanSpell->m_spellInfo) || IsPositiveSpell(chanSpell->m_spellInfo)))
+                {
+                    isEnemyHealer = true;
+                    isCastingHeal = true;
+                }
+                if (isEnemyHealer)
+                {
+                    score += 20000.0f;
+                    if (isCastingHeal)
+                        score += 5000.0f;
+                }
+
+                // 4. Peel for friendly FC or friendly healer
+                Unit* victim = target->GetVictim();
+                if (!victim && target->GetSelectionGuid())
+                    victim = ai->GetUnit(target->GetSelectionGuid());
+                if (victim && victim->IsPlayer() && sServerFacade.IsFriendlyTo(bot, victim))
+                {
+                    if (victim->HasAura(23333) || victim->HasAura(23335) || victim->HasAura(34976))
+                        score += 15000.0f;
+                    else if (victim != bot && (AiFactory::GetPlayerRoles(static_cast<Player*>(victim)) & BOT_ROLE_HEALER))
+                        score += 12000.0f;
+                    else if (victim == bot && ai->IsHeal(bot))
+                        score += 6000.0f;
+                }
+
+                // 5. Low HP execute/focus bonus
+                score += (100.0f - target->GetHealthPercent()) * 50.0f;
+
+                // 6. Distance penalty
+                float const dist = sServerFacade.GetDistance2d(bot, target);
                 if (isMelee)
                 {
-                    // Score best enemy player based on lowest distance
-                    const float distanceToEnemyPlayer = target->GetDistance(bot, true);
-                    if (distanceToEnemyPlayer < bestEnemyPlayerDistance)
-                    {
-                        bestEnemyPlayerDistance = distanceToEnemyPlayer;
-                        bestEnemyPlayer = target;
-                    }
+                    score -= dist * 60.0f;
+                    if (dist <= 8.0f)
+                        score += 600.0f;
                 }
                 else
                 {
-                    // Score best enemy player based on lowest health
-                    const uint32 enemyPlayerHealth = target->GetHealth();
-                    if (enemyPlayerHealth < bestEnemyPlayerHealth)
+                    score -= dist * 15.0f;
+                    if (dist > ai->GetRange("spell"))
+                        score -= 2000.0f;
+                }
+
+                // 7. Target hysteresis to avoid ping-ponging
+                if (targetGuid == currentTargetGuid)
+                    score += 1500.0f;
+
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestEnemyPlayer = target;
+                }
+            }
+        }
+        else
+        {
+            uint32 bestEnemyPlayerHealth = std::numeric_limits<uint32>::max();
+            float bestEnemyPlayerDistance = std::numeric_limits<float>::max();
+
+            // Use the first enemy player as a base
+            Unit* firstTarget = ai->GetUnit(enemyPlayers.front());
+            if (firstTarget)
+            {
+                bestEnemyPlayerDistance = firstTarget->GetDistance(bot, true);
+                bestEnemyPlayerHealth = firstTarget->GetHealth();
+                bestEnemyPlayer = firstTarget;
+            }
+
+            for (const ObjectGuid& targetGuid : enemyPlayers)
+            {
+                Unit* target = ai->GetUnit(targetGuid);
+                if (target)
+                {
+                    // Prioritize an enemy player if it has a battleground flag
+                    if ((bot->GetTeam() == HORDE && target->HasAura(23333)) ||
+                        (bot->GetTeam() == ALLIANCE && target->HasAura(23335)))
                     {
-                        bestEnemyPlayerHealth = enemyPlayerHealth;
                         bestEnemyPlayer = target;
+                        break;
+                    }
+
+                    if (isMelee)
+                    {
+                        // Score best enemy player based on lowest distance
+                        const float distanceToEnemyPlayer = target->GetDistance(bot, true);
+                        if (distanceToEnemyPlayer < bestEnemyPlayerDistance)
+                        {
+                            bestEnemyPlayerDistance = distanceToEnemyPlayer;
+                            bestEnemyPlayer = target;
+                        }
+                    }
+                    else
+                    {
+                        // Score best enemy player based on lowest health
+                        const uint32 enemyPlayerHealth = target->GetHealth();
+                        if (enemyPlayerHealth < bestEnemyPlayerHealth)
+                        {
+                            bestEnemyPlayerHealth = enemyPlayerHealth;
+                            bestEnemyPlayer = target;
+                        }
                     }
                 }
             }

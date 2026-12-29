@@ -298,6 +298,11 @@ EntryTravelPurposeMap EntryTravelPurposeMapValue::Calculate()
                 case 4: // Cooking Fire
                     purpose |= (uint32)TravelDestinationPurpose::GenericRpg;
                     break;
+                case 663: // Alchemy Lab
+                case 883: // Moonwell
+                    if (sPlayerbotAIConfig.endgameEconomyAndResistance)
+                        purpose |= (uint32)TravelDestinationPurpose::GenericRpg;
+                    break;
                 default:
                     break;
             }
@@ -1018,7 +1023,10 @@ bool ShouldTravelNamedValue::Calculate()
     }
     else if (name == "craft station")
     {
-        if (!sPlayerbotAIConfig.livingEconomyOverhaul)
+        if (!sPlayerbotAIConfig.livingEconomyOverhaul && !sPlayerbotAIConfig.endgameEconomyAndResistance)
+            return false;
+
+        if (!ai->AllowActivity(TRAVEL_ACTIVITY))
             return false;
 
         if (!botPos.isOverworld() || bot->GetGroup() || bot->InBattleGround())
@@ -1307,6 +1315,11 @@ bool ShouldTravelNamedValue::Calculate()
             return false;
 
         return true;
+    }
+    else if (name == "living crowd" || name == "dock crowd")
+    {
+        return sPlayerbotAIConfig.llmReactiveChat && !bot->GetGroup() && !bot->InBattleGround() &&
+            !ai->HasRealPlayerMaster() && sRandomPlayerbotMgr.HasLivingWorldOrder(bot->GetGUIDLow());
     }
 
     return false;

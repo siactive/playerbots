@@ -193,8 +193,10 @@ ObjectGuid PartyMemberToHeal::Calculate()
 
             uint32 effHealth = player->GetHealth() > incomingDamage ? (player->GetHealth() - incomingDamage) : 0;
             uint8 health = uint8((effHealth * 100.0f) / std::max(1u, player->GetMaxHealth()));
-            if (health < sPlayerbotAIConfig.almostFullHealth &&
-                (isTank || !IsTargetOfSpellCast(player, predicate) || health < sPlayerbotAIConfig.criticalHealth))
+            bool const isBgFlagCarrier = player->HasAura(23333) || player->HasAura(23335) || player->HasAura(34976);
+            if ((isBgFlagCarrier && health < 100) ||
+                (health < sPlayerbotAIConfig.almostFullHealth &&
+                (isTank || !IsTargetOfSpellCast(player, predicate) || health < sPlayerbotAIConfig.criticalHealth)))
             { 
                 needHeals.push_back(player);
             }
@@ -228,7 +230,21 @@ ObjectGuid PartyMemberToHeal::Calculate()
     }
 
     bool preHealing = ai->HasStrategy("preheal", BotState::BOT_STATE_COMBAT);
-    sort(needHeals.begin(), needHeals.end(), [preHealing](const Unit* u1, const Unit* u2) { return compareByHealthPct(u1, u2, preHealing); });
+    auto isFlagCarrier = [](Unit const* u) -> bool
+    {
+        return u && (u->HasAura(23333) || u->HasAura(23335) || u->HasAura(34976));
+    };
+    sort(needHeals.begin(), needHeals.end(), [preHealing, &isFlagCarrier](const Unit* u1, const Unit* u2)
+    {
+        bool const fc1 = isFlagCarrier(u1) && u1->GetHealthPercent() < sPlayerbotAIConfig.almostFullHealth;
+        bool const fc2 = isFlagCarrier(u2) && u2->GetHealthPercent() < sPlayerbotAIConfig.almostFullHealth;
+        if (fc1 != fc2)
+            return fc1;
+        return compareByHealthPct(u1, u2, preHealing);
+    });
+
+    if (isFlagCarrier(needHeals[0]) && needHeals[0]->GetHealthPercent() < sPlayerbotAIConfig.almostFullHealth)
+        return needHeals[0]->GetObjectGuid();
 
     int healerIndex = 0;
     if (!partyMembers.empty())
@@ -404,23 +420,35 @@ ObjectGuid PartyMemberToRemoveRoots::Calculate()
 {
     Unit* target = nullptr;
     Group* group = bot->GetGroup();
-    if(group)
+    if (group)
     {
         for (GroupReference* gref = group->GetFirstMember(); gref; gref = gref->next())
         {
             Player* player = gref->getSource();
-            if (sServerFacade.IsAlive(player))
-            {
-                if (player->duel && player->duel->opponent)
-                    continue;
+            if (!player || !player->IsInWorld() || !sServerFacade.IsAlive(player))
+                continue;
 
-                if (player->HasAuraType(SPELL_AURA_MOD_ROOT) || player->HasAuraType(SPELL_AURA_MOD_DECREASE_SPEED))
+            if (player->GetMapId() != bot->GetMapId())
+                continue;
+
+            if (player->duel && player->duel->opponent)
+                continue;
+
+            if (!bot->IsWithinDistInMap(player, 30.0f))
+                continue;
+
+            if (!sServerFacade.IsWithinLOSInMap(bot, player))
+                continue;
+
+            if (player->HasAuraType(SPELL_AURA_MOD_ROOT) || player->HasAuraType(SPELL_AURA_MOD_DECREASE_SPEED))
+            {
+                if (!ai->HasAura("stealth", player) && !ai->HasAura("prowl", player) && !ai->HasAura("tree of life", player))
                 {
-                    if (!ai->HasAura("stealth", player) && !ai->HasAura("prowl", player) && !ai->HasAura("tree of life", player))
-                    {
+                    if (player->HasAura(23333) || player->HasAura(23335) || player->HasAura(34976))
+                        return player->GetObjectGuid();
+
+                    if (!target)
                         target = player;
-                        break;
-                    }
                 }
             }
         }

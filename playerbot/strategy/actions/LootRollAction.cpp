@@ -3,6 +3,7 @@
 #include "LootRollAction.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "playerbot/strategy/values/LootValues.h"
+#include "playerbot/RandomItemMgr.h"
 
 using namespace ai;
 
@@ -125,7 +126,7 @@ bool RollAction::Execute(Event& event)
     if (AI_VALUE(LootRollMap, "active rolls").empty())
         return false;
 
-    if (AI_VALUE(uint8, "bag space") >= 100)
+    if (AI_VALUE(uint8, "bag space") >= 100 && type != "pass" && type != "auto")
         return false;
 
     if (type != "need" && type != "greed" && type != "pass" && type != "auto")
@@ -183,6 +184,13 @@ ItemQualifier RollAction::GetRollItem(ObjectGuid lootGuid, uint32 slot)
 
 RollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier)
 {
+    if (AI_VALUE(uint8, "bag space") >= 100)
+    {
+        ItemPosCountVec dest;
+        if (bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemQualifier.GetId(), 1) != EQUIP_ERR_OK)
+            return ROLL_PASS;
+    }
+
     ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", itemQualifier.GetQualifier());
 
     RollVote needVote = ROLL_PASS;
@@ -191,8 +199,18 @@ RollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier)
     case ItemUsage::ITEM_USAGE_EQUIP:
     case ItemUsage::ITEM_USAGE_GUILD_TASK:
     case ItemUsage::ITEM_USAGE_FORCE_NEED:
+    case ItemUsage::ITEM_USAGE_QUEST:
         needVote = ROLL_NEED;
         break;
+    case ItemUsage::ITEM_USAGE_KEEP:
+    {
+        ItemPrototype const* keepProto = itemQualifier.GetProto();
+        if (keepProto && (keepProto->Class == ITEM_CLASS_QUEST || keepProto->Class == ITEM_CLASS_KEY || keepProto->StartQuest))
+            needVote = ROLL_NEED;
+        else
+            needVote = ROLL_GREED;
+        break;
+    }
     case ItemUsage::ITEM_USAGE_SKILL:
     case ItemUsage::ITEM_USAGE_USE:
     case ItemUsage::ITEM_USAGE_AH:
@@ -218,6 +236,102 @@ RollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier)
             needVote = ROLL_NEED;
         else
             needVote = ROLL_GREED;
+    }
+
+    ItemPrototype const* proto = itemQualifier.GetProto();
+    if (proto && needVote == ROLL_NEED && sPlayerbotAIConfig.fairHumanGroupLoot && ItemUsageValue::HasRealPlayerInGroup(bot))
+    {
+        if (usage != ItemUsage::ITEM_USAGE_QUEST && proto->Bonding == BIND_WHEN_EQUIPPED &&
+            (proto->Quality >= ITEM_QUALITY_RARE ||
+             (proto->Class == ITEM_CLASS_CONTAINER && proto->ContainerSlots >= 12 && proto->ContainerSlots <= 16)))
+        {
+            needVote = ROLL_GREED;
+        }
+        else if (Group* group = bot->GetGroup())
+        {
+            bool hasGroupedHunter = false;
+            bool hasGroupedMeleeForWeapon = false;
+            bool hasGroupedHumanLeatherMail = false;
+            bool hasGroupedHumanPhysicalDps = false;
+            uint32 const botSpec = sRandomItemMgr.GetPlayerSpecId(bot);
+
+            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+            {
+                Player* member = ref->getSource();
+                if (!member || member == bot || !member->IsInWorld())
+                    continue;
+
+                uint8 const mClass = member->getClass();
+                if (mClass == CLASS_HUNTER)
+                    hasGroupedHunter = true;
+
+                if ((mClass == CLASS_WARRIOR || mClass == CLASS_ROGUE) &&
+                    proto->Class == ITEM_CLASS_WEAPON && !proto->IsRangedWeapon() &&
+                    member->CanUseItem(proto) == EQUIP_ERR_OK)
+                    hasGroupedMeleeForWeapon = true;
+
+                if (!member->GetPlayerbotAI() &&
+                    (mClass == CLASS_ROGUE || mClass == CLASS_HUNTER || mClass == CLASS_SHAMAN))
+                {
+                    if ((proto->SubClass == ITEM_SUBCLASS_ARMOR_LEATHER) ||
+                        (proto->SubClass == ITEM_SUBCLASS_ARMOR_MAIL && (mClass == CLASS_HUNTER || mClass == CLASS_SHAMAN)))
+                        hasGroupedHumanLeatherMail = true;
+                }
+
+                if (!member->GetPlayerbotAI())
+                {
+                    uint32 const mSpec = sRandomItemMgr.GetPlayerSpecId(member);
+                    if (mClass == CLASS_ROGUE || mClass == CLASS_HUNTER ||
+                        (mClass == CLASS_WARRIOR && mSpec != 3) ||
+                        (mClass == CLASS_PALADIN && mSpec == 6) ||
+                        (mClass == CLASS_SHAMAN && mSpec == 21) ||
+                        (mClass == CLASS_DRUID && mSpec == 32))
+                        hasGroupedHumanPhysicalDps = true;
+                }
+            }
+
+            if ((bot->getClass() == CLASS_WARRIOR || bot->getClass() == CLASS_ROGUE) &&
+                hasGroupedHunter &&
+                proto->Class == ITEM_CLASS_WEAPON &&
+                (proto->SubClass == ITEM_SUBCLASS_WEAPON_BOW ||
+                 proto->SubClass == ITEM_SUBCLASS_WEAPON_CROSSBOW ||
+                 proto->SubClass == ITEM_SUBCLASS_WEAPON_GUN))
+            {
+                needVote = ROLL_GREED;
+            }
+            else if (bot->getClass() == CLASS_HUNTER &&
+                hasGroupedMeleeForWeapon &&
+                proto->Class == ITEM_CLASS_WEAPON &&
+                (proto->SubClass == ITEM_SUBCLASS_WEAPON_AXE ||
+                 proto->SubClass == ITEM_SUBCLASS_WEAPON_AXE2 ||
+                 proto->SubClass == ITEM_SUBCLASS_WEAPON_MACE ||
+                 proto->SubClass == ITEM_SUBCLASS_WEAPON_MACE2 ||
+                 proto->SubClass == ITEM_SUBCLASS_WEAPON_SWORD ||
+                 proto->SubClass == ITEM_SUBCLASS_WEAPON_SWORD2 ||
+                 proto->SubClass == ITEM_SUBCLASS_WEAPON_POLEARM ||
+                 proto->SubClass == ITEM_SUBCLASS_WEAPON_FIST ||
+                 proto->SubClass == ITEM_SUBCLASS_WEAPON_DAGGER))
+            {
+                needVote = ROLL_GREED;
+            }
+            else if (bot->getClass() == CLASS_WARRIOR && (botSpec == 1 || botSpec == 2) &&
+                bot->GetLevel() >= 40 && hasGroupedHumanLeatherMail &&
+                proto->Class == ITEM_CLASS_ARMOR &&
+                (proto->SubClass == ITEM_SUBCLASS_ARMOR_LEATHER || proto->SubClass == ITEM_SUBCLASS_ARMOR_MAIL))
+            {
+                needVote = ROLL_GREED;
+            }
+            else if (usage != ItemUsage::ITEM_USAGE_QUEST &&
+                (botSpec == 3 || botSpec == 5) && hasGroupedHumanPhysicalDps &&
+                proto->ItemLevel < 55 && proto->RequiredLevel < 55 &&
+                !proto->IsWeapon() && proto->SubClass != ITEM_SUBCLASS_ARMOR_SHIELD)
+            {
+                ItemSpecType itSpec = ITEM_SPEC_NONE;
+                sRandomItemMgr.CalculateStatWeight(bot->getClass(), static_cast<uint8>(botSpec), proto, itSpec);
+                if ((itSpec & ITEM_SPEC_ATTACK) && !(itSpec & ITEM_SPEC_TANK))
+                    needVote = ROLL_GREED;
+            }
+        }
     }
 
     bool canLoot = StoreLootAction::IsLootAllowed(itemQualifier, bot->GetPlayerbotAI());
@@ -294,6 +408,18 @@ bool LootRollAction::Execute(Event& event)
 
     RollVote vote = CalculateRollVote(itemQualifier);
 
+    if (sPlayerbotAIConfig.fairHumanGroupLoot && ItemUsageValue::HasRealPlayerInGroup(bot) && rollType == ROLL_NEED)
+    {
+        ItemPrototype const* proto = itemQualifier.GetProto();
+        ItemUsage const usage = AI_VALUE2(ItemUsage, "item usage", itemQualifier.GetQualifier());
+        if (vote == ROLL_GREED || vote == ROLL_DISENCHANT ||
+            usage == ItemUsage::ITEM_USAGE_BAD_EQUIP ||
+            (proto && proto->Bonding == BIND_WHEN_EQUIPPED && vote == ROLL_NEED && usage != ItemUsage::ITEM_USAGE_QUEST))
+        {
+            vote = ROLL_PASS;
+        }
+    }
+
     return RollOnItemInSlot(vote, guid, slot);
 }
 
@@ -317,5 +443,5 @@ bool AutoLootRollAction::Execute(Event& event)
 
 bool AutoLootRollAction::isPossible()
 {
-    return bot->GetGroup() && !AI_VALUE(LootRollMap, "active rolls").empty() && AI_VALUE(uint8, "bag space") < 100;
+    return bot->GetGroup() && !AI_VALUE(LootRollMap, "active rolls").empty();
 }

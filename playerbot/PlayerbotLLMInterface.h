@@ -24,6 +24,8 @@ public:
     static bool CanBotJoinOrStartReplyWave(uint32_t msgType, const std::string& chanName, uint32_t senderGuidLow, const std::string& msg, uint32_t botToBotCooldownSec);
     static void TouchChannelActivity(uint32_t msgType, const std::string& chanName, bool setBotToBotCooldown = false);
     static time_t SecondsSinceChannelActivity(uint32_t msgType, const std::string& chanName);
+    static bool TryClaimReactiveEventSlot(const std::string& scopeKey, uint32_t botGuidLow, uint32_t scopeCooldownSec, uint32_t botCooldownSec);
+    static std::string BuildReactiveEventTopicPrompt(const std::string& eventKind, const std::string& details);
 private:
     std::atomic<int> generationCount = 0;
 };

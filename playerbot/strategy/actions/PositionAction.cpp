@@ -2,7 +2,9 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
+#include "playerbot/strategy/generic/PullStrategy.h"
 #include "PositionAction.h"
+#include <cmath>
 
 using namespace ai;
 
@@ -102,6 +104,62 @@ bool MoveToPositionAction::Execute(Event& event)
         return false;
     }
 
+    if (qualifier == "pull")
+    {
+        PullStrategy* strategy = PullStrategy::Get(ai);
+        Unit* target = strategy ? strategy->GetTarget() : nullptr;
+        Map* map = bot->GetMap();
+        if (strategy && strategy->HasPullStarted() && target && map && target->IsInWorld() && target->GetMapId() == bot->GetMapId())
+        {
+            float const tx = target->GetPositionX();
+            float const ty = target->GetPositionY();
+            float const tz = target->GetPositionZ() + 2.0f;
+            float const anchorZ = pos.z;
+
+            // Step to an adjacent <= 8y cover point if the pull anchor still has LoS to the pulled target.
+            if (map->IsInLineOfSight(pos.x, pos.y, anchorZ + 2.0f, tx, ty, tz, false))
+            {
+                static float const radii[] = { 4.0f, 8.0f };
+                float bestX = 0.0f, bestY = 0.0f, bestZ = 0.0f;
+                bool foundCover = false;
+
+                for (float radius : radii)
+                {
+                    for (int dir = 0; dir < 8 && !foundCover; ++dir)
+                    {
+                        float const angle = static_cast<float>(dir) * (M_PI_F / 4.0f);
+                        float const cx = pos.x + radius * std::cos(angle);
+                        float const cy = pos.y + radius * std::sin(angle);
+                        float cz = anchorZ;
+                        if (!map->GetHeightInRange(cx, cy, cz, 4.0f))
+                            continue;
+
+                        if (!map->IsInLineOfSight(pos.x, pos.y, anchorZ + 2.0f, cx, cy, cz + 2.0f, false))
+                            continue;
+
+                        if (!map->IsInLineOfSight(cx, cy, cz + 2.0f, tx, ty, tz, false))
+                        {
+                            bestX = cx;
+                            bestY = cy;
+                            bestZ = cz;
+                            foundCover = true;
+                        }
+                    }
+
+                    if (foundCover)
+                        break;
+                }
+
+                if (foundCover)
+                {
+                    if (bot->GetDistance(bestX, bestY, bestZ) > 1.5f)
+                        return MoveTo(bot->GetMapId(), bestX, bestY, bestZ, idle);
+                    return false;
+                }
+            }
+        }
+    }
+
     return MoveTo(bot->GetMapId(), pos.x, pos.y, pos.z, idle);
 }
 
@@ -109,7 +167,25 @@ bool MoveToPositionAction::isUseful()
 {
     ai::PositionEntry pos = context->GetValue<ai::PositionMap&>("position")->Get()[qualifier];
     float distance = AI_VALUE2(float, "distance", std::string("position_") + qualifier);
-    return pos.isSet() && distance > ai->GetRange("follow") && ai->CanMove();
+    if (!pos.isSet() || !ai->CanMove())
+        return false;
+
+    if (distance > ai->GetRange("follow"))
+        return true;
+
+    if (qualifier == "pull")
+    {
+        PullStrategy* strategy = PullStrategy::Get(ai);
+        Unit* target = strategy ? strategy->GetTarget() : nullptr;
+        if (strategy && strategy->HasPullStarted() && target && target->IsInWorld() && target->GetMapId() == bot->GetMapId())
+        {
+            float const creatureMeleeRange = ATTACK_DISTANCE + BASE_MELEERANGE_OFFSET + 1.0f;
+            if (target->GetDistance(bot) > creatureMeleeRange && bot->IsWithinLOSInMap(target))
+                return true;
+        }
+    }
+
+    return false;
 }
 
 bool GuardAction::isUseful()
@@ -214,7 +290,7 @@ bool ReturnToPullPositionAction::isPossible()
             Unit* target = strategy->GetTarget();
             if (target)
             {
-                if (target->GetTarget() == bot)
+                if (target->GetTarget() == bot || (target->IsInCombat() && (target->GetVictim() == bot || target->getThreatManager().getThreat(bot) > 0.0f)))
                 {
                     const float distance = bot->GetDistance(stayPosition.x, stayPosition.y, stayPosition.z);
                     if (distance > sPlayerbotAIConfig.reactDistance)

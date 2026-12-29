@@ -973,6 +973,13 @@ namespace ai
         virtual bool IsActive() override { return !AI_VALUE(std::list<Item*>, "trinkets on use").empty(); }
     };
 
+    class PvpInsigniaTrigger : public Trigger
+    {
+    public:
+        PvpInsigniaTrigger(PlayerbotAI* ai) : Trigger(ai, "pvp insignia") {}
+        virtual bool IsActive() override;
+    };
+
     class HasAreaDebuffTrigger : public Trigger 
     {
     public:

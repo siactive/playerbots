@@ -9,6 +9,77 @@
 
 namespace ai
 {
+    namespace
+    {
+        bool HasCleanseCcDebuff(Unit* unit)
+        {
+            if (!unit || !sServerFacade.IsAlive(unit))
+                return false;
+
+            for (auto const& kv : unit->GetSpellAuraHolderMap())
+            {
+                SpellAuraHolder const* holder = kv.second;
+                if (!holder || holder->IsPositive())
+                    continue;
+
+                SpellEntry const* proto = holder->GetSpellProto();
+                if (!proto || (proto->Dispel != DISPEL_MAGIC && proto->Dispel != DISPEL_POISON))
+                    continue;
+
+                for (int32 eff = 0; eff < MAX_EFFECT_INDEX; ++eff)
+                {
+                    Aura const* aura = holder->GetAuraByEffectIndex(SpellEffectIndex(eff));
+                    if (!aura)
+                        continue;
+                    switch (aura->GetModifier()->m_auraname)
+                    {
+                        case SPELL_AURA_MOD_CONFUSE:
+                        case SPELL_AURA_TRANSFORM:
+                        case SPELL_AURA_MOD_FEAR:
+                        case SPELL_AURA_MOD_CHARM:
+                        case SPELL_AURA_MOD_STUN:
+                        case SPELL_AURA_MOD_PACIFY_SILENCE:
+                        case SPELL_AURA_MOD_SILENCE:
+                        case SPELL_AURA_MOD_ROOT:
+                            return true;
+                        default:
+                            break;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        class CleanseCcPartyMemberTrigger : public Trigger
+        {
+        public:
+            CleanseCcPartyMemberTrigger(PlayerbotAI* ai) : Trigger(ai, "cleanse cc on party") {}
+            virtual bool IsActive() override
+            {
+                if (!sPlayerbotAIConfig.pvpTacticsOverhaul || !AI_VALUE2(uint32, "spell id", "cleanse"))
+                    return false;
+
+                if (HasCleanseCcDebuff(bot))
+                    return true;
+
+                if (Group* group = bot->GetGroup())
+                {
+                    for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                    {
+                        Player* member = ref->getSource();
+                        if (!member || member == bot)
+                            continue;
+                        if (bot->IsWithinDistInMap(member, 30.0f) && HasCleanseCcDebuff(member))
+                            return true;
+                    }
+                }
+
+                return false;
+            }
+        };
+    }
+
     namespace paladin
     {
         class StrategyFactoryInternal : public NamedObjectContext<Strategy>
@@ -287,6 +358,7 @@ namespace ai
                 creators["cleanse party member cure poison"] = [](PlayerbotAI* ai) { return new CleanseCurePartyMemberPoisonTrigger(ai); };
                 creators["cleanse cure magic"] = [](PlayerbotAI* ai) { return new CleanseCureMagicTrigger(ai); };
                 creators["cleanse party member cure magic"] = [](PlayerbotAI* ai) { return new CleanseCurePartyMemberMagicTrigger(ai); };
+                creators["cleanse cc on party"] = [](PlayerbotAI* ai) { return new CleanseCcPartyMemberTrigger(ai); };
                 creators["righteous fury"] = [](PlayerbotAI* ai) { return new RighteousFuryTrigger(ai); };
                 creators["holy shield"] = [](PlayerbotAI* ai) { return new HolyShieldTrigger(ai); };
                 creators["hammer of justice on enemy healer"] = [](PlayerbotAI* ai) { return new HammerOfJusticeEnemyHealerTrigger(ai); };
@@ -376,6 +448,7 @@ namespace ai
                 creators["cleanse poison on party"] = [](PlayerbotAI* ai) { return new CastCleansePoisonOnPartyAction(ai); };
                 creators["cleanse disease on party"] = [](PlayerbotAI* ai) { return new CastCleanseDiseaseOnPartyAction(ai); };
                 creators["cleanse magic on party"] = [](PlayerbotAI* ai) { return new CastCleanseMagicOnPartyAction(ai); };
+                creators["cleanse cc on party"] = [](PlayerbotAI* ai) { return new CastCleanseCcOnPartyAction(ai); };
                 creators["purify poison on party"] = [](PlayerbotAI* ai) { return new CastPurifyPoisonOnPartyAction(ai); };
                 creators["purify disease on party"] = [](PlayerbotAI* ai) { return new CastPurifyDiseaseOnPartyAction(ai); };
                 creators["seal of wisdom"] = [](PlayerbotAI* ai) { return new CastSealOfWisdomAction(ai); };

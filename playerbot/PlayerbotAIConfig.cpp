@@ -278,6 +278,10 @@ bool PlayerbotAIConfig::Initialize()
     worldEventsEnabled = config.GetBoolDefault("AiPlayerbot.WorldEvents.Enabled", false);
     capitalGateDuelsEnabled = config.GetBoolDefault("AiPlayerbot.CapitalGateDuels.Enabled", false);
     playerServicesEnabled = config.GetBoolDefault("AiPlayerbot.PlayerServices.Enabled", false);
+    smartRtiAndCc = config.GetBoolDefault("AiPlayerbot.SmartRtiAndCc", false);
+    fairHumanGroupLoot = config.GetBoolDefault("AiPlayerbot.FairHumanGroupLoot", false);
+    pvpTacticsOverhaul = config.GetBoolDefault("AiPlayerbot.PvpTacticsOverhaul", false);
+    endgameEconomyAndResistance = config.GetBoolDefault("AiPlayerbot.EndgameEconomyAndResistance", false);
     enableMinimalMove = config.GetBoolDefault("AiPlayerbot.EnableMinimalMove", true);
     
     randomBotTeleportDistance = config.GetIntDefault("AiPlayerbot.RandomBotTeleportDistance", 1000);
@@ -850,6 +854,7 @@ bool PlayerbotAIConfig::Initialize()
     llmBotToBotChatChance = config.GetIntDefault("AiPlayerbot.LLMBotToBotChatChance", 0);
     llmRpgAIChatChance = config.GetIntDefault("AiPlayerbot.LLMRpgAIChatChance", 100);
     llmPersonasEnabled = config.GetBoolDefault("AiPlayerbot.LLMPersonasEnabled", false);
+    llmReactiveChat = config.GetBoolDefault("AiPlayerbot.LlmReactiveChat", false);
     llmMaxChannelResponders = config.GetIntDefault("AiPlayerbot.LLMMaxChannelResponders", 0);
     llmMaxGuildResponders = config.GetIntDefault("AiPlayerbot.LLMMaxGuildResponders", 0);
     llmMaxSayResponders = config.GetIntDefault("AiPlayerbot.LLMMaxSayResponders", 0);

@@ -15,5 +15,7 @@ namespace ai
         static bool TryFulfillTradeService(Player* bot, Player* trader);
         static bool IsValidServiceTradeAccept(Player* bot, Player* trader);
         static void TickActiveServices();
+        static std::string BuildTradeServiceAd(Player* bot);
+        static bool TrySendTradeServiceAd(Player* bot);
     };
 }

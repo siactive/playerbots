@@ -859,7 +859,7 @@ bool RpgCraftAction::isUseful()
     if (rpg->InRange())
         return true;
 
-    if (sPlayerbotAIConfig.livingEconomyOverhaul)
+    if (sPlayerbotAIConfig.livingEconomyOverhaul || sPlayerbotAIConfig.endgameEconomyAndResistance)
     {
         GuidPosition guidP = rpg->guidP();
         if (guidP.IsGameObject())
@@ -897,6 +897,8 @@ bool RpgCraftAction::Execute(Event& event)
     bool wantsForge = false;
     bool wantsAnvil = false;
     bool wantsTier1Anvil = false;
+    bool wantsAlchemyLab = false;
+    bool wantsMoonwell = false;
     for (uint32 spellId : AI_VALUE(std::vector<uint32>, "craft spells"))
     {
         const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
@@ -911,15 +913,25 @@ bool RpgCraftAction::Execute(Event& event)
 
         if (pSpellInfo->RequiresSpellFocus == COOKING_FIRE_FOCUS_ID)
             needsCookingFire = true;
-        else if (sPlayerbotAIConfig.livingEconomyOverhaul)
+        else
         {
-            if (pSpellInfo->RequiresSpellFocus == 3)
-                wantsForge = true;
-            else if (pSpellInfo->RequiresSpellFocus == 1)
+            if (sPlayerbotAIConfig.endgameEconomyAndResistance)
             {
-                wantsAnvil = true;
-                if (CraftSpellsValue::GetCraftMarketTier(spellId, bot) == 1u)
-                    wantsTier1Anvil = true;
+                if (pSpellInfo->RequiresSpellFocus == 663)
+                    wantsAlchemyLab = true;
+                else if (pSpellInfo->RequiresSpellFocus == 883)
+                    wantsMoonwell = true;
+            }
+            if (sPlayerbotAIConfig.livingEconomyOverhaul)
+            {
+                if (pSpellInfo->RequiresSpellFocus == 3)
+                    wantsForge = true;
+                else if (pSpellInfo->RequiresSpellFocus == 1)
+                {
+                    wantsAnvil = true;
+                    if (CraftSpellsValue::GetCraftMarketTier(spellId, bot) == 1u)
+                        wantsTier1Anvil = true;
+                }
             }
         }
     }
@@ -954,8 +966,10 @@ bool RpgCraftAction::Execute(Event& event)
     }
 
     GameObject* nearbyStationGo = nullptr;
-    if (!matchesTargetFocus && !cookingFire && sPlayerbotAIConfig.livingEconomyOverhaul &&
-        (wantsForge || wantsAnvil) && bot->IsInWorld() && bot->GetMap())
+    if (!matchesTargetFocus && !cookingFire &&
+        ((sPlayerbotAIConfig.livingEconomyOverhaul && (wantsForge || wantsAnvil)) ||
+         (sPlayerbotAIConfig.endgameEconomyAndResistance && (wantsAlchemyLab || wantsMoonwell))) &&
+        bot->IsInWorld() && bot->GetMap())
     {
         auto findNearbyFocus = [&](uint32 focusId) -> GameObject*
         {
@@ -966,7 +980,11 @@ bool RpgCraftAction::Execute(Event& event)
             return go;
         };
 
-        if (wantsTier1Anvil)
+        if (wantsAlchemyLab)
+            nearbyStationGo = findNearbyFocus(663);
+        if (!nearbyStationGo && wantsMoonwell)
+            nearbyStationGo = findNearbyFocus(883);
+        if (!nearbyStationGo && wantsTier1Anvil)
             nearbyStationGo = findNearbyFocus(1);
         if (!nearbyStationGo && wantsForge)
             nearbyStationGo = findNearbyFocus(3);
@@ -981,7 +999,8 @@ bool RpgCraftAction::Execute(Event& event)
             : ActionEvent(event));
 
     bool doAction = ai->DoSpecificAction(ActionName(), craftEvent, true);
-    if (sPlayerbotAIConfig.livingEconomyOverhaul && doAction && (matchesTargetFocus || nearbyStationGo != nullptr))
+    if ((sPlayerbotAIConfig.livingEconomyOverhaul || sPlayerbotAIConfig.endgameEconomyAndResistance) &&
+        doAction && (matchesTargetFocus || nearbyStationGo != nullptr))
     {
         ObjectGuid const curTarget = targetGuidP;
         if (curTarget != lastCraftTarget)

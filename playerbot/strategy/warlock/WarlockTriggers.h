@@ -217,6 +217,12 @@ namespace ai
         FearTrigger(PlayerbotAI* ai) : HasCcTargetTrigger(ai, "fear") {}
     };
 
+    class SeductionTrigger : public HasCcTargetTrigger
+    {
+    public:
+        SeductionTrigger(PlayerbotAI* ai) : HasCcTargetTrigger(ai, "seduction") {}
+    };
+
     class AmplifyCurseTrigger : public BuffTrigger
     {
     public:
@@ -335,5 +341,19 @@ namespace ai
         SoulstoneTrigger(PlayerbotAI* ai) : ItemTargetTrigger(ai, "revive targets", true, true) {}
         std::string GetTargetName() override { return "party member to soulstone"; }
         uint32 GetItemId() override;
+    };
+
+    class DevourMagicTrigger : public Trigger
+    {
+    public:
+        DevourMagicTrigger(PlayerbotAI* ai) : Trigger(ai, "devour magic", 2) {}
+        virtual bool IsActive() override;
+    };
+
+    class DevourMagicOnPartyTrigger : public Trigger
+    {
+    public:
+        DevourMagicOnPartyTrigger(PlayerbotAI* ai) : Trigger(ai, "devour magic on party") {}
+        virtual bool IsActive() override;
     };
 }

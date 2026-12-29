@@ -531,7 +531,7 @@ bool BroadcastHelper::BroadcastCreatureKill(
     AreaTableEntry const* current_zone = ai->GetCurrentZone();
     placeholders["%area_name"] = current_area ? ai->GetLocalizedAreaName(current_area) : BOT_TEXT("string_unknown_area");
     placeholders["%zone_name"] = current_zone ? ai->GetLocalizedAreaName(current_zone) : BOT_TEXT("string_unknown_area");
-    placeholders["%victim_level"] = creature->GetLevel();
+    placeholders["%victim_level"] = std::to_string(creature->GetLevel());
     placeholders["%my_class"] = ai->GetChatHelper()->formatClass(bot->getClass());
     placeholders["%my_race"] = ai->GetChatHelper()->formatRace(bot->getRace());
     placeholders["%my_level"] = std::to_string(bot->GetLevel());
@@ -636,7 +636,7 @@ bool BroadcastHelper::BroadcastPlayerKill(
     AreaTableEntry const* current_zone = ai->GetCurrentZone();
     placeholders["%area_name"] = current_area ? ai->GetLocalizedAreaName(current_area) : BOT_TEXT("string_unknown_area");
     placeholders["%zone_name"] = current_zone ? ai->GetLocalizedAreaName(current_zone) : BOT_TEXT("string_unknown_area");
-    placeholders["%victim_level"] = victim->GetLevel();
+    placeholders["%victim_level"] = std::to_string(victim->GetLevel());
     placeholders["%my_class"] = ai->GetChatHelper()->formatClass(bot->getClass());
     placeholders["%my_race"] = ai->GetChatHelper()->formatRace(bot->getRace());
     placeholders["%my_level"] = std::to_string(bot->GetLevel());

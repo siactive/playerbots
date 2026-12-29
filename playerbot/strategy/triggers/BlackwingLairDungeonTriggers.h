@@ -65,4 +65,27 @@ namespace ai
             return !gos.empty();
         }
     };
+
+    class BwlShadowProtectionPotionReadyTrigger : public ItemBuffReadyTrigger
+    {
+    public:
+        BwlShadowProtectionPotionReadyTrigger(PlayerbotAI* ai) : ItemBuffReadyTrigger(ai, "bwl shadow protection potion ready", 13459, 17548) {}
+
+        bool IsActive() override
+        {
+            if (!sPlayerbotAIConfig.endgameEconomyAndResistance || bot->GetMapId() != 469 || !ItemBuffReadyTrigger::IsActive())
+                return false;
+
+            auto isShadowBoss = [](Unit* u) -> bool
+            {
+                if (!u || !u->IsAlive())
+                    return false;
+                uint32 const entry = u->GetEntry();
+                return entry == 11583 || entry == 10162 || entry == 14601; // Nefarian, Lord Victor Nefarius, Ebonroc
+            };
+
+            return isShadowBoss(ai->GetUnit(AI_VALUE(ObjectGuid, "current target"))) ||
+                   isShadowBoss(ai->GetUnit(AI_VALUE(ObjectGuid, "tank target")));
+        }
+    };
 }

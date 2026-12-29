@@ -320,6 +320,10 @@ void RogueCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void RogueCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "sap",
+        NextAction::array(0, new NextAction("sap", ACTION_INTERRUPT + 2), new NextAction("stealth", ACTION_INTERRUPT + 1), NULL)));
 }
 
 void RogueCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -766,6 +770,10 @@ void RogueCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void RogueCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "sap",
+        NextAction::array(0, new NextAction("sap", ACTION_INTERRUPT + 2), new NextAction("stealth", ACTION_INTERRUPT + 1), NULL)));
 }
 
 void RogueCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1206,6 +1214,10 @@ void RogueCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void RogueCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "sap",
+        NextAction::array(0, new NextAction("sap", ACTION_INTERRUPT + 2), new NextAction("stealth", ACTION_INTERRUPT + 1), NULL)));
 }
 
 void RogueCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

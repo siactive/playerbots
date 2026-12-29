@@ -2,12 +2,53 @@
 #include "WorldBossTriggers.h"
 #include "playerbot/strategy/generic/WorldBossStrategies.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/PlayerbotAIConfig.h"
+#include "Maps/BotSenseState.h"
+#include "Grids/CellImpl.h"
+#include "Grids/GridNotifiers.h"
+#include "Grids/GridNotifiersImpl.h"
 
 using namespace ai;
 
+namespace
+{
+    inline bool IsWorldBossZone(uint32 zoneId)
+    {
+        switch (zoneId)
+        {
+            case 4:   // Blasted Lands (Lord Kazzak)
+            case 16:  // Azshara (Azuregos)
+            case 10:  // Duskwood (Emerald Dragons)
+            case 47:  // The Hinterlands (Emerald Dragons)
+            case 331: // Ashenvale (Emerald Dragons)
+            case 357: // Feralas (Emerald Dragons)
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    inline bool PassesWorldBossFastGuard(Player* bot)
+    {
+        if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || !sServerFacade.IsAlive(bot))
+            return false;
+
+        if (!sPlayerbotAIConfig.disableBotOptimizations)
+        {
+            if (bot->GetLevel() < 55 || !IsWorldBossZone(bot->GetZoneId()))
+                return false;
+
+            if (bot->getAttackers().empty() && !bot->GetGroup())
+                return false;
+        }
+
+        return true;
+    }
+}
+
 bool KazzakMarkCurseTrigger::IsActive()
 {
-    if (!bot->IsInWorld() || bot->IsBeingTeleported() || !sServerFacade.IsAlive(bot))
+    if (!PassesWorldBossFastGuard(bot))
         return false;
 
     bool canDecurse = false;
@@ -47,7 +88,7 @@ bool KazzakMarkCurseTrigger::IsActive()
 
 bool KazzakTwistedReflectionTrigger::IsActive()
 {
-    if (!bot->IsInWorld() || bot->IsBeingTeleported() || !sServerFacade.IsAlive(bot))
+    if (!PassesWorldBossFastGuard(bot))
         return false;
 
     bool canDispel = false;
@@ -92,7 +133,7 @@ bool KazzakTwistedReflectionTrigger::IsActive()
 
 bool KazzakPetRecallTrigger::IsActive()
 {
-    if (!bot->IsInWorld() || bot->IsBeingTeleported() || !sServerFacade.IsAlive(bot))
+    if (!PassesWorldBossFastGuard(bot))
         return false;
 
     Pet* pet = bot->GetPet();
@@ -120,7 +161,7 @@ bool KazzakPetRecallTrigger::IsActive()
 
 bool AzuregosReflectTrigger::IsActive()
 {
-    if (!bot->IsInWorld() || bot->IsBeingTeleported() || !sServerFacade.IsAlive(bot))
+    if (!PassesWorldBossFastGuard(bot))
         return false;
 
     if (ai->IsTank(bot))
@@ -146,7 +187,7 @@ bool AzuregosReflectTrigger::IsActive()
 
 bool AzuregosVacuumReengageTrigger::IsActive()
 {
-    if (!bot->IsInWorld() || bot->IsBeingTeleported() || !sServerFacade.IsAlive(bot))
+    if (!PassesWorldBossFastGuard(bot))
         return false;
 
     if (!ai->IsTank(bot))
@@ -181,9 +222,27 @@ bool AzuregosVacuumReengageTrigger::IsActive()
     return false;
 }
 
+std::list<ObjectGuid> EmeraldDragonDreamFogTrigger::GetPossibleHazards()
+{
+    std::list<ObjectGuid> possibleHazards;
+    if (!PassesWorldBossFastGuard(bot))
+        return possibleHazards;
+
+    std::list<Unit*> creatures;
+    MaNGOS::AllCreaturesOfEntryInRangeCheck u_check(bot, creatureID, hazardRadius);
+    MaNGOS::UnitListSearcher<MaNGOS::AllCreaturesOfEntryInRangeCheck> searcher(creatures, u_check);
+    Cell::VisitAllObjects(bot, searcher, hazardRadius, ai::IsInParallelBotSense());
+    for (Unit* unit : creatures)
+    {
+        possibleHazards.push_back(unit->GetObjectGuid());
+    }
+
+    return possibleHazards;
+}
+
 bool EmeraldDragonTailSweepTrigger::IsActive()
 {
-    if (!bot->IsInWorld() || bot->IsBeingTeleported() || !sServerFacade.IsAlive(bot))
+    if (!PassesWorldBossFastGuard(bot))
         return false;
 
     if (ai->IsTank(bot))

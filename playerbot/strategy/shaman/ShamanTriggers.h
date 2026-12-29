@@ -395,6 +395,44 @@ namespace ai
                     /*if (sPlayerbotAIConfig.dispelAuraDuration && aura->GetAuraDuration() && aura->GetAuraDuration() < (int32)sPlayerbotAIConfig.dispelAuraDuration)
                         return false;*/
 
+                    if (sPlayerbotAIConfig.pvpTacticsOverhaul && target->IsPlayer())
+                    {
+                        uint8 minMana = ai->ContainsStrategy(STRATEGY_TYPE_HEAL) ? sPlayerbotAIConfig.mediumMana : sPlayerbotAIConfig.lowMana;
+                        if (AI_VALUE2(uint8, "mana", "self target") < minMana)
+                            return false;
+
+                        bool isEnemyFc = target->HasAura(23333) || target->HasAura(23335) || target->HasAura(34976);
+                        std::string spellName = entry->SpellName[0] ? entry->SpellName[0] : "";
+                        bool isHighValue = isEnemyFc ||
+                            spellName == "Blessing of Freedom" ||
+                            spellName == "Hand of Freedom" ||
+                            spellName == "Blessing of Protection" ||
+                            spellName == "Hand of Protection" ||
+                            spellName == "Blessing of Sacrifice" ||
+                            spellName == "Hand of Sacrifice" ||
+                            spellName == "Power Word: Shield" ||
+                            spellName == "Innervate" ||
+                            spellName == "Nature's Swiftness" ||
+                            spellName == "Divine Favor" ||
+                            spellName == "Ice Barrier" ||
+                            spellName == "Mana Shield" ||
+                            spellName == "Arcane Power" ||
+                            spellName == "Presence of Mind" ||
+                            spellName == "Power Infusion" ||
+                            spellName == "Heroism" ||
+                            spellName == "Bloodlust" ||
+                            spellName == "Fear Ward" ||
+                            (target->GetHealthPercent() < 75.0f && (
+                                spellName == "Rejuvenation" ||
+                                spellName == "Regrowth" ||
+                                spellName == "Renew" ||
+                                spellName == "Abolish Poison" ||
+                                spellName == "Abolish Disease"));
+
+                        if (!isHighValue)
+                            continue;
+                    }
+
                     if (ai->canDispel(entry, DISPEL_MAGIC))
                         return true;
                 }

@@ -158,6 +158,13 @@ void PriestStrategy::InitDeadTriggers(std::list<TriggerNode*>& triggers)
 void PriestPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     ClassPvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "mana burn",
+            NextAction::array(0, new NextAction("mana burn", ACTION_HIGH), NULL)));
+    }
 }
 
 void PriestPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -304,11 +311,29 @@ void PriestCureStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers
 void PriestCurePvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CurePvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "dispel magic cc on party",
+            NextAction::array(0, new NextAction("dispel magic cc on party", ACTION_DISPEL + 5), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "dispel magic on enemy",
+            NextAction::array(0, new NextAction("dispel magic on target", ACTION_DISPEL + 1), NULL)));
+    }
 }
 
 void PriestCurePvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CurePvpStrategy::InitNonCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "dispel magic cc on party",
+            NextAction::array(0, new NextAction("dispel magic cc on party", ACTION_DISPEL + 5), NULL)));
+    }
 }
 
 void PriestCurePveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -347,6 +372,10 @@ void PriestCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void PriestCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "shackle undead",
+        NextAction::array(0, new NextAction("shackle undead", ACTION_INTERRUPT), NULL)));
 }
 
 void PriestCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -716,6 +745,13 @@ void PriestStrategy::InitDeadTriggers(std::list<TriggerNode*>& triggers)
 void PriestPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     ClassPvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "mana burn",
+            NextAction::array(0, new NextAction("mana burn", ACTION_HIGH), NULL)));
+    }
 }
 
 void PriestPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -862,11 +898,29 @@ void PriestCureStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers
 void PriestCurePvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CurePvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "dispel magic cc on party",
+            NextAction::array(0, new NextAction("dispel magic cc on party", ACTION_DISPEL + 5), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "dispel magic on enemy",
+            NextAction::array(0, new NextAction("dispel magic on target", ACTION_DISPEL + 1), NULL)));
+    }
 }
 
 void PriestCurePvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CurePvpStrategy::InitNonCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "dispel magic cc on party",
+            NextAction::array(0, new NextAction("dispel magic cc on party", ACTION_DISPEL + 5), NULL)));
+    }
 }
 
 void PriestCurePveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -909,6 +963,10 @@ void PriestCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void PriestCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "shackle undead",
+        NextAction::array(0, new NextAction("shackle undead", ACTION_INTERRUPT), NULL)));
 }
 
 void PriestCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1282,6 +1340,13 @@ void PriestStrategy::InitDeadTriggers(std::list<TriggerNode*>& triggers)
 void PriestPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     ClassPvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "mana burn",
+            NextAction::array(0, new NextAction("mana burn", ACTION_HIGH), NULL)));
+    }
 }
 
 void PriestPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1428,11 +1493,29 @@ void PriestCureStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers
 void PriestCurePvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CurePvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "dispel magic cc on party",
+            NextAction::array(0, new NextAction("dispel magic cc on party", ACTION_DISPEL + 5), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "dispel magic on enemy",
+            NextAction::array(0, new NextAction("dispel magic on target", ACTION_DISPEL + 1), NULL)));
+    }
 }
 
 void PriestCurePvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CurePvpStrategy::InitNonCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "dispel magic cc on party",
+            NextAction::array(0, new NextAction("dispel magic cc on party", ACTION_DISPEL + 5), NULL)));
+    }
 }
 
 void PriestCurePveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1471,6 +1554,10 @@ void PriestCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void PriestCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "shackle undead",
+        NextAction::array(0, new NextAction("shackle undead", ACTION_INTERRUPT), NULL)));
 }
 
 void PriestCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

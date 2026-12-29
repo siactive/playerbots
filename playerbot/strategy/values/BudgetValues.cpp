@@ -457,6 +457,22 @@ uint32 FreeMoneyForValue::Calculate()
         return money > essentialReserve ? (money - essentialReserve) : 0;
     }
 
+    if (sPlayerbotAIConfig.endgameEconomyAndResistance && !getQualifier().empty() &&
+        NeedMoneyFor(stoi(getQualifier())) == NeedMoneyFor::tradeskill &&
+        bot->GetLevel() >= 40)
+    {
+        uint32 const repairAndAmmoAndAh =
+            AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::repair) +
+            AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo) +
+            AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ah);
+        uint32 const spellsReserve = std::min<uint32>(
+            AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::spells),
+            money / 2u);
+        uint32 essentialReserve = repairAndAmmoAndAh + spellsReserve +
+            AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount);
+        return money > essentialReserve ? (money - essentialReserve) : 0u;
+    }
+
     uint32 savedMoney = AI_VALUE2(uint32, "total money needed for", getQualifier()) - AI_VALUE2(uint32, "money needed for", getQualifier());
 
     if (savedMoney > money)

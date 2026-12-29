@@ -22,7 +22,9 @@ public:
         creators["berserker rage"] = &berserker_rage;
         creators["recklessness"] = &recklessness;
         creators["pummel"] = &pummel;
+        creators["pummel on enemy healer"] = &pummel_on_enemy_healer;
         creators["intercept"] = &intercept;
+        creators["intercept on enemy healer"] = &intercept_on_enemy_healer;
 
         // defensive only
         creators["taunt"] = &taunt;
@@ -54,8 +56,9 @@ private:
     ACTION_NODE_P(recklessness, "recklessness", "berserker stance");
 
     ACTION_NODE_P(pummel, "pummel", "berserker stance");
-
+    ACTION_NODE_P(pummel_on_enemy_healer, "pummel on enemy healer", "berserker stance");
     ACTION_NODE_P(intercept, "intercept", "berserker stance");
+    ACTION_NODE_P(intercept_on_enemy_healer, "intercept on enemy healer", "berserker stance");
 
     ACTION_NODE_P(taunt, "taunt", "defensive stance");
 
@@ -224,6 +227,21 @@ void WarriorCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 void WarriorCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcPvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "intercept on enemy healer",
+            NextAction::array(0, new NextAction("intercept on enemy healer", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "pummel on enemy healer",
+            NextAction::array(0, new NextAction("pummel on enemy healer", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "shield bash on enemy healer",
+            NextAction::array(0, new NextAction("shield bash on enemy healer", ACTION_INTERRUPT), NULL)));
+    }
 
     triggers.push_back(new TriggerNode(
         "enemy out of melee",
@@ -516,6 +534,21 @@ void WarriorCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcPvpStrategy::InitCombatTriggers(triggers);
 
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "intercept on enemy healer",
+            NextAction::array(0, new NextAction("intercept on enemy healer", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "pummel on enemy healer",
+            NextAction::array(0, new NextAction("pummel on enemy healer", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "shield bash on enemy healer",
+            NextAction::array(0, new NextAction("shield bash on enemy healer", ACTION_INTERRUPT), NULL)));
+    }
+
     triggers.push_back(new TriggerNode(
         "enemy out of melee",
         NextAction::array(0, new NextAction("throw grenade", ACTION_INTERRUPT), NULL)));
@@ -802,6 +835,21 @@ void WarriorCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 void WarriorCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcPvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "intercept on enemy healer",
+            NextAction::array(0, new NextAction("intercept on enemy healer", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "pummel on enemy healer",
+            NextAction::array(0, new NextAction("pummel on enemy healer", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "shield bash on enemy healer",
+            NextAction::array(0, new NextAction("shield bash on enemy healer", ACTION_INTERRUPT), NULL)));
+    }
 
     triggers.push_back(new TriggerNode(
         "enemy out of melee",

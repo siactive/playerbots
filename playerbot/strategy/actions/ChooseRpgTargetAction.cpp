@@ -171,7 +171,7 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
         for (int32 entry : AI_VALUE2(std::vector<int32>, "available trainers", TRAINER_TYPE_TRADESKILLS))
             tradeTrainerEntries.insert(entry);
     }
-    uint32 const neededFocus = livingEco ? CraftSpellsValue::GetNeededSpellFocus(ai, true) : 0;
+    uint32 const neededFocus = (livingEco || sPlayerbotAIConfig.endgameEconomyAndResistance) ? CraftSpellsValue::GetNeededSpellFocus(ai, true) : 0;
     std::set<ObjectGuid> neededFocusGos;
 
     std::unordered_map<ObjectGuid, std::string> debugTargets;
@@ -187,11 +187,14 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
         bool isTravelTarget = (travelEntry == travelTarget->GetEntry());
         bool const isLeaderTravelTarget = (leaderTravelEntry != 0 && travelEntry == leaderTravelEntry);
         bool const isEffectiveTravelTarget = isTravelTarget || isLeaderTravelTarget;
-        bool const isNeededFocusGo = neededFocus != 0 &&
+        bool const isNeededFocusGo =
             guidP.IsGameObject() &&
             guidP.GetGameObjectInfo() &&
             guidP.GetGameObjectInfo()->type == GAMEOBJECT_TYPE_SPELL_FOCUS &&
-            guidP.GetGameObjectInfo()->spellFocus.focusId == neededFocus;
+            ((neededFocus != 0 && guidP.GetGameObjectInfo()->spellFocus.focusId == neededFocus) ||
+             (sPlayerbotAIConfig.endgameEconomyAndResistance &&
+              (guidP.GetGameObjectInfo()->spellFocus.focusId == 663 || guidP.GetGameObjectInfo()->spellFocus.focusId == 883) &&
+              CraftSpellsValue::HasReadySpellForFocus(ai, guidP.GetGameObjectInfo()->spellFocus.focusId)));
         bool const isNeededTradeTrainer = wantsTradeTrain &&
             guidP.HasNpcFlag(UNIT_NPC_FLAG_TRAINER) &&
             tradeTrainerEntries.count(int32(guidP.GetEntry())) > 0;
@@ -202,6 +205,7 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
             (wantsBgMarkTurnin && (guidP.GetEntry() == 15351 || guidP.GetEntry() == 15350)) ||
             isNeededTradeTrainer ||
             isNeededFocusGo)) ||
+            (sPlayerbotAIConfig.endgameEconomyAndResistance && isNeededFocusGo) ||
             (wantsHomeBind && guidP.HasNpcFlag(UNIT_NPC_FLAG_INNKEEPER));
 
         //Stop to save peformance.
@@ -309,7 +313,7 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
         checked++;
     }
 
-    if (livingEco && !neededFocusGos.empty())
+    if ((livingEco || sPlayerbotAIConfig.endgameEconomyAndResistance) && !neededFocusGos.empty())
     {
         for (auto& [tGuid, tRel] : targets)
         {

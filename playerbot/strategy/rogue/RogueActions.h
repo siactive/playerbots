@@ -1,6 +1,7 @@
 #pragma once
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/UseItemAction.h"
+#include "playerbot/strategy/values/AoeValues.h"
 
 namespace ai
 {
@@ -217,6 +218,7 @@ namespace ai
 	{
 	public:
 		CastBladeFlurryAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "blade flurry") {}
+        virtual bool isUseful() override { return !AoeCountValue::HasBreakableCCOrCcMarkNearby(ai, bot, 10.0f) && CastBuffSpellAction::isUseful(); }
 	};
 
 	class CastAdrenalineRushAction : public CastBuffSpellAction

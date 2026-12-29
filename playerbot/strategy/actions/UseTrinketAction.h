@@ -12,4 +12,14 @@ namespace ai
         virtual bool isPossible() override;
         virtual bool isUseful() override { return UseAction::isUseful() && !bot->HasStealthAura(); }
     };
+
+    class UsePvpInsigniaAction : public UseAction
+    {
+    public:
+        UsePvpInsigniaAction(PlayerbotAI* ai) : UseAction(ai, "pvp insignia") {}
+        virtual bool Execute(Event& event) override;
+        virtual bool isPossible() override;
+        virtual bool isUseful() override;
+        virtual bool isUsefulWhenStunned() override { return true; }
+    };
 }

@@ -57,6 +57,7 @@ public:
         virtual std::vector<std::string> GetUsedValues() { return {}; }
 #endif 
     virtual bool Execute(Event& event) override;
+    static void ClearBotObjective(uint32 botGuidLow);
 private:
     bool SelectAvObjectiveAlliance(WorldLocation& objectiveLocation);
     bool SelectAvObjectiveHorde(WorldLocation& objectiveLocation);

@@ -847,6 +847,8 @@ namespace
     std::unordered_map<std::string, ResponderBucket> s_responderBuckets;
     std::unordered_map<std::string, time_t> s_botToBotCooldown;
     std::unordered_map<std::string, time_t> s_channelLastActivity;
+    std::unordered_map<std::string, time_t> s_reactiveScopeCooldown;
+    std::unordered_map<uint32_t, time_t> s_reactiveBotCooldown;
     std::atomic<size_t> s_lastAmbientOpenWorldTopic{ static_cast<size_t>(-1) };
     std::atomic<size_t> s_lastAmbientCityTopic{ static_cast<size_t>(-1) };
     std::atomic<size_t> s_lastAmbientGuildTopic{ static_cast<size_t>(-1) };
@@ -1208,4 +1210,64 @@ time_t PlayerbotLLMInterface::SecondsSinceChannelActivity(uint32_t msgType, cons
         return 3600;
     time_t now = std::time(nullptr);
     return now > it->second ? (now - it->second) : 0;
+}
+
+bool PlayerbotLLMInterface::TryClaimReactiveEventSlot(const std::string& scopeKey, uint32_t botGuidLow, uint32_t scopeCooldownSec, uint32_t botCooldownSec)
+{
+    if (scopeKey.empty() || !botGuidLow)
+        return false;
+
+    std::lock_guard<std::mutex> lock(s_responderMutex);
+    time_t const now = std::time(nullptr);
+
+    if (s_reactiveScopeCooldown.size() > 256)
+    {
+        for (auto it = s_reactiveScopeCooldown.begin(); it != s_reactiveScopeCooldown.end(); )
+        {
+            if (now - it->second > 600)
+                it = s_reactiveScopeCooldown.erase(it);
+            else
+                ++it;
+        }
+    }
+
+    if (s_reactiveBotCooldown.size() > 512)
+    {
+        for (auto it = s_reactiveBotCooldown.begin(); it != s_reactiveBotCooldown.end(); )
+        {
+            if (now - it->second > 600)
+                it = s_reactiveBotCooldown.erase(it);
+            else
+                ++it;
+        }
+    }
+
+    auto scopeIt = s_reactiveScopeCooldown.find(scopeKey);
+    if (scopeIt != s_reactiveScopeCooldown.end() && (now - scopeIt->second) < static_cast<time_t>(scopeCooldownSec))
+        return false;
+
+    auto botIt = s_reactiveBotCooldown.find(botGuidLow);
+    if (botIt != s_reactiveBotCooldown.end() && (now - botIt->second) < static_cast<time_t>(botCooldownSec))
+        return false;
+
+    s_reactiveScopeCooldown[scopeKey] = now;
+    s_reactiveBotCooldown[botGuidLow] = now;
+    return true;
+}
+
+std::string PlayerbotLLMInterface::BuildReactiveEventTopicPrompt(const std::string& eventKind, const std::string& details)
+{
+    if (eventKind == "boss_kill")
+        return "Topic: Your group just defeated " + details + ". Drop one brief, natural player reaction in chat (e.g., gg, nice kill, relief, or loot hopes).";
+    if (eventKind == "wipe")
+        return "Topic: Your group just suffered a wipe or heavy deaths (" + details + "). Drop one brief, natural player reaction (laugh it off, mention the rough pull, or suggest recovering).";
+    if (eventKind == "loot_win")
+        return "Topic: Loot roll result — " + details + ". Drop one brief, natural player reaction (gz to the winner or happy reaction if you won).";
+    if (eventKind == "human_levelup")
+        return "Topic: Your groupmate or guildmate " + details + " just leveled up! Congratulate them briefly and naturally like a normal WoW player.";
+    if (eventKind == "dungeon_downtime")
+        return "Topic: The group is taking a brief breather out of combat (" + details + "). Drop one short, natural party remark (mana/drinking, progress so far, or ready to pull).";
+    if (eventKind == "capital_defense")
+        return "Topic: Enemy raid or attacker spotted at " + details + "! Post one brief, natural defense callout for LocalDefense.";
+    return "Topic: " + details + " Write one brief, natural game-chat line.";
 }

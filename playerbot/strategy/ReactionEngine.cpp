@@ -37,11 +37,12 @@ ReactionEngine::ReactionEngine(PlayerbotAI* ai, AiObjectContext* factory, BotSta
     
 }
 
-bool ReactionEngine::FindReaction(bool isStunned)
+bool ReactionEngine::FindReaction(bool isStunned, bool minimal)
 {
     // Don't find a new reaction if the previous reaction is still running
     if(!IsReacting())
     {
+        const bool effectiveMinimal = sPlayerbotAIConfig.disableBotOptimizations ? false : minimal;
         MapProf::ContinentStats* const mapProf = MapProf::GetActiveProfiler();
         const bool profActive = (mapProf && mapProf->execDepth == 0);
         const MapProf::TimePoint rt0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
@@ -52,14 +53,14 @@ bool ReactionEngine::FindReaction(bool isStunned)
 
         // This will populate the queue to be processed with the reactions that can be triggered
         const MapProf::TimePoint rt1 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
-        ProcessTriggers(false);
+        ProcessTriggers(effectiveMinimal);
         const MapProf::TimePoint rt2 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
 
         ActionBasket* reactionItem = NULL;
 
         // Look for the best reaction (if any available)
         int iterations = 0;
-        int iterationsPerTick = queue.Size() *  sPlayerbotAIConfig.iterationsPerTick;
+        int iterationsPerTick = queue.Size() * (effectiveMinimal ? (uint32)(sPlayerbotAIConfig.iterationsPerTick / 2) : sPlayerbotAIConfig.iterationsPerTick);
         do 
         {
             // Get the best reaction in the queue (sorted by relevance)
@@ -68,6 +69,8 @@ bool ReactionEngine::FindReaction(bool isStunned)
             {
                 const bool skipReactionPrerequisites = reactionItem->isSkipPrerequisites();
                 float reactionRelevance = reactionItem->getRelevance();
+                if (effectiveMinimal && reactionRelevance < 100.0f)
+                    break;
                 const Event& reactionEvent = reactionItem->getEvent();
 
                 // Extract the reaction from the queue (removed)
@@ -229,7 +232,7 @@ bool ReactionEngine::Update(uint32 elapsed, bool minimal, bool isStunned, bool& 
             else
             {
                 // Look for an available reaction
-                if (FindReaction(isStunned))
+                if (FindReaction(isStunned, minimal))
                 {
                     reactionFound = true;
                 }
@@ -239,8 +242,7 @@ bool ReactionEngine::Update(uint32 elapsed, bool minimal, bool isStunned, bool& 
         // Only add a reaction update delay if no reaction is pending or currently running
         if (!HasIncomingReaction() && !IsReacting())
         {
-            if (aiReactionUpdateDelay < sPlayerbotAIConfig.reactDelay)
-                aiReactionUpdateDelay = minimal ? sPlayerbotAIConfig.reactDelay * 10 : sPlayerbotAIConfig.reactDelay;
+            FinalizeNoReactionDelay(minimal);
         }
     }
 
@@ -288,6 +290,7 @@ bool ReactionEngine::UpdatePreSense(uint32 elapsed, bool minimal, bool& outNeedF
             {
                 // Drain chat commands serially before parallel Stage A trigger evaluation.
                 ai->HandleCommands();
+                parallelMinimal = sPlayerbotAIConfig.disableBotOptimizations ? false : minimal;
                 outNeedFind = true;
                 return false;
             }
@@ -314,20 +317,22 @@ void ReactionEngine::FindReactionParallel(bool isStunned, std::vector<TriggerNod
 
     parallelReactionPlanned = true;
 
+    const bool effectiveMinimal = sPlayerbotAIConfig.disableBotOptimizations ? false : parallelMinimal;
+
     const MapProf::TimePoint rt0 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
 
     aiObjectContext->Update();
 
     // Note: ai->HandleCommands() already ran serially in UpdatePreSense.
     const MapProf::TimePoint rt1 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
-    ProcessTriggersParallel(false, outDeferred);
+    ProcessTriggersParallel(effectiveMinimal, outDeferred);
     const MapProf::TimePoint rt2 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
 
     ActionBasket* reactionItem = nullptr;
 
     int iterations = 0;
     parallelInitialQueueSize = queue.Size();
-    int iterationsPerTick = parallelInitialQueueSize * sPlayerbotAIConfig.iterationsPerTick;
+    int iterationsPerTick = parallelInitialQueueSize * (effectiveMinimal ? (uint32)(sPlayerbotAIConfig.iterationsPerTick / 2) : sPlayerbotAIConfig.iterationsPerTick);
 
     do
     {
@@ -337,6 +342,8 @@ void ReactionEngine::FindReactionParallel(bool isStunned, std::vector<TriggerNod
 
         const bool skipReactionPrerequisites = reactionItem->isSkipPrerequisites();
         float reactionRelevance = reactionItem->getRelevance();
+        if (effectiveMinimal && reactionRelevance < 100.0f)
+            break;
         const float origRelevance = reactionRelevance;
         Event reactionEvent = reactionItem->getEvent();
 
@@ -453,13 +460,13 @@ void ReactionEngine::FindReactionParallel(bool isStunned, std::vector<TriggerNod
             if (reactionRelevance > 0.0f)
             {
                 // Defer isPossible() to serial ApplyReactionSense!
-                parallelReactionPlan.actionNode.reset(reactionNode);
-                parallelReactionPlan.action = reaction;
-                parallelReactionPlan.event = reactionEvent;
-                parallelReactionPlan.relevance = reactionRelevance;
-                parallelReactionPlan.skipPrerequisites = true;
-                parallelReactionPlan.plannedEngine = this;
-                parallelReactionPlan.engineGeneration = resetGeneration;
+                PlannedCandidate candidate;
+                candidate.actionNode.reset(reactionNode);
+                candidate.action = reaction;
+                candidate.event = reactionEvent;
+                candidate.relevance = reactionRelevance;
+                candidate.skipPrerequisites = true;
+                parallelReactionPlan.candidates.push_back(std::move(candidate));
                 parallelIterationsUsed = iterations + 1;
                 outFound = true;
                 break;
@@ -502,12 +509,14 @@ void ReactionEngine::FindReactionParallel(bool isStunned, std::vector<TriggerNod
 bool ReactionEngine::ApplyReactionSense(bool minimal, bool isStunned, std::vector<TriggerNode*>& deferred, bool parallelFound, bool& outReactionFound)
 {
     outReactionFound = false;
+    const bool effectiveMinimal = sPlayerbotAIConfig.disableBotOptimizations ? false : minimal;
 
     if (IsReacting())
     {
         parallelReactionPlan.Reset();
         deferred.clear();
         parallelReactionPlanned = false;
+        parallelMinimal = false;
         return true;
     }
 
@@ -517,7 +526,8 @@ bool ReactionEngine::ApplyReactionSense(bool minimal, bool isStunned, std::vecto
         parallelReactionPlan.Reset();
         deferred.clear();
         parallelReactionPlanned = false;
-        if (FindReaction(isStunned))
+        parallelMinimal = false;
+        if (FindReaction(isStunned, effectiveMinimal))
             outReactionFound = true;
         FinalizeNoReactionDelay(minimal);
         return HasIncomingReaction() || IsReacting();
@@ -531,7 +541,7 @@ bool ReactionEngine::ApplyReactionSense(bool minimal, bool isStunned, std::vecto
     if (!deferred.empty())
     {
         const MapProf::TimePoint td0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
-        ProcessDeferredTriggers(false, deferred);
+        ProcessDeferredTriggers(effectiveMinimal, deferred);
         if (profActive)
             deferredTrigUs = MapProf::ElapsedUs(td0, MapProf::Clock::now());
     }
@@ -539,20 +549,21 @@ bool ReactionEngine::ApplyReactionSense(bool minimal, bool isStunned, std::vecto
     // Check planned candidate from Stage A against any higher-priority deferred trigger.
     if (parallelFound && parallelReactionPlan.hasPlan())
     {
+        PlannedCandidate& cand = parallelReactionPlan.candidates.front();
         ActionBasket* topBasket = queue.Peek();
-        if (topBasket && topBasket->getRelevance() > parallelReactionPlan.relevance)
+        if ((topBasket && topBasket->getRelevance() > cand.relevance) || (effectiveMinimal && cand.relevance < 100.0f))
         {
-            ActionNode* retry = CreateActionNode(parallelReactionPlan.actionNode->getName());
+            ActionNode* retry = CreateActionNode(cand.actionNode->getName());
             InitializeAction(retry);
-            queue.Push(retry, parallelReactionPlan.relevance, true, parallelReactionPlan.event);
+            queue.Push(retry, cand.relevance, true, cand.event);
             parallelReactionPlan.Reset();
         }
         else
         {
-            std::shared_ptr<ActionNode> reactionNode = std::move(parallelReactionPlan.actionNode);
-            Action* reaction = parallelReactionPlan.action;
-            Event reactionEvent = parallelReactionPlan.event;
-            float reactionRelevance = parallelReactionPlan.relevance;
+            std::shared_ptr<ActionNode> reactionNode = std::move(cand.actionNode);
+            Action* reaction = cand.action;
+            Event reactionEvent = cand.event;
+            float reactionRelevance = cand.relevance;
             parallelReactionPlan.Reset();
 
             ReleaseExternalEvent(reactionEvent.getSource());
@@ -575,7 +586,7 @@ bool ReactionEngine::ApplyReactionSense(bool minimal, bool isStunned, std::vecto
     {
         int iterations = parallelIterationsUsed;
         const int baseQueueSize = std::max(parallelInitialQueueSize, queue.Size());
-        const int iterationsPerTick = baseQueueSize * sPlayerbotAIConfig.iterationsPerTick;
+        const int iterationsPerTick = baseQueueSize * (effectiveMinimal ? (uint32)(sPlayerbotAIConfig.iterationsPerTick / 2) : sPlayerbotAIConfig.iterationsPerTick);
 
         ActionBasket* reactionItem = nullptr;
         while (iterations <= iterationsPerTick)
@@ -586,6 +597,8 @@ bool ReactionEngine::ApplyReactionSense(bool minimal, bool isStunned, std::vecto
 
             const bool skipReactionPrerequisites = reactionItem->isSkipPrerequisites();
             float reactionRelevance = reactionItem->getRelevance();
+            if (effectiveMinimal && reactionRelevance < 100.0f)
+                break;
             Event reactionEvent = reactionItem->getEvent();
 
             ActionNode* reactionNode = queue.Pop(reactionItem);
@@ -640,6 +653,7 @@ bool ReactionEngine::ApplyReactionSense(bool minimal, bool isStunned, std::vecto
     queue.RemoveExpired();
     parallelReactionPlan.Reset();
     parallelReactionPlanned = false;
+    parallelMinimal = false;
 
     if (profActive)
     {
@@ -735,6 +749,7 @@ void ReactionEngine::Reset()
     incomingReaction.Reset();
     parallelReactionPlan.Reset();
     parallelReactionPlanned = false;
+    parallelMinimal = false;
     aiReactionUpdateDelay = 0U;
 }
 

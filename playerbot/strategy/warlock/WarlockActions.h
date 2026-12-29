@@ -2,6 +2,7 @@
 
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/UseItemAction.h"
+#include "playerbot/strategy/values/RtiTargetValue.h"
 
 namespace ai
 {
@@ -327,6 +328,142 @@ namespace ai
         virtual std::string GetTargetQualifier() override { return GetSpellName(); }
         virtual std::string getName() override { return GetSpellName() + " on enemy healer"; }
         virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+    };
+
+    class CastDevourMagicAction : public CastPetSpellAction
+    {
+    public:
+        CastDevourMagicAction(PlayerbotAI* ai) : CastPetSpellAction(ai, "devour magic") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+        virtual bool isUseful() override
+        {
+            if (!sPlayerbotAIConfig.pvpTacticsOverhaul)
+                return false;
+            Unit* pet = ai->GetUnit(AI_VALUE(ObjectGuid, "pet target"));
+            return pet && sServerFacade.IsAlive(pet) && pet->GetEntry() == 417 && CastPetSpellAction::isUseful();
+        }
+    };
+
+    class CastDevourMagicOnPartyAction : public CastPetSpellAction
+    {
+    public:
+        CastDevourMagicOnPartyAction(PlayerbotAI* ai) : CastPetSpellAction(ai, "devour magic") {}
+        virtual std::string getName() override { return "devour magic on party"; }
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+        virtual bool isUsefulWhenStunned() override { return true; }
+        virtual bool isUseful() override
+        {
+            if (!sPlayerbotAIConfig.pvpTacticsOverhaul)
+                return false;
+            Unit* pet = ai->GetUnit(AI_VALUE(ObjectGuid, "pet target"));
+            return pet && sServerFacade.IsAlive(pet) && pet->GetEntry() == 417 && GetTarget() != nullptr;
+        }
+        virtual Unit* GetTarget() override
+        {
+            if (!sPlayerbotAIConfig.pvpTacticsOverhaul)
+                return nullptr;
+
+            Unit* pet = ai->GetUnit(AI_VALUE(ObjectGuid, "pet target"));
+            if (!pet || !sServerFacade.IsAlive(pet) || pet->GetEntry() != 417)
+                return nullptr;
+
+            auto scoreMember = [pet](Unit* member, bool isSelf) -> int
+            {
+                if (!member || !sServerFacade.IsAlive(member) || !pet->IsWithinDistInMap(member, 30.0f))
+                    return 0;
+
+                int best = 0;
+                for (auto const& kv : member->GetSpellAuraHolderMap())
+                {
+                    SpellAuraHolder const* holder = kv.second;
+                    if (!holder || holder->IsPositive())
+                        continue;
+
+                    SpellEntry const* proto = holder->GetSpellProto();
+                    if (!proto || proto->Dispel != DISPEL_MAGIC)
+                        continue;
+
+                    for (int32 eff = 0; eff < MAX_EFFECT_INDEX; ++eff)
+                    {
+                        Aura const* aura = holder->GetAuraByEffectIndex(SpellEffectIndex(eff));
+                        if (!aura)
+                            continue;
+                        switch (aura->GetModifier()->m_auraname)
+                        {
+                            case SPELL_AURA_MOD_CONFUSE:
+                            case SPELL_AURA_TRANSFORM:
+                            case SPELL_AURA_MOD_FEAR:
+                            case SPELL_AURA_MOD_CHARM:
+                            case SPELL_AURA_MOD_STUN:
+                            case SPELL_AURA_MOD_PACIFY_SILENCE:
+                            case SPELL_AURA_MOD_SILENCE:
+                                best = std::max(best, 100);
+                                break;
+                            case SPELL_AURA_MOD_ROOT:
+                                best = std::max(best, 50);
+                                break;
+                            default:
+                                break;
+                        }
+                    }
+                }
+
+                if (best > 0)
+                {
+                    if (isSelf)
+                        best += 25;
+                    if (member->HasAura(23333) || member->HasAura(23335) || member->HasAura(34976))
+                        best += 50;
+                }
+
+                return best;
+            };
+
+            Unit* bestTarget = nullptr;
+            int bestScore = scoreMember(bot, true);
+            if (bestScore > 0)
+                bestTarget = bot;
+
+            if (Group* group = bot->GetGroup())
+            {
+                for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                {
+                    Player* member = ref->getSource();
+                    if (!member || member == bot)
+                        continue;
+                    int score = scoreMember(member, false);
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        bestTarget = member;
+                    }
+                }
+            }
+
+            return bestTarget;
+        }
+    };
+
+    class CastSeductionAction : public CastPetSpellAction
+    {
+    public:
+        CastSeductionAction(PlayerbotAI* ai) : CastPetSpellAction(ai, "seduction") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+    };
+
+    class CastSeductionOnCcAction : public CastPetSpellAction
+    {
+    public:
+        CastSeductionOnCcAction(PlayerbotAI* ai) : CastPetSpellAction(ai, "seduction") {}
+        virtual std::string GetTargetName() override { return "cc target"; }
+        virtual std::string GetTargetQualifier() override { return GetSpellName(); }
+        virtual std::string getName() override { return GetSpellName() + " on cc"; }
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+        virtual bool isUseful() override
+        {
+            Unit* target = GetTarget();
+            return target && RtiTargetValue::IsCcSpellValidForTarget(ai, target, "seduction", false) && CastPetSpellAction::isUseful();
+        }
     };
 
 	class CastSummonImpAction : public CastBuffSpellAction

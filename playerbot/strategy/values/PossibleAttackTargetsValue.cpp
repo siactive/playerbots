@@ -108,17 +108,15 @@ bool PossibleAttackTargetsValue::HasBreakableCC(Unit* target, Player* player)
     PlayerbotAI* ai = player->GetPlayerbotAI();
     if (ai)
     {
-        if (ai->HasAura("sap", target))
-        {
-            return true;
-        }
-
-        if (ai->HasAura("gouge", target))
-        {
-            return true;
-        }
-
-        if (ai->HasAura("shackle undead", target))
+        if (ai->HasAura("sap", target) ||
+            ai->HasAura("gouge", target) ||
+            ai->HasAura("shackle undead", target) ||
+            ai->HasAura("hibernate", target) ||
+            ai->HasAura("seduction", target) ||
+            ai->HasAura("repentance", target) ||
+            ai->HasAura("blind", target) ||
+            ai->HasAura("scatter shot", target) ||
+            ai->HasAura("wyvern sting", target))
         {
             return true;
         }
@@ -129,11 +127,6 @@ bool PossibleAttackTargetsValue::HasBreakableCC(Unit* target, Player* player)
 
 bool PossibleAttackTargetsValue::HasUnBreakableCC(Unit* target, Player* player)
 {
-    if (target->IsStunned())
-    {
-        return true;
-    }
-
     if (sServerFacade.IsFeared(target))
     {
         return true;
@@ -149,38 +142,7 @@ bool PossibleAttackTargetsValue::HasUnBreakableCC(Unit* target, Player* player)
 
 bool PossibleAttackTargetsValue::IsCcTarget(Unit* attacker, Player* player)
 {
-    PlayerbotAI* ai = player->GetPlayerbotAI();
-    if (ai)
-    {
-        Group* group = ai->GetBot()->GetGroup();
-        if (group)
-        {
-            Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
-            for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
-            {
-                Player *player = sObjectMgr.GetPlayer(itr->guid);
-                if (!player || !sServerFacade.IsAlive(player) || !ai->IsSafe(player))
-                    continue;
-
-                if (player->GetPlayerbotAI())
-                {
-                    if (PAI_VALUE(ObjectGuid,"rti cc target") == attacker->GetObjectGuid())
-                        return true;
-
-                    std::string rti = PAI_VALUE(std::string,"rti cc");
-                    int index = RtiTargetValue::GetRtiIndex(rti);
-                    if (index != -1)
-                    {
-                        uint64 guid = group->GetTargetIcon(index);
-                        if (guid && attacker->GetObjectGuid() == ObjectGuid(guid))
-                            return true;
-                    }
-                }
-            }
-        }
-    }
-
-    return false;
+    return RtiTargetValue::IsCcTarget(player, attacker);
 }
 
 bool PossibleAttackTargetsValue::IsImmuneToDamage(Unit* target, Player* player)
@@ -337,7 +299,7 @@ bool PossibleAttackTargetsValue::IsPossibleTarget(Unit* target, Player* player, 
         }
 
         // If the target is CC'ed or is a CC target (don't place a dot before we recast cc...)
-        if(!ignoreCC && !HasIgnoreCCRti(target, player) && (HasBreakableCC(target, player) || HasUnBreakableCC(target, player)) || IsCcTarget(target, player))
+        if (!ignoreCC && !HasIgnoreCCRti(target, player) && (HasBreakableCC(target, player) || HasUnBreakableCC(target, player) || IsCcTarget(target, player)))
         {
             return false;
         }

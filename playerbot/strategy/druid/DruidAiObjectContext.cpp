@@ -262,6 +262,7 @@ namespace ai
                 creators["travel form"] = [](PlayerbotAI* ai) { return new CastTravelFormAction(ai); };
                 creators["aquatic form"] = [](PlayerbotAI* ai) { return new CastAquaticFormAction(ai); };
                 creators["caster form"] = [](PlayerbotAI* ai) { return new CastCasterFormAction(ai); };
+                creators["pvp root shift"] = [](PlayerbotAI* ai) { return new CastPvpRootShiftAction(ai); };
                 creators["balance caster form"] = [](PlayerbotAI* ai) { return new CastBalanceCasterFormAction(ai); };
                 creators["restoration caster form"] = [](PlayerbotAI* ai) { return new CastRestorationCasterFormAction(ai); };
                 creators["balance or restoration caster form"] = [](PlayerbotAI* ai) { return new CastBalanceOrRestorationCasterFormAction(ai); };

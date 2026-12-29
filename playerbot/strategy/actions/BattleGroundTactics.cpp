@@ -87,9 +87,17 @@ std::vector<uint32> const vFlagsAB = { BG_AB_BANNER_ALLIANCE , BG_AB_BANNER_CONT
                                        BG_AB_BANNER_MINE };
 
 std::vector<uint32> const vFlagsWS = { GO_WS_SILVERWING_FLAG, GO_WS_WARSONG_FLAG, GO_WS_SILVERWING_FLAG_DROP, GO_WS_WARSONG_FLAG_DROP };
-static std::map<uint32, ObjectGuid> botSelectedObjectives;
+struct AbSelectedObjective
+{
+    Team team = TEAM_NONE;
+    uint32 instanceId = 0;
+    ObjectGuid guid;
+};
+static std::map<uint32, AbSelectedObjective> botSelectedObjectives;
 static std::map<uint32, uint32> botObjectiveSelectionTime;
 static std::mutex s_abObjectiveMutex;
+static std::map<uint64, uint32> s_abIncCalloutTimes;
+static std::mutex s_abCalloutMutex;
 
 #ifndef MANGOSBOT_ZERO
 std::vector<uint32> const vFlagsEY = { GO_EY_NETHERSTORM_FLAG, GO_EY_NETHERSTORM_FLAG_DROP};
@@ -600,6 +608,45 @@ BattleBotPath vPath_AB_Stables_to_Blacksmith =
     { 1013.94f, 1028.7f, -43.9786f, nullptr },
     { 990.89f, 1039.3f, -42.7659f, nullptr },
     { 978.269f, 1043.84f, -44.4588f, nullptr },
+};
+// Alliance Base to Blacksmith
+BattleBotPath vPath_AB_AllianceBase_to_Blacksmith =
+{
+    { 1285.67f, 1282.14f, -15.8466f, nullptr },
+    { 1272.52f, 1267.83f, -21.7811f, nullptr },
+    { 1250.44f, 1248.09f, -33.3028f, nullptr },
+    { 1232.56f, 1233.05f, -41.5241f, nullptr },
+    { 1213.25f, 1224.93f, -47.5513f, nullptr },
+    { 1189.29f, 1219.49f, -53.119f, nullptr },
+    { 1173.84f, 1170.6f, -56.4094f, nullptr },
+    { 1186.7f, 1163.92f, -56.3961f, nullptr },
+    { 1185.18f, 1129.31f, -58.1044f, nullptr },
+    { 1177.92f, 1087.95f, -63.5768f, nullptr },
+    { 1171.27f, 1051.09f, -65.0833f, nullptr },
+    { 1154.25f, 1010.25f, -63.5299f, nullptr },
+    { 1127.12f, 1000.37f, -60.628f, nullptr },
+    { 1085.64f, 1005.62f, -58.5932f, nullptr },
+    { 1044.16f, 1011.96f, -47.2647f, nullptr },
+    { 1013.94f, 1028.7f, -43.9786f, nullptr },
+    { 978.269f, 1043.84f, -44.4588f, nullptr },
+};
+// Horde Base to Blacksmith
+BattleBotPath vPath_AB_HordeBase_to_Blacksmith =
+{
+    { 707.259f, 707.839f, -17.5318f, nullptr },
+    { 725.941f, 728.682f, -29.7536f, nullptr },
+    { 747.607f, 756.161f, -40.899f, nullptr },
+    { 758.715f, 787.106f, -46.7014f, nullptr },
+    { 767.947f, 839.274f, -50.8574f, nullptr },
+    { 785.123f, 869.103f, -54.2089f, nullptr },
+    { 803.826f, 874.909f, -55.2547f, nullptr },
+    { 818.33f, 906.674f, -59.3554f, nullptr },
+    { 835.255f, 937.308f, -60.2915f, nullptr },
+    { 852.125f, 967.965f, -61.3135f, nullptr },
+    { 875.413f, 989.245f, -61.2916f, nullptr },
+    { 914.16f, 1001.09f, -58.37f, nullptr },
+    { 944.244f, 1018.92f, -49.1438f, nullptr },
+    { 978.122f, 1043.87f, -44.4682f, nullptr },
 };
 // Horde Base to Farm
 BattleBotPath vPath_AB_HordeBase_to_Farm =
@@ -2200,10 +2247,12 @@ std::vector<BattleBotPath*> const vPaths_WS =
 std::vector<BattleBotPath*> const vPaths_AB =
 {
     &vPath_AB_AllianceBase_to_Stables,
+    &vPath_AB_AllianceBase_to_Blacksmith,
     &vPath_AB_AllianceBase_to_GoldMine,
     &vPath_AB_AllianceBase_to_LumberMill,
     &vPath_AB_Stables_to_Blacksmith,
     &vPath_AB_HordeBase_to_Farm,
+    &vPath_AB_HordeBase_to_Blacksmith,
     &vPath_AB_HordeBase_to_GoldMine,
     &vPath_AB_HordeBase_to_LumberMill,
     &vPath_AB_Farm_to_Blacksmith,
@@ -2345,6 +2394,12 @@ std::vector<BattleBotPath*> const vPaths_IC =
 
 std::vector<BattleBotPath*> const vPaths_NoReverseAllowed =
 {
+    &vPath_WSG_HordeGYJump_to_HordeTunnel,
+    &vPath_WSG_HordeGYJump_to_AllianceTunnel,
+    &vPath_WSG_AllianceGYJump_to_AllianceTunnel,
+    &vPath_WSG_AllianceGYJump_to_HordeTunnel,
+    &vPath_WSG_HordeGYJump_to_AllianceFlagRoom,
+    &vPath_WSG_AllianceGYJump_to_HordeFlagRoom,
     &vPath_AV_Horde_Cave_to_Tower_Point_Crossroad,
     &vPath_AV_Frostwolf_Graveyard_to_Frostwolf_Graveyard_Flag,
     &vPath_AV_Iceblood_Graveyard_to_Iceblood_Graveyard_Flag,
@@ -2418,74 +2473,73 @@ bool BGTactics::wsgPaths()
 
     if (pos.x > bot->GetPositionX()) //He's somewhere at the alliance side
     {
-        if (Preference < 4 && !atHordeGY) //preference < 4 = move through tunnel (< 6 becuse GY disabled)
+        if (Preference < 4 && !atHordeGY) //preference < 4 = move through tunnel
         {
             if (bot->GetPositionX() < 1006.f) //to the fasty
             {
                 MoveTo(bg->GetMapId(), 1006.590210f, 1450.435059f, 335.721283f);
-                return  true;
+                return true;
             }
             else if (bot->GetPositionX() < 1125.f) //to the horde entrance
             {
-                if (bot->GetPositionY() < 1400.f)
-                    MoveTo(bg->GetMapId(), 1125.778076f, bot->GetPositionY(), 316.567047f);
-                else
-                    MoveTo(bg->GetMapId(), 1125.778076f, 1460.059937f, 316.0f);
-                return  true;
+                MoveTo(bg->GetMapId(), 1124.37f, 1462.28f, 315.853f);
+                return true;
             }
         }
-        else if (Preference < 7 || (atHordeGY && urand(0, 2))) { // preference < 7 = move through graveyard (BUGGED)
+        else if (Preference < 7 || atHordeGY) // move through graveyard
+        {
             if (bot->GetPositionX() < 985.f) //to the gate at the upper tunnel
             {
                 MoveTo(bg->GetMapId(), 985.940125f, 1423.260254f, 345.418121f);
-                return  true;
+                return true;
             }
             else if (bot->GetPositionX() < 1054.5f) //to the gate at the upper tunnel
             {
                 MoveTo(bg->GetMapId(), 1055.182251f, 1396.967529f, 339.361511f);
-                return  true;
+                return true;
             }
-            else if (bot->GetPositionX() < 1070.f) //to the horde entrance
+            else if (bot->GetPositionX() < 1070.f) //to the horde entrance jump
             {
-                MoveTo(bg->GetMapId(), 1076.778076f, 1396.0f, 324.0f, false, false, true);
-                return  true;
+                MoveTo(bg->GetMapId(), 1077.87f, 1400.27f, 323.153f, false, false, true);
+                return true;
             }
-            else if (bot->GetPositionX() < 1125.f) //to the horde entrance
+            else if (bot->GetPositionX() < 1125.f) //to the horde entrance along ground
             {
-                MoveTo(bg->GetMapId(), 1125.778076f, bot->GetPositionY(), 316.567047f);
-                return  true;
+                MoveTo(bg->GetMapId(), 1124.37f, 1462.28f, 315.853f);
+                return true;
             }
         }
-        else if (!atHordeGY || urand(0, 2)){ //all other preference: run down the ramp 
+        else // run down the ramp
+        {
             if (bot->GetPositionX() < 985.f) //to the gate at the upper tunnel
             {
                 MoveTo(bg->GetMapId(), 985.940125f, 1423.260254f, 345.418121f);
-                return  true;
+                return true;
             }
             else if (bot->GetPositionX() < 1031.f) //to the first step of the ramp from the tunnel
             {
                 MoveTo(bg->GetMapId(), 1031.764282f, 1454.516235f, 343.337860f);
-                return  true;
+                return true;
             }
             else if (bot->GetPositionX() < 1051.f && bot->GetPositionY() < 1494.f) //to the second step of the ramp from the tunnel
             {
                 MoveTo(bg->GetMapId(), 1051.304810f, 1494.917725f, 342.043518f);
-                return  true;
+                return true;
             }
             else if (bot->GetPositionX() < 1050.f && bot->GetPositionY() < 1538.f) //down the ramp
             {
                 MoveTo(bg->GetMapId(), 1050.089478f, 1538.054443f, 332.460388f);
-                return  true;
+                return true;
             }
             else if (bot->GetPositionX() < 1098.f) //at the ground now
             {
                 MoveTo(bg->GetMapId(), 1098.716797f, 1535.618652f, 315.727539f);
-                return  true;
+                return true;
             }
             else if (bot->GetPositionX() < 1239.f)
             {
                 MoveTo(bg->GetMapId(), 1239.085693f, 1541.408569f + frand(-2, +2), 306.491791f);
-                return  true;
+                return true;
             }
         }
         if (bot->GetPositionX() < 1227.f) //move to a more random location in the middle part
@@ -2559,11 +2613,8 @@ bool BGTactics::wsgPaths()
             }
             else if (bot->GetPositionX() > 1351.9f) //to the alliance entrance
             {
-                if (bot->GetPositionY() > 1500.f)
-                    MoveTo(bg->GetMapId(), 1125.778076f, bot->GetPositionY(), 315.698883f);
-                else
-                    MoveTo(bg->GetMapId(), 1125.778076f, 1452.059937f, 315.698883f);
-                return  true;
+                MoveTo(bg->GetMapId(), 1351.759155f, 1461.06f, 323.167f);
+                return true;
             }
             if (bot->GetPositionX() > 1240.f) //move to a more random location in the middle part
             {
@@ -2571,43 +2622,43 @@ bool BGTactics::wsgPaths()
                     MoveTo(bg->GetMapId(), 1239.085693f, 1541.408569f + frand(-2, +2), 306.491791f);
                 else
                     MoveTo(bg->GetMapId(), 1227.446289f, 1476.235718f + frand(-2, +2), 307.484589f);
-                return  true;
+                return true;
             }
         }
-        else if (Preference < 7 || (atAllyGY && urand(0, 2))) // through the graveyard
+        else if (Preference < 7 || atAllyGY) // through the graveyard
         {
             if (bot->GetPositionX() > 1510.2f) //To the first gate
             {
                 MoveTo(bg->GetMapId(), 1500.045654f, 1493.787231f, 352.017670f);
-                return  true;
+                return true;
             }
             else if (bot->GetPositionX() > 1460.f) //to the second gate
             {
                 MoveTo(bg->GetMapId(), 1459.490234f, 1494.175072f, 351.565155f);
-                return  true;
+                return true;
             }
             else if (bot->GetPositionX() > 1424.f || (bot->GetPositionX() > 1388.f && bot->GetPositionY() > 1530.f && bot->GetPositionZ() > 335.0f)) //to the graveyard
             {
                 MoveTo(bg->GetMapId(), 1422.106201f, 1529.851196f, 342.0f);
-                return  true;
+                return true;
             }
             else if (bot->GetPositionX() > 1400.f) // to the field (jump down)
             {
-                MoveTo(bg->GetMapId(), 1398.7f, 1534.6f, 322.5f, false, false, true);
-                return  true;
+                MoveTo(bg->GetMapId(), 1387.85f, 1538.06f, 321.855f, false, false, true);
+                return true;
             }
             else if (bot->GetPositionX() > 1345.f) // to the field
             {
                 MoveTo(bg->GetMapId(), 1344.334595f + frand(-2, +2), 1514.917236f, 319.081726f);
-                return  true;
+                return true;
             }
         }
-        else if (!atAllyGY || urand(0, 2))
+        else
         {
             if (bot->GetPositionX() > 1505.2f) //To the first gate
             {
-            MoveTo(bg->GetMapId(), 1500.045654f, 1493.787231f, 352.017670f);
-            return  true;
+                MoveTo(bg->GetMapId(), 1500.045654f, 1493.787231f, 352.017670f);
+                return true;
             }
             else if (bot->GetPositionX() > 1460.f) //to the second gate
             {
@@ -2697,13 +2748,13 @@ bool BGTactics::wsgRoofJump()
 
     uint32 Preference = context->GetValue<uint32>("bg role")->Get();
 
-    bool atHordeSecondFloorJump = bot->GetPositionX() < 933.f && bot->GetPositionY() > 1450.f && bot->GetPositionZ() > 354.f;
-    bool atAllianceSecondFloorJump = bot->GetPositionX() > 1522.f && bot->GetPositionY() < 1468.f && bot->GetPositionZ() > 361.f;
+    bool atHordeSecondFloorJump = bot->GetPositionX() < 933.f && bot->GetPositionY() > 1450.f && bot->GetPositionZ() > 354.f && bot->GetPositionZ() < 364.f;
+    bool atAllianceSecondFloorJump = bot->GetPositionX() > 1522.f && bot->GetPositionY() < 1472.f && bot->GetPositionZ() > 361.f && bot->GetPositionZ() < 370.f;
     bool atHordeRoof = bot->GetPositionX() < 987.f && bot->GetPositionY() > 1417.f && bot->GetPositionZ() > 364.f;
     bool atAllianceRoof = bot->GetPositionX() > 1465.f && bot->GetPositionZ() > 370.f;
     bool inCombat = bot->IsInCombat();
 
-    if (atHordeRoof && (!inCombat || (pos.z < 365.f && pos.x > 987.f)))
+    if (atHordeRoof && (!inCombat || !pos.isSet() || pos.z < 363.f))
     {
         // not at jump point
         if (bot->GetPositionX() > 933.f || bot->GetPositionY() > 1450.f)
@@ -2712,16 +2763,16 @@ bool BGTactics::wsgRoofJump()
             return MoveTo(bg->GetMapId(), WS_FLAG_HORDE_ROOF_JUMP_LOWER.x, WS_FLAG_HORDE_ROOF_JUMP_LOWER.y, WS_FLAG_HORDE_ROOF_JUMP_LOWER.z, false, false, true);
     }
 
-    if (atAllianceRoof && (!inCombat || (pos.z < 372.f && pos.x < 1465.f)))
+    if (atAllianceRoof && (!inCombat || !pos.isSet() || pos.z < 368.f))
     {
         // not at jump point
-        if (bot->GetPositionX() < 1521.f || bot->GetPositionY() > 1467.f)
+        if (bot->GetPositionX() < 1521.f || bot->GetPositionY() > 1469.f)
             return MoveTo(bg->GetMapId(), WS_FLAG_ALLIANCE_ROOF_JUMP_UPPER.x, WS_FLAG_ALLIANCE_ROOF_JUMP_UPPER.y, WS_FLAG_ALLIANCE_ROOF_JUMP_UPPER.z);
         else
             return MoveTo(bg->GetMapId(), WS_FLAG_ALLIANCE_ROOF_JUMP_LOWER.x, WS_FLAG_ALLIANCE_ROOF_JUMP_LOWER.y, WS_FLAG_ALLIANCE_ROOF_JUMP_LOWER.z, false, false, true);
     }
 
-    if (atHordeSecondFloorJump && (!inCombat || (pos.z < 354.f && pos.x > 933.f)))
+    if (atHordeSecondFloorJump && (!inCombat || !pos.isSet() || pos.z < 353.f))
     {
         // not at jump point
         if (bot->GetPositionY() > 1452.f)
@@ -2730,10 +2781,10 @@ bool BGTactics::wsgRoofJump()
             return MoveTo(bg->GetMapId(), WS_FLAG_HORDE_FLOOR_JUMP_LOWER.x, WS_FLAG_HORDE_FLOOR_JUMP_LOWER.y, WS_FLAG_HORDE_FLOOR_JUMP_LOWER.z, false, false, true);
     }
 
-    if (atAllianceSecondFloorJump && (!inCombat || (pos.z < 361.f && pos.x < 1421.f)))
+    if (atAllianceSecondFloorJump && (!inCombat || !pos.isSet() || (pos.z < 361.f && pos.x < 1521.f)))
     {
         // not at jump point
-        if (bot->GetPositionY() < 1468.f)
+        if (bot->GetPositionY() < 1466.5f)
             return MoveTo(bg->GetMapId(), WS_FLAG_ALLIANCE_FLOOR_JUMP_UPPER.x, WS_FLAG_ALLIANCE_FLOOR_JUMP_UPPER.y, WS_FLAG_ALLIANCE_FLOOR_JUMP_UPPER.z);
         else
             return MoveTo(bg->GetMapId(), WS_FLAG_ALLIANCE_FLOOR_JUMP_LOWER.x, WS_FLAG_ALLIANCE_FLOOR_JUMP_LOWER.y, WS_FLAG_ALLIANCE_FLOOR_JUMP_LOWER.z, false, false, true);
@@ -2869,17 +2920,28 @@ bool BGTactics::eotsJump()
 // actual bg tactics below
 //
 
+void BGTactics::ClearBotObjective(uint32 botGuidLow)
+{
+    std::lock_guard<std::mutex> lock(s_abObjectiveMutex);
+    botSelectedObjectives.erase(botGuidLow);
+    botObjectiveSelectionTime.erase(botGuidLow);
+}
+
 bool BGTactics::Execute(Event& event)
 {
     BattleGround *bg = bot->GetBattleGround();
     if (!bg)
     {
+        ClearBotObjective(bot->GetGUIDLow());
         ai->ResetStrategies();
         return false;
     }
 
     if (bg->GetStatus() == STATUS_WAIT_LEAVE)
+    {
+        ClearBotObjective(bot->GetGUIDLow());
         return false;
+    }
 
 #ifndef MANGOSBOT_ZERO
     if (bg->IsArena())
@@ -2889,8 +2951,8 @@ bool BGTactics::Execute(Event& event)
     }
 #endif
 
-    // disable buffin during BG to save mana
-    if (bg->GetStatus() == STATUS_IN_PROGRESS)
+    // disable buffing during BG to save mana (upstream behavior when pvpTacticsOverhaul is off)
+    if (!sPlayerbotAIConfig.pvpTacticsOverhaul && bg->GetStatus() == STATUS_IN_PROGRESS)
         ai->ChangeStrategy("-buff", BotState::BOT_STATE_NON_COMBAT);
 
     std::vector<BattleBotPath*> const* vPaths;
@@ -2957,7 +3019,7 @@ bool BGTactics::Execute(Event& event)
                 return true;
 
         uint32 role = context->GetValue<uint32>("bg role")->Get();
-        bool supporter = role < 5;
+        bool supporter = role < 5 || (sPlayerbotAIConfig.pvpTacticsOverhaul && ai->IsHeal(bot));
         if (supporter)
             if (protectFC())
                 return true;
@@ -3191,13 +3253,15 @@ bool BGTactics::selectObjective(bool reset)
     }
     case BATTLEGROUND_WS:
     {
-        // test free roam
-        // if (!flagTaken() && !teamFlagTaken())
-        //     break;
+        BattleGroundWS* wsBg = static_cast<BattleGroundWS*>(bg);
+        Team const myTeam = bot->GetTeam();
+        Team const otherTeam = BattleGround::GetOtherTeam(myTeam);
+        PvpTeamIndex const myTeamIdx = GetTeamIndexByTeamId(myTeam);
+        PvpTeamIndex const otherTeamIdx = GetTeamIndexByTeamId(otherTeam);
 
         if (bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG))
         {
-            if (bot->GetTeam() == ALLIANCE)
+            if (myTeam == ALLIANCE)
             {
                 if (teamFlagTaken())
                 {
@@ -3227,78 +3291,221 @@ bool BGTactics::selectObjective(bool reset)
             uint32 role = context->GetValue<uint32>("bg role")->Get();
             bool supporter = role < 4;
 
-            //ostringstream out;
-            //out << "Role: " << role;
-            //bot->Say(out.str(), LANG_UNIVERSAL);
+            // P0-5: Detect dropped flags on the ground (both friendly recovery and enemy pickup)
+            bool const ourFlagDropped = (wsBg->GetFlagState(myTeam) == BG_WS_FLAG_STATE_ON_GROUND);
+            bool const enemyFlagDropped = (wsBg->GetFlagState(otherTeam) == BG_WS_FLAG_STATE_ON_GROUND);
+            GameObject* ourDroppedGo = ourFlagDropped ? bg->GetBgMap()->GetGameObject(wsBg->GetDroppedFlagGuid(myTeam)) : nullptr;
+            GameObject* enemyDroppedGo = enemyFlagDropped ? bg->GetBgMap()->GetGameObject(wsBg->GetDroppedFlagGuid(otherTeam)) : nullptr;
+            if (ourDroppedGo && !sServerFacade.isSpawned(ourDroppedGo))
+                ourDroppedGo = nullptr;
+            if (enemyDroppedGo && !sServerFacade.isSpawned(enemyDroppedGo))
+                enemyDroppedGo = nullptr;
 
-            if (supporter)
+            Player* teamFC = !wsBg->GetFlagCarrierGuid(otherTeamIdx).IsEmpty() ? bg->GetBgMap()->GetPlayer(wsBg->GetFlagCarrierGuid(otherTeamIdx)) : nullptr;
+            if (teamFC && !sServerFacade.IsAlive(teamFC))
+                teamFC = nullptr;
+            Player* enemyFC = !wsBg->GetFlagCarrierGuid(myTeamIdx).IsEmpty() ? bg->GetBgMap()->GetPlayer(wsBg->GetFlagCarrierGuid(myTeamIdx)) : nullptr;
+            if (enemyFC && !sServerFacade.IsAlive(enemyFC))
+                enemyFC = nullptr;
+
+            if (!sPlayerbotAIConfig.pvpTacticsOverhaul)
             {
-                Unit* teamFC = ai->GetUnit(AI_VALUE(ObjectGuid, "team flag carrier"));
-                if (teamFC)
+                if (ourDroppedGo && (supporter || !enemyDroppedGo || bot->GetDistance(ourDroppedGo) <= bot->GetDistance(enemyDroppedGo)))
                 {
-                    //ostringstream out;
-                    //out << "Protecting " << (bot->GetTeam() == ALLIANCE ? "Alliance FC" : "Horde FC");
-                    //bot->Say(out.str(), LANG_UNIVERSAL);
-                    pos.Set(teamFC->GetPositionX(), teamFC->GetPositionY(), teamFC->GetPositionZ(), bot->GetMapId());
-                    if (sServerFacade.GetDistance2d(bot, teamFC) < 50.0f)
-                        Follow(teamFC);
+                    pos.Set(ourDroppedGo->GetPositionX(), ourDroppedGo->GetPositionY(), ourDroppedGo->GetPositionZ(), bot->GetMapId());
                 }
-                else
+                else if (enemyDroppedGo)
                 {
-                    Unit* enemyFC = ai->GetUnit(AI_VALUE(ObjectGuid, "enemy flag carrier"));
-                    if (enemyFC)
+                    pos.Set(enemyDroppedGo->GetPositionX(), enemyDroppedGo->GetPositionY(), enemyDroppedGo->GetPositionZ(), bot->GetMapId());
+                }
+                else if (supporter)
+                {
+                    Unit* nearTeamFC = ai->GetUnit(AI_VALUE(ObjectGuid, "team flag carrier"));
+                    if (nearTeamFC)
                     {
-                        pos.Set(enemyFC->GetPositionX(), enemyFC->GetPositionY(), enemyFC->GetPositionZ(), bot->GetMapId());
-
-                        //ostringstream out;
-                        //out << "Attacking " << (bot->GetTeam() == ALLIANCE ? "Horde FC" : "Alliance FC");
-                        //bot->Say(out.str(), LANG_UNIVERSAL);
+                        pos.Set(nearTeamFC->GetPositionX(), nearTeamFC->GetPositionY(), nearTeamFC->GetPositionZ(), bot->GetMapId());
+                        if (sServerFacade.GetDistance2d(bot, nearTeamFC) < 50.0f)
+                            Follow(nearTeamFC);
                     }
                     else
                     {
-                        if (bot->GetTeam() == ALLIANCE)
-                            pos.Set(WS_FLAG_POS_HORDE.x, WS_FLAG_POS_HORDE.y, WS_FLAG_POS_HORDE.z, bot->GetMapId());
+                        Unit* nearEnemyFC = ai->GetUnit(AI_VALUE(ObjectGuid, "enemy flag carrier"));
+                        if (nearEnemyFC)
+                        {
+                            pos.Set(nearEnemyFC->GetPositionX(), nearEnemyFC->GetPositionY(), nearEnemyFC->GetPositionZ(), bot->GetMapId());
+                        }
                         else
-                            pos.Set(WS_FLAG_POS_ALLIANCE.x, WS_FLAG_POS_ALLIANCE.y, WS_FLAG_POS_ALLIANCE.z, bot->GetMapId());
-
-                        //ostringstream out;
-                        //out << "Going to " << (bot->GetTeam() == ALLIANCE ? "take Horde flag" : "take Alliance flag");
-                        //bot->Say(out.str(), LANG_UNIVERSAL);
+                        {
+                            if (myTeam == ALLIANCE)
+                                pos.Set(WS_FLAG_POS_HORDE.x, WS_FLAG_POS_HORDE.y, WS_FLAG_POS_HORDE.z, bot->GetMapId());
+                            else
+                                pos.Set(WS_FLAG_POS_ALLIANCE.x, WS_FLAG_POS_ALLIANCE.y, WS_FLAG_POS_ALLIANCE.z, bot->GetMapId());
+                        }
+                    }
+                }
+                else
+                {
+                    Unit* nearEnemyFC = ai->GetUnit(AI_VALUE(ObjectGuid, "enemy flag carrier"));
+                    if (nearEnemyFC)
+                    {
+                        pos.Set(nearEnemyFC->GetPositionX(), nearEnemyFC->GetPositionY(), nearEnemyFC->GetPositionZ(), bot->GetMapId());
+                    }
+                    else
+                    {
+                        if (role > 9)
+                        {
+                            float rx, ry, rz;
+                            bot->GetRandomPoint(1227.446f, 1476.235f, 307.484f, 150.0f, rx, ry, rz);
+                            pos.Set(rx, ry, rz, bot->GetMapId());
+                        }
+                        else
+                        {
+                            if (myTeam == ALLIANCE)
+                                pos.Set(WS_FLAG_POS_HORDE.x, WS_FLAG_POS_HORDE.y, WS_FLAG_POS_HORDE.z, bot->GetMapId());
+                            else
+                                pos.Set(WS_FLAG_POS_ALLIANCE.x, WS_FLAG_POS_ALLIANCE.y, WS_FLAG_POS_ALLIANCE.z, bot->GetMapId());
+                        }
                     }
                 }
             }
             else
             {
-                Unit* enemyFC = ai->GetUnit(AI_VALUE(ObjectGuid, "enemy flag carrier"));
-                if (enemyFC)
+                // WSG Overhaul: FC class preference (Druid > Prot Warrior/Paladin > others),
+                // dedicated healer escort, and both-flags-held wave regrouping.
+                auto getFcTier = [](Player const* p) -> uint8
                 {
-                    pos.Set(enemyFC->GetPositionX(), enemyFC->GetPositionY(), enemyFC->GetPositionZ(), bot->GetMapId());
-
-                    //ostringstream out;
-                    //out << "Attacking " << (bot->GetTeam() == ALLIANCE ? "Horde FC" : "Alliance FC");
-                    //bot->Say(out.str(), LANG_UNIVERSAL);
-                }
-                else
-                {
-                    if (role > 9)  // test patrol
+                    if (!p) return 0;
+                    switch (p->getClass())
                     {
-                        float rx, ry, rz;
-                        bot->GetRandomPoint(1227.446f, 1476.235f, 307.484f, 150.0f, rx, ry, rz);
-                        pos.Set(rx, ry, rz, bot->GetMapId());
-                        //ostringstream out;
-                        //out << "Patrolling battlefield";
-                        //bot->Say(out.str(), LANG_UNIVERSAL);
+                        case CLASS_DRUID: return 3;
+                        case CLASS_PALADIN: return 2;
+                        case CLASS_WARRIOR: return (PlayerbotAI::IsTank(const_cast<Player*>(p), false) || p->HasAura(71)) ? 2 : 0;
+                        case CLASS_ROGUE:
+                        case CLASS_SHAMAN: return 1;
+                        default: return 0;
+                    }
+                };
+
+                bool const isHealer = ai->IsHeal(bot);
+                bool escortingFc = false;
+                if (teamFC && (isHealer || supporter))
+                {
+                    if (isHealer)
+                    {
+                        uint32 closerHealers = 0;
+                        float const myDistToFc = sServerFacade.GetDistance2d(bot, teamFC);
+                        for (auto const& ref : bg->GetBgMap()->GetPlayers())
+                        {
+                            Player* ally = ref.getSource();
+                            if (!ally || ally == bot || ally == teamFC || ally->GetTeam() != myTeam || !sServerFacade.IsAlive(ally))
+                                continue;
+                            if (!ai->IsHeal(ally))
+                                continue;
+                            float const allyDist = sServerFacade.GetDistance2d(ally, teamFC);
+                            if (allyDist <= 45.0f || allyDist < myDistToFc)
+                                ++closerHealers;
+                        }
+                        if (closerHealers < 2 || role < 6)
+                            escortingFc = true;
                     }
                     else
                     {
-                        if (bot->GetTeam() == ALLIANCE)
+                        escortingFc = true;
+                    }
+                }
+
+                // Recover dropped flags with priority if closer or supporter
+                if (ourDroppedGo && (escortingFc || supporter || !enemyDroppedGo || bot->GetDistance(ourDroppedGo) <= bot->GetDistance(enemyDroppedGo)))
+                {
+                    pos.Set(ourDroppedGo->GetPositionX(), ourDroppedGo->GetPositionY(), ourDroppedGo->GetPositionZ(), bot->GetMapId());
+                }
+                else if (enemyDroppedGo && !escortingFc)
+                {
+                    pos.Set(enemyDroppedGo->GetPositionX(), enemyDroppedGo->GetPositionY(), enemyDroppedGo->GetPositionZ(), bot->GetMapId());
+                }
+                else if (escortingFc && teamFC)
+                {
+                    pos.Set(teamFC->GetPositionX(), teamFC->GetPositionY(), teamFC->GetPositionZ(), bot->GetMapId());
+                    if (sServerFacade.GetDistance2d(bot, teamFC) < 50.0f)
+                        Follow(teamFC);
+                }
+                else if (teamFC && enemyFC)
+                {
+                    // Both flags held: wave regrouping before pushing enemy FC
+                    float const distToEfc = sServerFacade.GetDistance2d(bot, enemyFC);
+                    if (distToEfc > 60.0f)
+                    {
+                        uint32 alliesNearMe = 0;
+                        uint32 alliesNearEfc = 0;
+                        for (auto const& ref : bg->GetBgMap()->GetPlayers())
+                        {
+                            Player* ally = ref.getSource();
+                            if (!ally || ally == bot || ally == teamFC || ally->GetTeam() != myTeam || !sServerFacade.IsAlive(ally))
+                                continue;
+                            if (sServerFacade.GetDistance2d(bot, ally) <= 35.0f)
+                                ++alliesNearMe;
+                            if (sServerFacade.GetDistance2d(enemyFC, ally) <= 45.0f)
+                                ++alliesNearEfc;
+                        }
+                        if (alliesNearMe < 2 && alliesNearEfc < 2)
+                        {
+                            if (myTeam == HORDE)
+                                pos.Set(1124.37f, 1462.28f, 315.853f, bot->GetMapId());
+                            else
+                                pos.Set(1348.02f, 1461.06f, 323.167f, bot->GetMapId());
+                        }
+                        else
+                        {
+                            pos.Set(enemyFC->GetPositionX(), enemyFC->GetPositionY(), enemyFC->GetPositionZ(), bot->GetMapId());
+                        }
+                    }
+                    else
+                    {
+                        pos.Set(enemyFC->GetPositionX(), enemyFC->GetPositionY(), enemyFC->GetPositionZ(), bot->GetMapId());
+                    }
+                }
+                else if (enemyFC)
+                {
+                    pos.Set(enemyFC->GetPositionX(), enemyFC->GetPositionY(), enemyFC->GetPositionZ(), bot->GetMapId());
+                }
+                else if (enemyDroppedGo)
+                {
+                    pos.Set(enemyDroppedGo->GetPositionX(), enemyDroppedGo->GetPositionY(), enemyDroppedGo->GetPositionZ(), bot->GetMapId());
+                }
+                else
+                {
+                    // Neither team has the enemy flag yet: preferred FC pushes enemy base; others support/attack
+                    uint8 const myTier = getFcTier(bot);
+                    if (myTier >= 2 || !supporter)
+                    {
+                        if (myTeam == ALLIANCE)
                             pos.Set(WS_FLAG_POS_HORDE.x, WS_FLAG_POS_HORDE.y, WS_FLAG_POS_HORDE.z, bot->GetMapId());
                         else
                             pos.Set(WS_FLAG_POS_ALLIANCE.x, WS_FLAG_POS_ALLIANCE.y, WS_FLAG_POS_ALLIANCE.z, bot->GetMapId());
-
-                        //ostringstream out;
-                        //out << "Going to " << (bot->GetTeam() == ALLIANCE ? "take Horde flag" : "take Alliance flag");
-                        //bot->Say(out.str(), LANG_UNIVERSAL);
+                    }
+                    else
+                    {
+                        // Supporter/healer without FC yet: escort highest-tier friendly FC candidate pushing out, or push midfield
+                        Player* bestFcCandidate = nullptr;
+                        uint8 bestTier = 1;
+                        for (auto const& ref : bg->GetBgMap()->GetPlayers())
+                        {
+                            Player* ally = ref.getSource();
+                            if (!ally || ally == bot || ally->GetTeam() != myTeam || !sServerFacade.IsAlive(ally))
+                                continue;
+                            uint8 const t = getFcTier(ally);
+                            if (t > bestTier)
+                            {
+                                bestTier = t;
+                                bestFcCandidate = ally;
+                            }
+                        }
+                        if (bestFcCandidate && sServerFacade.GetDistance2d(bot, bestFcCandidate) < 120.0f)
+                            pos.Set(bestFcCandidate->GetPositionX(), bestFcCandidate->GetPositionY(), bestFcCandidate->GetPositionZ(), bot->GetMapId());
+                        else if (myTeam == ALLIANCE)
+                            pos.Set(WS_FLAG_POS_HORDE.x, WS_FLAG_POS_HORDE.y, WS_FLAG_POS_HORDE.z, bot->GetMapId());
+                        else
+                            pos.Set(WS_FLAG_POS_ALLIANCE.x, WS_FLAG_POS_ALLIANCE.y, WS_FLAG_POS_ALLIANCE.z, bot->GetMapId());
                     }
                 }
             }
@@ -3319,133 +3526,438 @@ bool BGTactics::selectObjective(bool reset)
 
         bool isDead = bot->IsDead();
 
-        bool resetDeadObjective = false;
         if (isDead)
         {
             std::lock_guard<std::mutex> lock(s_abObjectiveMutex);
             auto itObj = botSelectedObjectives.find(botGUID);
-            if (itObj != botSelectedObjectives.end() && itObj->second)
+            if (itObj != botSelectedObjectives.end() && itObj->second.guid)
             {
-                itObj->second.Clear(); // Reset objective if we die
+                itObj->second.guid.Clear(); // Reset objective if we die
                 botObjectiveSelectionTime[botGUID] = 0;
-                resetDeadObjective = true;
             }
         }
-        if (resetDeadObjective)
-            bot->Say("I'm dead, guess I'll reset my objective.", LANG_UNIVERSAL);
 
-        std::set<GameObject*> uniqueObjectives;
-
-        for (const auto& objective : AB_AttackObjectives)
+        if (!sPlayerbotAIConfig.pvpTacticsOverhaul)
         {
-            bool isActiveNeutral = bg->IsActiveEvent(objective.first, BG_AB_NODE_STATUS_NEUTRAL);
+            std::set<GameObject*> uniqueObjectives;
 
-            bool isOccupied = (bot->GetTeam() == HORDE) ? bg->IsActiveEvent(objective.first, BG_AB_NODE_STATUS_ALLY_OCCUPIED) : bg->IsActiveEvent(objective.first, BG_AB_NODE_STATUS_HORDE_OCCUPIED);
-            bool isContested = (bot->GetTeam() == HORDE) ? bg->IsActiveEvent(objective.first, BG_AB_NODE_STATUS_ALLY_CONTESTED) : bg->IsActiveEvent(objective.first, BG_AB_NODE_STATUS_HORDE_CONTESTED);
-            bool isFriendly = (bot->GetTeam() == HORDE) ? bg->IsActiveEvent(objective.first, BG_AB_NODE_STATUS_HORDE_OCCUPIED) || bg->IsActiveEvent(objective.first, BG_AB_NODE_STATUS_HORDE_CONTESTED) : bg->IsActiveEvent(objective.first, BG_AB_NODE_STATUS_ALLY_OCCUPIED) || bg->IsActiveEvent(objective.first, BG_AB_NODE_STATUS_ALLY_CONTESTED);
-
-            // If we're a defender, target friendly, neutral or under attack objectives (maybe remove the under attack ones?). if we're an attacker, target enemy, neutral or under attack objectives. 
-            if ((defender && (isActiveNeutral || isFriendly || isContested)) || (!defender && (isActiveNeutral || isContested || isOccupied)))
+            for (const auto& objective : AB_AttackObjectives)
             {
-                if (GameObject* pGO = bot->GetMap()->GetGameObject(bg->GetSingleGameObjectGuid(objective.first, BG_AB_NODE_STATUS_NEUTRAL)))
+                bool isActiveNeutral = bg->IsActiveEvent(objective.first, BG_AB_NODE_STATUS_NEUTRAL);
+
+                bool isOccupied = (bot->GetTeam() == HORDE) ? bg->IsActiveEvent(objective.first, BG_AB_NODE_STATUS_ALLY_OCCUPIED) : bg->IsActiveEvent(objective.first, BG_AB_NODE_STATUS_HORDE_OCCUPIED);
+                bool isContested = (bot->GetTeam() == HORDE) ? bg->IsActiveEvent(objective.first, BG_AB_NODE_STATUS_ALLY_CONTESTED) : bg->IsActiveEvent(objective.first, BG_AB_NODE_STATUS_HORDE_CONTESTED);
+                bool isFriendly = (bot->GetTeam() == HORDE) ? bg->IsActiveEvent(objective.first, BG_AB_NODE_STATUS_HORDE_OCCUPIED) || bg->IsActiveEvent(objective.first, BG_AB_NODE_STATUS_HORDE_CONTESTED) : bg->IsActiveEvent(objective.first, BG_AB_NODE_STATUS_ALLY_OCCUPIED) || bg->IsActiveEvent(objective.first, BG_AB_NODE_STATUS_ALLY_CONTESTED);
+
+                if ((defender && (isActiveNeutral || isFriendly || isContested)) || (!defender && (isActiveNeutral || isContested || isOccupied)))
                 {
-                    // Add it to the list if it's valid.
-                    uniqueObjectives.insert(pGO);
+                    if (GameObject* pGO = bot->GetMap()->GetGameObject(bg->GetSingleGameObjectGuid(objective.first, BG_AB_NODE_STATUS_NEUTRAL)))
+                    {
+                        uniqueObjectives.insert(pGO);
+                    }
                 }
             }
+
+            GameObject* BgObjective = nullptr;
+
+            ObjectGuid lastObjGuid;
+            uint32 lastSelTime = 0;
+            {
+                std::lock_guard<std::mutex> lock(s_abObjectiveMutex);
+                auto itObj = botSelectedObjectives.find(botGUID);
+                if (itObj != botSelectedObjectives.end() && itObj->second.guid &&
+                    itObj->second.team == bot->GetTeam() && itObj->second.instanceId == bg->GetInstanceId())
+                {
+                    lastObjGuid = itObj->second.guid;
+                    auto itTime = botObjectiveSelectionTime.find(botGUID);
+                    if (itTime != botObjectiveSelectionTime.end())
+                        lastSelTime = itTime->second;
+                }
+            }
+
+            GameObject* lastObj = lastObjGuid ? bot->GetMap()->GetGameObject(lastObjGuid) : nullptr;
+
+            if (lastObj && uniqueObjectives.find(lastObj) != uniqueObjectives.end())
+            {
+                uint32 elapsedTime = WorldTimer::getMSTime() - lastSelTime;
+                float probabilityToKeepSameObjective = 1.0f;
+
+                float const lastObjDist = bot->GetDistance(lastObj);
+
+                if (lastObjDist < 50.00f)
+                {
+                    if (elapsedTime > 60000)
+                    {
+                        uint32 extraTime = (elapsedTime - 60000) / 1000;
+                        probabilityToKeepSameObjective -= (0.01f * extraTime);
+                    }
+
+                    float randomValue = float(rand() % 101) / 100.0f;
+
+                    if (randomValue <= probabilityToKeepSameObjective)
+                        BgObjective = lastObj;
+                    else
+                        uniqueObjectives.erase(lastObj);
+                }
+                else
+                {
+                    if (elapsedTime > 40000)
+                    {
+                        uint32 extraTime = (elapsedTime - 40000) / 1000;
+                        probabilityToKeepSameObjective -= (0.01f * extraTime);
+                    }
+
+                    float randomValue = float(rand() % 101) / 100.0f;
+
+                    if (randomValue <= probabilityToKeepSameObjective)
+                        BgObjective = lastObj;
+                    else
+                        uniqueObjectives.erase(lastObj);
+                }
+            }
+
+            if (!BgObjective && !uniqueObjectives.empty())
+            {
+                std::vector<GameObject*> objectives(uniqueObjectives.begin(), uniqueObjectives.end());
+                BgObjective = objectives[urand(0, objectives.size() - 1)];
+                std::lock_guard<std::mutex> lock(s_abObjectiveMutex);
+                botSelectedObjectives[botGUID] = { bot->GetTeam(), bg->GetInstanceId(), BgObjective ? BgObjective->GetObjectGuid() : ObjectGuid() };
+                botObjectiveSelectionTime[botGUID] = WorldTimer::getMSTime();
+            }
+
+            if (BgObjective)
+            {
+                pos.Set(BgObjective->GetPositionX(), BgObjective->GetPositionY(), BgObjective->GetPositionZ(), BgObjective->GetMapId());
+                posMap["bg objective"] = pos;
+                return true;
+            }
+            break;
         }
 
-        GameObject* BgObjective = nullptr;
+        // AB Tactical Overhaul: opening 5-node split, 3-cap discipline, contested-node rescue urgency,
+        // getDefendersCount node caps, and throttled /bg inc callouts.
+        struct AbNodeInfo
+        {
+            uint32 nodeId = 0;
+            GameObject* go = nullptr;
+            bool isNeutral = false;
+            bool isEnemyOccupied = false;
+            bool isEnemyContested = false;
+            bool isFriendlyOccupied = false;
+            bool isFriendlyContested = false;
+            uint32 defenders = 0;
+            uint32 assigned = 0;
+            uint32 cap = 2;
+            char const* name = "";
+        };
 
+        static char const* abNodeNames[5] = { "Stables", "Blacksmith", "Farm", "Lumber Mill", "Gold Mine" };
+        AbNodeInfo nodes[5];
+        uint32 friendlyControlled = 0;
+        uint32 neutralCount = 0;
+
+        std::map<ObjectGuid, uint32> assignedCounts;
         ObjectGuid lastObjGuid;
         uint32 lastSelTime = 0;
         {
             std::lock_guard<std::mutex> lock(s_abObjectiveMutex);
-            auto itObj = botSelectedObjectives.find(botGUID);
-            if (itObj != botSelectedObjectives.end() && itObj->second)
+            for (auto const& kv : botSelectedObjectives)
             {
-                lastObjGuid = itObj->second;
+                if (kv.second.guid && kv.second.team == bot->GetTeam() && kv.second.instanceId == bg->GetInstanceId())
+                    assignedCounts[kv.second.guid]++;
+            }
+            auto itObj = botSelectedObjectives.find(botGUID);
+            if (itObj != botSelectedObjectives.end() && itObj->second.guid &&
+                itObj->second.team == bot->GetTeam() && itObj->second.instanceId == bg->GetInstanceId())
+            {
+                lastObjGuid = itObj->second.guid;
                 auto itTime = botObjectiveSelectionTime.find(botGUID);
                 if (itTime != botObjectiveSelectionTime.end())
                     lastSelTime = itTime->second;
             }
         }
 
-        GameObject* lastObj = lastObjGuid ? bot->GetMap()->GetGameObject(lastObjGuid) : nullptr;
-
-        // Check if the bot has previously selected an objective and if it's still valid
-        if (lastObj && uniqueObjectives.find(lastObj) != uniqueObjectives.end())
+        Team const myTeam = bot->GetTeam();
+        for (uint32 idx = 0; idx < 5; ++idx)
         {
-            uint32 elapsedTime = WorldTimer::getMSTime() - lastSelTime;
-            float probabilityToKeepSameObjective = 1.0f; // Start at 100% then lower over time
+            uint32 const nodeId = AB_AttackObjectives[idx].first;
+            AbNodeInfo& info = nodes[idx];
+            info.nodeId = nodeId;
+            info.name = (nodeId < 5) ? abNodeNames[nodeId] : "Node";
+            info.cap = (nodeId == BG_AB_NODE_BLACKSMITH) ? 3u : 2u;
+            info.go = bot->GetMap()->GetGameObject(bg->GetSingleGameObjectGuid(nodeId, BG_AB_NODE_STATUS_NEUTRAL));
+            info.isNeutral = bg->IsActiveEvent(nodeId, BG_AB_NODE_STATUS_NEUTRAL);
+            info.isEnemyOccupied = (myTeam == HORDE)
+                ? bg->IsActiveEvent(nodeId, BG_AB_NODE_STATUS_ALLY_OCCUPIED)
+                : bg->IsActiveEvent(nodeId, BG_AB_NODE_STATUS_HORDE_OCCUPIED);
+            info.isEnemyContested = (myTeam == HORDE)
+                ? bg->IsActiveEvent(nodeId, BG_AB_NODE_STATUS_ALLY_CONTESTED)
+                : bg->IsActiveEvent(nodeId, BG_AB_NODE_STATUS_HORDE_CONTESTED);
+            info.isFriendlyOccupied = (myTeam == HORDE)
+                ? bg->IsActiveEvent(nodeId, BG_AB_NODE_STATUS_HORDE_OCCUPIED)
+                : bg->IsActiveEvent(nodeId, BG_AB_NODE_STATUS_ALLY_OCCUPIED);
+            info.isFriendlyContested = (myTeam == HORDE)
+                ? bg->IsActiveEvent(nodeId, BG_AB_NODE_STATUS_HORDE_CONTESTED)
+                : bg->IsActiveEvent(nodeId, BG_AB_NODE_STATUS_ALLY_CONTESTED);
 
-            float const lastObjDist = bot->GetDistance(lastObj);
+            if (info.isFriendlyOccupied || info.isFriendlyContested)
+                ++friendlyControlled;
+            if (info.isNeutral)
+                ++neutralCount;
 
-            if (lastObjDist < 50.00f) // if we are close, stick to the objective a bit longer
+            if (info.go)
             {
-                if (elapsedTime > 60000)
-                {
-                    uint32 extraTime = (elapsedTime - 60000) / 1000; // Calculate seconds past the 60 seconds mark
-                    probabilityToKeepSameObjective -= (0.01f * extraTime); // Decrease by 1% for each second past 40 seconds
-                }
-
-                float randomValue = float(rand() % 101) / 100.0f;
-
-                if (randomValue <= probabilityToKeepSameObjective)
-                {
-                    BgObjective = lastObj;
-                }
-                else uniqueObjectives.erase(lastObj);
-            }
-            else
-            {
-                if (elapsedTime > 40000)
-                {
-                    uint32 extraTime = (elapsedTime - 40000) / 1000; // Calculate seconds past the 40 seconds mark
-                    probabilityToKeepSameObjective -= (0.01f * extraTime); // Decrease by 1% for each second past 40 seconds
-                }
-
-                float randomValue = float(rand() % 101) / 100.0f;
-
-                if (randomValue <= probabilityToKeepSameObjective)
-                {
-                    BgObjective = lastObj;
-                }
-                else uniqueObjectives.erase(lastObj);
+                Position nPos(info.go->GetPositionX(), info.go->GetPositionY(), info.go->GetPositionZ(), 0.0f);
+                info.defenders = getDefendersCount(nPos, 35.0f, true);
+                auto itA = assignedCounts.find(info.go->GetObjectGuid());
+                if (itA != assignedCounts.end())
+                    info.assigned = itA->second;
             }
         }
 
-        // If BgObjective is still nullptr at this point, select a new one
-        if (!BgObjective && !uniqueObjectives.empty())
+        // Throttled /bg inc callouts when defending/watching a friendly or assaulted node
+        if (!isDead)
         {
-            std::vector<GameObject*> objectives(uniqueObjectives.begin(), uniqueObjectives.end());
+            for (uint32 idx = 0; idx < 5; ++idx)
+            {
+                AbNodeInfo const& info = nodes[idx];
+                if (!info.go)
+                    continue;
+                if (!(info.isFriendlyOccupied || info.isFriendlyContested || info.isEnemyContested))
+                    continue;
+                if (sServerFacade.GetDistance2d(bot, info.go) > 40.0f)
+                    continue;
 
-            // Select a random objective from your unique objectives
-            BgObjective = objectives[urand(0, objectives.size() - 1)];
-            std::lock_guard<std::mutex> lock(s_abObjectiveMutex);
-            botSelectedObjectives[botGUID] = BgObjective ? BgObjective->GetObjectGuid() : ObjectGuid(); // Remember this objective for the bot
-            botObjectiveSelectionTime[botGUID] = WorldTimer::getMSTime(); // Remember the time of selection
+                uint32 enemiesNearNode = 0;
+                for (auto const& ref : bg->GetBgMap()->GetPlayers())
+                {
+                    Player* plr = ref.getSource();
+                    if (!plr || plr->GetTeam() == myTeam || !sServerFacade.IsAlive(plr))
+                        continue;
+                    if (sServerFacade.GetDistance2d(plr, info.go) <= 40.0f)
+                        ++enemiesNearNode;
+                }
+
+                if (enemiesNearNode >= 2 || (info.isEnemyContested && enemiesNearNode >= 1))
+                {
+                    uint32 const nowMs = WorldTimer::getMSTime();
+                    uint64 const callKey = (uint64(bg->GetInstanceId()) << 8) | uint64(info.nodeId);
+                    bool shouldAnnounce = false;
+                    {
+                        std::lock_guard<std::mutex> lock(s_abCalloutMutex);
+                        if (s_abIncCalloutTimes.size() > 64)
+                        {
+                            for (auto it = s_abIncCalloutTimes.begin(); it != s_abIncCalloutTimes.end(); )
+                            {
+                                if (nowMs - it->second > 120000)
+                                    it = s_abIncCalloutTimes.erase(it);
+                                else
+                                    ++it;
+                            }
+                        }
+                        auto it = s_abIncCalloutTimes.find(callKey);
+                        if (it == s_abIncCalloutTimes.end() || (nowMs - it->second) >= 25000)
+                        {
+                            s_abIncCalloutTimes[callKey] = nowMs;
+                            shouldAnnounce = true;
+                        }
+                    }
+
+                    if (shouldAnnounce)
+                    {
+                        std::string msg = info.isEnemyContested
+                            ? (std::string(info.name) + " assaulted! Need backup (" + std::to_string(enemiesNearNode) + ")!")
+                            : ("Inc " + std::string(info.name) + " (" + std::to_string(enemiesNearNode) + ")!");
+                        WorldPacket chatPkt(CMSG_MESSAGECHAT, 64);
+                        chatPkt << uint32(CHAT_MSG_BATTLEGROUND);
+                        chatPkt << uint32((myTeam == ALLIANCE) ? LANG_COMMON : LANG_ORCISH);
+                        chatPkt << msg;
+                        ai->QueuePacket(chatPkt);
+                    }
+                }
+                break;
+            }
+        }
+
+        GameObject* BgObjective = nullptr;
+
+        // 1. Contested-node rescue urgency (enemy tapped our node)
+        for (uint32 idx = 0; idx < 5; ++idx)
+        {
+            if (nodes[idx].isEnemyContested && nodes[idx].go && sServerFacade.GetDistance2d(bot, nodes[idx].go) <= 40.0f)
+            {
+                BgObjective = nodes[idx].go;
+                break;
+            }
+        }
+
+        if (!BgObjective)
+        {
+            float bestRescueDist = FLT_MAX;
+            for (uint32 idx = 0; idx < 5; ++idx)
+            {
+                AbNodeInfo const& info = nodes[idx];
+                if (!info.go || !info.isEnemyContested)
+                    continue;
+                if (info.defenders + info.assigned >= 3)
+                    continue;
+                float const d = sServerFacade.GetDistance2d(bot, info.go);
+                if (d < bestRescueDist)
+                {
+                    bestRescueDist = d;
+                    BgObjective = info.go;
+                }
+            }
+        }
+
+        // 2. Opening 5-node split (BG_START_DELAY_2M is 120s and m_startTime does not reset on gate open)
+        if (!BgObjective && bg->GetStartTime() < 210 * IN_MILLISECONDS && neutralCount >= 3)
+        {
+            uint32 const slot = botGUID % 10;
+            uint32 targetNodeIdx = BG_AB_NODE_BLACKSMITH;
+            if (slot < 2)
+                targetNodeIdx = (myTeam == ALLIANCE) ? BG_AB_NODE_STABLES : BG_AB_NODE_FARM;
+            else if (slot <= 5)
+                targetNodeIdx = BG_AB_NODE_BLACKSMITH;
+            else if (slot <= 7)
+                targetNodeIdx = BG_AB_NODE_LUMBER_MILL;
+            else
+                targetNodeIdx = BG_AB_NODE_GOLD_MINE;
+
+            AbNodeInfo const& openNode = nodes[targetNodeIdx];
+            if (openNode.go && !openNode.isFriendlyOccupied &&
+                (openNode.defenders + openNode.assigned) < (targetNodeIdx == BG_AB_NODE_BLACKSMITH ? 5u : 3u))
+            {
+                BgObjective = openNode.go;
+            }
+        }
+
+        // 3. Keep previous objective if still valid under 3-cap discipline & defender node caps
+        if (!BgObjective && lastObjGuid)
+        {
+            for (uint32 idx = 0; idx < 5; ++idx)
+            {
+                AbNodeInfo const& info = nodes[idx];
+                if (!info.go || info.go->GetObjectGuid() != lastObjGuid)
+                    continue;
+
+                bool stillValid = false;
+                if (info.isFriendlyOccupied || info.isFriendlyContested)
+                {
+                    if (sServerFacade.GetDistance2d(bot, info.go) < 40.0f)
+                        stillValid = (info.defenders <= info.cap + 1);
+                    else
+                        stillValid = (info.defenders < info.cap);
+                }
+                else if (info.isNeutral || info.isEnemyContested)
+                {
+                    stillValid = true;
+                }
+                else if (info.isEnemyOccupied && !defender && friendlyControlled < 3)
+                {
+                    stillValid = true;
+                }
+
+                if (stillValid)
+                {
+                    uint32 const elapsed = WorldTimer::getMSTime() - lastSelTime;
+                    if (elapsed < 45000 || sServerFacade.GetDistance2d(bot, info.go) < 45.0f)
+                        BgObjective = info.go;
+                }
+                break;
+            }
+        }
+
+        // 4. 3-cap discipline & getDefendersCount node caps
+        if (!BgObjective)
+        {
+            if (friendlyControlled >= 3)
+            {
+                // Hold our 3+ nodes: reinforce any friendly/capping node below its defender cap
+                float bestScore = -FLT_MAX;
+                for (uint32 idx = 0; idx < 5; ++idx)
+                {
+                    AbNodeInfo const& info = nodes[idx];
+                    if (!info.go || !(info.isFriendlyOccupied || info.isFriendlyContested))
+                        continue;
+                    uint32 const curLoad = std::max(info.defenders, info.assigned);
+                    if (curLoad >= info.cap)
+                        continue;
+                    float score = 1000.0f - float(curLoad) * 250.0f - sServerFacade.GetDistance2d(bot, info.go) * 0.5f;
+                    if (info.isFriendlyContested)
+                        score += 300.0f;
+                    if (info.nodeId == BG_AB_NODE_BLACKSMITH)
+                        score += 100.0f;
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        BgObjective = info.go;
+                    }
+                }
+            }
+
+            if (!BgObjective)
+            {
+                float bestScore = -FLT_MAX;
+                for (uint32 idx = 0; idx < 5; ++idx)
+                {
+                    AbNodeInfo const& info = nodes[idx];
+                    if (!info.go)
+                        continue;
+
+                    uint32 const curLoad = std::max(info.defenders, info.assigned);
+                    float score = -FLT_MAX;
+
+                    if (defender && (info.isFriendlyOccupied || info.isFriendlyContested) && curLoad < info.cap)
+                    {
+                        score = 900.0f - float(curLoad) * 200.0f + (info.isFriendlyContested ? 200.0f : 0.0f);
+                    }
+                    else if (info.isNeutral)
+                    {
+                        score = 1200.0f - float(curLoad) * 150.0f + (info.nodeId == BG_AB_NODE_BLACKSMITH ? 150.0f : 0.0f);
+                    }
+                    else if (info.isEnemyContested)
+                    {
+                        score = 1100.0f - float(curLoad) * 150.0f;
+                    }
+                    else if (info.isEnemyOccupied && friendlyControlled < 3)
+                    {
+                        if (curLoad < 5)
+                            score = 800.0f - float(curLoad) * 120.0f + (info.nodeId == BG_AB_NODE_BLACKSMITH ? 100.0f : 0.0f);
+                    }
+                    else if (info.isFriendlyOccupied || info.isFriendlyContested)
+                    {
+                        score = 400.0f - float(curLoad) * 150.0f;
+                    }
+
+                    if (score > -FLT_MAX * 0.5f)
+                    {
+                        score -= sServerFacade.GetDistance2d(bot, info.go) * 0.4f;
+                        if (score > bestScore)
+                        {
+                            bestScore = score;
+                            BgObjective = info.go;
+                        }
+                    }
+                }
+            }
         }
 
         if (BgObjective)
         {
+            {
+                std::lock_guard<std::mutex> lock(s_abObjectiveMutex);
+                AbSelectedObjective& sel = botSelectedObjectives[botGUID];
+                if (sel.guid != BgObjective->GetObjectGuid() || sel.team != myTeam || sel.instanceId != bg->GetInstanceId())
+                {
+                    sel.team = myTeam;
+                    sel.instanceId = bg->GetInstanceId();
+                    sel.guid = BgObjective->GetObjectGuid();
+                    botObjectiveSelectionTime[botGUID] = WorldTimer::getMSTime();
+                }
+            }
             pos.Set(BgObjective->GetPositionX(), BgObjective->GetPositionY(), BgObjective->GetPositionZ(), BgObjective->GetMapId());
             posMap["bg objective"] = pos;
-            std::string ObjVerbose = "";
-
-            if (std::abs(pos.x - 977.016) <= 10.0) ObjVerbose = "Blacksmith";
-            else if (std::abs(pos.x - 806.182) <= 10.0) ObjVerbose = "Farm";
-            else if (std::abs(pos.x - 856.142) <= 10.0) ObjVerbose = "Lumber Mill";
-            else if (std::abs(pos.x - 1166.79) <= 10.0) ObjVerbose = "Stables";
-            else if (std::abs(pos.x - 1146.92) <= 10.0) ObjVerbose = "Gold Mine";
-
-            // DEBUG SAY
-            //ostringstream out;
-            //if(defender) out << "Defending " + ObjVerbose;
-            //else out << "Attacking " + ObjVerbose;
-            //bot->Say(out.str(), LANG_UNIVERSAL);
-
-
             return true;
         }
         break;
@@ -4379,7 +4891,8 @@ bool BGTactics::moveToObjective()
         // don't try to move if already close
         if (sqrt(bot->GetDistance(pos.x, pos.y, pos.z, DIST_CALC_NONE)) < 5.0f)
         {
-            resetObjective();
+            if (bgType != BATTLEGROUND_AB)
+                resetObjective();
 
             return true;
         }
@@ -4428,13 +4941,11 @@ bool BGTactics::selectObjectiveWp(std::vector<BattleBotPath*> const& vPaths)
     if (!pos.isSet())
         return false;
 
-    // use Rym's waypoints for WSG
-    if (bgType == BATTLEGROUND_WS/* && (bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG))*/)
+    // WSG roof/floor drop jumps first, then clean vPaths_WS pathing
+    if (bgType == BATTLEGROUND_WS)
     {
         if (wsgRoofJump())
             return true;
-        else
-            return wsgPaths();
     }
 
 #ifndef MANGOSBOT_ZERO
@@ -4448,7 +4959,7 @@ bool BGTactics::selectObjectiveWp(std::vector<BattleBotPath*> const& vPaths)
     uint32 closestPoint = 0;
     float closestDistanceToTarget = FLT_MAX;
     bool reverse = false;
-    float maxDistanceToPoint = 50.0f;
+    float maxDistanceToPoint = (bgType == BATTLEGROUND_WS) ? 85.0f : 50.0f;
 #ifdef MANGOSBOT_TWO
     if (bgType == BATTLEGROUND_IC)
         maxDistanceToPoint = 80.0f;
@@ -4530,7 +5041,11 @@ bool BGTactics::selectObjectiveWp(std::vector<BattleBotPath*> const& vPaths)
     }
 
     if (!pClosestPath)
+    {
+        if (bgType == BATTLEGROUND_WS)
+            return wsgPaths();
         return false;
+    }
 
     // Prevent picking last point of path.
     // It means we are already there.
@@ -4559,11 +5074,12 @@ bool BGTactics::resetObjective()
     if (!bg)
         return false;
 
-    // sometimes change role
+    // sometimes change role (never reroll AB defender/attacker roles on arrival/reset)
+    BattleGroundTypeId const resetBgType = bg->GetTypeId();
 #ifdef MANGOSBOT_ZERO
-    if (!urand(0, 3) && !(bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG)))
+    if (resetBgType != BATTLEGROUND_AB && !urand(0, 3) && !(bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG)))
 #else
-    if (!urand(0, 3) && !(bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG) || bot->HasAura(EY_SPELL_NETHERSTORM_FLAG)))
+    if (resetBgType != BATTLEGROUND_AB && !urand(0, 3) && !(bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG) || bot->HasAura(EY_SPELL_NETHERSTORM_FLAG)))
 #endif
         context->GetValue<uint32>("bg role")->Set(urand(0, 9));
 
@@ -4609,7 +5125,8 @@ bool BGTactics::moveToObjectiveWp(BattleBotPath* const& currentPath, uint32 curr
     else
         currPoint++;
 
-    uint32 nPoint = reverse ? std::max((int)(currPoint - urand(1, 5)), 0) : std::min((uint32)(currPoint + urand(1, 5)), lastPointInPath);
+    uint32 const maxStep = (bot->GetBattleGroundTypeId() == BATTLEGROUND_WS) ? 2u : 5u;
+    uint32 nPoint = reverse ? std::max((int)(currPoint - urand(1, maxStep)), 0) : std::min((uint32)(currPoint + urand(1, maxStep)), lastPointInPath);
     if (reverse && nPoint < 0)
         nPoint = 0;
 
@@ -4739,7 +5256,11 @@ bool BGTactics::startNewPathFree(std::vector<BattleBotPath*> const& vPaths)
     }
 
     if (!pClosestPath)
+    {
+        if (bgType == BATTLEGROUND_WS)
+            return wsgPaths();
         return false;
+    }
 
     BattleBotPath* currentPath = pClosestPath;
     bool reverse = false;
@@ -4801,11 +5322,12 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
     {
         if (Unit* pFriend = ai->GetUnit(guid))
         {
-            if (pFriend->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
-                pFriend->GetCurrentSpell(CURRENT_GENERIC_SPELL)->m_spellInfo->Id == SPELL_CAPTURE_BANNER)
+            Spell* gen = pFriend->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+            Spell* chan = pFriend->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+            if ((gen && gen->m_spellInfo && gen->m_spellInfo->Id == SPELL_CAPTURE_BANNER) ||
+                (chan && chan->m_spellInfo && chan->m_spellInfo->Id == SPELL_CAPTURE_BANNER))
             {
-                resetObjective();
-                startNewPathBegin(vPaths);
+                // P0-4: Stay and defend the teammate capping the banner instead of resetting objective and fleeing
                 return false;
             }
         }
@@ -4851,15 +5373,40 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
         case BATTLEGROUND_IC:
 #endif
         {
+            if (bgType == BATTLEGROUND_AB)
+            {
+                Spell* selfGen = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                if (selfGen && selfGen->m_spellInfo && selfGen->m_spellInfo->Id == SPELL_CAPTURE_BANNER)
+                    return true;
+
+                // P0-4: Guard AB banner capture against combat suicide loop when enemies are engaged nearby
+                if (sServerFacade.IsInCombat(bot) || !bot->getAttackers().empty())
+                {
+                    bool enemyNearby = !bot->getAttackers().empty();
+                    if (!enemyNearby)
+                    {
+                        for (auto const& ref : bg->GetBgMap()->GetPlayers())
+                        {
+                            Player* plr = ref.getSource();
+                            if (!plr || plr->GetTeam() == bot->GetTeam() || !sServerFacade.IsAlive(plr))
+                                continue;
+                            if (sServerFacade.GetDistance2d(bot, plr) <= 25.0f || sServerFacade.GetDistance2d(plr, go) <= 25.0f)
+                            {
+                                enemyNearby = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (enemyNearby)
+                        return false;
+                }
+            }
+
             if (bot->IsMounted())
                 bot->RemoveSpellsCausingAura(SPELL_AURA_MOUNTED);
 
             if (bot->IsInDisallowedMountForm())
                 bot->RemoveSpellsCausingAura(SPELL_AURA_MOD_SHAPESHIFT);
-
-            //ostringstream out; out << "Flag is nearby, using " << go->GetName();
-            //bot->Say(out.str(), LANG_UNIVERSAL);
-            //SetDuration(10000);
 
             // cast banner spell
             ai->StopMoving();
@@ -4873,15 +5420,55 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
             spell->SpellStart(&spell->m_targets);
             ai->WaitForSpellCast(spell);
 
-            //WorldPacket data(CMSG_GAMEOBJ_USE);
-            //data << go->GetObjectGuid();
-            //bot->GetSession()->HandleGameObjectUseOpcode(data);
             resetObjective();
             return true;
             break;
         }
         case BATTLEGROUND_WS:
         {
+            bool const isReturningOwnDroppedFlag = (go->GetEntry() == wsDroppedFlagId[GetTeamIndexByTeamId(bot->GetTeam())]);
+            if (sPlayerbotAIConfig.pvpTacticsOverhaul && !atBase && !isReturningOwnDroppedFlag)
+            {
+                auto getFcTier = [](Player const* p) -> uint8
+                {
+                    if (!p) return 0;
+                    switch (p->getClass())
+                    {
+                        case CLASS_DRUID: return 3;
+                        case CLASS_PALADIN: return 2;
+                        case CLASS_WARRIOR: return (PlayerbotAI::IsTank(const_cast<Player*>(p), false) || p->HasAura(71)) ? 2 : 0;
+                        case CLASS_ROGUE:
+                        case CLASS_SHAMAN: return 1;
+                        default: return 0;
+                    }
+                };
+                uint8 const myTier = getFcTier(bot);
+                if (myTier < 3)
+                {
+                    bool betterFcNear = false;
+                    bool enemyNearFlag = false;
+                    for (auto const& ref : bg->GetBgMap()->GetPlayers())
+                    {
+                        Player* plr = ref.getSource();
+                        if (!plr || plr == bot || !sServerFacade.IsAlive(plr))
+                            continue;
+                        if (plr->GetTeam() != bot->GetTeam())
+                        {
+                            if (sServerFacade.GetDistance2d(plr, go) <= 15.0f)
+                                enemyNearFlag = true;
+                        }
+                        else if (getFcTier(plr) > myTier && getFcTier(plr) >= 2 &&
+                                 !plr->hasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL) &&
+                                 sServerFacade.GetDistance2d(plr, go) <= 22.0f)
+                        {
+                            betterFcNear = true;
+                        }
+                    }
+                    if (betterFcNear && !enemyNearFlag)
+                        continue;
+                }
+            }
+
             if (bot->IsWithinDistInMap(go, INTERACTION_DISTANCE))
             {
                 if (atBase)
@@ -4977,20 +5564,24 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
 
 bool BGTactics::flagTaken()
 {
-    BattleGroundWS* bg = (BattleGroundWS *)bot->GetBattleGround();
-    if (!bg)
+    BattleGround* baseBg = bot->GetBattleGround();
+    if (!baseBg || baseBg->GetTypeId() != BATTLEGROUND_WS)
         return false;
 
-    return !bg->GetFlagCarrierGuid(GetTeamIndexByTeamId(bg->GetOtherTeam(bot->GetTeam()))).IsEmpty();
+    BattleGroundWS* bg = static_cast<BattleGroundWS*>(baseBg);
+    int32 const state = bg->GetFlagState(BattleGround::GetOtherTeam(bot->GetTeam()));
+    return state == BG_WS_FLAG_STATE_ON_PLAYER || state == BG_WS_FLAG_STATE_ON_GROUND;
 }
 
 bool BGTactics::teamFlagTaken()
 {
-    BattleGroundWS* bg = (BattleGroundWS *)bot->GetBattleGround();
-    if (!bg)
+    BattleGround* baseBg = bot->GetBattleGround();
+    if (!baseBg || baseBg->GetTypeId() != BATTLEGROUND_WS)
         return false;
 
-    return !bg->GetFlagCarrierGuid(GetTeamIndexByTeamId(bot->GetTeam())).IsEmpty();
+    BattleGroundWS* bg = static_cast<BattleGroundWS*>(baseBg);
+    int32 const state = bg->GetFlagState(bot->GetTeam());
+    return state == BG_WS_FLAG_STATE_ON_PLAYER || state == BG_WS_FLAG_STATE_ON_GROUND;
 }
 
 bool BGTactics::protectFC()
@@ -5000,7 +5591,15 @@ bool BGTactics::protectFC()
         return false;
 
     Unit* teamFC = ai->GetUnit(AI_VALUE(ObjectGuid, "team flag carrier"));
-    if (teamFC && bot->IsWithinDistInMap(teamFC, VISIBILITY_DISTANCE_SMALL))
+    if (!teamFC && sPlayerbotAIConfig.pvpTacticsOverhaul && bg->GetTypeId() == BATTLEGROUND_WS)
+    {
+        BattleGroundWS* wsBg = static_cast<BattleGroundWS*>(bg);
+        PvpTeamIndex const otherTeamIdx = GetTeamIndexByTeamId(BattleGround::GetOtherTeam(bot->GetTeam()));
+        ObjectGuid const fcGuid = wsBg->GetFlagCarrierGuid(otherTeamIdx);
+        if (!fcGuid.IsEmpty())
+            teamFC = bg->GetBgMap()->GetPlayer(fcGuid);
+    }
+    if (teamFC && teamFC != bot && sServerFacade.IsAlive(teamFC) && bot->IsWithinDistInMap(teamFC, 50.0f))
         return Follow(teamFC);
 
     return false;

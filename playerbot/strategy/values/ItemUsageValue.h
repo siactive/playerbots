@@ -83,13 +83,13 @@ namespace ai
         ItemUsageValue(PlayerbotAI* ai, std::string name = "item usage") : CalculatedValue<ItemUsage>(ai, name), Qualified() {}
         virtual ItemUsage Calculate() override;
 
-        static ItemUsage QueryItemUsageForEquip(ItemQualifier& itemQualifier, Player* bot);
+        static ItemUsage QueryItemUsageForEquip(ItemQualifier& itemQualifier, Player* bot, bool ignoreRaidResistance = false);
         static uint32 GetSmallestBagSize(Player* bot);
         static std::string ReasonForNeed(ItemUsage usage, ItemQualifier qualifier = ItemQualifier(), uint32 count = 1, Player* bot = nullptr);
         static uint32 GetAhDepositCost(ItemPrototype const* proto, uint32 count = 1);
         static Item* CurrentItem(ItemPrototype const* proto, Player* bot);
         static Item* CurrentItemInSlot(ItemPrototype const* proto, Player* bot);
-        static uint8 SelectBestDualEquipSlot(Player* bot, ItemPrototype const* proto, uint8 defaultSlot);
+        static uint8 SelectBestDualEquipSlot(Player* bot, ItemPrototype const* proto, uint8 defaultSlot, bool ignoreRaidResistance = false);
         static uint32 ItemCreatedFrom(uint32 wantItemId);
         static bool IsNeededForQuest(Player* player, uint32 itemId, bool ignoreInventory = false);
         static bool MustEquipForQuest(ItemPrototype const* proto, Player* bot);
@@ -168,6 +168,10 @@ namespace ai
         static bool NeedsReserveTankShield(Player* bot, ItemPrototype const* candidateProto = nullptr);
         static bool IsReserveTankShieldToKeep(ItemQualifier& itemQualifier, Player* bot);
         static bool IsReserveTankOneHandToKeep(ItemQualifier& itemQualifier, Player* bot);
+        static bool HasRealPlayerInGroup(Player* bot);
+        static SpellSchools GetActiveRaidResistanceSchool(Player* bot);
+        static bool IsOnyxiaCloakRequired(Player* bot);
+        static bool IsEndgameResistanceGearToKeep(ItemQualifier& itemQualifier, Player* bot);
 
         /*
         * Median buyout price for current listings of the item on AH

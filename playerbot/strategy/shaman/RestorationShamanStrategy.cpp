@@ -178,6 +178,17 @@ void RestorationShamanPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
 {
     RestorationShamanStrategy::InitCombatTriggers(triggers);
     ShamanPvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "earth shock interrupt",
+            NextAction::array(0, new NextAction("earth shock interrupt", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "earth shock on enemy healer",
+            NextAction::array(0, new NextAction("earth shock on enemy healer", ACTION_INTERRUPT), NULL)));
+    }
 }
 
 void RestorationShamanPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -677,6 +688,17 @@ void RestorationShamanPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
 {
     RestorationShamanStrategy::InitCombatTriggers(triggers);
     ShamanPvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "earth shock interrupt",
+            NextAction::array(0, new NextAction("earth shock interrupt", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "earth shock on enemy healer",
+            NextAction::array(0, new NextAction("earth shock on enemy healer", ACTION_INTERRUPT), NULL)));
+    }
 }
 
 void RestorationShamanPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1196,6 +1218,17 @@ void RestorationShamanPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
 {
     RestorationShamanStrategy::InitCombatTriggers(triggers);
     ShamanPvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "earth shock interrupt",
+            NextAction::array(0, new NextAction("earth shock interrupt", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "earth shock on enemy healer",
+            NextAction::array(0, new NextAction("earth shock on enemy healer", ACTION_INTERRUPT), NULL)));
+    }
 }
 
 void RestorationShamanPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

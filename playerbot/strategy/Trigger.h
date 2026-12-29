@@ -39,6 +39,9 @@ namespace ai
         // one-shot obligation the bot has to answer, so the engine must not drop it just because its
         // action did not get to run in the tick that delivered it.
         virtual bool IsExternalEvent() const { return false; }
+        // True if Check() can only ever fire after ExternalEvent()/ExternalEventForce() sets triggered.
+        // Used by Engine to short-circuit idle packet and chat-command triggers in O(1).
+        virtual bool IsExternalEventOnly() const { return IsExternalEvent(); }
         // True if Check()/IsActive() is safe to run during parallel read-only bot sense (Stage A).
         // Override to return false for triggers that perform DB queries, mutate world/global state,
         // or access non-group bots' contexts.

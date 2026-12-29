@@ -139,6 +139,7 @@ public:
         void LoadBattleMastersCache();
         std::map<uint32, std::map<uint32, std::map<uint32, bool> > > NeedBots;
         std::map<uint32, std::map<uint32, std::map<uint32, uint32> > > BgBots;
+        std::map<uint32, std::map<uint32, std::map<uint32, uint32> > > BgHealers;
         std::map<uint32, std::map<uint32, std::map<uint32, uint32> > > VisualBots;
         std::map<uint32, std::map<uint32, std::map<uint32, uint32> > > BgPlayers;
         std::map<uint32, std::map<uint32, std::set<uint32> > > BgPlayerGuilds;
@@ -148,11 +149,13 @@ public:
         std::map<Team, std::vector<uint32>> LfgDungeons;
         mutable std::shared_mutex m_bgStatsMutex;
         uint32 GetBgBotsCount(uint32 queueTypeId, uint32 bracketId, uint32 slot) const;
+        uint32 GetBgHealersCount(uint32 queueTypeId, uint32 bracketId, uint32 slot) const;
         uint32 GetBgPlayersCount(uint32 queueTypeId, uint32 bracketId, uint32 slot) const;
         bool HasQueuedGuildPlayer(uint32 queueTypeId, uint32 bracketId, uint32 guildId) const;
         bool GetNeedBotsFlag(uint32 queueTypeId, uint32 bracketId, uint32 slot) const;
         uint32 GetArenaBotsCount(uint32 queueTypeId, uint32 bracketId, uint32 isRated, uint32 teamId) const;
         void AdjustBgBots(uint32 queueTypeId, uint32 bracketId, uint32 slot, int32 delta);
+        void AdjustBgHealers(uint32 queueTypeId, uint32 bracketId, uint32 slot, int32 delta);
         void AdjustArenaBots(uint32 queueTypeId, uint32 bracketId, uint32 isRated, uint32 teamId, int32 delta);
         void SetBgPlayersCount(uint32 queueTypeId, uint32 bracketId, uint32 slot, uint32 value);
         void SetNeedBotsFlag(uint32 queueTypeId, uint32 bracketId, uint32 slot, bool value);
@@ -202,7 +205,8 @@ public:
         // World PvP defense response.
         // OnZoneUnderAttack may be called from map update threads; it only queues the event.
         void OnZoneUnderAttack(Creature const* victim, Player const* attacker);
-        bool GetWorldPvpDefenseOrder(uint32 botGuid, uint32& areaId, std::string& location);
+        bool GetWorldPvpDefenseOrder(uint32 botGuid, uint32& areaId, std::string& location, uint32* outMapId = nullptr, float* outX = nullptr, float* outY = nullptr, float* outZ = nullptr, bool* outIsCapital = nullptr);
+        bool HasLivingWorldOrder(uint32 botGuidLow) const;
 
         // Capital-City Dungeon LFM & Group Finding coordinator.
         ai::CapitalDungeonLfmMgr& GetCapitalDungeonLfmMgr() { return capitalDungeonLfmMgr; }
@@ -235,8 +239,8 @@ public:
         time_t OfflineGroupBotsTimer;
         time_t MirrorAhTimer = 0;
 
-        struct ZoneAttackEvent { uint32 mapId; uint32 areaId; uint32 zoneId; float x; float y; Team defendingTeam; uint32 attackerLevel; };
-        struct WorldPvpDefenseOrder { uint32 areaId; std::string location; time_t expire; };
+        struct ZoneAttackEvent { uint32 mapId; uint32 areaId; uint32 zoneId; float x; float y; float z; Team defendingTeam; uint32 attackerLevel; bool isCapital = false; bool isLeaderAttack = false; };
+        struct WorldPvpDefenseOrder { uint32 areaId; std::string location; time_t expire; uint32 mapId = 0; float x = 0.0f; float y = 0.0f; float z = 0.0f; bool isCapital = false; };
         std::mutex worldPvpMutex;
         std::vector<ZoneAttackEvent> pendingZoneAttacks;
         std::map<uint32, WorldPvpDefenseOrder> worldPvpDefenseOrders;
@@ -275,7 +279,23 @@ public:
         void ProcessCapitalGateDuels();
 
         time_t playerServicesNextTick = 0;
+        time_t playerServiceTradeAdNextCheck = 0;
         void ProcessPlayerServicesTick();
+        void ProcessPlayerServiceTradeAds();
+
+        time_t livingWorldNextCheck = 0;
+        time_t livingWorldEmoteNextTime = 0;
+        mutable std::shared_mutex livingWorldMutex;
+        std::unordered_set<uint32> livingWorldOrderGuids;
+        std::map<uint32, TimedBotAssignment> livingWorldAssignments;
+        void ProcessLivingWorldCrowds();
+
+        std::map<uint32, uint32> lastSeenHumanLevel;
+        time_t reactiveHumanLevelCheckTimer = 0;
+        void ProcessReactiveHumanLevelUps();
+
+        time_t reactiveDungeonDowntimeTimer = 0;
+        void ProcessReactiveDungeonDowntime();
 
         ai::CapitalDungeonLfmMgr capitalDungeonLfmMgr;
         ai::CapitalRaidLfmMgr capitalRaidLfmMgr;

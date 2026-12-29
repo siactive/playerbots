@@ -230,9 +230,13 @@ bool AttackEnemyPlayerAction::isUseful()
 
 bool AttackEnemyFlagCarrierAction::isUseful()
 {
-    PlayerbotAI* ai = bot->GetPlayerbotAI();
-    Unit* target = ai->GetUnit(context->GetValue<ObjectGuid>("enemy flag carrier")->Get());
-    return target && sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, target), 75.0f) && (bot->HasAura(23333) || bot->HasAura(23335) || bot->HasAura(34976));
+    if (bot->HasAura(23333) || bot->HasAura(23335) || bot->HasAura(34976))
+        return false;
+
+    Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "enemy flag carrier"));
+    return target && sServerFacade.IsAlive(target) &&
+           (target->HasAura(23333) || target->HasAura(23335) || target->HasAura(34976)) &&
+           sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, target), 75.0f);
 }
 
 bool SelectNewTargetAction::Execute(Event& event)

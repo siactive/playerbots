@@ -4506,7 +4506,14 @@ bool MoveOutOfEnemyContactAction::Execute(Event& event)
 
 bool MoveOutOfEnemyContactAction::isUseful()
 {
-    return MovementAction::isUseful() && AI_VALUE2(bool, "inside target", "current target");
+    if (!MovementAction::isUseful())
+        return false;
+
+    Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
+    if (!target)
+        return false;
+
+    return AI_VALUE2(bool, "inside target", "current target");
 }
 
 bool SetFacingTargetAction::Execute(Event& event)
@@ -4525,6 +4532,10 @@ bool SetFacingTargetAction::Execute(Event& event)
 
 bool SetFacingTargetAction::isUseful()
 {
+    Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
+    if (!target || target == bot)
+        return false;
+
     return !AI_VALUE2(bool, "facing", "current target");
 }
 
@@ -4699,7 +4710,19 @@ bool MoveToAction::Execute(Event& event)
 
 bool JumpAction::isUseful()
 {
-    return bot->IsInWorld() && ai->HasPlayerNearby() && !ai->IsJumping();
+    if (!bot->IsInWorld() || !ai->HasPlayerNearby() || ai->IsJumping())
+        return false;
+
+    if (getQualifier() == "follow")
+    {
+        if (!ai->HasRealPlayerMaster())
+            return false;
+
+        if (!(ai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) || ai->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT)))
+            return false;
+    }
+
+    return true;
 }
 
 bool JumpAction::Execute(ai::Event &event)

@@ -44,6 +44,15 @@ namespace ai
         static bool HandleLFGQuestsReply(Player* bot, ChatChannelSource chatChannelSource, std::string msg, std::string name);
         static bool SendGeneralResponse(Player* bot, ChatChannelSource chatChannelSource, std::string responseMessage, std::string name);
         static std::string GenerateReplyMessage(Player* bot, std::string incomingMessage, uint32 guid1, std::string name);
+        static bool QueueReactiveLlmChat(Player* bot, ChatChannelSource chatChannelSource, const std::string& topicInstruction, const std::string& scopeKey, uint32 scopeCooldownSec, uint32 botCooldownSec, uint32 extraDelayMs = 0);
+    };
+
+    class LootRollWonAction : public Action
+    {
+    public:
+        LootRollWonAction(PlayerbotAI* ai) : Action(ai, "loot roll won") {}
+        virtual bool Execute(Event& event) override;
+        virtual bool isUsefulWhenStunned() override { return true; }
     };
 
     class SpeakAction : public Action, public Qualified

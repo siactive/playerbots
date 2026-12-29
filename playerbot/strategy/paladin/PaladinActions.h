@@ -543,6 +543,8 @@ namespace ai
 		CastDivineProtectionAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "divine protection") {}
         virtual bool isUseful() override
         {
+            if (bot->HasAura(23333) || bot->HasAura(23335) || bot->HasAura(34976))
+                return false;
             if (ai->IsTank(bot) && bot->GetGroup())
                 return false;
             return CastBuffSpellAction::isUseful();
@@ -554,6 +556,13 @@ namespace ai
     public:
         CastDivineProtectionOnPartyAction(PlayerbotAI* ai) : HealPartyMemberAction(ai, "divine protection") {}
         virtual std::string getName() override { return "divine protection on party"; }
+        virtual bool isUseful() override
+        {
+            Unit* target = GetTarget();
+            if (target && (target->HasAura(23333) || target->HasAura(23335) || target->HasAura(34976)))
+                return false;
+            return HealPartyMemberAction::isUseful();
+        }
     };
 
 	class CastDivineShieldAction: public CastBuffSpellAction
@@ -562,6 +571,8 @@ namespace ai
 		CastDivineShieldAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "divine shield") {}
         virtual bool isUseful() override
         {
+            if (bot->HasAura(23333) || bot->HasAura(23335) || bot->HasAura(34976))
+                return false;
             if (ai->IsTank(bot) && bot->GetGroup())
                 return false;
             return CastBuffSpellAction::isUseful();
@@ -668,6 +679,95 @@ namespace ai
         virtual bool isUseful() override { return !(ai->IsTank(bot) && bot->IsInCombat()) && CurePartyMemberAction::isUseful(); }
 	};
 
+    class CastCleanseCcOnPartyAction : public CastSpellAction
+    {
+    public:
+        CastCleanseCcOnPartyAction(PlayerbotAI* ai) : CastSpellAction(ai, "cleanse") {}
+        virtual std::string getName() override { return "cleanse cc on party"; }
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+        virtual bool isUseful() override
+        {
+            return sPlayerbotAIConfig.pvpTacticsOverhaul &&
+                   !(ai->IsTank(bot) && bot->IsInCombat()) &&
+                   CastSpellAction::isUseful();
+        }
+        virtual Unit* GetTarget() override
+        {
+            if (!sPlayerbotAIConfig.pvpTacticsOverhaul)
+                return nullptr;
+
+            auto scoreMember = [this](Unit* member) -> int
+            {
+                if (!member || !sServerFacade.IsAlive(member) || !bot->IsWithinDistInMap(member, 30.0f))
+                    return 0;
+
+                int best = 0;
+                for (auto const& kv : member->GetSpellAuraHolderMap())
+                {
+                    SpellAuraHolder const* holder = kv.second;
+                    if (!holder || holder->IsPositive())
+                        continue;
+
+                    SpellEntry const* proto = holder->GetSpellProto();
+                    if (!proto || (proto->Dispel != DISPEL_MAGIC && proto->Dispel != DISPEL_POISON))
+                        continue;
+
+                    for (int32 eff = 0; eff < MAX_EFFECT_INDEX; ++eff)
+                    {
+                        Aura const* aura = holder->GetAuraByEffectIndex(SpellEffectIndex(eff));
+                        if (!aura)
+                            continue;
+                        switch (aura->GetModifier()->m_auraname)
+                        {
+                            case SPELL_AURA_MOD_CONFUSE:
+                            case SPELL_AURA_TRANSFORM:
+                            case SPELL_AURA_MOD_FEAR:
+                            case SPELL_AURA_MOD_CHARM:
+                            case SPELL_AURA_MOD_STUN:
+                            case SPELL_AURA_MOD_PACIFY_SILENCE:
+                            case SPELL_AURA_MOD_SILENCE:
+                                best = std::max(best, 100);
+                                break;
+                            case SPELL_AURA_MOD_ROOT:
+                                best = std::max(best, 50);
+                                break;
+                            default:
+                                break;
+                        }
+                    }
+                }
+
+                if (best > 0 && (member->HasAura(23333) || member->HasAura(23335) || member->HasAura(34976)))
+                    best += 50;
+
+                return best;
+            };
+
+            Unit* bestTarget = nullptr;
+            int bestScore = scoreMember(bot);
+            if (bestScore > 0)
+                bestTarget = bot;
+
+            if (Group* group = bot->GetGroup())
+            {
+                for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                {
+                    Player* member = ref->getSource();
+                    if (!member || member == bot)
+                        continue;
+                    int score = scoreMember(member);
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        bestTarget = member;
+                    }
+                }
+            }
+
+            return bestTarget;
+        }
+    };
+
 	SPELL_ACTION(CastExorcismAction, "exorcism");
 
     BEGIN_SPELL_ACTION(CastAvengersShieldAction, "avenger's shield")
@@ -689,6 +789,11 @@ namespace ai
     {
     public:
         CastHammerOfJusticeOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "hammer of justice") {}
+    protected:
+        virtual std::string GetReachActionName() override
+        {
+            return sPlayerbotAIConfig.pvpTacticsOverhaul ? "reach melee" : CastSpellOnEnemyHealerAction::GetReachActionName();
+        }
     };
 
     class CastHammerOfJusticeSnareAction : public CastSnareSpellAction
@@ -728,6 +833,8 @@ namespace ai
         bool isUseful() override 
         { 
             Unit* target = GetTarget();
+            if (target && (target->HasAura(23333) || target->HasAura(23335) || target->HasAura(34976)))
+                return false;
             if(target && target->IsPlayer() && !ai->IsTank((Player*)target))
             {
                 return CastProtectSpellAction::isUseful();

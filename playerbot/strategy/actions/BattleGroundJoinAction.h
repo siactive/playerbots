@@ -41,6 +41,7 @@ public:
 #endif
 protected:
     bool JoinQueue(uint32 type);
+    bool ShouldBalanceHealerQueue(BattleGroundQueueTypeId queueTypeId, BattleGroundBracketId bracketId, uint32 teamId, uint32 teamSize, uint32 minTeamSize, uint32 myTeamTotal, bool needBots, bool hasPlayers);
     std::vector<uint32> bgList;
     std::vector<uint32> ratedList;
 };

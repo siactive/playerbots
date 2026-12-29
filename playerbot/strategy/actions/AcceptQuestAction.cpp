@@ -4,6 +4,88 @@
 
 using namespace ai;
 
+namespace
+{
+    WorldObject* ResolveQuestGiver(PlayerbotAI* ai, Player* bot, Player* requester, uint32 questId, ObjectGuid hintGuid = ObjectGuid())
+    {
+        if (!ai || !bot || !bot->IsInWorld() || !bot->GetMap())
+            return nullptr;
+
+        Map* map = bot->GetMap();
+        if (hintGuid)
+        {
+            if (hintGuid.IsAnyTypeCreature())
+            {
+                if (Creature* creature = map->GetCreature(hintGuid))
+                {
+                    if (creature->IsInWorld())
+                        return creature;
+                }
+            }
+            else if (hintGuid.IsGameObject())
+            {
+                if (GameObject* go = map->GetGameObject(hintGuid))
+                {
+                    if (go->IsInWorld())
+                        return go;
+                }
+            }
+        }
+
+        ObjectGuid const selGuids[] = {
+            bot->GetSelectionGuid(),
+            (requester && ai->IsSafe(requester)) ? requester->GetSelectionGuid() : ObjectGuid()
+        };
+        for (ObjectGuid const& selGuid : selGuids)
+        {
+            if (!selGuid)
+                continue;
+
+            if (selGuid.IsAnyTypeCreature())
+            {
+                if (Creature* creature = map->GetCreature(selGuid))
+                {
+                    if (creature->IsInWorld() && (creature->HasQuest(questId) || creature->HasInvolvedQuest(questId)))
+                        return creature;
+                }
+            }
+            else if (selGuid.IsGameObject())
+            {
+                if (GameObject* go = map->GetGameObject(selGuid))
+                {
+                    if (go->IsInWorld() && (go->HasQuest(questId) || go->HasInvolvedQuest(questId)))
+                        return go;
+                }
+            }
+        }
+
+        if (AiObjectContext* context = ai->GetAiObjectContext())
+        {
+            std::list<ObjectGuid> const npcs = AI_VALUE(std::list<ObjectGuid>, "nearest npcs");
+            for (ObjectGuid const& npcGuid : npcs)
+            {
+                if (Creature* creature = map->GetCreature(npcGuid))
+                {
+                    if (creature->IsInWorld() && (creature->HasQuest(questId) || creature->HasInvolvedQuest(questId)))
+                        return creature;
+                }
+            }
+
+            std::list<ObjectGuid> const gos = AI_VALUE(std::list<ObjectGuid>, "nearest game objects no los");
+            for (ObjectGuid const& goGuid : gos)
+            {
+                if (GameObject* go = map->GetGameObject(goGuid))
+                {
+                    if (go->IsInWorld() && (go->HasQuest(questId) || go->HasInvolvedQuest(questId)))
+                        return go;
+                }
+            }
+        }
+
+        return nullptr;
+    }
+}
+
 bool AcceptAllQuestsAction::ProcessQuest(Player* requester, Quest const* quest, WorldObject* questGiver)
 {
     if (AcceptQuest(requester, quest, questGiver->GetObjectGuid()))
@@ -117,7 +199,8 @@ bool AcceptQuestShareAction::Execute(Event& event)
 
     if( bot->CanAddQuest( qInfo, false ) )
     {
-        bot->AddQuest( qInfo, requester);
+        WorldObject* questGiver = ResolveQuestGiver(ai, bot, requester, quest);
+        bot->AddQuest( qInfo, questGiver );
 
         sPlayerbotAIConfig.logEvent(ai, "AcceptQuestShareAction", qInfo->GetTitle(), std::to_string(qInfo->GetQuestId()));
 
@@ -174,7 +257,10 @@ bool ConfirmQuestAction::Execute(Event& event)
         if (qInfo->HasQuestFlag(QUEST_FLAGS_PARTY_ACCEPT))
             bot->AddQuest(qInfo, nullptr); //prevent double dbscript call if player is doing it
         else
-            bot->AddQuest( qInfo, requester );
+        {
+            WorldObject* questGiver = ResolveQuestGiver(ai, bot, requester, quest);
+            bot->AddQuest(qInfo, questGiver);
+        }
 
         if( bot->CanCompleteQuest( quest ) )
             bot->CompleteQuest( quest );
@@ -224,7 +310,8 @@ bool QuestDetailsAction::Execute(Event& event)
 
     if (bot->CanAddQuest(qInfo, false))
     {
-        bot->AddQuest(qInfo, requester);
+        WorldObject* questGiver = ResolveQuestGiver(ai, bot, requester, quest, guid);
+        bot->AddQuest(qInfo, questGiver);
 
         if (bot->CanCompleteQuest(quest))
             bot->CompleteQuest(quest);

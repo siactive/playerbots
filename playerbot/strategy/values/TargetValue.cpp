@@ -28,34 +28,7 @@ Unit* TargetValue::FindTarget(FindTargetStrategy* strategy)
 
 bool FindNonCcTargetStrategy::IsCcTarget(Unit* attacker)
 {
-    Group* group = ai->GetBot()->GetGroup();
-    if (group)
-    {
-        Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
-        for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
-        {
-            Player *player = sObjectMgr.GetPlayer(itr->guid);
-            if (!player || !sServerFacade.IsAlive(player) || !ai->IsSafe(player))
-                continue;
-
-            if (player->GetPlayerbotAI())
-            {
-                if (PAI_VALUE(ObjectGuid,"rti cc target") == attacker->GetObjectGuid())
-                    return true;
-
-                std::string rti = PAI_VALUE(std::string,"rti cc");
-                int index = RtiTargetValue::GetRtiIndex(rti);
-                if (index != -1)
-                {
-                    uint64 guid = group->GetTargetIcon(index);
-                    if (guid && attacker->GetObjectGuid() == ObjectGuid(guid))
-                        return true;
-                }
-            }
-        }
-    }
-
-    return false;
+    return RtiTargetValue::IsCcTarget(ai->GetBot(), attacker);
 }
 
 void FindTargetStrategy::GetPlayerCount(Unit* creature, int* tankCount, int* dpsCount)

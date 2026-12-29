@@ -28,6 +28,18 @@ bool MoveToRpgTargetAction::Execute(Event& event)
     else
         return false;
 
+    if (sPlayerbotAIConfig.safeTravelAndGraduation && bot->GetGroup() && !ai->IsGroupLeader())
+    {
+        Player* leader = ai->GetGroupMaster();
+        if (leader && leader != bot && ai->IsSafe(leader) && leader->GetPlayerbotAI())
+        {
+            Player* player = leader;
+            if (TravelTarget* leaderTarget = PAI_VALUE(TravelTarget*, "travel target"))
+                if (leaderTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_READY || leaderTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL)
+                    return false;
+        }
+    }
+
     if (guidP.IsPlayer())
     {
         Player* player = guidP.GetPlayer();
@@ -234,23 +246,21 @@ bool MoveToRpgTargetAction::Execute(Event& event)
 
 bool MoveToRpgTargetAction::isUseful()
 {
+    if (!MovementAction::isUseful())
+        return false;
+
+    if (!ai->CanMove())
+        return false;
+
     GuidPosition guidP = AI_VALUE(GuidPosition, "rpg target");
-    WorldPosition oldPosition = guidP;
 
     if (!guidP)
         return false;
 
-    WorldObject* wo = guidP.GetWorldObject(bot->GetInstanceId());
-
-    if (!wo)
-    {
-        RESET_AI_VALUE(GuidPosition, "rpg target");
-
-        if (ai->HasStrategy("debug rpg", BotState::BOT_STATE_NON_COMBAT))
-        {
-            ai->TellPlayerNoFacing(GetMaster(), "Target could not be found. Drop rpg target");
-        }
-    }
+    Unit* unit = ai->GetUnit(guidP);
+    GameObject* go = unit ? nullptr : ai->GetGameObject(guidP);
+    if (!unit && !go)
+        return false;
 
     if(MEM_AI_VALUE(WorldPosition, "current position")->LastChangeDelay() < 60)
         if (bot->IsMoving() && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
@@ -276,44 +286,25 @@ bool MoveToRpgTargetAction::isUseful()
             return false;
     }
 
-    if (sPlayerbotAIConfig.safeTravelAndGraduation)
+    if (sPlayerbotAIConfig.safeTravelAndGraduation && (!bot->GetGroup() || ai->IsGroupLeader()))
     {
-        if (!bot->GetGroup() || ai->IsGroupLeader())
-        {
-            if (AI_VALUE(bool, "travel target ready"))
-                return false;
+        if (AI_VALUE(bool, "travel target ready"))
+            return false;
 
-            if (TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target"))
-                if (travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_READY || travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL)
-                    return false;
-        }
-        else
-        {
-            Player* leader = ai->GetGroupMaster();
-            if (leader && leader != bot && ai->IsSafe(leader) && leader->GetPlayerbotAI() && leader->GetPlayerbotAI()->GetAiObjectContext())
-            {
-                if (auto* leaderTargetVal = leader->GetPlayerbotAI()->GetAiObjectContext()->GetValue<TravelTarget*>("travel target"))
-                {
-                    TravelTarget* leaderTarget = leaderTargetVal->Get();
-                    if (leaderTarget && (leaderTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_READY || leaderTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL))
-                        return false;
-                }
-            }
-        }
+        if (TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target"))
+            if (travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_READY || travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL)
+                return false;
     }
 
-    GuidPosition rpgTarget = AI_VALUE(GuidPosition, "rpg target");
-    GameObject* rpgGo = rpgTarget.IsGameObject() ? ai->GetGameObject(rpgTarget) : nullptr;
-    if (rpgGo && (rpgGo->GetGoType() == GAMEOBJECT_TYPE_MAILBOX || rpgGo->GetGoType() == GAMEOBJECT_TYPE_QUESTGIVER))
+    if (go && (go->GetGoType() == GAMEOBJECT_TYPE_MAILBOX || go->GetGoType() == GAMEOBJECT_TYPE_QUESTGIVER))
     {
-        if (rpgGo->IsSpawned() && rpgGo->IsWithinDistInMap(bot, rpgGo->GetInteractionDistance()))
+        if (go->IsSpawned() && go->IsWithinDistInMap(bot, go->GetInteractionDistance()))
             return false;
     }
-    else if (rpgTarget.HasNpcFlag(UNIT_NPC_FLAG_FLIGHTMASTER))
+    else if (guidP.HasNpcFlag(UNIT_NPC_FLAG_FLIGHTMASTER))
     {
-        if (Creature* fm = rpgTarget.GetCreature(bot->GetInstanceId()))
-            if (fm->IsWithinDistInMap(bot, INTERACTION_DISTANCE))
-                return false;
+        if (unit && unit->IsWithinDistInMap(bot, INTERACTION_DISTANCE))
+            return false;
     }
     else if (AI_VALUE2(float, "distance", "rpg target") < INTERACTION_DISTANCE)
         return false;

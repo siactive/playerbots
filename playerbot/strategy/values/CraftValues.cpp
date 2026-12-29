@@ -5,6 +5,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/PlayerbotAI.h"
 #include "Entities/Bag.h"
+#include <algorithm>
 #include <unordered_map>
 
 using namespace ai;
@@ -28,6 +29,11 @@ static bool IsEndgameRaidCraftSpell(uint32 spellId)
         case 22749: // Enchant Weapon - Spell Power
         case 22750: // Enchant Weapon - Healing Power
             return true;
+        case 17187: // Transmute: Arcanite
+        case 18560: // Mooncloth
+        case 19047: // Cured Rugged Hide
+        case 19566: // Salt Shaker (Refined Deeprock Salt)
+            return sPlayerbotAIConfig.endgameEconomyAndResistance;
         default:
             return false;
     }
@@ -86,6 +92,15 @@ std::vector<uint32> CraftSpellsValue::Calculate()
                 break;
             }
         }
+    }
+
+    if (sPlayerbotAIConfig.endgameEconomyAndResistance &&
+        bot->GetSkillValue(SKILL_LEATHERWORKING) >= 250 &&
+        bot->HasItemCount(15846, 1) &&
+        std::find(spellIds.begin(), spellIds.end(), 19566u) == spellIds.end())
+    {
+        if (SpellEntry const* shakerSpell = sServerFacade.LookupSpellInfo(19566))
+            spellIds.push_back(19566);
     }
 
     return spellIds;
@@ -236,6 +251,20 @@ bool CraftSpellsValue::IsMarketFinishedGood(ItemPrototype const* proto)
 
     if ((proto->Class == ITEM_CLASS_ARMOR || proto->Class == ITEM_CLASS_WEAPON) && proto->Quality >= ITEM_QUALITY_UNCOMMON)
         return true;
+
+    if (sPlayerbotAIConfig.endgameEconomyAndResistance)
+    {
+        switch (proto->ItemId)
+        {
+            case 12360: // Arcanite Bar
+            case 14342: // Mooncloth
+            case 15407: // Cured Rugged Hide
+            case 15409: // Refined Deeprock Salt
+                return true;
+            default:
+                break;
+        }
+    }
 
     return false;
 }
@@ -405,13 +434,20 @@ uint32 CraftSpellsValue::GetNeededSpellFocus(PlayerbotAI* ai, bool inCapital)
     bool hasAnvil = false;
     bool hasTier1Anvil = false;
     bool hasOrangeAnvil = false;
+    bool hasAlchemyLab = false;
+    bool hasMoonwell = false;
     std::unordered_map<uint32, uint32> primaryReagentCrafts;
     std::unordered_map<uint32, uint32> reagentToProcess;
 
     for (uint32 spellId : spellIds)
     {
         SpellEntry const* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
-        if (!pSpellInfo || (pSpellInfo->RequiresSpellFocus != 1 && pSpellInfo->RequiresSpellFocus != 3))
+        if (!pSpellInfo)
+            continue;
+
+        bool const isEndgameFocus = sPlayerbotAIConfig.endgameEconomyAndResistance &&
+            (pSpellInfo->RequiresSpellFocus == 663 || pSpellInfo->RequiresSpellFocus == 883);
+        if (pSpellInfo->RequiresSpellFocus != 1 && pSpellInfo->RequiresSpellFocus != 3 && !isEndgameFocus)
             continue;
 
         if (!AI_VALUE2(bool, "can craft spell", spellId))
@@ -427,7 +463,15 @@ uint32 CraftSpellsValue::GetNeededSpellFocus(PlayerbotAI* ai, bool inCapital)
         if (bagSpace > 80 && !HasBagSpaceForCraft(ai, spellId, pSpellInfo, bagSpace))
             continue;
 
-        if (pSpellInfo->RequiresSpellFocus == 3)
+        if (pSpellInfo->RequiresSpellFocus == 663)
+        {
+            hasAlchemyLab = true;
+        }
+        else if (pSpellInfo->RequiresSpellFocus == 883)
+        {
+            hasMoonwell = true;
+        }
+        else if (pSpellInfo->RequiresSpellFocus == 3)
         {
             hasForge = true;
         }
@@ -466,11 +510,28 @@ uint32 CraftSpellsValue::GetNeededSpellFocus(PlayerbotAI* ai, bool inCapital)
         }
     }
 
+    if (hasAlchemyLab)
+    {
+        for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "nearest game objects no los"))
+        {
+            GameObject* go = ai->GetGameObject(guid);
+            if (!go || !sServerFacade.isSpawned(go))
+                continue;
+
+            GameObjectInfo const* goInfo = go->GetGOInfo();
+            if (goInfo && goInfo->type == GAMEOBJECT_TYPE_SPELL_FOCUS && goInfo->spellFocus.focusId == 663)
+                return 663u;
+        }
+    }
+
+    if (hasMoonwell)
+        return 883u;
+
     if (hasTier1Anvil)
         return 1u;
 
     if (!hasForge && !hasAnvil)
-        return 0;
+        return hasAlchemyLab ? 663u : 0u;
 
     if (inCapital)
         return hasForge ? 3u : 1u;
@@ -486,7 +547,39 @@ uint32 CraftSpellsValue::GetNeededSpellFocus(PlayerbotAI* ai, bool inCapital)
     if (totalCrafts >= 2u || totalReagents >= 6u || (hasOrangeAnvil && totalReagents >= 4u))
         return hasForge ? 3u : 1u;
 
-    return 0;
+    return hasAlchemyLab ? 663u : 0u;
+}
+
+bool CraftSpellsValue::HasReadySpellForFocus(PlayerbotAI* ai, uint32 focusId)
+{
+    if (!ai || !focusId)
+        return false;
+
+    Player* bot = ai->GetBot();
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (!bot || !context)
+        return false;
+
+    uint8 const bagSpace = AI_VALUE(uint8, "bag space");
+    if (bagSpace >= 100)
+        return false;
+
+    for (uint32 spellId : AI_VALUE(std::vector<uint32>, "craft spells"))
+    {
+        SpellEntry const* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+        if (!pSpellInfo || pSpellInfo->RequiresSpellFocus != focusId)
+            continue;
+
+        if (!AI_VALUE2(bool, "can craft spell", spellId) || !AI_VALUE2(bool, "should craft spell", spellId))
+            continue;
+
+        if (bagSpace > 80 && !HasBagSpaceForCraft(ai, spellId, pSpellInfo, bagSpace))
+            continue;
+
+        return true;
+    }
+
+    return false;
 }
 
 std::vector<uint32> EnchantSpellsValue::Calculate()
@@ -520,7 +613,7 @@ uint32 HasReagentsForValue::Calculate()
     uint32 spellId = stoi(getQualifier());
 
     bool const campfireCheat = sPlayerbotAIConfig.livingEconomyOverhaul && spellId == 818;
-    if (ai->HasCheat(BotCheatMask::item) && (sPlayerbotAIConfig.cheatFreeCrafting || campfireCheat || (!PlayerbotAI::IsTradeCraftSpell(spellId) && spellId != 818)))
+    if (ai->HasCheat(BotCheatMask::item) && (sPlayerbotAIConfig.cheatFreeCrafting || campfireCheat || (!PlayerbotAI::IsTradeCraftSpell(spellId) && spellId != 818 && !(sPlayerbotAIConfig.endgameEconomyAndResistance && spellId == 19566))))
         return true;
 
     const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
@@ -557,6 +650,25 @@ bool CanCraftSpellValue::Calculate()
 
     if (!pSpellInfo)
         return false;
+
+    if (sPlayerbotAIConfig.endgameEconomyAndResistance)
+    {
+        ItemPrototype const* itemProto = nullptr;
+        if (spellId == 19566) // Salt Shaker item-bound craft
+        {
+            if (bot->GetSkillValue(SKILL_LEATHERWORKING) < 250 || !bot->HasItemCount(15846, 1))
+                return false;
+            itemProto = sObjectMgr.GetItemPrototype(15846);
+            if (!itemProto)
+                return false;
+        }
+
+        if (!ai->HasCheat(BotCheatMask::cooldown) && !bot->IsSpellReady(spellId, itemProto))
+        {
+            if (itemProto || pSpellInfo->RecoveryTime > 0 || pSpellInfo->CategoryRecoveryTime > 0 || !bot->HasGCD(pSpellInfo))
+                return false;
+        }
+    }
 
     if (AI_VALUE2(uint32, "has reagents for", spellId) == 0)
         return false;
@@ -723,6 +835,14 @@ bool ShouldCraftSpellValue::Calculate()
                             continue;
 
                         bool otherReady = true;
+                        if (sPlayerbotAIConfig.endgameEconomyAndResistance && !ai->HasCheat(BotCheatMask::cooldown))
+                        {
+                            ItemPrototype const* otherItemProto = (otherId == 19566) ? sObjectMgr.GetItemPrototype(15846) : nullptr;
+                            if ((otherItemProto || otherInfo->RecoveryTime > 0 || otherInfo->CategoryRecoveryTime > 0) &&
+                                !bot->IsSpellReady(otherId, otherItemProto))
+                                otherReady = false;
+                        }
+
                         for (uint8 t = 0; t < MAX_SPELL_TOTEMS; ++t)
                         {
                             if (otherInfo->Totem[t] && !bot->HasItemCount(otherInfo->Totem[t], 1))

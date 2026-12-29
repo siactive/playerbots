@@ -386,11 +386,26 @@ void HunterCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void HunterCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "freezing trap",
+        NextAction::array(0, new NextAction("freezing trap on cc", ACTION_INTERRUPT + 1), NULL)));
 }
 
 void HunterCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcPvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "scatter shot on enemy healer",
+            NextAction::array(0, new NextAction("scatter shot on enemy healer", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "intimidation on enemy healer",
+            NextAction::array(0, new NextAction("intimidation on enemy healer", ACTION_INTERRUPT), NULL)));
+    }
 
     // Traps must be on ACTION_INTERRUPT or higher due to its movements and chained actions
     triggers.push_back(new TriggerNode(
@@ -880,11 +895,26 @@ void HunterCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void HunterCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "freezing trap",
+        NextAction::array(0, new NextAction("freezing trap on cc", ACTION_INTERRUPT + 1), NULL)));
 }
 
 void HunterCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcPvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "scatter shot on enemy healer",
+            NextAction::array(0, new NextAction("scatter shot on enemy healer", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "intimidation on enemy healer",
+            NextAction::array(0, new NextAction("intimidation on enemy healer", ACTION_INTERRUPT), NULL)));
+    }
 
     triggers.push_back(new TriggerNode(
         "target of attacker close",
@@ -1360,11 +1390,26 @@ void HunterCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void HunterCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "freezing trap",
+        NextAction::array(0, new NextAction("freezing trap on cc", ACTION_INTERRUPT + 1), NULL)));
 }
 
 void HunterCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcPvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "scatter shot on enemy healer",
+            NextAction::array(0, new NextAction("scatter shot on enemy healer", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "intimidation on enemy healer",
+            NextAction::array(0, new NextAction("intimidation on enemy healer", ACTION_INTERRUPT), NULL)));
+    }
 
     triggers.push_back(new TriggerNode(
         "target of attacker close",

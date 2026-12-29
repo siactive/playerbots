@@ -1,5 +1,6 @@
 #pragma once
 #include "playerbot/strategy/triggers/GenericTriggers.h"
+#include "playerbot/strategy/values/AoeValues.h"
 
 namespace ai
 {
@@ -176,6 +177,8 @@ namespace ai
         WhirlwindTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "whirlwind") {}
         bool IsActive() override
         {
+            if (AoeCountValue::HasBreakableCCOrCcMarkNearby(ai, bot, 10.0f))
+                return false;
 #ifdef MANGOSBOT_TWO
             return SpellCanBeCastedTrigger::IsActive();
 #elif defined(MANGOSBOT_ZERO)

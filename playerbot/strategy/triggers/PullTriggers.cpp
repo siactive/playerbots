@@ -33,7 +33,9 @@ bool PullEndTrigger::IsActive()
                 // sometimes creatures can reach slightly more than normal attack distance
                 float creatureMeleeRange = ATTACK_DISTANCE + BASE_MELEERANGE_OFFSET + 1;
 
-                if (distanceToPullTarget <= creatureMeleeRange || (target->IsNonMeleeSpellCasted(true) && target->IsInCombat()) || (secondsSincePullStarted >= 10 && target->GetTarget() != bot) || (ai->IsRanged(bot) && distanceToPullTarget <= ai->GetRange("spell")))
+                if (distanceToPullTarget <= creatureMeleeRange ||
+                    (secondsSincePullStarted >= 10 && target->GetTarget() != bot) ||
+                    (ai->IsRanged(bot) && !ai->HasStrategy("pull back", BotState::BOT_STATE_COMBAT) && distanceToPullTarget <= ai->GetRange("spell") && !target->IsNonMeleeSpellCasted(true)))
                 {
                     if (ai->HasStrategy("pull back", BotState::BOT_STATE_COMBAT))
                     {
@@ -42,7 +44,7 @@ bool PullEndTrigger::IsActive()
                         if (pullPosition.isSet())
                         {
                             distanceToPullTarget = bot->GetDistance(pullPosition.x, pullPosition.y, pullPosition.z);
-                            return distanceToPullTarget <= ai->GetRange("follow");
+                            return distanceToPullTarget <= ai->GetRange("follow") || distanceToPullTarget <= 8.0f;
                         }
                     }
 

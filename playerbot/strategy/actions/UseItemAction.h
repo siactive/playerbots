@@ -637,6 +637,48 @@ namespace ai
         virtual uint32 GetItemId() override { return 13457; }
     };
 
+    class UseNatureProtectionPotionAction : public UseItemIdAction
+    {
+    public:
+        UseNatureProtectionPotionAction(PlayerbotAI* ai) : UseItemIdAction(ai, "nature protection potion") {}
+
+        virtual bool isUseful() override
+        {
+            return sPlayerbotAIConfig.endgameEconomyAndResistance &&
+                UseItemIdAction::isUseful() && !bot->HasAura(17546) && (bot->GetLevel() >= 48);
+        }
+
+        virtual uint32 GetItemId() override { return 13458; }
+    };
+
+    class UseFrostProtectionPotionAction : public UseItemIdAction
+    {
+    public:
+        UseFrostProtectionPotionAction(PlayerbotAI* ai) : UseItemIdAction(ai, "frost protection potion") {}
+
+        virtual bool isUseful() override
+        {
+            return sPlayerbotAIConfig.endgameEconomyAndResistance &&
+                UseItemIdAction::isUseful() && !bot->HasAura(17544) && (bot->GetLevel() >= 48);
+        }
+
+        virtual uint32 GetItemId() override { return 13456; }
+    };
+
+    class UseShadowProtectionPotionAction : public UseItemIdAction
+    {
+    public:
+        UseShadowProtectionPotionAction(PlayerbotAI* ai) : UseItemIdAction(ai, "shadow protection potion") {}
+
+        virtual bool isUseful() override
+        {
+            return sPlayerbotAIConfig.endgameEconomyAndResistance &&
+                UseItemIdAction::isUseful() && !bot->HasAura(17548) && (bot->GetLevel() >= 48);
+        }
+
+        virtual uint32 GetItemId() override { return 13459; }
+    };
+
     class UseFreeActionPotionAction : public UseItemIdAction
     {
     public:

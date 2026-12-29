@@ -218,6 +218,7 @@ namespace ai
                 creators["spellstone"] = [](PlayerbotAI* ai) { return new SpellstoneTrigger(ai); };
                 creators["backlash"] = [](PlayerbotAI* ai) { return new BacklashTrigger(ai); };
                 creators["fear"] = [](PlayerbotAI* ai) { return new FearTrigger(ai); };
+                creators["seduction"] = [](PlayerbotAI* ai) { return new SeductionTrigger(ai); };
                 creators["fear pvp"] = [](PlayerbotAI* ai) { return new FearPvpTrigger(ai); };
                 creators["immolate"] = [](PlayerbotAI* ai) { return new ImmolateTrigger(ai); };
                 creators["amplify curse"] = [](PlayerbotAI* ai) { return new AmplifyCurseTrigger(ai); };
@@ -245,6 +246,8 @@ namespace ai
                 creators["soul link"] = [](PlayerbotAI* ai) { return new SoulLinkTrigger(ai); };
                 creators["spell lock"] = [](PlayerbotAI* ai) { return new SpellLockTrigger(ai); };
                 creators["spell lock on enemy healer"] = [](PlayerbotAI* ai) { return new SpellLockEnemyHealerTrigger(ai); };
+                creators["devour magic"] = [](PlayerbotAI* ai) { return new DevourMagicTrigger(ai); };
+                creators["devour magic on party"] = [](PlayerbotAI* ai) { return new DevourMagicOnPartyTrigger(ai); };
                 creators["health funnel"] = [](PlayerbotAI* ai) { return new HealthFunnelTrigger(ai); };
                 creators["seed of corruption on attacker"] = [](PlayerbotAI* ai) { return new SeedOfCorruptionOnAttackerTrigger(ai); };
                 creators["soulstone"] = [](PlayerbotAI* ai) { return new SoulstoneTrigger(ai); };
@@ -304,6 +307,8 @@ namespace ai
                 creators["life tap"] = [](PlayerbotAI* ai) { return new CastLifeTapAction(ai); };
                 creators["fear"] = [](PlayerbotAI* ai) { return new CastFearAction(ai); };
                 creators["fear on cc"] = [](PlayerbotAI* ai) { return new CastFearOnCcAction(ai); };
+                creators["seduction"] = [](PlayerbotAI* ai) { return new CastSeductionAction(ai); };
+                creators["seduction on cc"] = [](PlayerbotAI* ai) { return new CastSeductionOnCcAction(ai); };
                 creators["incinerate"] = [](PlayerbotAI* ai) { return new CastIncinerateAction(ai); };
                 creators["conflagrate"] = [](PlayerbotAI* ai) { return new CastConflagrateAction(ai); };
                 creators["amplify curse"] = [](PlayerbotAI* ai) { return new CastAmplifyCurseAction(ai); };
@@ -325,6 +330,8 @@ namespace ai
                 creators["sacrifice"] = [](PlayerbotAI* ai) { return new CastSacrificeAction(ai); };
                 creators["spell lock"] = [](PlayerbotAI* ai) { return new CastSpellLockAction(ai); };
                 creators["spell lock on enemy healer"] = [](PlayerbotAI* ai) { return new CastSpellLockOnEnemyHealerAction(ai); };
+                creators["devour magic"] = [](PlayerbotAI* ai) { return new CastDevourMagicAction(ai); };
+                creators["devour magic on party"] = [](PlayerbotAI* ai) { return new CastDevourMagicOnPartyAction(ai); };
                 creators["update pve strats"] = [](PlayerbotAI* ai) { return new UpdateWarlockPveStrategiesAction(ai); };
                 creators["update pvp strats"] = [](PlayerbotAI* ai) { return new UpdateWarlockPvpStrategiesAction(ai); };
                 creators["update raid strats"] = [](PlayerbotAI* ai) { return new UpdateWarlockRaidStrategiesAction(ai); };

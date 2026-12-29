@@ -66,16 +66,24 @@ namespace ai
 
     class Engine;
 
-    // Result of parallel read-only Stage A sensing/planning for one bot tick.
-    // Owns the popped candidate ActionNode via shared_ptr so BotSenseJob stays
-    // copyable/movable and leak-free even if Stage B is skipped (e.g. teleport).
-    struct PlannedAction
+    // One candidate action planned during parallel read-only Stage A sensing.
+    struct PlannedCandidate
     {
         std::shared_ptr<ActionNode> actionNode;
         Action* action = nullptr;
         Event event;
         float relevance = 0.0f;
         bool skipPrerequisites = false;
+    };
+
+    // Result of parallel read-only Stage A sensing/planning for one bot tick.
+    // Owns the popped candidate ActionNodes via shared_ptr so BotSenseJob stays
+    // copyable/movable and leak-free even if Stage B is skipped (e.g. teleport).
+    struct PlannedAction
+    {
+        static constexpr size_t kMaxCandidates = 4;
+
+        std::vector<PlannedCandidate> candidates;
         bool wasPlanned = false;
         bool stoppedEarly = false;
         int iterationsUsed = 0;
@@ -85,15 +93,11 @@ namespace ai
         std::vector<TriggerNode*> deferredTriggers;
         std::vector<Action*> modifiedActions;
 
-        bool hasPlan() const { return actionNode != nullptr && action != nullptr; }
+        bool hasPlan() const { return !candidates.empty(); }
 
         void Reset()
         {
-            actionNode.reset();
-            action = nullptr;
-            event = Event();
-            relevance = 0.0f;
-            skipPrerequisites = false;
+            candidates.clear();
             wasPlanned = false;
             stoppedEarly = false;
             iterationsUsed = 0;

@@ -313,6 +313,113 @@ bool CheckMountStateAction::isUseful()
     if (AI_VALUE(std::vector<MountValue>, "mount list").empty())
         return false;
 
+    if (!sPlayerbotAIConfig.disableBotOptimizations)
+    {
+        bool const isMounted = bot->IsMounted();
+        if (!isMounted && (bot->GetTransport() || bot->IsBeingTeleported() || bot->IsNonMeleeSpellCasted(false, false, true) || bot->GetAreaId() == 35))
+            return false;
+
+        if (!bot->InBattleGround())
+        {
+            if (isMounted && (bot->GetTransport() || bot->IsBeingTeleported()))
+                return true;
+
+            bool const hasAttackers = AI_VALUE(bool, "has attackers");
+            bool const hasEnemy = AI_VALUE(bool, "has enemy player targets") || ai->GetUnit(AI_VALUE(ObjectGuid, "dps target"));
+
+            bool canAttackTarget = false;
+            bool shouldChaseTarget = false;
+            bool farFromTarget = false;
+            if (hasEnemy)
+            {
+                float const distToTarget = ai->GetUnit(AI_VALUE(ObjectGuid, "current target")) ? AI_VALUE2(float, "distance", "current target") : 0.0f;
+                canAttackTarget = sServerFacade.IsDistanceLessThan(distToTarget, GetAttackDistance());
+                shouldChaseTarget = sServerFacade.IsDistanceGreaterThan(distToTarget, 45.0f) && AI_VALUE2(bool, "moving", "current target");
+                farFromTarget = sServerFacade.IsDistanceGreaterThan(distToTarget, 40.0f);
+            }
+
+            if (isMounted && canAttackTarget && !ai->HasStrategy("passive", BotState::BOT_STATE_COMBAT))
+                return true;
+
+            Player* groupMaster = ai->GetGroupMaster();
+            bool const farFromMaster = groupMaster
+                ? (bot->GetMapId() != groupMaster->GetMapId() || bot->GetDistance(groupMaster) > sPlayerbotAIConfig.sightDistance)
+                : false;
+            bool const followsGroupMaster = groupMaster && groupMaster != bot &&
+                (ai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) ||
+                 ai->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT));
+            Group const* group = bot->GetGroup();
+            bool const leaderMounting = followsGroupMaster && group && group->IsLeader(groupMaster->GetObjectGuid()) &&
+                ai->IsSafe(groupMaster) && MountValue::IsMountCast(groupMaster->GetCurrentSpell(CURRENT_GENERIC_SPELL));
+            bool const leaderMountedOrMounting = leaderMounting ||
+                (followsGroupMaster && AI_VALUE2(uint32, "current mount speed", "master target"));
+
+            if (followsGroupMaster && !farFromMaster && !leaderMountedOrMounting)
+                return isMounted;
+
+            const PositionMap& posMap = AI_VALUE(PositionMap&, "position");
+            auto checkPosDist = [&posMap, this](char const* key, float& outDist) -> bool
+            {
+                auto it = posMap.find(key);
+                if (it == posMap.end() || !it->second.valueSet)
+                    return false;
+                outDist = WorldPosition(it->second.mapId, it->second.x, it->second.y, it->second.z).distance(bot);
+                return true;
+            };
+
+            float guardDist = 0.0f;
+            bool const hasGuard = ai->HasStrategy("guard", ai->GetState()) && checkPosDist("guard", guardDist);
+            if (isMounted && hasGuard && guardDist < ai->GetRange("follow"))
+                return true;
+
+            float stayDist = 0.0f;
+            bool const hasStay = ai->HasStrategy("stay", ai->GetState()) && checkPosDist("stay", stayDist);
+            if (isMounted && hasStay && stayDist < ai->GetRange("follow"))
+                return true;
+
+            bool const travelWorking = AI_VALUE(bool, "travel target working");
+            if (travelWorking)
+                return isMounted;
+
+            bool const nearRpgTarget = AI_VALUE(GuidPosition, "rpg target") &&
+                sServerFacade.IsDistanceLessThan(AI_VALUE2(float, "distance", "rpg target"), sPlayerbotAIConfig.farDistance);
+            if (nearRpgTarget)
+                return isMounted;
+
+            bool wantsMount = (!canAttackTarget && (farFromTarget || shouldChaseTarget)) ||
+                (followsGroupMaster && ((leaderMountedOrMounting && !hasAttackers) || (farFromMaster && !bot->IsInCombat())));
+
+            if (!wantsMount && !ai->IsStateActive(BotState::BOT_STATE_COMBAT) && !hasEnemy)
+            {
+                if (AI_VALUE(bool, "travel target traveling") && AI_VALUE(bool, "can move around"))
+                    wantsMount = true;
+                else if (!hasAttackers)
+                {
+                    if (AI_VALUE(GuidPosition, "rpg target") &&
+                        sServerFacade.IsDistanceGreaterThan(AI_VALUE2(float, "distance", "rpg target"), sPlayerbotAIConfig.sightDistance))
+                        wantsMount = true;
+                    else if (!ai->HasStrategy("guard", ai->GetState()) && !ai->HasStrategy("stay", ai->GetState()) &&
+                             !AI_VALUE(std::list<ObjectGuid>, "possible rpg targets").empty())
+                        wantsMount = true;
+                }
+
+                if (!wantsMount && ((hasGuard && guardDist > 40.0f) || (hasStay && stayDist > 40.0f)))
+                    wantsMount = true;
+            }
+
+            if (!wantsMount)
+                return false;
+
+            if (isMounted && (!group || !ai->IsGroupLeader()))
+            {
+                uint32 const currentSpeed = AI_VALUE2(uint32, "current mount speed", "self target");
+                uint32 const maxMountSpeed = AI_VALUE2(uint32, "max mount speed", CanFly() ? "fly" : "");
+                if (currentSpeed >= maxMountSpeed)
+                    return false;
+            }
+        }
+    }
+
     return true;
 }
 

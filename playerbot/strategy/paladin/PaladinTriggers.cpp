@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "PaladinTriggers.h"
 #include "PaladinActions.h"
+#include "playerbot/strategy/values/AoeValues.h"
 
 using namespace ai;
 
@@ -278,6 +279,8 @@ bool ConsecrationTrigger::IsActive()
 {
     if (SpellNoCooldownTrigger::IsActive())
     {
+        if (AoeCountValue::HasBreakableCCOrCcMarkNearby(ai, bot, 10.0f))
+            return false;
 #ifdef MANGOSBOT_TWO
         return true;
 #else

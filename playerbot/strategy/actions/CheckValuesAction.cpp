@@ -31,6 +31,19 @@ bool CheckValuesAction::Execute(Event& event)
         sTravelNodeMap.manageNodes(bot, ai->HasStrategy("map full", BotState::BOT_STATE_NON_COMBAT));
     }
 
+    if (!sPlayerbotAIConfig.disableBotOptimizations)
+    {
+        if (bot->getAttackers().empty() && !bot->GetGroup())
+            return true;
+
+        time_t const now = time(nullptr);
+        time_t const lastCheck = AI_VALUE2(time_t, "manual time", "check values");
+        if (lastCheck && now - lastCheck < 30)
+            return true;
+
+        SET_AI_VALUE2(time_t, "manual time", "check values", now);
+    }
+
     std::list<ObjectGuid> possible_targets = AI_VALUE(std::list<ObjectGuid>, "possible targets");
     std::list<ObjectGuid> all_targets = AI_VALUE(std::list<ObjectGuid>, "all targets");
     std::list<ObjectGuid> npcs = AI_VALUE(std::list<ObjectGuid>, "nearest npcs");

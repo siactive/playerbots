@@ -369,6 +369,45 @@ void OnyxiasLairDungeonStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
     triggers.push_back(new TriggerNode(
         "start onyxia fight",
         NextAction::array(0, new NextAction("enable onyxia fight strategy", 100.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "fire protection potion ready",
+        NextAction::array(0, new NextAction("fire protection potion", 100.0f), NULL)));
+}
+
+void OnyxiasLairDungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
+{
+    triggers.push_back(new TriggerNode(
+        "fire protection potion ready",
+        NextAction::array(0, new NextAction("fire protection potion", 100.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "raid resistance gear ready",
+        NextAction::array(0, new NextAction("equip upgrades", 90.0f), NULL)));
+}
+
+void OnyxiasLairDungeonStrategy::OnStrategyAdded(BotState state)
+{
+    Player* bot = ai ? ai->GetBot() : nullptr;
+    if (state == BotState::BOT_STATE_NON_COMBAT && sPlayerbotAIConfig.endgameEconomyAndResistance &&
+        ai && ai->GetAiObjectContext() && bot && bot->IsInWorld() && !bot->IsBeingTeleported() &&
+        bot->IsAlive() && !bot->IsInCombat())
+    {
+        ai->GetAiObjectContext()->ClearValues("item usage");
+        ai->DoSpecificAction("equip upgrades", Event("raid enter"), true);
+    }
+}
+
+void OnyxiasLairDungeonStrategy::OnStrategyRemoved(BotState state)
+{
+    Player* bot = ai ? ai->GetBot() : nullptr;
+    if (state == BotState::BOT_STATE_NON_COMBAT && sPlayerbotAIConfig.endgameEconomyAndResistance &&
+        ai && ai->GetAiObjectContext() && bot && bot->IsInWorld() && !bot->IsBeingTeleported() &&
+        bot->IsAlive() && !bot->IsInCombat())
+    {
+        ai->GetAiObjectContext()->ClearValues("item usage");
+        ai->DoSpecificAction("equip upgrades", Event("raid leave"), true);
+    }
 }
 
 float OnyxiaCombatMultiplier::GetValue(Action* action)

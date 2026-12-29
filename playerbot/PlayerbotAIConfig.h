@@ -185,6 +185,10 @@ public:
     bool worldEventsEnabled = false;
     bool capitalGateDuelsEnabled = false;
     bool playerServicesEnabled = false;
+    bool smartRtiAndCc = false;
+    bool fairHumanGroupLoot = false;
+    bool pvpTacticsOverhaul = false;
+    bool endgameEconomyAndResistance = false;
     bool enableMinimalMove;
     uint32 randomBotTeleportDistance;
     bool randomBotTeleportNearPlayer;
@@ -499,6 +503,7 @@ public:
     uint32 llmMaxChannelResponders, llmMaxGuildResponders, llmMaxSayResponders, llmMaxPartyResponders, llmMinBotToBotResponders, llmMaxBotToBotResponders, llmBotToBotCooldownSec, llmTypingMsPerChar;
     uint32 llmAmbientGeneralMinSec, llmAmbientGeneralMaxSec, llmAmbientGuildMinSec, llmAmbientGuildMaxSec;
     bool llmGlobalContext, llmPersonasEnabled;
+    bool llmReactiveChat = false;
     ParsedUrl llmEndPointUrl;
     std::set<uint32> llmBlockedReplyChannels;
     //LM END

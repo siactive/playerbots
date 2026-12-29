@@ -132,6 +132,15 @@ public:
 
 typedef std::map<BotEquipKey, RandomItemList> BotEquipCache;
 
+struct ItemResistanceValues
+{
+    uint32 fire = 0;
+    uint32 nature = 0;
+    uint32 frost = 0;
+    uint32 shadow = 0;
+    uint32 arcane = 0;
+};
+
 class RandomItemMgr
 {
     public:
@@ -191,6 +200,12 @@ class RandomItemMgr
         std::string GetPlayerSpecName(Player* player);
         uint32 GetPlayerSpecId(Player* player);
         std::vector<uint32> GetGlyphs(uint8 playerClass) { return glyphCache.at(playerClass); }
+
+        static ItemResistanceValues GetItemResistances(ItemPrototype const* proto, int32 randomPropertyId = 0, uint32 enchantId = 0);
+        static uint32 GetSchoolResistance(ItemResistanceValues const& res, SpellSchools school);
+        static bool IsClassicRaidTierToken(uint32 itemId);
+        static uint32 GetRaidTierTokenClassMask(uint32 itemId);
+        static bool IsBotEligibleForRaidTierToken(Player const* bot, ItemPrototype const* proto);
     private:
         void BuildRandomItemCache();
         void BuildEquipCache();

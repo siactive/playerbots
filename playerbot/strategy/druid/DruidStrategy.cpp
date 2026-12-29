@@ -310,11 +310,25 @@ void DruidCureStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 void DruidCurePvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CurePvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "rooted",
+            NextAction::array(0, new NextAction("pvp root shift", ACTION_DISPEL + 1), NULL)));
+    }
 }
 
 void DruidCurePvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CurePvpStrategy::InitNonCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "rooted",
+            NextAction::array(0, new NextAction("pvp root shift", ACTION_DISPEL + 1), NULL)));
+    }
 }
 
 void DruidCurePveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -344,11 +358,23 @@ void DruidCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "hibernate",
         NextAction::array(0, new NextAction("hibernate on cc", ACTION_INTERRUPT), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "entangling roots",
+        NextAction::array(0, new NextAction("entangling roots on cc", ACTION_INTERRUPT), NULL)));
 }
 
 void DruidCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "hibernate",
+        NextAction::array(0, new NextAction("hibernate on cc", ACTION_INTERRUPT), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "entangling roots",
+        NextAction::array(0, new NextAction("entangling roots on cc", ACTION_INTERRUPT), NULL)));
 }
 
 void DruidCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -785,11 +811,25 @@ void DruidCureStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 void DruidCurePvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CurePvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "rooted",
+            NextAction::array(0, new NextAction("pvp root shift", ACTION_DISPEL + 1), NULL)));
+    }
 }
 
 void DruidCurePvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CurePvpStrategy::InitNonCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "rooted",
+            NextAction::array(0, new NextAction("pvp root shift", ACTION_DISPEL + 1), NULL)));
+    }
 }
 
 void DruidCurePveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -819,11 +859,23 @@ void DruidCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "hibernate",
         NextAction::array(0, new NextAction("hibernate on cc", ACTION_INTERRUPT), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "entangling roots",
+        NextAction::array(0, new NextAction("entangling roots on cc", ACTION_INTERRUPT), NULL)));
 }
 
 void DruidCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "hibernate",
+        NextAction::array(0, new NextAction("hibernate on cc", ACTION_INTERRUPT), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "entangling roots",
+        NextAction::array(0, new NextAction("entangling roots on cc", ACTION_INTERRUPT), NULL)));
 }
 
 void DruidCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1197,11 +1249,25 @@ void DruidCureStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 void DruidCurePvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CurePvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "rooted",
+            NextAction::array(0, new NextAction("pvp root shift", ACTION_DISPEL + 1), NULL)));
+    }
 }
 
 void DruidCurePvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CurePvpStrategy::InitNonCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "rooted",
+            NextAction::array(0, new NextAction("pvp root shift", ACTION_DISPEL + 1), NULL)));
+    }
 }
 
 void DruidCurePveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1231,11 +1297,23 @@ void DruidCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "hibernate",
         NextAction::array(0, new NextAction("hibernate on cc", ACTION_INTERRUPT), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "entangling roots",
+        NextAction::array(0, new NextAction("entangling roots on cc", ACTION_INTERRUPT), NULL)));
 }
 
 void DruidCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "hibernate",
+        NextAction::array(0, new NextAction("hibernate on cc", ACTION_INTERRUPT), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "entangling roots",
+        NextAction::array(0, new NextAction("entangling roots on cc", ACTION_INTERRUPT), NULL)));
 }
 
 void DruidCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

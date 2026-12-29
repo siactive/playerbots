@@ -3,6 +3,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/UseItemAction.h"
+#include "playerbot/strategy/values/AoeValues.h"
 
 namespace ai
 {
@@ -62,19 +63,7 @@ namespace ai
 
     inline bool HasMageBreakableCCNearby(PlayerbotAI* ai, Player* bot, float range)
     {
-        if (!bot->GetGroup())
-            return false;
-        const std::list<ObjectGuid>& attackers = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get();
-        for (const ObjectGuid& guid : attackers)
-        {
-            Unit* unit = ai->GetUnit(guid);
-            if (unit && unit->IsAlive() && unit->HasBreakableByDamageCrowdControlAura() &&
-                sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, unit), range))
-            {
-                return true;
-            }
-        }
-        return false;
+        return AoeCountValue::HasBreakableCCOrCcMarkNearby(ai, bot, range);
     }
 
     class CastFlamestrikeAction : public CastSpellAction
@@ -247,6 +236,12 @@ namespace ai
     {
 	public:
 		CastIceBlockAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "ice block") {}
+		bool isUseful() override
+		{
+			if (bot->HasAura(23333) || bot->HasAura(23335) || bot->HasAura(34976))
+				return false;
+			return CastBuffSpellAction::isUseful();
+		}
 	};
 
     BUFF_ACTION(CastIceBarrierAction, "ice barrier");
@@ -391,6 +386,7 @@ namespace ai
     {
     public:
         CastArcaneExplosionAction(PlayerbotAI* ai) : CastMeleeAoeSpellAction(ai, "arcane explosion", 10.0f) {}
+        virtual bool isUseful() override { return !AoeCountValue::HasBreakableCCOrCcMarkNearby(ai, bot, 12.0f) && CastMeleeAoeSpellAction::isUseful(); }
     };
 
     class CastConeOfColdAction : public CastMeleeAoeSpellAction
@@ -406,12 +402,14 @@ namespace ai
     {
     public:
         CastDragonsBreathAction(PlayerbotAI* ai) : CastMeleeAoeSpellAction(ai, "dragon's breath", 10.0f) {}
+        virtual bool isUseful() override { return !AoeCountValue::HasBreakableCCOrCcMarkNearby(ai, bot, 12.0f) && CastMeleeAoeSpellAction::isUseful(); }
     };
 
     class CastBlastWaveAction : public CastMeleeAoeSpellAction
     {
     public:
         CastBlastWaveAction(PlayerbotAI* ai) : CastMeleeAoeSpellAction(ai, "blast wave", 10.0f) {}
+        virtual bool isUseful() override { return !AoeCountValue::HasBreakableCCOrCcMarkNearby(ai, bot, 12.0f) && CastMeleeAoeSpellAction::isUseful(); }
     };
 
     class CastLivingBombAction : public CastRangedDebuffSpellAction

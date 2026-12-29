@@ -5,6 +5,7 @@
 #include "playerbot/PlayerbotFactory.h"
 #include "strategy/values/LastMovementValue.h"
 #include "strategy/actions/MovementActions.h"
+#include "strategy/actions/BattleGroundTactics.h"
 #include "strategy/actions/PlayerServiceAction.h"
 #include "Accounts/AccountMgr.h"
 #include "Globals/ObjectMgr.h"
@@ -304,6 +305,8 @@ RandomPlayerbotMgr::RandomPlayerbotMgr()
                 BgPlayers[j][i][1] = 0;
                 BgBots[j][i][0] = 0;
                 BgBots[j][i][1] = 0;
+                BgHealers[j][i][0] = 0;
+                BgHealers[j][i][1] = 0;
                 ArenaBots[j][i][0][0] = 0;
                 ArenaBots[j][i][0][1] = 0;
                 ArenaBots[j][i][1][0] = 0;
@@ -1013,6 +1016,16 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
 
     if (sPlayerbotAIConfig.playerServicesEnabled)
         ProcessPlayerServicesTick();
+
+    if (sPlayerbotAIConfig.llmReactiveChat)
+    {
+        ProcessLivingWorldCrowds();
+        if (sPlayerbotAIConfig.llmEnabled > 0 && !players.empty())
+        {
+            ProcessReactiveHumanLevelUps();
+            ProcessReactiveDungeonDowntime();
+        }
+    }
 
     if (sPlayerbotAIConfig.llmEnabled > 0 && !players.empty())
     {
@@ -2077,6 +2090,540 @@ void RandomPlayerbotMgr::ProcessPlayerServicesTick()
         return;
 
     ai::PlayerServiceAction::TickActiveServices();
+
+    if (sPlayerbotAIConfig.llmReactiveChat && !players.empty() && now >= playerServiceTradeAdNextCheck)
+    {
+        playerServiceTradeAdNextCheck = now + 60;
+        ProcessPlayerServiceTradeAds();
+    }
+}
+
+void RandomPlayerbotMgr::ProcessPlayerServiceTradeAds()
+{
+    if (!sPlayerbotAIConfig.playerServicesEnabled || !sPlayerbotAIConfig.llmReactiveChat || players.empty())
+        return;
+
+    for (Team team : { ALLIANCE, HORDE })
+    {
+        bool realPlayerOnline = false;
+        for (auto const& [guidLow, plr] : players)
+        {
+            if (!plr || !plr->IsInWorld() || plr->GetTeam() != team)
+                continue;
+            if (WorldPosition(plr).HasAreaFlag(AREA_FLAG_CAPITAL))
+            {
+                realPlayerOnline = true;
+                break;
+            }
+        }
+        if (!realPlayerOnline)
+            continue;
+
+        std::vector<Player*> candidates;
+        ForEachPlayerbot([&](Player* bot)
+        {
+            if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->GetGroup() || bot->InBattleGround())
+                return;
+            if (bot->GetTeam() != team)
+                return;
+            if (!WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL))
+                return;
+            PlayerbotAI* ai = bot->GetPlayerbotAI();
+            if (!ai || ai->HasRealPlayerMaster() || ai->HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT))
+                return;
+            if (!ai::PlayerServiceAction::BuildTradeServiceAd(bot).empty())
+                candidates.push_back(bot);
+        });
+
+        if (candidates.empty())
+            continue;
+
+        std::shuffle(candidates.begin(), candidates.end(), *GetRandomGenerator());
+        for (Player* candidate : candidates)
+        {
+            if (ai::PlayerServiceAction::TrySendTradeServiceAd(candidate))
+                break;
+        }
+    }
+}
+
+namespace
+{
+    bool IsCapitalFactionLeaderEntry(uint32 entry)
+    {
+        switch (entry)
+        {
+            case 1748:  // Highlord Bolvar Fordragon
+            case 2784:  // King Magni Bronzebeard
+            case 7937:  // High Tinker Mekkatorque
+            case 7999:  // Tyrande Whisperwind
+            case 3516:  // Arch Druid Fandral Staghelm
+            case 4949:  // Thrall
+            case 10540: // Vol'jin
+            case 3057:  // Cairne Bloodhoof
+            case 10181: // Lady Sylvanas Windrunner
+            case 2425:  // Varimathras
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    struct LivingWorldSpot
+    {
+        uint32 mapId;
+        float x;
+        float y;
+        float z;
+        uint32 areaId;
+        uint8 minLevel;
+        Team team;
+        uint32 tag; // 0 = tavern/inn, 1 = landmark, 2 = boat/zeppelin/tram dock
+        char const* label;
+    };
+
+    static LivingWorldSpot const kLivingWorldSpots[] = {
+        // Alliance Taverns / Inns
+        { 0, -8867.8f,   673.7f,   98.0f, 1519,  5, ALLIANCE, 0, "Stormwind Inn" },
+        { 0, -9462.7f,    16.2f,   57.0f,   87,  5, ALLIANCE, 0, "Goldshire Lion's Pride Inn" },
+        { 0, -5601.6f,  -531.2f,  399.7f,  131,  5, ALLIANCE, 0, "Kharanos Tavern" },
+        { 0, -4840.7f,  -857.1f,  502.0f, 1537,  5, ALLIANCE, 0, "Ironforge Stonefire Tavern" },
+        { 0, -9224.0f, -2157.1f,   64.0f,   69, 15, ALLIANCE, 0, "Lakeshire Inn" },
+        { 0, -10516.0f, -1161.2f,  28.1f,   42, 25, ALLIANCE, 0, "Darkshire Scarlet Raven Tavern" },
+        { 0, -3827.9f,  -831.9f,   10.1f,  150, 20, ALLIANCE, 0, "Menethil Deepwater Tavern" },
+        { 0,  -857.1f,  -570.8f,   11.3f,  271, 22, ALLIANCE, 0, "Southshore Inn" },
+        { 1,  6406.5f,   515.4f,    8.7f,  442, 12, ALLIANCE, 0, "Auberdine Inn" },
+        { 1, 10127.9f,  2224.8f, 1328.8f, 1657,  5, ALLIANCE, 0, "Darnassus Craftsmen's Terrace Inn" },
+        { 1, -3756.5f, -4497.3f,   13.8f,  513, 36, ALLIANCE, 0, "Theramore Inn" },
+
+        // Horde Taverns / Inns
+        { 1,  1634.0f, -4439.4f,   15.5f, 1637,  5, HORDE,    0, "Orgrimmar Valley of Strength Inn" },
+        { 1,   340.4f, -4686.3f,   16.5f,  362,  5, HORDE,    0, "Razor Hill Inn" },
+        { 1, -1087.9f,  -225.0f,  159.3f, 1638,  5, HORDE,    0, "Thunder Bluff Inn" },
+        { 0,  1635.4f,   223.3f,  -43.0f, 1497,  5, HORDE,    0, "Undercity Trade Quarter Inn" },
+        { 0,  2269.5f,   244.9f,   34.3f,  159,  5, HORDE,    0, "Brill Gallows' End Tavern" },
+        { 0,    -6.0f,  -942.3f,   57.2f,  272, 20, HORDE,    0, "Tarren Mill Inn" },
+        { 0, -12434.4f,  211.6f,    2.4f,  117, 35, HORDE,    0, "Grom'gol Base Camp Inn" },
+        { 1, -2365.4f,  -347.3f,   -8.9f,  222,  5, HORDE,    0, "Bloodhoof Village Inn" },
+
+        // Neutral Taverns / Inns
+        { 0, -14457.7f,  495.3f,   15.2f,   35, 42, TEAM_BOTH_ALLOWED, 0, "Booty Bay Salty Sailor Tavern" },
+        { 1, -1050.0f, -3664.8f,   24.0f,  392, 15, TEAM_BOTH_ALLOWED, 0, "Ratchet Inn" },
+        { 1, -7159.0f, -3841.6f,    8.8f,  976, 40, TEAM_BOTH_ALLOWED, 0, "Gadgetzan Inn" },
+        { 1,  6695.1f, -4673.0f,  721.7f, 2255, 55, TEAM_BOTH_ALLOWED, 0, "Everlook Inn" },
+
+        // Landmarks
+        { 0, -8834.0f,   622.0f,   94.0f, 1519,  5, ALLIANCE, 1, "Stormwind Trade District" },
+        { 0, -8570.0f,   827.0f,  106.5f, 1519,  5, ALLIANCE, 1, "Stormwind Cathedral Square" },
+        { 0, -4920.0f,  -955.0f,  501.5f, 1537,  5, ALLIANCE, 1, "Ironforge Commons" },
+        { 1,  9655.0f,  2520.0f, 1331.5f, 1657,  5, ALLIANCE, 1, "Darnassus Temple of the Moon" },
+        { 1,  1600.0f, -4385.0f,   12.5f, 1637,  5, HORDE,    1, "Orgrimmar Plaza" },
+        { 1,  1910.0f, -4150.0f,   40.5f, 1637, 10, HORDE,    1, "Orgrimmar Grommash Hold" },
+        { 1, -1265.0f,    85.0f,  128.0f, 1638,  5, HORDE,    1, "Thunder Bluff Rise" },
+        { 0,  1585.0f,   240.0f,  -52.0f, 1497,  5, HORDE,    1, "Undercity Courtyard" },
+        { 0, -14427.2f,  456.5f,   15.3f,   35, 42, TEAM_BOTH_ALLOWED, 1, "Booty Bay Harbor" },
+
+        // Boat / Zeppelin / Tram Docks
+        { 0, -3898.3f,  -597.7f,    5.5f,  150, 20, ALLIANCE, 2, "Menethil-Theramore Dock" },
+        { 0, -3721.4f,  -582.2f,    6.4f,  150, 12, ALLIANCE, 2, "Menethil-Auberdine Dock" },
+        { 1,  6419.3f,   818.9f,    6.2f,  442, 12, ALLIANCE, 2, "Auberdine-Menethil Dock" },
+        { 1,  6581.1f,   763.4f,    6.0f,  442, 12, ALLIANCE, 2, "Auberdine-Teldrassil Dock" },
+        { 1,  8546.2f,  1023.0f,    6.1f,  702, 11, ALLIANCE, 2, "Rut'theran Village Dock" },
+        { 1, -4007.0f, -4730.3f,    5.5f,  513, 36, ALLIANCE, 2, "Theramore Dock" },
+        { 0, -8346.5f,   514.0f,   92.6f, 1519,  5, ALLIANCE, 2, "Deeprun Tram Stormwind Entrance" },
+        { 0, -4840.3f, -1330.5f,  504.2f, 1537,  5, ALLIANCE, 2, "Deeprun Tram Ironforge Entrance" },
+        { 369,  69.2f,    10.4f,   -4.3f, 2257,  5, ALLIANCE, 2, "Deeprun Tram Stormwind Platform" },
+        { 369,  67.8f,  2491.0f,   -4.3f, 2257,  5, ALLIANCE, 2, "Deeprun Tram Ironforge Platform" },
+        { 1,  1319.3f, -4658.1f,   53.7f, 1637,  5, HORDE,    2, "Orgrimmar-Undercity Zeppelin Tower" },
+        { 1,  1359.6f, -4632.2f,   53.7f, 1637, 10, HORDE,    2, "Orgrimmar-Grom'gol Zeppelin Tower" },
+        { 0,  2064.0f,   292.3f,   97.1f,  159,  5, HORDE,    2, "Undercity-Orgrimmar Zeppelin Tower" },
+        { 0,  2061.4f,   235.6f,  100.2f,  159, 10, HORDE,    2, "Undercity-Grom'gol Zeppelin Tower" },
+        { 0, -12452.0f,  221.1f,   31.8f,  117, 35, HORDE,    2, "Grom'gol-Orgrimmar Zeppelin Tower" },
+        { 0, -12407.5f,  211.8f,   31.5f,  117, 35, HORDE,    2, "Grom'gol-Undercity Zeppelin Tower" },
+        { 0, -14279.5f,  571.2f,    6.1f,   35, 42, TEAM_BOTH_ALLOWED, 2, "Booty Bay Boat Dock" },
+        { 1,  -997.4f, -3830.2f,    5.6f,  392, 15, TEAM_BOTH_ALLOWED, 2, "Ratchet Boat Dock" },
+    };
+}
+
+bool RandomPlayerbotMgr::HasLivingWorldOrder(uint32 botGuidLow) const
+{
+    std::shared_lock<std::shared_mutex> lock(livingWorldMutex);
+    return livingWorldOrderGuids.find(botGuidLow) != livingWorldOrderGuids.end();
+}
+
+void RandomPlayerbotMgr::ProcessLivingWorldCrowds()
+{
+    if (!sPlayerbotAIConfig.llmReactiveChat || sWorld.IsStopped() || sWorld.IsShutdowning())
+        return;
+
+    time_t const now = time(nullptr);
+    constexpr size_t kNumSpots = sizeof(kLivingWorldSpots) / sizeof(kLivingWorldSpots[0]);
+
+    // Periodic social emotes / sitting for arrived living-world bots
+    if (now >= livingWorldEmoteNextTime && !livingWorldAssignments.empty())
+    {
+        livingWorldEmoteNextTime = now + 20;
+        uint32 emoted = 0;
+        for (auto const& [guidLow, assign] : livingWorldAssignments)
+        {
+            if (emoted >= 3)
+                break;
+            Player* bot = GetPlayerBot(guidLow);
+            if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->IsMoving() || bot->GetTransport())
+                continue;
+            uint32 const spotIdx = assign.tag & 0xFFFFu;
+            if (spotIdx >= kNumSpots)
+                continue;
+            LivingWorldSpot const& spot = kLivingWorldSpots[spotIdx];
+            if (bot->GetMapId() != spot.mapId || bot->GetDistance2d(spot.x, spot.y) > 14.0f)
+                continue;
+
+            if (spot.tag == 0 && urand(1, 100) <= 35)
+            {
+                if (bot->getStandState() != UNIT_STAND_STATE_SIT)
+                    bot->SetStandState(UNIT_STAND_STATE_SIT);
+                else
+                {
+                    static uint32 const kTavernEmotes[] = { EMOTE_ONESHOT_LAUGH, EMOTE_ONESHOT_CHEER, EMOTE_ONESHOT_TALK };
+                    bot->HandleEmoteCommand(kTavernEmotes[urand(0, 2)]);
+                }
+                ++emoted;
+            }
+            else if (urand(1, 100) <= 30)
+            {
+                static uint32 const kDockEmotes[] = { EMOTE_ONESHOT_WAVE, EMOTE_ONESHOT_TALK, EMOTE_ONESHOT_CHEER };
+                bot->HandleEmoteCommand(kDockEmotes[urand(0, 2)]);
+                ++emoted;
+            }
+        }
+    }
+
+    if (now < livingWorldNextCheck)
+        return;
+    livingWorldNextCheck = now + 45;
+
+    // 1. Reap expired or invalid assignments
+    std::map<uint32, uint32> activePerSpot;
+    for (auto it = livingWorldAssignments.begin(); it != livingWorldAssignments.end(); )
+    {
+        Player* bot = GetPlayerBot(it->first);
+        bool const onTransport = (bot && bot->IsInWorld() && bot->GetTransport() != nullptr);
+        bool const hardExpire = (onTransport && now >= (it->second.expireAt + 120));
+        bool const invalid = !bot || !bot->IsInWorld() || bot->GetGroup() || bot->InBattleGround() ||
+            bot->InBattleGroundQueue() || bot->IsInCombat() || bot->GetTrader() || bot->duel ||
+            (bot->GetPlayerbotAI() && bot->GetPlayerbotAI()->HasRealPlayerMaster()) ||
+            players.empty() || (!onTransport && now >= it->second.expireAt) || hardExpire;
+
+        if (invalid)
+        {
+            if (bot && bot->IsInWorld())
+            {
+                if (bot->getStandState() == UNIT_STAND_STATE_SIT)
+                    bot->SetStandState(UNIT_STAND_STATE_STAND);
+                ClearTemporaryTravelIfTagged(bot, "should travel named::living crowd");
+                ClearTemporaryTravelIfTagged(bot, "should travel named::dock crowd");
+            }
+            it = livingWorldAssignments.erase(it);
+        }
+        else
+        {
+            activePerSpot[it->second.tag & 0xFFFFu]++;
+            ++it;
+        }
+    }
+
+    {
+        std::unique_lock<std::shared_mutex> lock(livingWorldMutex);
+        livingWorldOrderGuids.clear();
+        for (auto const& [guidLow, assign] : livingWorldAssignments)
+            livingWorldOrderGuids.insert(guidLow);
+    }
+
+    if (players.empty() || livingWorldAssignments.size() >= 20)
+        return;
+
+    // 2. Select spots near online real players (rotating inns/landmarks + active docks)
+    uint32 const rotationSlot = static_cast<uint32>(now / 600);
+    std::vector<uint32> selectedSpots;
+
+    for (auto const& [plrGuid, plr] : players)
+    {
+        if (!plr || !plr->IsInWorld() || plr->InBattleGround() || (plr->GetMap() && plr->GetMap()->Instanceable()))
+            continue;
+
+        std::vector<uint32> nearTaverns;
+        std::vector<uint32> nearLandmarks;
+        std::vector<uint32> nearDocks;
+
+        for (uint32 idx = 0; idx < static_cast<uint32>(kNumSpots); ++idx)
+        {
+            LivingWorldSpot const& spot = kLivingWorldSpots[idx];
+            if (spot.mapId != plr->GetMapId())
+                continue;
+            if (spot.team != TEAM_BOTH_ALLOWED && spot.team != plr->GetTeam())
+                continue;
+            if (plr->GetDistance2d(spot.x, spot.y) > 2200.0f)
+                continue;
+
+            if (spot.tag == 0)
+                nearTaverns.push_back(idx);
+            else if (spot.tag == 1)
+                nearLandmarks.push_back(idx);
+            else
+                nearDocks.push_back(idx);
+        }
+
+        if (!nearTaverns.empty())
+            selectedSpots.push_back(nearTaverns[(rotationSlot + plrGuid) % nearTaverns.size()]);
+        if (!nearLandmarks.empty())
+            selectedSpots.push_back(nearLandmarks[(rotationSlot + plrGuid) % nearLandmarks.size()]);
+        if (!nearDocks.empty())
+        {
+            selectedSpots.push_back(nearDocks[(rotationSlot + plrGuid) % nearDocks.size()]);
+            if (nearDocks.size() > 1)
+                selectedSpots.push_back(nearDocks[(rotationSlot + plrGuid + 1) % nearDocks.size()]);
+        }
+    }
+
+    if (selectedSpots.empty())
+        return;
+
+    std::sort(selectedSpots.begin(), selectedSpots.end());
+    selectedSpots.erase(std::unique(selectedSpots.begin(), selectedSpots.end()), selectedSpots.end());
+
+    for (uint32 spotIdx : selectedSpots)
+    {
+        if (livingWorldAssignments.size() >= 20)
+            break;
+
+        LivingWorldSpot const& spot = kLivingWorldSpots[spotIdx];
+        uint32 const cap = (spot.tag == 2) ? 2u : 3u;
+        uint32 cur = activePerSpot[spotIdx];
+        if (cur >= cap)
+            continue;
+
+        AreaTableEntry const* area = GetAreaEntryByAreaID(spot.areaId);
+        if (!area)
+            continue;
+
+        std::vector<Player*> candidates;
+        ForEachPlayerbot([&](Player* bot)
+        {
+            if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->IsBeingTeleported() ||
+                bot->IsTaxiFlying() || bot->GetGroup() || bot->InBattleGround() || bot->InBattleGroundQueue() ||
+                bot->GetTrader() || bot->duel || bot->GetTransport())
+                return;
+
+            if (bot->GetMapId() != spot.mapId)
+                return;
+
+            if (spot.team != TEAM_BOTH_ALLOWED && bot->GetTeam() != spot.team)
+                return;
+
+            if (TravelMgr::IsOppositeFactionHomeZone(spot.areaId, bot->GetTeam()))
+                return;
+
+            if (bot->GetLevel() < spot.minLevel)
+                return;
+
+            if (area->area_level > 0 && bot->GetLevel() < static_cast<uint32>(area->area_level))
+                return;
+
+            if (bot->GetDistance2d(spot.x, spot.y) > 1800.0f)
+                return;
+
+            uint32 const guidLow = bot->GetGUIDLow();
+            if (livingWorldAssignments.count(guidLow) || worldEventAssignments.count(guidLow) || capitalGateDuelAssignments.count(guidLow))
+                return;
+
+            PlayerbotAI* ai = bot->GetPlayerbotAI();
+            if (!ai || ai->HasRealPlayerMaster() || !ai->AllowActivity(TRAVEL_ACTIVITY) ||
+                ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT))
+                return;
+
+            if (capitalDungeonLfmMgr.HasActiveDungeonCommitment(bot) ||
+                capitalRaidLfmMgr.HasActiveRaidCommitment(bot))
+                return;
+
+            candidates.push_back(bot);
+        });
+
+        if (candidates.empty())
+            continue;
+
+        std::shuffle(candidates.begin(), candidates.end(), *GetRandomGenerator());
+        uint32 const needed = cap - cur;
+        uint32 dispatched = 0;
+        std::string const condTag = (spot.tag == 2) ? "should travel named::dock crowd" : "should travel named::living crowd";
+
+        for (Player* bot : candidates)
+        {
+            if (dispatched >= needed || livingWorldAssignments.size() >= 20)
+                break;
+
+            uint32 const dur = urand(300, 540);
+            float const spread = (spot.tag == 2) ? 3.5f : 5.0f;
+            WorldPosition dest(spot.mapId, spot.x + frand(-spread, spread), spot.y + frand(-spread, spread), spot.z, 0.0f);
+            if (!DispatchTemporaryTravelSpot(bot, dest, dur, condTag))
+                continue;
+
+            livingWorldAssignments[bot->GetGUIDLow()] = { now + static_cast<time_t>(dur), spotIdx, false };
+            activePerSpot[spotIdx]++;
+            ++dispatched;
+        }
+    }
+
+    std::unique_lock<std::shared_mutex> lock(livingWorldMutex);
+    livingWorldOrderGuids.clear();
+    for (auto const& [guidLow, assign] : livingWorldAssignments)
+        livingWorldOrderGuids.insert(guidLow);
+}
+
+void RandomPlayerbotMgr::ProcessReactiveHumanLevelUps()
+{
+    if (!sPlayerbotAIConfig.llmReactiveChat || sPlayerbotAIConfig.llmEnabled == 0 || players.empty())
+        return;
+
+    time_t const now = time(nullptr);
+    if (now < reactiveHumanLevelCheckTimer)
+        return;
+    reactiveHumanLevelCheckTimer = now + 2;
+
+    for (auto const& [guidLow, plr] : players)
+    {
+        if (!plr || !plr->IsInWorld())
+            continue;
+
+        uint32 const curLevel = plr->GetLevel();
+        auto it = lastSeenHumanLevel.find(guidLow);
+        if (it == lastSeenHumanLevel.end())
+        {
+            lastSeenHumanLevel[guidLow] = curLevel;
+            continue;
+        }
+
+        if (curLevel <= it->second)
+        {
+            it->second = curLevel;
+            continue;
+        }
+
+        it->second = curLevel;
+
+        // Pick 1 eligible bot in the player's group or guild to congratulate them
+        ChatChannelSource targetSrc = ChatChannelSource::SRC_UNDEFINED;
+        std::vector<Player*> candidates;
+
+        if (Group* grp = plr->GetGroup())
+        {
+            targetSrc = grp->IsRaidGroup() ? ChatChannelSource::SRC_RAID : ChatChannelSource::SRC_PARTY;
+            for (Group::MemberSlot const& slot : grp->GetMemberSlots())
+            {
+                if (slot.guid == plr->GetObjectGuid())
+                    continue;
+                Player* bot = GetPlayerBot(slot.guid.GetCounter());
+                if (!bot)
+                    bot = sObjectMgr.GetPlayer(slot.guid);
+                if (bot && bot->IsInWorld() && bot->GetPlayerbotAI() && !bot->GetPlayerbotAI()->IsRealPlayer())
+                    candidates.push_back(bot);
+            }
+        }
+        else if (uint32 gid = plr->GetGuildId())
+        {
+            targetSrc = ChatChannelSource::SRC_GUILD;
+            ForEachPlayerbot([&](Player* bot)
+            {
+                if (bot && bot->IsInWorld() && bot->GetGuildId() == gid && !bot->InBattleGround())
+                    candidates.push_back(bot);
+            });
+        }
+
+        if (candidates.empty() || targetSrc == ChatChannelSource::SRC_UNDEFINED)
+            continue;
+
+        std::shuffle(candidates.begin(), candidates.end(), *GetRandomGenerator());
+        std::string const details = std::string(plr->GetName()) + " (now level " + std::to_string(curLevel) + ")";
+        std::string const topic = PlayerbotLLMInterface::BuildReactiveEventTopicPrompt("human_levelup", details);
+        std::string const scope = "lvlup|" + std::to_string(guidLow) + "|" + std::to_string(curLevel);
+
+        for (Player* candidate : candidates)
+        {
+            if (ai::ChatReplyAction::QueueReactiveLlmChat(candidate, targetSrc, topic, scope, 90, 60, urand(1000, 2800)))
+                break;
+        }
+    }
+}
+
+void RandomPlayerbotMgr::ProcessReactiveDungeonDowntime()
+{
+    if (!sPlayerbotAIConfig.llmReactiveChat || sPlayerbotAIConfig.llmEnabled == 0 || players.empty())
+        return;
+
+    time_t const now = time(nullptr);
+    if (now < reactiveDungeonDowntimeTimer)
+        return;
+    reactiveDungeonDowntimeTimer = now + 20;
+
+    for (auto const& [guidLow, plr] : players)
+    {
+        if (!plr || !plr->IsInWorld() || plr->IsInCombat() || !plr->IsAlive())
+            continue;
+
+        Map* map = plr->GetMap();
+        if (!map || !map->IsDungeon())
+            continue;
+
+        Group* grp = plr->GetGroup();
+        if (!grp)
+            continue;
+
+        bool anyInCombat = false;
+        bool anyDrinkingOrLowMana = false;
+        std::vector<Player*> candidates;
+
+        for (Group::MemberSlot const& slot : grp->GetMemberSlots())
+        {
+            Player* member = map->GetPlayer(slot.guid);
+            if (!member || !member->IsInWorld())
+                continue;
+
+            if (member->IsInCombat())
+            {
+                anyInCombat = true;
+                break;
+            }
+
+            if (member->GetPowerType() == POWER_MANA && member->GetMaxPower(POWER_MANA) > 0)
+            {
+                uint32 const pct = (member->GetPower(POWER_MANA) * 100u) / member->GetMaxPower(POWER_MANA);
+                if (pct < 45)
+                    anyDrinkingOrLowMana = true;
+            }
+
+            if (member != plr && member->IsAlive() && !member->IsMoving() && member->GetPlayerbotAI() && !member->GetPlayerbotAI()->IsRealPlayer())
+                candidates.push_back(member);
+        }
+
+        if (anyInCombat || candidates.empty())
+            continue;
+
+        MapEntry const* me = sMapStore.LookupEntry(map->GetId());
+        std::string const instName = (me && me->name[0]) ? me->name[0] : "this dungeon";
+        std::string details = "out of combat in " + instName;
+        if (anyDrinkingOrLowMana)
+            details += ", mana users drinking/recovering";
+
+        ChatChannelSource const src = grp->IsRaidGroup() ? ChatChannelSource::SRC_RAID : ChatChannelSource::SRC_PARTY;
+        std::string const scope = "downtime|" + std::to_string(grp->GetId());
+        std::string const topic = PlayerbotLLMInterface::BuildReactiveEventTopicPrompt("dungeon_downtime", details);
+
+        std::shuffle(candidates.begin(), candidates.end(), *GetRandomGenerator());
+        for (Player* candidate : candidates)
+        {
+            if (ai::ChatReplyAction::QueueReactiveLlmChat(candidate, src, topic, scope, 240, 120, urand(1200, 3000)))
+                break;
+        }
+    }
 }
 
 void RandomPlayerbotMgr::OnZoneUnderAttack(Creature const* victim, Player const* attacker)
@@ -2101,7 +2648,7 @@ void RandomPlayerbotMgr::OnZoneUnderAttack(Creature const* victim, Player const*
     if (attacker->GetTeam() == defendingTeam)
         return;
 
-    // Filter out PvP-prohibited zones, areas without exploreFlag, and capital cities.
+    // Filter out PvP-prohibited zones, areas without exploreFlag, and (unless LlmReactiveChat capital defense is active) capital cities.
     const uint32 areaId = victim->GetAreaId();
     const uint32 zoneId = victim->GetZoneId();
     if (sPlayerbotAIConfig.IsInPvpProhibitedZone(areaId) || sPlayerbotAIConfig.IsInPvpProhibitedZone(zoneId))
@@ -2109,8 +2656,25 @@ void RandomPlayerbotMgr::OnZoneUnderAttack(Creature const* victim, Player const*
 
     AreaTableEntry const* area = GetAreaEntryByAreaID(areaId);
     AreaTableEntry const* zone = GetAreaEntryByAreaID(zoneId);
-    if (!area || !area->exploreFlag || (area->flags & AREA_FLAG_CAPITAL) || (zone && (zone->flags & AREA_FLAG_CAPITAL)))
-        return;
+    bool const isCapital = (area && (area->flags & AREA_FLAG_CAPITAL)) || (zone && (zone->flags & AREA_FLAG_CAPITAL));
+    bool const isLeaderAttack = victim->IsWorldBoss() || IsCapitalFactionLeaderEntry(victim->GetEntry());
+
+    if (isCapital)
+    {
+        if (!sPlayerbotAIConfig.llmReactiveChat)
+            return;
+
+        if (!victim->IsGuard() && !isLeaderAttack)
+            return;
+
+        if (!area && !zone)
+            return;
+    }
+    else
+    {
+        if (!area || !area->exploreFlag)
+            return;
+    }
 
     ZoneAttackEvent attackEvent;
     attackEvent.mapId = victim->GetMapId();
@@ -2118,15 +2682,18 @@ void RandomPlayerbotMgr::OnZoneUnderAttack(Creature const* victim, Player const*
     attackEvent.zoneId = zoneId;
     attackEvent.x = victim->GetPositionX();
     attackEvent.y = victim->GetPositionY();
+    attackEvent.z = victim->GetPositionZ();
     attackEvent.defendingTeam = defendingTeam;
     attackEvent.attackerLevel = attacker->GetLevel();
+    attackEvent.isCapital = isCapital;
+    attackEvent.isLeaderAttack = isLeaderAttack;
 
     std::lock_guard<std::mutex> guard(worldPvpMutex);
     if (pendingZoneAttacks.size() < 100)
         pendingZoneAttacks.push_back(attackEvent);
 }
 
-bool RandomPlayerbotMgr::GetWorldPvpDefenseOrder(uint32 botGuid, uint32& areaId, std::string& location)
+bool RandomPlayerbotMgr::GetWorldPvpDefenseOrder(uint32 botGuid, uint32& areaId, std::string& location, uint32* outMapId, float* outX, float* outY, float* outZ, bool* outIsCapital)
 {
     std::lock_guard<std::mutex> guard(worldPvpMutex);
 
@@ -2142,6 +2709,11 @@ bool RandomPlayerbotMgr::GetWorldPvpDefenseOrder(uint32 botGuid, uint32& areaId,
 
     areaId = order->second.areaId;
     location = order->second.location;
+    if (outMapId) *outMapId = order->second.mapId;
+    if (outX) *outX = order->second.x;
+    if (outY) *outY = order->second.y;
+    if (outZ) *outZ = order->second.z;
+    if (outIsCapital) *outIsCapital = order->second.isCapital;
     return true;
 }
 
@@ -2168,21 +2740,35 @@ void RandomPlayerbotMgr::ProcessZoneAttacks()
     for (auto const& attackEvent : attackEvents)
     {
         AreaTableEntry const* area = GetAreaEntryByAreaID(attackEvent.areaId);
-        if (!area || !area->exploreFlag)
+        AreaTableEntry const* zone = GetAreaEntryByAreaID(attackEvent.zoneId);
+        if (!attackEvent.isCapital && (!area || !area->exploreFlag))
             continue;
 
-        const std::string location = area->area_name[0];
+        AreaTableEntry const* nameArea = (area && area->area_name[0] && area->area_name[0][0]) ? area : zone;
+        if (!nameArea)
+            continue;
+
+        const std::string location = nameArea->area_name[0];
         if (location.empty())
             continue;
 
+        uint32 const cdKey = attackEvent.isCapital ? (attackEvent.zoneId ? attackEvent.zoneId : attackEvent.areaId) : attackEvent.areaId;
+        uint32 const cdDuration = attackEvent.isLeaderAttack
+            ? std::min<uint32>(sPlayerbotAIConfig.worldPvpDefenseCooldown, 120u)
+            : sPlayerbotAIConfig.worldPvpDefenseCooldown;
+
         {
             std::lock_guard<std::mutex> guard(worldPvpMutex);
-            auto cooldown = worldPvpDefenseCooldowns.find(attackEvent.areaId);
+            auto cooldown = worldPvpDefenseCooldowns.find(cdKey);
             if (cooldown != worldPvpDefenseCooldowns.end() && cooldown->second > now)
                 continue;
 
-            worldPvpDefenseCooldowns[attackEvent.areaId] = now + sPlayerbotAIConfig.worldPvpDefenseCooldown;
+            worldPvpDefenseCooldowns[cdKey] = now + cdDuration;
         }
+
+        uint32 const maxResponders = attackEvent.isLeaderAttack
+            ? std::max<uint32>(sPlayerbotAIConfig.worldPvpDefenseMaxResponders, 20u)
+            : sPlayerbotAIConfig.worldPvpDefenseMaxResponders;
 
         // Pick the closest eligible defenders. Never pull bots out of groups (incl. dungeon/raid groups),
         // battlegrounds, combat or flight paths, and skip sleeping or under-leveled bots.
@@ -2195,7 +2781,8 @@ void RandomPlayerbotMgr::ProcessZoneAttacks()
             if (bot->GetTeam() != attackEvent.defendingTeam || bot->GetMapId() != attackEvent.mapId)
                 return;
 
-            if (bot->GetGroup() || bot->InBattleGround() || bot->IsInCombat() || bot->IsTaxiFlying())
+            if (bot->GetGroup() || bot->InBattleGround() || bot->IsInCombat() || bot->IsTaxiFlying() ||
+                bot->GetTrader() || bot->duel)
                 return;
 
             if (!IsRandomBot(bot) || !bot->GetPlayerbotAI())
@@ -2204,18 +2791,44 @@ void RandomPlayerbotMgr::ProcessZoneAttacks()
             if (!bot->GetPlayerbotAI()->AllowActivity(TRAVEL_ACTIVITY))
                 return;
 
+            if (capitalDungeonLfmMgr.HasActiveDungeonCommitment(bot) ||
+                capitalRaidLfmMgr.HasActiveRaidCommitment(bot))
+                return;
+
             const int32 level = (int32)bot->GetLevel();
-            if (level < (int32)sPlayerbotAIConfig.worldPvpMinLevel)
-                return;
+            if (attackEvent.isCapital)
+            {
+                if (attackEvent.isLeaderAttack)
+                {
+                    if (level < 40 && std::abs(level - (int32)attackEvent.attackerLevel) > (int32)sPlayerbotAIConfig.worldPvpDefenseLevelRange)
+                        return;
+                }
+                else
+                {
+                    if (level < (int32)sPlayerbotAIConfig.worldPvpMinLevel)
+                        return;
+                    if (std::abs(level - (int32)attackEvent.attackerLevel) > (int32)sPlayerbotAIConfig.worldPvpDefenseLevelRange &&
+                        !(level >= 55 && attackEvent.attackerLevel >= 55))
+                        return;
+                }
+            }
+            else
+            {
+                if (level < (int32)sPlayerbotAIConfig.worldPvpMinLevel)
+                    return;
 
-            if (area->area_level > 0 && level < area->area_level && level < maxPlayerLevel)
-                return;
+                if (area && area->area_level > 0 && level < area->area_level && level < maxPlayerLevel)
+                    return;
 
-            if (std::abs(level - (int32)attackEvent.attackerLevel) > (int32)sPlayerbotAIConfig.worldPvpDefenseLevelRange)
-                return;
+                if (std::abs(level - (int32)attackEvent.attackerLevel) > (int32)sPlayerbotAIConfig.worldPvpDefenseLevelRange)
+                    return;
+            }
 
             const float distance = bot->GetDistance2d(attackEvent.x, attackEvent.y);
-            if (distance > sPlayerbotAIConfig.worldPvpDefenseMaxDistance)
+            float const maxDist = (attackEvent.isCapital && !attackEvent.isLeaderAttack)
+                ? std::min<float>(sPlayerbotAIConfig.worldPvpDefenseMaxDistance, 800.0f)
+                : sPlayerbotAIConfig.worldPvpDefenseMaxDistance;
+            if (distance > maxDist && !(attackEvent.isCapital && bot->GetZoneId() == attackEvent.zoneId))
                 return;
 
             candidates.push_back(std::make_pair(distance, bot->GetObjectGuid().GetCounter()));
@@ -2224,23 +2837,52 @@ void RandomPlayerbotMgr::ProcessZoneAttacks()
         std::sort(candidates.begin(), candidates.end());
 
         uint32 responders = 0;
+        std::vector<uint32> capitalDispatchedGuids;
         {
             std::lock_guard<std::mutex> guard(worldPvpMutex);
             for (auto const& [distance, botGuid] : candidates)
             {
-                if (responders >= sPlayerbotAIConfig.worldPvpDefenseMaxResponders)
+                if (responders >= maxResponders)
                     break;
 
                 if (worldPvpDefenseOrders.find(botGuid) != worldPvpDefenseOrders.end())
                     continue; // Already responding elsewhere.
 
-                worldPvpDefenseOrders[botGuid] = { attackEvent.areaId, location, now + (time_t)sPlayerbotAIConfig.worldPvpDefenseDuration };
+                worldPvpDefenseOrders[botGuid] = {
+                    attackEvent.areaId, location, now + (time_t)sPlayerbotAIConfig.worldPvpDefenseDuration,
+                    attackEvent.mapId, attackEvent.x, attackEvent.y, attackEvent.z, attackEvent.isCapital
+                };
+
+                if (attackEvent.isCapital)
+                    capitalDispatchedGuids.push_back(botGuid);
                 ++responders;
             }
         }
 
-        sLog.outDetail("World PvP defense: %s under attack by level %u %s, %u of %u eligible bots responding",
-            location.c_str(), attackEvent.attackerLevel, attackEvent.defendingTeam == ALLIANCE ? "Horde" : "Alliance",
+        Player* firstResponder = nullptr;
+        for (uint32 botGuid : capitalDispatchedGuids)
+        {
+            if (Player* bot = GetPlayerBot(botGuid))
+            {
+                if (!firstResponder)
+                    firstResponder = bot;
+                DispatchTemporaryTravelSpot(bot,
+                    WorldPosition(attackEvent.mapId, attackEvent.x + frand(-6.0f, 6.0f), attackEvent.y + frand(-6.0f, 6.0f), attackEvent.z, 0.0f),
+                    sPlayerbotAIConfig.worldPvpDefenseDuration, "should travel named::pvp defense");
+            }
+        }
+
+        if (attackEvent.isCapital && firstResponder && sPlayerbotAIConfig.llmReactiveChat)
+        {
+            std::string const scope = "capdef|" + std::to_string(cdKey);
+            std::string const details = location + (attackEvent.isLeaderAttack ? " (faction leader under attack!)" : "");
+            ai::ChatReplyAction::QueueReactiveLlmChat(firstResponder, ChatChannelSource::SRC_LOCAL_DEFENSE,
+                PlayerbotLLMInterface::BuildReactiveEventTopicPrompt("capital_defense", details), scope, 180, 120, urand(500, 1500));
+        }
+
+        sLog.outDetail("World PvP defense: %s%s under attack by level %u %s, %u of %u eligible bots responding",
+            location.c_str(), attackEvent.isLeaderAttack ? " (Leader)" : "", attackEvent.attackerLevel,
+            attackEvent.defendingTeam == ALLIANCE ? "Horde" : "Alliance",
             responders, (uint32)candidates.size());
     }
 }
@@ -2990,6 +3632,17 @@ uint32 RandomPlayerbotMgr::GetBgBotsCount(uint32 queueTypeId, uint32 bracketId, 
     return (it3 != it2->second.end()) ? it3->second : 0;
 }
 
+uint32 RandomPlayerbotMgr::GetBgHealersCount(uint32 queueTypeId, uint32 bracketId, uint32 slot) const
+{
+    std::shared_lock<std::shared_mutex> lock(m_bgStatsMutex);
+    auto it1 = BgHealers.find(queueTypeId);
+    if (it1 == BgHealers.end()) return 0;
+    auto it2 = it1->second.find(bracketId);
+    if (it2 == it1->second.end()) return 0;
+    auto it3 = it2->second.find(slot);
+    return (it3 != it2->second.end()) ? it3->second : 0;
+}
+
 uint32 RandomPlayerbotMgr::GetBgPlayersCount(uint32 queueTypeId, uint32 bracketId, uint32 slot) const
 {
     std::shared_lock<std::shared_mutex> lock(m_bgStatsMutex);
@@ -3029,6 +3682,19 @@ void RandomPlayerbotMgr::AdjustBgBots(uint32 queueTypeId, uint32 bracketId, uint
 {
     std::unique_lock<std::shared_mutex> lock(m_bgStatsMutex);
     uint32& count = BgBots[queueTypeId][bracketId][slot];
+    if (delta >= 0)
+        count += static_cast<uint32>(delta);
+    else
+    {
+        uint32 dec = static_cast<uint32>(-delta);
+        count = (count > dec) ? (count - dec) : 0;
+    }
+}
+
+void RandomPlayerbotMgr::AdjustBgHealers(uint32 queueTypeId, uint32 bracketId, uint32 slot, int32 delta)
+{
+    std::unique_lock<std::shared_mutex> lock(m_bgStatsMutex);
+    uint32& count = BgHealers[queueTypeId][bracketId][slot];
     if (delta >= 0)
         count += static_cast<uint32>(delta);
     else
@@ -3112,6 +3778,8 @@ void RandomPlayerbotMgr::CheckBgQueue()
                 BgPlayers[j][i][1] = 0;
                 BgBots[j][i][0] = 0;
                 BgBots[j][i][1] = 0;
+                BgHealers[j][i][0] = 0;
+                BgHealers[j][i][1] = 0;
                 ArenaBots[j][i][0][0] = 0;
                 ArenaBots[j][i][0][1] = 0;
                 ArenaBots[j][i][1][0] = 0;
@@ -3242,10 +3910,16 @@ void RandomPlayerbotMgr::CheckBgQueue()
             {
                 std::unique_lock<std::shared_mutex> lock(m_bgStatsMutex);
                 if (player->GetPlayerbotAI())
+                {
                     BgBots[queueTypeId][bracketId][TeamId]++;
+                    if (PlayerbotAI::IsHeal(player))
+                        BgHealers[queueTypeId][bracketId][TeamId]++;
+                }
                 else
                 {
                     BgPlayers[queueTypeId][bracketId][TeamId]++;
+                    if (AiFactory::GetPlayerRoles(player) & BOT_ROLE_HEALER)
+                        BgHealers[queueTypeId][bracketId][TeamId]++;
                     if (uint32 gid = player->GetGuildId())
                         BgPlayerGuilds[queueTypeId][bracketId].insert(gid);
                 }
@@ -3365,6 +4039,8 @@ void RandomPlayerbotMgr::CheckBgQueue()
             }
 #endif
             AdjustBgBots(queueTypeId, bracketId, TeamId, 1);
+            if (PlayerbotAI::IsHeal(bot))
+                AdjustBgHealers(queueTypeId, bracketId, TeamId, 1);
         }
     });
 
@@ -5314,6 +5990,9 @@ void RandomPlayerbotMgr::OnPlayerLogout(Player* player)
             }
         }
     });
+
+    BGTactics::ClearBotObjective(player->GetGUIDLow());
+    lastSeenHumanLevel.erase(player->GetGUIDLow());
 
     players.erase(player->GetGUIDLow());
 }

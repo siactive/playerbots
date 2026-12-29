@@ -6,6 +6,8 @@
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/generic/CombatStrategy.h"
+#include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
+#include "playerbot/strategy/values/RtiTargetValue.h"
 
 using namespace ai;
 
@@ -219,8 +221,13 @@ bool AttackAction::PetAttack(Player* requester, Unit* target)
     // In other words, pet only attacks what owner can attack
     Pet* pet = bot->GetPet();
     Unit* ccTarget = ai->GetUnit(AI_VALUE(ObjectGuid, "rti cc target"));
-    if (pet && (!ccTarget || (ccTarget && target->GetObjectGuid() != ccTarget->GetObjectGuid())))
+    bool const isProtectedCc = target->HasBreakableByDamageCrowdControlAura() ||
+        PossibleAttackTargetsValue::HasBreakableCC(target, bot) ||
+        (!RtiTargetValue::IsTarget(bot, target) && RtiTargetValue::IsCcTarget(bot, target));
+    if (pet && !isProtectedCc && (!ccTarget || target->GetObjectGuid() != ccTarget->GetObjectGuid()))
     {
+        if (bot->getClass() == CLASS_WARLOCK && pet->GetEntry() == 1863 && pet->IsNonMeleeSpellCasted(true, false, true))
+            return false;
         // Respect explicit pet stay command; manual "pet attack" still goes through SetPetAction.
         if (CharmInfo* charmInfo = pet->GetCharmInfo())
             if (charmInfo->HasCommandState(COMMAND_STAY))

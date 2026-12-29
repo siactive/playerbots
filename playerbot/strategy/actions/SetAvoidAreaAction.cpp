@@ -61,8 +61,8 @@ bool SetAvoidAreaAction::isUseful()
 
     PositionEntry p = AI_VALUE2(PositionEntry, "pos", "last avoid");
 
-    if (!p.isSet())
-        return true;
+    if (p.isSet() && p.Get().distance(bot) <= 20.0f)
+        return false;
 
-    return p.Get().distance(bot) > 20.0f;
+    return !AI_VALUE_LAZY(std::list<ObjectGuid>, "possible targets").empty();
 }

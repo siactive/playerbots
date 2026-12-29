@@ -473,6 +473,12 @@ bool EquipUpgradesAction::Execute(Event& event)
     if (!sPlayerbotAIConfig.autoEquipUpgradeLoot && !sRandomPlayerbotMgr.IsRandomBot(bot))
         return false;
 
+    if (sPlayerbotAIConfig.endgameEconomyAndResistance && bot->IsInCombat() &&
+        (event.getSource() == "raid resistance gear ready" ||
+         event.getSource() == "raid enter" ||
+         event.getSource() == "raid leave"))
+        return false;
+
     const std::string resistOrder = AI_VALUE(std::string, "resist order");
     const size_t resistSeparator = resistOrder.find(':');
     if (resistSeparator != std::string::npos)
@@ -630,7 +636,21 @@ bool EquipUpgradesAction::Execute(Event& event)
             info.ilvl = proto->ItemLevel;
             info.isStrictMh = (proto->InventoryType == INVTYPE_WEAPONMAINHAND) ? 1u : 0u;
 
-            uint32 const w = sRandomItemMgr.ItemStatWeight(bot, item);
+            uint32 w = sRandomItemMgr.ItemStatWeight(bot, item);
+            if (sPlayerbotAIConfig.endgameEconomyAndResistance)
+            {
+                SpellSchools const activeSchool = ItemUsageValue::GetActiveRaidResistanceSchool(bot);
+                if (activeSchool != SPELL_SCHOOL_NORMAL)
+                {
+                    ItemResistanceValues const resVals = RandomItemMgr::GetItemResistances(
+                        proto, item->GetItemRandomPropertyId(), item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT));
+                    uint32 const r = RandomItemMgr::GetSchoolResistance(resVals, activeSchool);
+                    if (r >= 5u)
+                        w += r * 25u;
+                }
+                if (proto->ItemId == 15138 && ItemUsageValue::IsOnyxiaCloakRequired(bot))
+                    w += 100000u;
+            }
             info.effWeight = w;
 
             bool const isOhOnly = (proto->InventoryType == INVTYPE_SHIELD ||

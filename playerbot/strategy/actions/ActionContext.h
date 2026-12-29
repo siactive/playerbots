@@ -238,6 +238,7 @@ namespace ai
             creators["guild ah buy"] = [](PlayerbotAI* ai) { return new GuildShareAhBuyAction(ai); };
             creators["guild accept quest order"] = [](PlayerbotAI* ai) { return new GuildAcceptQuestOrderAction(ai); };
             creators["use trinket"] = [](PlayerbotAI* ai) { return new UseTrinketAction(ai); };
+            creators["pvp insignia"] = [](PlayerbotAI* ai) { return new UsePvpInsigniaAction(ai); };
             creators["unstuck"] = [](PlayerbotAI* ai) { return new UnstuckAction(ai); };
             creators["drop standoff"] = [](PlayerbotAI* ai) { return new DropStandoffAction(ai); };
             creators["release stuck movement"] = [](PlayerbotAI* ai) { return new ReleaseStuckMovementAction(ai); };
@@ -255,6 +256,9 @@ namespace ai
             creators["use bandage"] = [](PlayerbotAI* ai) { return new UseBandageAction(ai); };
             creators["rocket boots"] = [](PlayerbotAI* ai) { return new UseRocketBootsAction(ai); };
             creators["fire protection potion"] = [](PlayerbotAI* ai) { return new UseFireProtectionPotionAction(ai); };
+            creators["nature protection potion"] = [](PlayerbotAI* ai) { return new UseNatureProtectionPotionAction(ai); };
+            creators["frost protection potion"] = [](PlayerbotAI* ai) { return new UseFrostProtectionPotionAction(ai); };
+            creators["shadow protection potion"] = [](PlayerbotAI* ai) { return new UseShadowProtectionPotionAction(ai); };
             creators["free action potion"] = [](PlayerbotAI* ai) { return new UseFreeActionPotionAction(ai); };
             creators["use consumable"] = [](PlayerbotAI* ai) { return new UseConsumableAction(ai); };
             creators["anti-venom"] = [](PlayerbotAI* ai) { return new UseAntiVenomAction(ai); };

@@ -16,6 +16,36 @@ using namespace ai;
 
 namespace
 {
+    inline bool IsWorldBossZone(uint32 zoneId)
+    {
+        switch (zoneId)
+        {
+            case 4:   // Blasted Lands (Lord Kazzak)
+            case 16:  // Azshara (Azuregos)
+            case 10:  // Duskwood (Emerald Dragons)
+            case 47:  // The Hinterlands (Emerald Dragons)
+            case 331: // Ashenvale (Emerald Dragons)
+            case 357: // Feralas (Emerald Dragons)
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    inline bool PassesWorldBossZoneAndLevel(Player const* bot)
+    {
+        if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
+            return false;
+
+        if (!sPlayerbotAIConfig.disableBotOptimizations)
+        {
+            if (bot->GetLevel() < 55 || !IsWorldBossZone(bot->GetZoneId()))
+                return false;
+        }
+
+        return true;
+    }
+
     struct EmeraldDragonRangeCheck
     {
         WorldObject const* center;
@@ -42,7 +72,7 @@ namespace ai::WorldBoss
             return nullptr;
 
         Player* bot = ai->GetBot();
-        if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
+        if (!PassesWorldBossZoneAndLevel(bot))
             return nullptr;
 
         AiObjectContext* context = ai->GetAiObjectContext();
@@ -69,7 +99,8 @@ namespace ai::WorldBoss
                 return c;
         }
 
-        if (fallbackRange > 0.0f && (bot->IsInCombat() || bot->GetGroup()))
+        if (fallbackRange > 0.0f && (bot->IsInCombat() || bot->GetGroup()) &&
+            (sPlayerbotAIConfig.disableBotOptimizations || !bot->getAttackers().empty() || bot->GetGroup()))
         {
             std::list<Unit*> units;
             MaNGOS::AllCreaturesOfEntryInRangeCheck check(bot, entry, fallbackRange);
@@ -102,7 +133,7 @@ namespace ai::WorldBoss
             return nullptr;
 
         Player* bot = ai->GetBot();
-        if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
+        if (!PassesWorldBossZoneAndLevel(bot))
             return nullptr;
 
         AiObjectContext* context = ai->GetAiObjectContext();
@@ -129,7 +160,8 @@ namespace ai::WorldBoss
                 return c;
         }
 
-        if (fallbackRange > 0.0f && (bot->IsInCombat() || bot->GetGroup()))
+        if (fallbackRange > 0.0f && (bot->IsInCombat() || bot->GetGroup()) &&
+            (sPlayerbotAIConfig.disableBotOptimizations || !bot->getAttackers().empty() || bot->GetGroup()))
         {
             std::list<Unit*> units;
             EmeraldDragonRangeCheck check{ bot, fallbackRange };
@@ -278,7 +310,7 @@ namespace ai::WorldBoss
 
 float WorldBossAzuregosReflectMultiplier::GetValue(Action* action)
 {
-    if (!action || !bot || !bot->IsInWorld() || bot->IsBeingTeleported())
+    if (!action || !PassesWorldBossZoneAndLevel(bot))
         return 1.0f;
 
     std::string const& name = action->getName();

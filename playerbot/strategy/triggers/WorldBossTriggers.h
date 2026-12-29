@@ -44,6 +44,9 @@ namespace ai
     public:
         EmeraldDragonDreamFogTrigger(PlayerbotAI* ai)
             : CloseToCreatureHazardTrigger(ai, "dream fog too close", 15224, 12.0f, 15) {}
+
+    private:
+        std::list<ObjectGuid> GetPossibleHazards() override;
     };
 
     class EmeraldDragonTailSweepTrigger : public Trigger

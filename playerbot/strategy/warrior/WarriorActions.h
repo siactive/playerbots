@@ -43,7 +43,35 @@ namespace ai
     MELEE_ACTION(CastCleaveAction, "cleave");
     MELEE_ACTION(CastExecuteAction, "execute");
     REACH_ACTION(CastInterceptAction, "intercept", 8.0f);
-    ENEMY_HEALER_ACTION(CastInterceptOnEnemyHealerAction, "intercept");
+    class CastInterceptOnEnemyHealerAction : public CastSpellOnEnemyHealerAction
+    {
+    public:
+        CastInterceptOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "intercept")
+        {
+            if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+                range = 25.0f;
+        }
+        virtual bool isUseful() override
+        {
+            if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+            {
+                if (ai->HasStrategy("stay", ai->GetState()))
+                    return false;
+                Unit* target = GetTarget();
+                if (!target)
+                    return false;
+                float dist = sServerFacade.GetDistance2d(bot, target);
+                if (dist < 8.0f || dist > 30.0f)
+                    return false;
+            }
+            return CastSpellOnEnemyHealerAction::isUseful();
+        }
+    protected:
+        virtual std::string GetReachActionName() override
+        {
+            return sPlayerbotAIConfig.pvpTacticsOverhaul ? "reach melee" : CastSpellOnEnemyHealerAction::GetReachActionName();
+        }
+    };
     SNARE_ACTION(CastInterceptOnSnareTargetAction, "intercept");
     MELEE_ACTION(CastSlamAction, "slam");
     BUFF_ACTION(CastBerserkerRageAction, "berserker rage");
@@ -57,8 +85,17 @@ namespace ai
     class CastPummelOnEnemyHealerAction : public CastSpellOnEnemyHealerAction
     {
     public:
-        CastPummelOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "pummel") {}
+        CastPummelOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "pummel")
+        {
+            if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+                range = ATTACK_DISTANCE;
+        }
         virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+    protected:
+        virtual std::string GetReachActionName() override
+        {
+            return sPlayerbotAIConfig.pvpTacticsOverhaul ? "reach melee" : CastSpellOnEnemyHealerAction::GetReachActionName();
+        }
     };
     BUFF_ACTION(CastRecklessnessAction, "recklessness");
     // fury 2.4.3
@@ -87,8 +124,17 @@ namespace ai
     class CastShieldBashOnEnemyHealerAction : public CastSpellOnEnemyHealerAction
     {
     public:
-        CastShieldBashOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "shield bash") {}
+        CastShieldBashOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "shield bash")
+        {
+            if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+                range = ATTACK_DISTANCE;
+        }
         virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+    protected:
+        virtual std::string GetReachActionName() override
+        {
+            return sPlayerbotAIConfig.pvpTacticsOverhaul ? "reach melee" : CastSpellOnEnemyHealerAction::GetReachActionName();
+        }
     };
     MELEE_ACTION(CastRevengeAction, "revenge");
     BUFF_ACTION(CastShieldBlockAction, "shield block");

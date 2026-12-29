@@ -751,7 +751,7 @@ bool CraftRandomItemAction::Execute(Event& event)
                 }
             }
 
-            if (!focusMatched && sPlayerbotAIConfig.livingEconomyOverhaul && bot->IsInWorld() && bot->GetMap())
+            if (!focusMatched && (sPlayerbotAIConfig.livingEconomyOverhaul || sPlayerbotAIConfig.endgameEconomyAndResistance) && bot->IsInWorld() && bot->GetMap())
             {
                 GameObject* focusGo = nullptr;
                 MaNGOS::GameObjectFocusCheck focusCheck(bot, pSpellInfo->RequiresSpellFocus);
@@ -828,6 +828,29 @@ bool CraftRandomItemAction::Execute(Event& event)
             {
                 castCount = proto->GetMaxStackSize();
             }
+        }
+
+        if (sPlayerbotAIConfig.endgameEconomyAndResistance && spellId == 19566)
+        {
+            if (bot->IsMoving())
+                ai->StopMoving();
+
+            if (AI_VALUE2(uint32, "current mount speed", "self target"))
+            {
+                if (bot->IsFlying() && WorldPosition(bot).currentHeight() > 10.0f)
+                    continue;
+
+                ai->Unmount();
+            }
+
+            ai->RemoveShapeshift();
+
+            if (ai->DoSpecificAction("use", Event("craft random item", chat->formatQItem(15846)), true))
+            {
+                SetDuration(sPlayerbotAIConfig.globalCoolDown);
+                return true;
+            }
+            continue;
         }
 
         std::ostringstream cmd;

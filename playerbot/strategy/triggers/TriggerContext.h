@@ -208,6 +208,7 @@ namespace ai
             creators["in battleground without flag"] = [](PlayerbotAI* ai) { return new PlayerIsInBattlegroundWithoutFlag(ai); };
             creators["wants in bg"] = [](PlayerbotAI* ai) { return new PlayerWantsInBattlegroundTrigger(ai); };
             creators["use trinket"] = [](PlayerbotAI* ai) { return new UseTrinketTrigger(ai); };
+            creators["pvp insignia"] = [](PlayerbotAI* ai) { return new PvpInsigniaTrigger(ai); };
             creators["has blessing of salvation"] = [](PlayerbotAI* ai) { return new HasBlessingOfSalvationTrigger(ai); };
             creators["has greater blessing of salvation"] = [](PlayerbotAI* ai) { return new HasGreaterBlessingOfSalvationTrigger(ai); };
             creators["target of attacker"] = [](PlayerbotAI* ai) { return new TargetOfAttacker(ai); };
@@ -377,6 +378,10 @@ namespace ai
             creators["ragnaros sons of flame"] = [](PlayerbotAI* ai) { return new RagnarosSonsOfFlameTrigger(ai); };
 
             creators["fire protection potion ready"] = [](PlayerbotAI* ai) { return new FireProtectionPotionReadyTrigger(ai); };
+            creators["nature protection potion ready"] = [](PlayerbotAI* ai) { return new NatureProtectionPotionReadyTrigger(ai); };
+            creators["frost protection potion ready"] = [](PlayerbotAI* ai) { return new FrostProtectionPotionReadyTrigger(ai); };
+            creators["shadow protection potion ready"] = [](PlayerbotAI* ai) { return new ShadowProtectionPotionReadyTrigger(ai); };
+            creators["raid resistance gear ready"] = [](PlayerbotAI* ai) { return new RaidResistanceGearReadyTrigger(ai); };
 
             creators["mc rune in sight"] = [](PlayerbotAI* ai) { return new MCRuneInSightTrigger(ai); };
             creators["mc rune close"] = [](PlayerbotAI* ai) { return new MCRuneCloseTrigger(ai); };
@@ -384,6 +389,7 @@ namespace ai
             creators["suppression device need stealth"] = [](PlayerbotAI* ai) { return new SuppressionDeviceNeedStealthTrigger(ai); };
             creators["suppression device in sight"] = [](PlayerbotAI* ai) { return new SuppressionDeviceInSightTrigger(ai); };
             creators["suppression device close"] = [](PlayerbotAI* ai) { return new SuppressionDeviceCloseTrigger(ai); };
+            creators["bwl shadow protection potion ready"] = [](PlayerbotAI* ai) { return new BwlShadowProtectionPotionReadyTrigger(ai); };
 
             creators["start netherspite fight"] = [](PlayerbotAI* ai) { return new NetherspiteStartFightTrigger(ai); };
             creators["end netherspite fight"] = [](PlayerbotAI* ai) { return new NetherspiteEndFightTrigger(ai); };
@@ -412,6 +418,9 @@ namespace ai
 
             creators["start four horseman fight"] = [](PlayerbotAI* ai) { return new FourHorsemanStartFightTrigger(ai); };
             creators["end four horseman fight"] = [](PlayerbotAI* ai) { return new FourHorsemanEndFightTrigger(ai); };
+            creators["naxx frost protection potion ready"] = [](PlayerbotAI* ai) { return new NaxxFrostProtectionPotionReadyTrigger(ai); };
+            creators["naxx shadow protection potion ready"] = [](PlayerbotAI* ai) { return new NaxxShadowProtectionPotionReadyTrigger(ai); };
+            creators["naxx nature protection potion ready"] = [](PlayerbotAI* ai) { return new NaxxNatureProtectionPotionReadyTrigger(ai); };
 
             creators["start nethermancer sepethrea fight"] = [](PlayerbotAI* ai) { return new NethermancerSepethreaStartFightTrigger(ai); };
             creators["end nethermancer sepethrea fight"] = [](PlayerbotAI* ai) { return new NethermancerSepethreaEndFightTrigger(ai); };

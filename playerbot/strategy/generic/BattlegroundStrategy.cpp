@@ -41,6 +41,13 @@ void BattlegroundStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &trigge
         "bg ended",
         NextAction::array(0, new NextAction("bg leave", ACTION_HIGH), NULL)));
 
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "pvp insignia",
+            NextAction::array(0, new NextAction("pvp insignia", ACTION_EMERGENCY + 5), NULL)));
+    }
+
     /*triggers.push_back(new TriggerNode(
         "enemy flagcarrier near",
         NextAction::array(0, new NextAction("attack enemy flag carrier", 80.0f), NULL)));*/
@@ -79,13 +86,20 @@ void WarsongStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
     triggers.push_back(new TriggerNode(
         "player has flag",
         NextAction::array(0,
-            new NextAction("jump::position bg objective", 80.5f),
-            new NextAction("bg move to objective", 80.0f),
+            new NextAction("jump::position bg objective", 16.0f),
+            new NextAction("bg move to objective", 15.0f),
             NULL)));
 
     triggers.push_back(new TriggerNode(
         "player has flag",
-        NextAction::array(0, new NextAction("rocket boots", 81.0f), NULL)));
+        NextAction::array(0, new NextAction("rocket boots", 21.0f), NULL)));
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "team flagcarrier near",
+            NextAction::array(0, new NextAction("bg protect fc", 35.0f), NULL)));
+    }
 
     triggers.push_back(new TriggerNode(
         "very often",
@@ -179,7 +193,7 @@ void ArathiStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
 {
     triggers.push_back(new TriggerNode(
         "bg active",
-        NextAction::array(0, new NextAction("bg check flag", 70.0f), NULL)));
+        NextAction::array(0, new NextAction("bg check flag", 35.0f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "often",
@@ -200,7 +214,6 @@ void ArathiStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
 
 void ArathiStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-    InitNonCombatTriggers(triggers);
 }
 
 void EyeStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

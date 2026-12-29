@@ -258,6 +258,7 @@ PlayerbotAI::PlayerbotAI(Player* bot) :
     botOutgoingPacketHandlers.AddHandler(SMSG_TEXT_EMOTE, "receive text emote");
     botOutgoingPacketHandlers.AddHandler(SMSG_EMOTE, "receive emote");
     botOutgoingPacketHandlers.AddHandler(SMSG_LOOT_START_ROLL, "loot start roll", true);
+    botOutgoingPacketHandlers.AddHandler(SMSG_LOOT_ROLL_WON, "loot roll won", true);
     botOutgoingPacketHandlers.AddHandler(SMSG_SUMMON_REQUEST, "summon request");
     botOutgoingPacketHandlers.AddHandler(MSG_RAID_READY_CHECK, "ready check");
     botOutgoingPacketHandlers.AddHandler(SMSG_QUEST_CONFIRM_ACCEPT, "confirm quest");
@@ -1835,6 +1836,47 @@ void PlayerbotAI::OnDeath()
         SET_AI_VALUE2(bool, "manual bool", "enemies near corpse", false);
         SET_AI_VALUE2(bool, "manual bool", "enemies near graveyard", false);
         ChangeEngine(BotState::BOT_STATE_DEAD);
+
+        if (sPlayerbotAIConfig.llmReactiveChat && !bot->InBattleGround())
+        {
+            if (Group* grp = bot->GetGroup(); grp && GroupHasOnlineRealPlayer(grp))
+            {
+                uint32 sameMapCount = 0;
+                uint32 deadCount = 0;
+                Map* map = bot->GetMap();
+                for (Group::MemberSlot const& slot : grp->GetMemberSlots())
+                {
+                    Player* member = map ? map->GetPlayer(slot.guid) : nullptr;
+                    if (!member || !IsSafe(member))
+                        continue;
+                    ++sameMapCount;
+                    if (!member->IsAlive())
+                        ++deadCount;
+                }
+
+                if (deadCount >= 2 || (sameMapCount <= 2 && map && map->IsDungeon()))
+                {
+                    std::string locName;
+                    if (map && map->IsDungeon())
+                    {
+                        if (MapEntry const* me = sMapStore.LookupEntry(bot->GetMapId()))
+                            locName = me->name[0];
+                    }
+                    if (locName.empty())
+                    {
+                        if (AreaTableEntry const* z = GetCurrentZone())
+                            locName = GetLocalizedAreaName(z);
+                        else
+                            locName = "here";
+                    }
+
+                    ChatChannelSource const src = grp->IsRaidGroup() ? ChatChannelSource::SRC_RAID : ChatChannelSource::SRC_PARTY;
+                    std::string const scope = "wipe|" + std::to_string(grp->GetId());
+                    std::string const details = std::to_string(deadCount) + "/" + std::to_string(sameMapCount) + " down in " + locName;
+                    ChatReplyAction::QueueReactiveLlmChat(bot, src, PlayerbotLLMInterface::BuildReactiveEventTopicPrompt("wipe", details), scope, 120, 90, urand(1500, 3500));
+                }
+            }
+        }
     }
 }
 
@@ -2089,6 +2131,51 @@ void PlayerbotAI::LogKillEvents()
                 killTimes.pop_front();
             while (killTimes.size() > 200)
                 killTimes.pop_front();
+
+            if (sPlayerbotAIConfig.llmReactiveChat && !bot->InBattleGround())
+            {
+                Group* grp = bot->GetGroup();
+                bool const hasRealGrp = (grp && GroupHasOnlineRealPlayer(grp));
+                bool const hasRealGuild = (!hasRealGrp && creature->IsWorldBoss() && bot->GetGuildId() && GuildHasOnlineRealPlayer(bot->GetGuildId()));
+
+                if (hasRealGrp || hasRealGuild)
+                {
+                    bool const isBoss = creature->IsWorldBoss() ||
+                        (creature->GetCreatureInfo()->ExtraFlags & CREATURE_EXTRA_FLAG_INSTANCE_BIND) != 0 ||
+                        (map->IsDungeon() && (creature->GetCreatureInfo()->Rank == CREATURE_ELITE_RAREELITE ||
+                            !sTravelMgr.GetDestinations(PlayerTravelInfo(bot), (uint32)TravelDestinationPurpose::Boss, { static_cast<int32>(creature->GetEntry()) }, false, 1000.0f).empty()));
+
+                    if (isBoss)
+                    {
+                        std::string locName;
+                        if (map->IsDungeon())
+                        {
+                            if (MapEntry const* me = sMapStore.LookupEntry(bot->GetMapId()))
+                                locName = me->name[0];
+                        }
+                        if (locName.empty())
+                        {
+                            if (AreaTableEntry const* z = GetCurrentZone())
+                                locName = GetLocalizedAreaName(z);
+                            else
+                                locName = "Azeroth";
+                        }
+
+                        std::string const details = std::string(creature->GetName()) + " in " + locName;
+                        if (hasRealGrp)
+                        {
+                            ChatChannelSource const src = grp->IsRaidGroup() ? ChatChannelSource::SRC_RAID : ChatChannelSource::SRC_PARTY;
+                            std::string const scope = "boss|" + std::to_string(grp->GetId()) + "|" + std::to_string(creature->GetObjectGuid().GetCounter());
+                            ChatReplyAction::QueueReactiveLlmChat(bot, src, PlayerbotLLMInterface::BuildReactiveEventTopicPrompt("boss_kill", details), scope, 45, 60, urand(900, 2400));
+                        }
+                        else if (hasRealGuild)
+                        {
+                            std::string const scope = "boss_g|" + std::to_string(bot->GetGuildId()) + "|" + std::to_string(creature->GetObjectGuid().GetCounter());
+                            ChatReplyAction::QueueReactiveLlmChat(bot, ChatChannelSource::SRC_GUILD, PlayerbotLLMInterface::BuildReactiveEventTopicPrompt("boss_kill", details), scope, 90, 90, urand(1200, 3000));
+                        }
+                    }
+                }
+            }
         }
 
         if (logging && MarkKillLogged(guid))
@@ -3223,18 +3310,39 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
                 
 
                 ChatChannelSource chatChannelSource = GetChatChannelSource(bot, msgtype, chanName);
+                bool const isPartyOrRaidChat = (msgtype == CHAT_MSG_PARTY || msgtype == CHAT_MSG_RAID || msgtype == CHAT_MSG_RAID_LEADER
+#ifdef MANGOSBOT_TWO
+                    || msgtype == CHAT_MSG_PARTY_LEADER
+#endif
+                    );
+
+                bool isFromBot = isFromFreeBot;
+                if (!isFromBot && sPlayerbotAIConfig.llmReactiveChat && isPartyOrRaidChat)
+                {
+                    if (Player* senderPlr = sObjectAccessor.FindPlayer(guid1))
+                    {
+                        if (senderPlr->GetPlayerbotAI() && !senderPlr->GetPlayerbotAI()->IsRealPlayer())
+                            isFromBot = true;
+                    }
+                }
 
                 bool noDelay = isAiChat;
                 uint32 customMaxDelaySec = 0;
                 bool hasResponderCap = (sPlayerbotAIConfig.llmMaxChannelResponders || sPlayerbotAIConfig.llmMaxGuildResponders || sPlayerbotAIConfig.llmMaxSayResponders || sPlayerbotAIConfig.llmMaxPartyResponders || sPlayerbotAIConfig.llmMaxBotToBotResponders);
-                std::string const llmChanKey = (msgtype == CHAT_MSG_GUILD) ? std::to_string(bot->GetGuildId()) : chanName;
+                std::string llmChanKey = chanName;
+                if (msgtype == CHAT_MSG_GUILD)
+                    llmChanKey = std::to_string(bot->GetGuildId());
+                else if (isPartyOrRaidChat && bot->GetGroup())
+                    llmChanKey = std::to_string(bot->GetGroup()->GetId());
 
-                if (isAiChat && !isFromFreeBot)
+                if (isAiChat && !isFromBot)
                 {
                     if (msgtype == CHAT_MSG_CHANNEL && !chanName.empty())
                         PlayerbotLLMInterface::TouchChannelActivity(msgtype, chanName, true);
                     else if (msgtype == CHAT_MSG_GUILD && bot->GetGuildId())
                         PlayerbotLLMInterface::TouchChannelActivity(CHAT_MSG_GUILD, llmChanKey, true);
+                    else if (isPartyOrRaidChat && bot->GetGroup())
+                        PlayerbotLLMInterface::TouchChannelActivity(msgtype, llmChanKey, true);
                     else if (msgtype == CHAT_MSG_BATTLEGROUND || msgtype == CHAT_MSG_BATTLEGROUND_LEADER)
                         PlayerbotLLMInterface::TouchChannelActivity(CHAT_MSG_BATTLEGROUND, "", true);
 
@@ -3250,9 +3358,13 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
                         }
                     }
                 }
-                else if (isAiChat && isFromFreeBot && sPlayerbotAIConfig.llmBotToBotChatChance > 0 && sPlayerbotAIConfig.llmMaxBotToBotResponders > 0)
+                else if (isAiChat && isFromBot && sPlayerbotAIConfig.llmBotToBotChatChance > 0 &&
+                    (sPlayerbotAIConfig.llmMaxBotToBotResponders > 0 || (sPlayerbotAIConfig.llmReactiveChat && isPartyOrRaidChat && sPlayerbotAIConfig.llmMaxPartyResponders > 0)))
                 {
-                    if (isPaused || bot->InBattleGround() || HasRealPlayerMaster() || lang == LANG_ADDON)
+                    bool const allowHumanGroupPartyBanter = sPlayerbotAIConfig.llmReactiveChat && isPartyOrRaidChat &&
+                        bot->GetGroup() && bot->GetGroup()->IsMember(guid1) && GroupHasOnlineRealPlayer(bot->GetGroup());
+
+                    if (isPaused || bot->InBattleGround() || (HasRealPlayerMaster() && !allowHumanGroupPartyBanter) || lang == LANG_ADDON)
                         return;
 
                     if (chatChannelSource == ChatChannelSource::SRC_UNDEFINED
@@ -3275,6 +3387,11 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
                         if (!GuildHasOnlineRealPlayer(bot->GetGuildId()))
                             return;
                     }
+                    else if (isPartyOrRaidChat)
+                    {
+                        if (!sPlayerbotAIConfig.llmReactiveChat || !bot->GetGroup() || !GroupHasOnlineRealPlayer(bot->GetGroup()))
+                            return;
+                    }
                     else if (!HasPlayerNearby())
                     {
                         return;
@@ -3289,15 +3406,20 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
                 else
                 {
                     // random bot speaks, chat CD
-                    if ((isFromFreeBot || isAiChat) && isPaused)
+                    if ((isFromBot || isAiChat) && isPaused)
                         return;
 
                     // BG: react only if mentioned or if not channel and real player spoke
-                    if (bot->InBattleGround() && !(isMentioned || (msgtype != CHAT_MSG_CHANNEL && !isFromFreeBot)))
+                    if (bot->InBattleGround() && !(isMentioned || (msgtype != CHAT_MSG_CHANNEL && !isFromBot)))
                         return;
 
                     if (HasRealPlayerMaster() && guid1 != GetMaster()->GetObjectGuid())
-                        return;
+                    {
+                        bool const allowReactivePartyBanter = sPlayerbotAIConfig.llmReactiveChat && isAiChat && isPartyOrRaidChat &&
+                            bot->GetGroup() && bot->GetGroup()->IsMember(guid1);
+                        if (!allowReactivePartyBanter)
+                            return;
+                    }
 
                     if (lang == LANG_ADDON)
                         return;
@@ -4799,6 +4921,197 @@ std::string PlayerbotAI::BuildGuildContextPrompt(Player const* bot)
     return oss.str();
 }
 
+bool PlayerbotAI::GroupHasOnlineRealPlayer(Group const* group)
+{
+    if (!group)
+        return false;
+
+    auto const& realPlayers = sRandomPlayerbotMgr.GetPlayers();
+    if (realPlayers.empty())
+        return false;
+
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        auto it = realPlayers.find(slot.guid.GetCounter());
+        if (it != realPlayers.end() && it->second && it->second->IsInWorld())
+            return true;
+    }
+
+    return false;
+}
+
+std::string PlayerbotAI::BuildGroundedContextPrompt(Player const* bot, ChatChannelSource source)
+{
+    if (!sPlayerbotAIConfig.llmReactiveChat || !bot || !bot->IsInWorld())
+        return "";
+
+    Player* mutBot = const_cast<Player*>(bot);
+    PlayerbotAI* ai = mutBot->GetPlayerbotAI();
+    if (!ai)
+        return "";
+
+    std::ostringstream oss;
+
+    // 1. Spec & Role
+    std::string spec = ChatHelper::specName(bot);
+    std::string cls = ChatHelper::formatClass(bot->getClass());
+    bool const inGrp = (bot->GetGroup() != nullptr);
+    char const* roleStr = IsTank(mutBot, inGrp) ? "Tank" : (IsHeal(mutBot, inGrp) ? "Healer" : "DPS");
+    oss << "Character context: " << spec << " " << cls << " (" << roleStr << ")";
+
+    // 2. Dungeon/Raid or Zone + Combat/OOM/Boss/Wipe state
+    Map* map = bot->GetMap();
+    if (map && map->IsDungeon())
+    {
+        MapEntry const* mapEntry = sMapStore.LookupEntry(bot->GetMapId());
+        std::string const instName = (mapEntry && mapEntry->name[0]) ? mapEntry->name[0] : "dungeon";
+        oss << ", in " << instName << (map->IsRaid() ? " (Raid)" : " (Dungeon)");
+    }
+    else if (AreaTableEntry const* zone = ai->GetCurrentZone())
+    {
+        oss << ", in " << ai->GetLocalizedAreaName(zone);
+    }
+
+    if (bot->IsDead())
+        oss << ", currently dead";
+    else if (bot->IsInCombat())
+        oss << ", in combat";
+
+    if (bot->GetPowerType() == POWER_MANA)
+    {
+        uint8 const manaPct = ai->GetManaPercent();
+        if (manaPct <= 20)
+            oss << ", low mana (" << static_cast<uint32>(manaPct) << "%)";
+    }
+
+    if (bot->IsInCombat() && ai->GetAiObjectContext())
+    {
+        AiObjectContext* context = ai->GetAiObjectContext();
+        ObjectGuid targetGuid = AI_VALUE(ObjectGuid, "current target");
+        if (Unit* target = ai->GetUnit(targetGuid))
+        {
+            if (target->IsCreature() && target->IsAlive())
+            {
+                Creature* cr = static_cast<Creature*>(target);
+                if (cr->IsWorldBoss() || (map && map->IsDungeon() && cr->IsElite()))
+                    oss << ", fighting " << cr->GetName() << " (" << static_cast<uint32>(cr->GetHealthPercent()) << "% HP)";
+            }
+        }
+    }
+
+    // 3. Party / Raid Composition & Wipe Snapshot
+    if (Group const* grp = bot->GetGroup())
+    {
+        uint32 const totalMembers = grp->GetMembersCount();
+        uint32 deadSameMap = 0;
+        std::vector<std::string> memberSummaries;
+        memberSummaries.reserve(5);
+
+        for (Group::MemberSlot const& slot : grp->GetMemberSlots())
+        {
+            Player* member = map ? map->GetPlayer(slot.guid) : nullptr;
+            if (member && IsSafe(mutBot, member))
+            {
+                bool const dead = !member->IsAlive();
+                if (dead)
+                    ++deadSameMap;
+
+                if (member != bot && memberSummaries.size() < 5)
+                {
+                    char const* mRole = IsTank(member, true) ? "Tank" : (IsHeal(member, true) ? "Healer" : "DPS");
+                    std::string summary = std::string(member->GetName()) + " (" + ChatHelper::formatClass(member->getClass()) + " " + mRole;
+                    if (dead)
+                        summary += ", dead";
+                    summary += ")";
+                    memberSummaries.push_back(std::move(summary));
+                }
+            }
+            else if (slot.guid != bot->GetObjectGuid() && memberSummaries.size() < 5)
+            {
+                memberSummaries.push_back(slot.name);
+            }
+        }
+
+        if (source == ChatChannelSource::SRC_PARTY || source == ChatChannelSource::SRC_RAID || (map && map->IsDungeon()) || deadSameMap >= 2)
+        {
+            oss << "; " << (grp->IsRaidGroup() ? "Raid" : "Party") << " (" << totalMembers << ")";
+            if (!memberSummaries.empty())
+            {
+                oss << ": ";
+                for (size_t i = 0; i < memberSummaries.size(); ++i)
+                {
+                    if (i > 0)
+                        oss << ", ";
+                    oss << memberSummaries[i];
+                }
+            }
+            if (deadSameMap >= 2)
+                oss << " [" << deadSameMap << " dead/wipe]";
+        }
+    }
+
+    // 4. Top 1-2 active quests
+    std::vector<std::string> activeQuests;
+    activeQuests.reserve(2);
+    for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE && activeQuests.size() < 2; ++slot)
+    {
+        uint32 const qId = bot->GetQuestSlotQuestId(slot);
+        if (!qId)
+            continue;
+        Quest const* q = sObjectMgr.GetQuestTemplate(qId);
+        if (!q)
+            continue;
+        QuestStatus const st = bot->GetQuestStatus(qId);
+        if (st != QUEST_STATUS_INCOMPLETE && st != QUEST_STATUS_COMPLETE)
+            continue;
+        std::string title = q->GetTitle();
+        if (mutBot->CanRewardQuest(q, false))
+            title += " (ready)";
+        activeQuests.push_back(std::move(title));
+    }
+    if (!activeQuests.empty())
+    {
+        oss << "; Quests: ";
+        for (size_t i = 0; i < activeQuests.size(); ++i)
+        {
+            if (i > 0)
+                oss << ", ";
+            oss << activeQuests[i];
+        }
+    }
+
+    // 5. Primary professions + skill levels
+    static SkillType const kPrimaryProfs[] = {
+        SKILL_ALCHEMY, SKILL_BLACKSMITHING, SKILL_ENCHANTING, SKILL_ENGINEERING,
+        SKILL_HERBALISM, SKILL_LEATHERWORKING, SKILL_MINING, SKILL_SKINNING, SKILL_TAILORING
+    };
+    std::vector<std::string> profs;
+    profs.reserve(2);
+    for (SkillType sk : kPrimaryProfs)
+    {
+        if (!bot->HasSkill(sk))
+            continue;
+        SkillLineEntry const* sl = sSkillLineStore.LookupEntry(sk);
+        std::string pName = (sl && sl->name[0]) ? sl->name[0] : "Profession";
+        profs.push_back(pName + " " + std::to_string(bot->GetSkillValue(sk)) + "/" + std::to_string(bot->GetSkillMax(sk)));
+        if (profs.size() >= 2)
+            break;
+    }
+    if (!profs.empty())
+    {
+        oss << "; Professions: ";
+        for (size_t i = 0; i < profs.size(); ++i)
+        {
+            if (i > 0)
+                oss << ", ";
+            oss << profs[i];
+        }
+    }
+
+    oss << ". Reference these facts only when natural.";
+    return oss.str();
+}
+
 bool PlayerbotAI::SayToGuild(std::string msg, bool likePlayer)
 {
     if (msg.empty())
@@ -5125,11 +5438,28 @@ bool PlayerbotAI::SayToParty(std::string msg, bool likePlayer)
     return true;
 }
 
-bool PlayerbotAI::SayToRaid(std::string msg)
+bool PlayerbotAI::SayToRaid(std::string msg, bool likePlayer)
 {
     if (!bot->GetGroup() || !bot->GetGroup()->IsRaidGroup())
     {
         return false;
+    }
+
+    if (likePlayer || (sPlayerbotAIConfig.llmReactiveChat && sPlayerbotAIConfig.llmEnabled > 0 &&
+        (HasStrategy("ai chat", BotState::BOT_STATE_NON_COMBAT) || sPlayerbotAIConfig.llmEnabled == 3) &&
+        sPlayerbotAIConfig.llmBotToBotChatChance))
+    {
+        if (likePlayer || GroupHasOnlineRealPlayer(bot->GetGroup()))
+        {
+            WorldPacket packet_template(CMSG_MESSAGECHAT);
+            packet_template << CHAT_MSG_RAID;
+            packet_template << LANG_UNIVERSAL;
+            packet_template << msg;
+
+            std::unique_ptr<WorldPacket> packetPtr(new WorldPacket(packet_template));
+            bot->GetSession()->QueuePacket(std::move(packetPtr));
+            return true;
+        }
     }
 
     WorldPacket data;
@@ -5863,7 +6193,7 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, b
     if (bot->hasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL))
     {
         // Spells that can be casted while out of control
-        const std::list<uint32> ignoreOutOfControllSpells = { 642, 1020, 1499, 1953, 7744, 11958, 12328, 13795, 13809, 13813, 14302, 14303, 14304, 14305, 14310, 14311, 14316, 14317, 18499, 27023, 27025, 34600, 49055, 49056, 49066, 49067 };
+        const std::list<uint32> ignoreOutOfControllSpells = { 642, 1020, 1499, 1953, 5579, 7744, 11958, 12328, 13795, 13809, 13813, 14302, 14303, 14304, 14305, 14310, 14311, 14316, 14317, 18499, 23273, 23274, 23276, 23277, 27023, 27025, 34600, 49055, 49056, 49066, 49067 };
         if (std::find(ignoreOutOfControllSpells.begin(), ignoreOutOfControllSpells.end(), spellid) == ignoreOutOfControllSpells.end())
         {
             if (checkResult)
@@ -6087,7 +6417,7 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, GameObject* goTarget, uint8 effec
     if (bot->hasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL))
     {
         // Spells that can be casted while out of control
-        const std::list<uint32> ignoreOutOfControllSpells = { 642, 1020, 1499, 1953, 7744, 11958, 12328, 13795, 13809, 13813, 14302, 14303, 14304, 14305, 14310, 14311, 14316, 14317, 18499, 27023, 27025, 34600, 49055, 49056, 49066, 49067 };
+        const std::list<uint32> ignoreOutOfControllSpells = { 642, 1020, 1499, 1953, 5579, 7744, 11958, 12328, 13795, 13809, 13813, 14302, 14303, 14304, 14305, 14310, 14311, 14316, 14317, 18499, 23273, 23274, 23276, 23277, 27023, 27025, 34600, 49055, 49056, 49066, 49067 };
         if (std::find(ignoreOutOfControllSpells.begin(), ignoreOutOfControllSpells.end(), spellid) == ignoreOutOfControllSpells.end())
         {
             if (checkResult)
@@ -6215,7 +6545,7 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, float x, float y, float z, uint8 
     if (bot->hasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL))
     {
         // Spells that can be casted while out of control
-        const std::list<uint32> ignoreOutOfControllSpells = { 642, 1020, 1499, 1953, 7744, 11958, 12328, 13795, 13809, 13813, 14302, 14303, 14304, 14305, 14310, 14311, 14316, 14317, 18499, 27023, 27025, 34600, 49055, 49056, 49066, 49067 };
+        const std::list<uint32> ignoreOutOfControllSpells = { 642, 1020, 1499, 1953, 5579, 7744, 11958, 12328, 13795, 13809, 13813, 14302, 14303, 14304, 14305, 14310, 14311, 14316, 14317, 18499, 23273, 23274, 23276, 23277, 27023, 27025, 34600, 49055, 49056, 49066, 49067 };
         if (std::find(ignoreOutOfControllSpells.begin(), ignoreOutOfControllSpells.end(), spellid) == ignoreOutOfControllSpells.end())
         {
             if (checkResult)

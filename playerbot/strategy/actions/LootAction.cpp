@@ -562,7 +562,7 @@ bool StoreLootAction::IsLootAllowed(ItemQualifier& itemQualifier, PlayerbotAI *a
 
     if (proto->StartQuest)
     {
-        if (sPlayerbotAIConfig.syncQuestWithPlayer)
+        if (sPlayerbotAIConfig.syncQuestWithPlayer && ai->HasActivePlayerMaster())
             return false; //Quest is autocomplete for the bot so no item needed.
         else
             return true;
@@ -579,7 +579,7 @@ bool StoreLootAction::IsLootAllowed(ItemQualifier& itemQualifier, PlayerbotAI *a
         {
             if (quest->ReqItemId[i] == itemQualifier.GetId())
             {
-                if (ai->GetMaster() && sPlayerbotAIConfig.syncQuestWithPlayer)
+                if (ai->HasActivePlayerMaster() && sPlayerbotAIConfig.syncQuestWithPlayer)
                     return false; //Quest is autocomplete for the bot so no item needed.
 
                 if (AI_VALUE2(uint32, "item count", proto->Name1) >= quest->ReqItemCount[i])

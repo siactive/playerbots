@@ -26,7 +26,8 @@ public:
 
         if (ai->GetUnit(AI_VALUE(ObjectGuid,"rti cc target")) && ai->GetUnit(AI_VALUE(ObjectGuid,"rti cc target"))->GetObjectGuid() == creature->GetObjectGuid())
         {
-            result = creature;
+            if (RtiTargetValue::IsCcSpellValidForTarget(ai, creature, spell, true))
+                result = creature;
             return;
         }
 
@@ -55,11 +56,13 @@ public:
         if (creature->HasAuraType(SPELL_AURA_PERIODIC_DAMAGE) && !(spell == "fear" || spell == "banish"))
             return;
 
-        if (!ai->CanCastSpell(spell, creature, true, nullptr, false, true))
+        if (!RtiTargetValue::IsCcSpellValidForTarget(ai, creature, spell, true))
             return;
 
         // If we have rti cc none but have cc strategy, then we'll cc something that isn't occupied
         std::string rti = AI_VALUE(std::string, "rti cc");
+        if (rti == "none" && sPlayerbotAIConfig.smartRtiAndCc)
+            rti = RtiTargetValue::GetDefaultCcIconForBot(bot);
         int index = RtiTargetValue::GetRtiIndex(rti);
         if (index == -1 && ai->HasStrategy("cc", BotState::BOT_STATE_COMBAT))
         {
@@ -70,21 +73,10 @@ public:
                 if(!member || !sServerFacade.IsAlive(member) || member == bot || bot->GetMapId() != member->GetMapId())
                     continue;
 
-                PlayerbotAI* memberAI = member->GetPlayerbotAI();
-                bool isBot = member->IsPlayer() && memberAI;
-                if (isBot)
-                {
-                    AiObjectContext* context = memberAI->GetAiObjectContext();
-                    // If someone else has this target as their current target, don't cc
-                    if (context && context->GetValue<ObjectGuid>("current target")->Get() == creature->GetObjectGuid())
-                        return;
-                }
-                else
-                {
-                    // If member is not a bot, check if they are targeting this
-                    if (member->GetSelectionGuid() == creature->GetObjectGuid())
-                        return;
-                }
+                // Thread-safe under SenseThreads: check selection guid directly instead of memberAI context.
+                if (member->GetSelectionGuid() == creature->GetObjectGuid() || member->GetTarget() == creature)
+                    return;
+
                 if (!ai->IsTank(member))
                     continue;
 
@@ -131,6 +123,13 @@ ObjectGuid CcTargetValue::Calculate()
                 return ObjectGuid();
         }
     }
+
+    Unit* rtiCcUnit = ai->GetUnit(AI_VALUE(ObjectGuid, "rti cc target"));
+    if (rtiCcUnit && RtiTargetValue::IsCcSpellValidForTarget(ai, rtiCcUnit, qualifier, true))
+        return rtiCcUnit->GetObjectGuid();
+
+    if (!bot->IsInCombat())
+        return ObjectGuid();
 
     FindTargetForCcStrategy strategy(ai, qualifier);
     Unit* target = FindTarget(&strategy);

@@ -569,7 +569,9 @@ public:
     ChatChannelSource GetChatChannelSource(Player* bot, uint32 type, std::string channelName);
     static std::string BuildAvBattleContextPrompt(Player const* bot);
     static std::string BuildGuildContextPrompt(Player const* bot);
+    static std::string BuildGroundedContextPrompt(Player const* bot, ChatChannelSource source = ChatChannelSource::SRC_UNDEFINED);
     static bool GuildHasOnlineRealPlayer(uint32 guildId);
+    static bool GroupHasOnlineRealPlayer(Group const* group);
     bool SayToGuild(std::string msg, bool likePlayer = false);
     bool SayToWorld(std::string msg);
     bool SayToGeneral(std::string msg);
@@ -579,7 +581,7 @@ public:
     bool SayToWorldDefense(std::string msg);
     bool SayToGuildRecruitment(std::string msg);
     bool SayToParty(std::string msg, bool likePlayer = false);
-    bool SayToRaid(std::string msg);
+    bool SayToRaid(std::string msg, bool likePlayer = false);
     bool Yell(std::string msg, bool likePlayer = false);
     bool Say(std::string msg, bool likePlayer = false);
     bool Whisper(std::string msg, std::string receiverName, bool likePlayer = false);

@@ -27,6 +27,7 @@
 #include "BattleGround/BattleGround.h"
 #include "BattleGround/BattleGroundMgr.h"
 #include "BattleGroundJoinAction.h"
+#include "BattleGroundTactics.h"
 #ifndef MANGOSBOT_ZERO
 #ifdef CMANGOS
 #include "Arena/ArenaTeam.h"
@@ -570,6 +571,49 @@ bool BGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleGroun
         return false;
     }
 
+    if (!isArena && sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        uint32 const myTeamTotal = (TeamId == 0) ? ACount : HCount;
+        if (!ShouldBalanceHealerQueue(queueTypeId, bracketId, TeamId, TeamSize, bg->GetMinPlayersPerTeam(), myTeamTotal, needBots, hasPlayers))
+            return false;
+    }
+
+    return true;
+}
+
+bool BGJoinAction::ShouldBalanceHealerQueue(BattleGroundQueueTypeId queueTypeId, BattleGroundBracketId bracketId, uint32 teamId, uint32 teamSize, uint32 minTeamSize, uint32 myTeamTotal, bool needBots, bool hasPlayers)
+{
+    if (!sPlayerbotAIConfig.pvpTacticsOverhaul || teamSize == 0)
+        return true;
+
+    bool const botIsHeal = ai->IsHeal(bot);
+    uint32 const enemyTeamId = (teamId == 0) ? 1u : 0u;
+    uint32 const myHealers = sRandomPlayerbotMgr.GetBgHealersCount(queueTypeId, bracketId, teamId);
+    uint32 const enemyHealers = sRandomPlayerbotMgr.GetBgHealersCount(queueTypeId, bracketId, enemyTeamId);
+    uint32 const maxHealers = std::max<uint32>(2u, (teamSize + 3u) / 4u);
+
+    if (botIsHeal)
+    {
+        // Prevent stacking excessive healers while DPS slots are still open
+        if (myHealers >= maxHealers && myTeamTotal + 1 < teamSize)
+            return false;
+
+        if (myHealers >= enemyHealers + 1 && myHealers >= 2 && !needBots && myTeamTotal + 2 < teamSize)
+            return false;
+    }
+    else
+    {
+        uint32 const targetMinHealers = std::max<uint32>(1u, std::min<uint32>(enemyHealers, maxHealers));
+        if (myHealers < targetMinHealers)
+        {
+            uint32 const openSlots = (teamSize > myTeamTotal) ? (teamSize - myTeamTotal) : 0u;
+            uint32 const neededHealers = targetMinHealers - myHealers;
+            // Reserve final open slot(s) for healers unless a queue urgently needs any warm body to pop
+            if (openSlots <= neededHealers && (!needBots || (!hasPlayers && myTeamTotal >= minTeamSize)))
+                return false;
+        }
+    }
+
     return true;
 }
 
@@ -848,9 +892,26 @@ bool BGJoinAction::JoinQueue(uint32 type)
        }
    }
    else if (!joinAsGroup)
+   {
        sRandomPlayerbotMgr.AdjustBgBots(queueTypeId, bracketId, TeamId, 1);
+       if (PlayerbotAI::IsHeal(bot))
+           sRandomPlayerbotMgr.AdjustBgHealers(queueTypeId, bracketId, TeamId, 1);
+   }
    else
+   {
        sRandomPlayerbotMgr.AdjustBgBots(queueTypeId, bracketId, TeamId, static_cast<int32>(bot->GetGroup()->GetMembersCount()));
+       int32 groupHealers = 0;
+       for (GroupReference* ref = bot->GetGroup()->GetFirstMember(); ref; ref = ref->next())
+       {
+           if (Player* member = ref->getSource())
+           {
+               if (PlayerbotAI::IsHeal(member))
+                   ++groupHealers;
+           }
+       }
+       if (groupHealers > 0)
+           sRandomPlayerbotMgr.AdjustBgHealers(queueTypeId, bracketId, TeamId, groupHealers);
+   }
 
    ai->GetAiObjectContext()->GetValue<uint32>("bg type")->Set(0);
 
@@ -1034,6 +1095,13 @@ bool FreeBGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleG
         return false;
     }
 
+    if (!isArena && sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        uint32 const myTeamTotal = (TeamId == 0) ? ACount : HCount;
+        if (!ShouldBalanceHealerQueue(queueTypeId, bracketId, TeamId, TeamSize, bg->GetMinPlayersPerTeam(), myTeamTotal, needBots, hasPlayers))
+            return false;
+    }
+
     return true;
 }
 
@@ -1084,6 +1152,7 @@ bool BGLeaveAction::Execute(Event& event)
         if (sRandomPlayerbotMgr.IsFreeBot(bot))
             ai->SetMaster(NULL);
 
+        BGTactics::ClearBotObjective(bot->GetGUIDLow());
         ai->ResetStrategies();
         ai->GetAiObjectContext()->GetValue<uint32>("bg type")->Set(0);
         ai->GetAiObjectContext()->GetValue<uint32>("bg role")->Set(0);
@@ -1115,6 +1184,7 @@ bool BGLeaveAction::Execute(Event& event)
     if (sRandomPlayerbotMgr.IsFreeBot(bot))
         ai->SetMaster(NULL);
 
+    BGTactics::ClearBotObjective(bot->GetGUIDLow());
     ai->ResetStrategies();
     ai->GetAiObjectContext()->GetValue<uint32>("bg type")->Set(0);
     ai->GetAiObjectContext()->GetValue<uint32>("bg role")->Set(0);
@@ -1343,6 +1413,8 @@ bool BGStatusAction::Execute(Event& event)
             }
 #endif
             sRandomPlayerbotMgr.AdjustBgBots(queueTypeId, bracketId, TeamId, -1);
+            if (!isArena && PlayerbotAI::IsHeal(bot))
+                sRandomPlayerbotMgr.AdjustBgHealers(queueTypeId, bracketId, TeamId, -1);
             sRandomPlayerbotMgr.SetBgPlayersCount(queueTypeId, bracketId, TeamId, 0);
         }
 
@@ -1376,6 +1448,7 @@ bool BGStatusAction::Execute(Event& event)
         packet << uint16(0);
 #endif
         bot->GetSession()->HandleLeaveBattlefieldOpcode(packet);
+        BGTactics::ClearBotObjective(bot->GetGUIDLow());
         ai->ResetStrategies();
         ai->GetAiObjectContext()->GetValue<uint32>("bg type")->Set(0);
         ai->GetAiObjectContext()->GetValue<uint32>("bg role")->Set(0);

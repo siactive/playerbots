@@ -5,6 +5,7 @@
 #include "Entities/ItemPrototype.h"
 #include "Entities/Player.h"
 #include <unordered_map>
+#include <unordered_set>
 #include <ctime>
 
 using namespace ai;
@@ -63,10 +64,18 @@ std::list<Item*> EquipedUsableTrinketValue::Calculate()
 	if (trinkets.empty())
 		return result;
 
+	static const std::unordered_set<uint32> pvpInsignias = {
+		18834, 18845, 18846, 18849, 18850, 18851, 18852, 18853,
+		18854, 18856, 18857, 18858, 18859, 18862, 18863, 18864
+	};
+
 	for (Item * item : trinkets)
 	{
 		ItemPrototype const* proto = item->GetProto();
 		if (ItemUsageValue::IsAvRecallTrinket(proto->ItemId))
+			continue;
+
+		if (sPlayerbotAIConfig.pvpTacticsOverhaul && pvpInsignias.count(proto->ItemId))
 			continue;
 
 		for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)

@@ -194,7 +194,12 @@ bool RequiresItemToUse(const ItemPrototype* itemProto, PlayerbotAI* ai, Player* 
         return true;
 
     if (!sPlayerbotAIConfig.cheatFreePotions &&
-        (ItemUsageValue::IsHealingPotion(itemProto) || ItemUsageValue::IsManaPotion(itemProto)))
+        (ItemUsageValue::IsHealingPotion(itemProto) || ItemUsageValue::IsManaPotion(itemProto) ||
+         (sPlayerbotAIConfig.endgameEconomyAndResistance &&
+          (itemProto->ItemId == 13456 || itemProto->ItemId == 13457 || itemProto->ItemId == 13458 || itemProto->ItemId == 13459))))
+        return true;
+
+    if (sPlayerbotAIConfig.endgameEconomyAndResistance && itemProto->ItemId == 15846) // Salt Shaker
         return true;
 
     // Exception items                                  Jujus                                            Holy water    
@@ -1108,7 +1113,8 @@ bool UseAction::HasItemCooldown(uint32 itemId) const
         uint32 spellId = 0;
         for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
         {
-            if (proto->Spells[i].SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
+            if (proto->Spells[i].SpellTrigger != ITEM_SPELLTRIGGER_ON_USE &&
+                proto->Spells[i].SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
             {
                 continue;
             }

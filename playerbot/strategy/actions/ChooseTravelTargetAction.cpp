@@ -1108,10 +1108,13 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
     {
         uint32 worldPvpAreaId = 0;
         std::string worldPvpLocation;
+        uint32 defenseMapId = 0;
+        float defenseX = 0.0f, defenseY = 0.0f, defenseZ = 0.0f;
+        bool defenseIsCapital = false;
 
         if (travelName == "pvp defense")
         {
-            if (!sRandomPlayerbotMgr.GetWorldPvpDefenseOrder(bot->GetObjectGuid().GetCounter(), worldPvpAreaId, worldPvpLocation))
+            if (!sRandomPlayerbotMgr.GetWorldPvpDefenseOrder(bot->GetObjectGuid().GetCounter(), worldPvpAreaId, worldPvpLocation, &defenseMapId, &defenseX, &defenseY, &defenseZ, &defenseIsCapital))
                 return false;
         }
         else if (!ChooseTravelTargetAction::GetWorldPvpTarget(bot, worldPvpAreaId, worldPvpLocation))
@@ -1121,6 +1124,22 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         }
 
         ai->TellDebug(ai->GetMaster(), "World pvp " + travelName + " target: " + worldPvpLocation, "debug travel");
+
+        if (travelName == "pvp defense" && defenseIsCapital && (defenseX != 0.0f || defenseY != 0.0f))
+        {
+            TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
+            if (travelTarget)
+            {
+                auto tempDest = TemporaryTravelDestination::Create(WorldPosition(defenseMapId, defenseX, defenseY, defenseZ, 0.0f), 0);
+                travelTarget->SetTarget(tempDest);
+                travelTarget->SetConditions({ "should travel named::pvp defense" });
+                travelTarget->SetStatus(TravelStatus::TRAVEL_STATUS_TRAVEL);
+                travelTarget->SetExpireIn(sPlayerbotAIConfig.worldPvpDefenseDuration * IN_MILLISECONDS);
+                travelTarget->SetForced(true);
+                RESET_AI_VALUE(bool, "travel target active");
+                return true;
+            }
+        }
 
         *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [travelInfo = PlayerTravelInfo(bot), center, worldPvpAreaId]()
             {
@@ -1717,7 +1736,10 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
     }
     else if (travelName == "craft station")
     {
-        if (!sPlayerbotAIConfig.livingEconomyOverhaul)
+        if (!sPlayerbotAIConfig.livingEconomyOverhaul && !sPlayerbotAIConfig.endgameEconomyAndResistance)
+            return false;
+
+        if (!ai->AllowActivity(TRAVEL_ACTIVITY))
             return false;
 
         bool const inCapital = WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
@@ -1737,8 +1759,12 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                 for (auto it = list.begin(); it != list.end(); )
                 {
                     auto& travelPoints = it->second;
-                    travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(), [neededFocus](TravelPoint point)
+                    travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(), [neededFocus, center](TravelPoint point)
                         {
+                            WorldPosition* pos = std::get<WorldPosition*>(point);
+                            if (!pos || (!pos->isOverworld() && pos->getMapId() != center.getMapId()))
+                                return true;
+
                             EntryTravelDestination* dest = dynamic_cast<EntryTravelDestination*>(std::get<TravelDestination*>(point));
                             if (!dest || !dest->GetGoInfo())
                                 return true;

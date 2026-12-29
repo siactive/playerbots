@@ -126,4 +126,25 @@ namespace ai
         std::string GetTargetName() override { return "self target"; }
         Unit* GetTarget() override { return FindDefaultFearWardTarget(ai, bot); }
     };
+
+    class DispelMagicCcPartyMemberTrigger : public Trigger
+    {
+    public:
+        DispelMagicCcPartyMemberTrigger(PlayerbotAI* ai) : Trigger(ai, "dispel magic cc on party") {}
+        virtual bool IsActive() override;
+    };
+
+    class DispelMagicOnEnemyTrigger : public Trigger
+    {
+    public:
+        DispelMagicOnEnemyTrigger(PlayerbotAI* ai) : Trigger(ai, "dispel magic on enemy", 2) {}
+        virtual bool IsActive() override;
+    };
+
+    class ManaBurnTrigger : public Trigger
+    {
+    public:
+        ManaBurnTrigger(PlayerbotAI* ai) : Trigger(ai, "mana burn", 2) {}
+        virtual bool IsActive() override;
+    };
 }

@@ -416,6 +416,76 @@ namespace ai
 		}
 	};
 
+    class CastPvpRootShiftAction : public Action
+    {
+    public:
+        CastPvpRootShiftAction(PlayerbotAI* ai) : Action(ai, "pvp root shift") {}
+
+        virtual bool isUseful() override
+        {
+            if (!sPlayerbotAIConfig.pvpTacticsOverhaul)
+                return false;
+
+            if (ai->HasStrategy("tank feral", BotState::BOT_STATE_COMBAT))
+                return false;
+
+            if (bot->HasStealthAura())
+                return false;
+
+            if (bot->GetShapeshiftForm() != FORM_NONE)
+                return true;
+
+            bool needsShiftOutOfCaster =
+                bot->HasAuraType(SPELL_AURA_MOD_ROOT) ||
+                bot->HasAura(23333) || bot->HasAura(23335) || bot->HasAura(34976) ||
+                ai->HasStrategy("dps feral", BotState::BOT_STATE_COMBAT);
+
+            if (!needsShiftOutOfCaster)
+                return false;
+
+            if (AI_VALUE2(uint8, "mana", "self target") < sPlayerbotAIConfig.lowMana)
+                return false;
+
+            return AI_VALUE2(uint32, "spell id", "travel form") ||
+                   AI_VALUE2(uint32, "spell id", "cat form") ||
+                   AI_VALUE2(uint32, "spell id", "dire bear form") ||
+                   AI_VALUE2(uint32, "spell id", "bear form");
+        }
+
+        virtual bool isPossible() override
+        {
+            if (bot->GetShapeshiftForm() != FORM_NONE)
+                return true;
+
+            return ai->CanCastSpell("travel form", bot, 0) ||
+                   ai->CanCastSpell("cat form", bot, 0) ||
+                   ai->CanCastSpell("dire bear form", bot, 0) ||
+                   ai->CanCastSpell("bear form", bot, 0);
+        }
+
+        virtual bool Execute(Event& event) override
+        {
+            if (bot->GetShapeshiftForm() != FORM_NONE)
+            {
+                ai->RemoveShapeshift();
+                SetDuration(sPlayerbotAIConfig.globalCoolDown);
+                return true;
+            }
+
+            static const char* forms[] = { "travel form", "cat form", "dire bear form", "bear form" };
+            for (const char* form : forms)
+            {
+                if (ai->CanCastSpell(form, bot, 0) && ai->CastSpell(form, bot))
+                {
+                    SetDuration(sPlayerbotAIConfig.globalCoolDown);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    };
+
     class CastFeralChargeCatAction : public CastReachTargetSpellAction
     {
     public:
@@ -594,6 +664,22 @@ namespace ai
 #else
         : CastReachTargetSpellAction(ai, "feral charge", 1.5f) {}
 #endif
+        virtual bool isUseful() override
+        {
+            if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+            {
+                if (ai->HasStrategy("stay", ai->GetState()))
+                    return false;
+                Unit* target = GetTarget();
+                if (!target)
+                    return false;
+                float dist = sServerFacade.GetDistance2d(bot, target);
+                if (dist < 8.0f || dist > 30.0f)
+                    return false;
+                return !IsDungeonSafetyBlocked(target);
+            }
+            return CastReachTargetSpellAction::isUseful();
+        }
     };
 
     class CastGrowlAction : public CastSpellAction
@@ -652,7 +738,16 @@ namespace ai
     class CastBashOnEnemyHealerAction : public CastSpellOnEnemyHealerAction
     {
     public:
-        CastBashOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "bash") {}
+        CastBashOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "bash")
+        {
+            if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+                range = ATTACK_DISTANCE;
+        }
+    protected:
+        virtual std::string GetReachActionName() override
+        {
+            return sPlayerbotAIConfig.pvpTacticsOverhaul ? "reach melee" : CastSpellOnEnemyHealerAction::GetReachActionName();
+        }
     };
 
     class CastFrenziedRegenerationAction : public CastBuffSpellAction

@@ -28,6 +28,23 @@ namespace ai
             return index;
         }
 
+        static std::string GetDefaultCcIconForBot(Player const* bot)
+        {
+            if (!bot)
+                return "none";
+
+            switch (bot->getClass())
+            {
+                case CLASS_MAGE:    return "moon";
+                case CLASS_HUNTER:  return "square";
+                case CLASS_ROGUE:   return "star";
+                case CLASS_WARLOCK: return "diamond";
+                case CLASS_DRUID:   return "triangle";
+                case CLASS_PRIEST:  return "circle";
+                default:            return "none";
+            }
+        }
+
         static bool IsTarget(Player* player, Unit* target)
         {
             if (!player || !target || !player->GetPlayerbotAI())
@@ -38,13 +55,87 @@ namespace ai
                 return false;
 
             ObjectGuid const guid = target->GetObjectGuid();
+            bool hasAnyIcon = false;
             for (uint8 icon = 0; icon < TARGET_ICON_COUNT; ++icon)
             {
                 if (group->GetTargetIcon(icon) == guid)
-                    return PAI_VALUE(ObjectGuid, "rti target") == guid;
+                {
+                    hasAnyIcon = true;
+                    break;
+                }
+            }
+            if (!hasAnyIcon)
+                return false;
+
+            PlayerbotAI* playerAi = player->GetPlayerbotAI();
+            if (ai::IsInParallelBotSense() && ai::g_parallelSenseOwner && playerAi != ai::g_parallelSenseOwner)
+                return group->GetTargetIcon(7) == guid || (sPlayerbotAIConfig.smartRtiAndCc && group->GetTargetIcon(6) == guid);
+
+            return PAI_VALUE(ObjectGuid, "rti target") == guid;
+        }
+
+        static bool IsCcTarget(Player* player, Unit* target)
+        {
+            if (!player || !target)
+                return false;
+
+            Group* group = player->GetGroup();
+            if (!group)
+                return false;
+
+            if (IsTarget(player, target))
+                return false;
+
+            ObjectGuid const guid = target->GetObjectGuid();
+            if (sPlayerbotAIConfig.smartRtiAndCc)
+            {
+                // Icons 0..5 (star, circle, diamond, triangle, moon, square) are CC marks.
+                for (uint8 icon = 0; icon < 6; ++icon)
+                {
+                    if (group->GetTargetIcon(icon) == guid)
+                        return true;
+                }
             }
 
+            PlayerbotAI* playerAi = player->GetPlayerbotAI();
+            if (!playerAi)
+                return false;
+
+            // Never read another bot's AiObjectContext under parallel sense.
+            if (ai::IsInParallelBotSense() && ai::g_parallelSenseOwner && playerAi != ai::g_parallelSenseOwner)
+                return false;
+
+            if (PAI_VALUE(ObjectGuid, "rti cc target") == guid)
+                return true;
+
+            std::string rti = PAI_VALUE(std::string, "rti cc");
+            int index = GetRtiIndex(rti);
+            if (index != -1 && group->GetTargetIcon(index) == guid)
+                return true;
+
             return false;
+        }
+
+        static bool IsCcSpellValidForTarget(PlayerbotAI* ai, Unit* target, std::string const& spellName, bool checkCanCast = true);
+
+        Unit* ResolveRtiUnit(Group* group, int index, std::list<ObjectGuid> const& attackers)
+        {
+            if (index < 0 || index >= TARGET_ICON_COUNT)
+                return nullptr;
+
+            ObjectGuid guid = group->GetTargetIcon(index);
+            if (!guid)
+                return nullptr;
+
+            if (std::find(attackers.begin(), attackers.end(), guid) == attackers.end())
+                return nullptr;
+
+            Unit* unit = ai->GetUnit(guid);
+            if (!unit || sServerFacade.UnitIsDead(unit) ||
+                !bot->IsWithinDistInMap(unit, sPlayerbotAIConfig.sightDistance, false))
+                return nullptr;
+
+            return unit;
         }
 
         ObjectGuid Calculate() override
@@ -54,24 +145,24 @@ namespace ai
                 return ObjectGuid();
 
             std::string rti = AI_VALUE(std::string, type);
-            int index = GetRtiIndex(rti);
+            if (type == "rti cc" && rti == "none" && sPlayerbotAIConfig.smartRtiAndCc)
+                rti = GetDefaultCcIconForBot(bot);
 
+            int index = GetRtiIndex(rti);
             if (index == -1)
                 return ObjectGuid();
 
-            ObjectGuid guid = group->GetTargetIcon(index);
-            if (!guid)
-                return ObjectGuid();
-
             std::list<ObjectGuid> attackers = context->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get();
-            if (std::find(attackers.begin(), attackers.end(), guid) == attackers.end()) return ObjectGuid();
+            if (Unit* unit = ResolveRtiUnit(group, index, attackers))
+                return unit->GetObjectGuid();
 
-            Unit* unit = ai->GetUnit(ObjectGuid(guid));
-            if (!unit || sServerFacade.UnitIsDead(unit) ||
-                !bot->IsWithinDistInMap(unit, sPlayerbotAIConfig.sightDistance, false))
-                return ObjectGuid();
+            if (type == "rti" && index == 7 && sPlayerbotAIConfig.smartRtiAndCc)
+            {
+                if (Unit* crossUnit = ResolveRtiUnit(group, 6, attackers))
+                    return crossUnit->GetObjectGuid();
+            }
 
-            return unit ? unit->GetObjectGuid() : ObjectGuid();
+            return ObjectGuid();
         }
 
     private:

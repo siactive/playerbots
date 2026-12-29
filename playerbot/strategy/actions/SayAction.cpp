@@ -559,7 +559,11 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
             std::string playerName = player->GetName();
             bool shouldGenerateLlm = false;
             uint32 slotIdx = 0;
-            std::string const llmChanKey = (type == CHAT_MSG_GUILD) ? std::to_string(bot->GetGuildId()) : chanName;
+            std::string llmChanKey = chanName;
+            if (type == CHAT_MSG_GUILD)
+                llmChanKey = std::to_string(bot->GetGuildId());
+            else if ((chatChannelSource == ChatChannelSource::SRC_PARTY || chatChannelSource == ChatChannelSource::SRC_RAID) && bot->GetGroup())
+                llmChanKey = std::to_string(bot->GetGroup()->GetId());
 
             if (player != bot)
             {
@@ -606,14 +610,18 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
                 }
                 else if (sPlayerbotAIConfig.llmBotToBotChatChance && urand(0, 99) < sPlayerbotAIConfig.llmBotToBotChatChance)
                 {
-                    if (sPlayerbotAIConfig.llmMaxBotToBotResponders == 0)
+                    uint32 maxResp = sPlayerbotAIConfig.llmMaxBotToBotResponders;
+                    uint32 minResp = sPlayerbotAIConfig.llmMinBotToBotResponders;
+                    bool const isPartyOrRaid = (chatChannelSource == ChatChannelSource::SRC_PARTY || chatChannelSource == ChatChannelSource::SRC_RAID);
+                    if (sPlayerbotAIConfig.llmReactiveChat && isPartyOrRaid && maxResp == 0 && sPlayerbotAIConfig.llmMaxPartyResponders > 0)
+                        maxResp = sPlayerbotAIConfig.llmMaxPartyResponders;
+
+                    if (maxResp == 0)
                     {
                         shouldGenerateLlm = true;
                     }
                     else
                     {
-                        uint32 maxResp = sPlayerbotAIConfig.llmMaxBotToBotResponders;
-                        uint32 minResp = sPlayerbotAIConfig.llmMinBotToBotResponders;
                         if ((chatChannelSource == ChatChannelSource::SRC_SAY || chatChannelSource == ChatChannelSource::SRC_YELL
                             || chatChannelSource == ChatChannelSource::SRC_EMOTE || chatChannelSource == ChatChannelSource::SRC_TEXT_EMOTE)
                             && sPlayerbotAIConfig.llmMaxSayResponders > 0 && sPlayerbotAIConfig.llmMaxSayResponders < maxResp)
@@ -624,6 +632,11 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
                             && sPlayerbotAIConfig.llmMaxGuildResponders > 0 && sPlayerbotAIConfig.llmMaxGuildResponders < maxResp)
                         {
                             maxResp = sPlayerbotAIConfig.llmMaxGuildResponders;
+                        }
+                        else if (sPlayerbotAIConfig.llmReactiveChat && isPartyOrRaid
+                            && sPlayerbotAIConfig.llmMaxPartyResponders > 0 && sPlayerbotAIConfig.llmMaxPartyResponders < maxResp)
+                        {
+                            maxResp = sPlayerbotAIConfig.llmMaxPartyResponders;
                         }
                         if (minResp > maxResp)
                             minResp = maxResp;
@@ -680,6 +693,13 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
                     std::string const guildContext = PlayerbotAI::BuildGuildContextPrompt(bot);
                     if (!guildContext.empty())
                         llmPromptCustom = llmPromptCustom.empty() ? guildContext : (llmPromptCustom + " " + guildContext);
+                }
+
+                if (sPlayerbotAIConfig.llmReactiveChat)
+                {
+                    std::string const groundedContext = PlayerbotAI::BuildGroundedContextPrompt(bot, chatChannelSource);
+                    if (!groundedContext.empty())
+                        llmPromptCustom = llmPromptCustom.empty() ? groundedContext : (llmPromptCustom + " " + groundedContext);
                 }
 
                 std::map<std::string, std::string> jsonFill;
@@ -1696,4 +1716,203 @@ bool SpeakAction::Execute(Event& event)
         ai->Say(text, botsTalkLikePlayers);
 
     return true;
+}
+
+bool ChatReplyAction::QueueReactiveLlmChat(Player* bot, ChatChannelSource chatChannelSource, const std::string& topicInstruction, const std::string& scopeKey, uint32 scopeCooldownSec, uint32 botCooldownSec, uint32 extraDelayMs)
+{
+    if (!sPlayerbotAIConfig.llmReactiveChat || sPlayerbotAIConfig.llmEnabled == 0 || !bot || !bot->IsInWorld())
+        return false;
+
+    if (sWorld.IsStopped() || sWorld.IsShutdowning())
+        return false;
+
+    PlayerbotAI* ai = bot->GetPlayerbotAI();
+    if (!ai || ai->IsRealPlayer())
+        return false;
+
+    if (!ai->HasStrategy("ai chat", BotState::BOT_STATE_NON_COMBAT) && sPlayerbotAIConfig.llmEnabled != 3)
+        return false;
+
+    if (ai->HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT))
+        return false;
+
+    if (sPlayerbotAIConfig.llmBlockedReplyChannels.find(chatChannelSource) != sPlayerbotAIConfig.llmBlockedReplyChannels.end())
+        return false;
+
+    uint32 msgType = CHAT_MSG_SAY;
+    std::string chanName;
+    std::string llmChanKey;
+    std::string channelDesc;
+
+    switch (chatChannelSource)
+    {
+    case ChatChannelSource::SRC_PARTY:
+        if (!bot->GetGroup() || !PlayerbotAI::GroupHasOnlineRealPlayer(bot->GetGroup()))
+            return false;
+        msgType = CHAT_MSG_PARTY;
+        llmChanKey = std::to_string(bot->GetGroup()->GetId());
+        channelDesc = "in party chat";
+        break;
+    case ChatChannelSource::SRC_RAID:
+        if (!bot->GetGroup() || !bot->GetGroup()->IsRaidGroup() || !PlayerbotAI::GroupHasOnlineRealPlayer(bot->GetGroup()))
+            return false;
+        msgType = CHAT_MSG_RAID;
+        llmChanKey = std::to_string(bot->GetGroup()->GetId());
+        channelDesc = "in raid chat";
+        break;
+    case ChatChannelSource::SRC_GUILD:
+        if (!bot->GetGuildId() || !PlayerbotAI::GuildHasOnlineRealPlayer(bot->GetGuildId()))
+            return false;
+        msgType = CHAT_MSG_GUILD;
+        llmChanKey = std::to_string(bot->GetGuildId());
+        channelDesc = "in guild chat";
+        break;
+    case ChatChannelSource::SRC_SAY:
+        if (!ai->HasPlayerNearby())
+            return false;
+        msgType = CHAT_MSG_SAY;
+        channelDesc = "nearby";
+        break;
+    case ChatChannelSource::SRC_LOCAL_DEFENSE:
+    {
+        AreaTableEntry const* currentZone = ai->GetCurrentZone();
+        if (!currentZone)
+            return false;
+        ChannelMgr* cMgr = channelMgr(bot->GetTeam());
+        if (!cMgr)
+            return false;
+        std::string const zoneName = ai->GetLocalizedAreaName(currentZone);
+        for (auto const& [k, ch] : cMgr->GetChannels())
+        {
+            if (ch && ch->GetChannelId() == ChatChannelId::LOCAL_DEFENSE && boost::algorithm::contains(ch->GetName(), zoneName))
+            {
+                chanName = ch->GetName();
+                break;
+            }
+        }
+        if (chanName.empty() || !ai->ChannelHasRealPlayer(chanName))
+            return false;
+        msgType = CHAT_MSG_CHANNEL;
+        llmChanKey = chanName;
+        channelDesc = "in local defense";
+        break;
+    }
+    default:
+        return false;
+    }
+
+    if (PlayerbotLLMInterface::SecondsSinceChannelActivity(msgType, llmChanKey) < 15)
+        return false;
+
+    if (!PlayerbotLLMInterface::TryClaimReactiveEventSlot(scopeKey, bot->GetGUIDLow(), scopeCooldownSec, botCooldownSec))
+        return false;
+
+    std::map<std::string, std::string> placeholders;
+    GetAIChatPlaceholders(placeholders, bot, bot);
+    GetAIChatPlaceholders(placeholders, bot, "bot");
+    placeholders["<channel name>"] = channelDesc;
+
+    AiObjectContext* context = ai->GetAiObjectContext();
+    std::string persona = context ? AI_VALUE(std::string, "manual saved string::llmdefaultprompt") : "";
+    if (sPlayerbotAIConfig.llmPersonasEnabled && persona.empty())
+        persona = PlayerbotLLMInterface::BuildBotPersonaPrompt(bot->GetGUIDLow(), bot->getRace(), bot->getClass(), bot->GetLevel(), true);
+
+    std::string const avContext = PlayerbotAI::BuildAvBattleContextPrompt(bot);
+    if (!avContext.empty())
+        persona = persona.empty() ? avContext : (persona + " " + avContext);
+
+    if (chatChannelSource == ChatChannelSource::SRC_GUILD)
+    {
+        std::string const guildContext = PlayerbotAI::BuildGuildContextPrompt(bot);
+        if (!guildContext.empty())
+            persona = persona.empty() ? guildContext : (persona + " " + guildContext);
+    }
+
+    std::string const groundedContext = PlayerbotAI::BuildGroundedContextPrompt(bot, chatChannelSource);
+    if (!groundedContext.empty())
+        persona = persona.empty() ? groundedContext : (persona + " " + groundedContext);
+
+    std::string const baseSys = (chatChannelSource == ChatChannelSource::SRC_GUILD)
+        ? sPlayerbotAIConfig.llmAmbientGuildPrompt
+        : "You are a real person playing World of Warcraft Classic (<expansion name>). Your character is <bot name>, a level <bot level> <bot gender> <bot race> <bot class> in <bot subzone>, <bot zone>. React briefly and naturally <channel name> to the game event in the prompt. Sound like a normal WoW Classic player—never like an AI assistant, never invent fake item or quest names, no hashtags, no roleplay asterisks, no wrapping quotes, and no name prefix. Follow your assigned personality, typing style, and reply length strictly.";
+
+    std::map<std::string, std::string> jsonFill;
+    jsonFill["<pre prompt>"] = baseSys + (persona.empty() ? "" : (" " + persona));
+    jsonFill["<prompt>"] = topicInstruction;
+    jsonFill["<post prompt>"] = sPlayerbotAIConfig.llmPostPrompt;
+    jsonFill["<context>"] = "";
+
+    for (auto& p : jsonFill)
+        p.second = BOT_TEXT2(p.second, placeholders);
+
+    for (auto& p : jsonFill)
+        p.second = PlayerbotLLMInterface::SanitizeForJson(p.second);
+
+    for (auto& p : placeholders)
+        p.second = PlayerbotLLMInterface::SanitizeForJson(p.second);
+
+    std::string startPattern = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmResponseStartPattern, placeholders);
+    std::string endPattern = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmResponseEndPattern, placeholders);
+    std::string deletePattern = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmResponseDeletePattern, placeholders);
+    std::string splitPattern = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmResponseSplitPattern, placeholders);
+
+    std::string json = PlayerbotTextMgr::GetReplacePlaceholders(sPlayerbotAIConfig.llmApiJson, jsonFill);
+    json = PlayerbotTextMgr::GetReplacePlaceholders(json, placeholders);
+
+    PlayerbotLLMInterface::TouchChannelActivity(msgType, llmChanKey, true);
+
+    bool debug = ai->HasStrategy("debug llm", BotState::BOT_STATE_NON_COMBAT);
+    WorldPacket chatTemplate = GetPacketTemplate(CMSG_MESSAGECHAT, msgType, bot, nullptr, chanName);
+    WorldPacket emoteTemplate;
+    WorldPacket systemTemplate = GetPacketTemplate(CMSG_MESSAGECHAT, CHAT_MSG_WHISPER, bot, bot);
+
+    futurePackets futPackets = std::async(std::launch::async, ChatReplyAction::GenerateResponsePackets,
+        json, chatTemplate, emoteTemplate, systemTemplate, startPattern, endPattern, deletePattern, splitPattern, debug, extraDelayMs);
+
+    PlayerbotAI::SendDelayedPacket(bot->GetGUIDLow(), std::move(futPackets));
+    return true;
+}
+
+bool LootRollWonAction::Execute(Event& event)
+{
+    if (!sPlayerbotAIConfig.llmReactiveChat || bot->InBattleGround())
+        return false;
+
+    Group* grp = bot->GetGroup();
+    if (!grp || !PlayerbotAI::GroupHasOnlineRealPlayer(grp))
+        return false;
+
+    WorldPacket p(event.getPacket());
+    if (p.empty())
+        return false;
+
+    p.rpos(0);
+    ObjectGuid lootGuid;
+    uint32 itemSlot = 0;
+    uint32 itemId = 0;
+    uint32 randomSuffix = 0;
+    uint32 randomPropertyId = 0;
+    ObjectGuid winnerGuid;
+    uint8 rollNumber = 0;
+    uint8 rollType = 0;
+
+    p >> lootGuid >> itemSlot >> itemId >> randomSuffix >> randomPropertyId >> winnerGuid >> rollNumber >> rollType;
+
+    ItemPrototype const* proto = sObjectMgr.GetItemPrototype(itemId);
+    if (!proto || proto->Quality < ITEM_QUALITY_RARE)
+        return false;
+
+    std::string winnerName;
+    if (!sObjectMgr.GetPlayerNameByGUID(winnerGuid, winnerName))
+        winnerName = "someone";
+
+    std::string details;
+    if (winnerGuid == bot->GetObjectGuid())
+        details = "you just won the roll (" + std::to_string(rollNumber) + ") for [" + std::string(proto->Name1) + "]";
+    else
+        details = winnerName + " just won the roll (" + std::to_string(rollNumber) + ") for [" + std::string(proto->Name1) + "]";
+
+    ChatChannelSource const src = grp->IsRaidGroup() ? ChatChannelSource::SRC_RAID : ChatChannelSource::SRC_PARTY;
+    std::string const scope = "lootwin|" + std::to_string(grp->GetId());
+    return ChatReplyAction::QueueReactiveLlmChat(bot, src, PlayerbotLLMInterface::BuildReactiveEventTopicPrompt("loot_win", details), scope, 45, 60, urand(1000, 2600));
 }

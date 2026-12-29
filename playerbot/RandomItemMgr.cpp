@@ -15,12 +15,28 @@
 
 #include <algorithm>
 #include <cmath>
+#include <mutex>
+#include <unordered_map>
 #include "strategy/values/SharedValueContext.h"
 
 char * strstri (const char* str1, const char* str2);
 
 namespace
 {
+    bool IsClassicPvpInsignia(uint32 itemId)
+    {
+        switch (itemId)
+        {
+            case 18834: case 18845: case 18846:
+            case 18849: case 18850: case 18851: case 18852: case 18853: case 18854:
+            case 18856: case 18857: case 18858: case 18859:
+            case 18862: case 18863: case 18864:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     uint32 GetCachedItemWeight(ItemInfoEntry const* info, uint32 specId)
     {
         if (!info)
@@ -1668,7 +1684,14 @@ void RandomItemMgr::BuildItemInfoCache()
                 if (cacheInfo->slot == EQUIPMENT_SLOT_TRINKET1 ||
                     cacheInfo->slot == EQUIPMENT_SLOT_TRINKET2)
                 {
-                    if (statW == 0 &&
+                    if (sPlayerbotAIConfig.pvpTacticsOverhaul && IsClassicPvpInsignia(proto->ItemId))
+                    {
+                        if ((proto->AllowableClass & (1 << (clazz - 1))) != 0)
+                            statW = std::max<uint32>((uint32)(proto->Quality + proto->ItemLevel), 58u);
+                        else
+                            statW = 0;
+                    }
+                    else if (statW == 0 &&
                         (proto->AllowableClass & CLASSMASK_ALL_PLAYABLE) != CLASSMASK_ALL_PLAYABLE &&
                         (proto->AllowableClass & (1 << (clazz - 1))) != 0 &&
                         proto->Spells[0].SpellId)
@@ -1771,6 +1794,15 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
     if ((Classes)playerclass == CLASS_HUNTER && proto->SubClass == ITEM_SUBCLASS_WEAPON_THROWN)
         return (uint32)proto->ItemLevel;
 #endif
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul && proto->InventoryType == INVTYPE_TRINKET && IsClassicPvpInsignia(proto->ItemId))
+    {
+        if ((proto->AllowableClass & (1 << (playerclass - 1))) == 0)
+            return 0;
+
+        itSpec = ITEM_SPEC_NONE;
+        return std::max<uint32>((uint32)(proto->Quality + proto->ItemLevel), 58u);
+    }
 
     //check relicts
     if (proto->InventoryType == INVTYPE_RELIC)
@@ -2085,6 +2117,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
                 {
                     hasAP = true;
                     isAttackItem = true;
+                    isDpsItem = true;
                     std::string SpellName = spellproto->SpellName[0];
                     if (SpellName.find("Attack Power - Feral") != std::string::npos)
                         isFeral = true;
@@ -2109,6 +2142,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
 
                     hasAP = true;
                     isAttackItem = true;
+                    isDpsItem = true;
                     effectAuraApStatWeight += CalculateSingleStatWeight(playerclass, spec, "atkpwr", spellproto->EffectBasePoints[j] + 1);
                 }
 
@@ -2153,6 +2187,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
                 if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_HIT_CHANCE)
                 {
                     isAttackItem = true;
+                    isDpsItem = true;
                     effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "hitrtng", spellproto->EffectBasePoints[j] + 1);
                 }
 
@@ -2161,6 +2196,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
                 if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_CRIT_PERCENT)
                 {
                     isAttackItem = true;
+                    isDpsItem = true;
                     effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "critstrkrtng", spellproto->EffectBasePoints[j] + 1);
                 }
 
@@ -2352,6 +2388,17 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
     if (!noCaster && (isCasterItem || hasInt || isSpellDamageItem))
         specType |= ITEM_SPEC_CASTER;
 
+#ifdef MANGOSBOT_ZERO
+    // Pure DPS specs reject pure tanking items (block/parry/dodge/defense) unless whitelisted.
+    if (!isWhitelist && isTankItem && !isDpsItem && !(spec == 3 || spec == 5 || spec == 30))
+        return 0;
+
+    // Shield-tanks (Warrior Prot / Paladin Prot, exempting Feral Tank spec == 30) reject pure DPS items at endgame.
+    if (!isWhitelist && (spec == 3 || spec == 5) && isDpsItem && !isTankItem &&
+        proto->SubClass != ITEM_SUBCLASS_ARMOR_SHIELD &&
+        (proto->ItemLevel >= 55 || proto->RequiredLevel >= 55))
+        return 0;
+#endif
 #ifdef MANGOSBOT_ONE
     // retribution should not use items with spell power in 61+
     if ((spec == 6 || spec == 21) && (isSpellDamageItem || spellDamage || spellHealing || spellHeal))
@@ -2414,6 +2461,11 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
         if (!isWhitelist && (spec != 6 && spec != 21) && !isFeralWeapon && isSpellDamageItem && !isHealingItem && !spellPower)
             return 0;
 
+        // Healer specs reject pure spell-damage gear (no healing power).
+        if (!isWhitelist && (spec == 4 || spec == 13 || spec == 14 || spec == 22 || spec == 31) &&
+            isSpellDamageItem && !isHealingItem)
+            return 0;
+
         // Pure healing items require non-zero spellHeal.
         if (!isWhitelist && !isFeralWeapon && isHealingItem && !isSpellDamageItem && !spellHeal)
             return 0;
@@ -2422,8 +2474,8 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
         if (!isWhitelist && (spec != 6 && spec != 21) && !isFeralWeapon && isSpellDamageItem && isHealingItem && !spellPower && !spellHeal)
             return 0;
 
-        // Hybrid melee specs (Ret, Enhance, Feral) reject pure caster armor/jewelry that lack physical stats.
-        if (!isWhitelist && (spec == 6 || spec == 21 || spec == 30 || spec == 32) &&
+        // Hybrid melee specs (Ret, Enhance, Feral) and Prot Paladin (non-tank caster pieces) reject pure caster armor/jewelry that lack physical/tank stats.
+        if (!isWhitelist && (spec == 6 || spec == 21 || spec == 30 || spec == 32 || (spec == 5 && !isTankItem)) &&
             (isSpellDamageItem || isHealingItem) && !isAttackItem &&
             !proto->IsWeapon() && proto->InventoryType != INVTYPE_RELIC)
             return 0;
@@ -3192,8 +3244,17 @@ uint32 RandomItemMgr::GetUpgrade(Player* player, std::string spec, uint8 slot, u
         if (!info)
             continue;
 
+        bool isClassicInsignia = sPlayerbotAIConfig.pvpTacticsOverhaul && IsClassicPvpInsignia(info->itemId);
+
         // skip useless items
         uint32 specWeight = GetCachedItemWeight(info, specId);
+        if (isClassicInsignia)
+        {
+            ItemPrototype const* proto = sObjectMgr.GetItemPrototype(info->itemId);
+            if (!proto || (proto->AllowableClass & (1 << (player->getClass() - 1))) == 0)
+                continue;
+            specWeight = std::max<uint32>(specWeight, 58u);
+        }
         if (specWeight == 0)
             continue;
 
@@ -3202,7 +3263,7 @@ uint32 RandomItemMgr::GetUpgrade(Player* player, std::string spec, uint8 slot, u
             continue;
 
         // skip too low level
-        if (info->minLevel < (player->GetLevel() - 10))
+        if (info->minLevel < (player->GetLevel() - 10) && !(isClassicInsignia && player->GetLevel() >= 20))
             continue;
 
         // skip wrong team
@@ -3314,8 +3375,17 @@ std::vector<uint32> RandomItemMgr::GetUpgradeList(Player* player, uint32 specId,
         if (!info)
             continue;
 
+        bool isClassicInsignia = sPlayerbotAIConfig.pvpTacticsOverhaul && IsClassicPvpInsignia(info->itemId);
+
         // skip useless items
         uint32 specWeight = GetCachedItemWeight(info, specId);
+        if (isClassicInsignia)
+        {
+            ItemPrototype const* proto = sObjectMgr.GetItemPrototype(info->itemId);
+            if (!proto || (proto->AllowableClass & (1 << (player->getClass() - 1))) == 0)
+                continue;
+            specWeight = std::max<uint32>(specWeight, 58u);
+        }
         if (specWeight == 0)
             continue;
 
@@ -3324,7 +3394,7 @@ std::vector<uint32> RandomItemMgr::GetUpgradeList(Player* player, uint32 specId,
             continue;
 
         // skip too low level
-        if ((int32)info->minLevel < (int32)(player->GetLevel() - 20))
+        if ((int32)info->minLevel < (int32)(player->GetLevel() - 20) && !(isClassicInsignia && player->GetLevel() >= 20))
             continue;
 
         // skip wrong team
@@ -3376,7 +3446,12 @@ std::vector<uint32> RandomItemMgr::GetUpgradeList(Player* player, uint32 specId,
             if (!player->GetHonorPoints() && !player->GetArenaPoints())
                 continue;
 #else
-            if (!player->GetHonorRankInfo().rank)
+            if (isClassicInsignia)
+            {
+                if (info->pvpRank && player->GetHonorHighestRankInfo().rank < info->pvpRank)
+                    continue;
+            }
+            else if (!player->GetHonorRankInfo().rank)
                 continue;
 #endif
         }
@@ -3601,8 +3676,16 @@ uint32 RandomItemMgr::GetLiveStatWeight(Player* player, uint32 itemId, uint32 sp
         return 0;
 
     ItemInfoEntry* info = infoIt->second;
+    bool isClassicInsignia = sPlayerbotAIConfig.pvpTacticsOverhaul && IsClassicPvpInsignia(itemId);
 
     statWeight = GetCachedItemWeight(info, specId);
+    if (isClassicInsignia)
+    {
+        ItemPrototype const* proto = sObjectMgr.GetItemPrototype(itemId);
+        if (!proto || (proto->AllowableClass & (1 << (player->getClass() - 1))) == 0)
+            return 0;
+        statWeight = std::max<uint32>(statWeight, 58u);
+    }
 
     // skip higher lvl
     if (info->minLevel > player->GetLevel())
@@ -3662,7 +3745,7 @@ uint32 RandomItemMgr::GetLiveStatWeight(Player* player, uint32 itemId, uint32 sp
     // skip missing pvp ranks
     if (info->pvpRank && player->GetHonorHighestRankInfo().rank < info->pvpRank)
         return 0;
-    if (info->pvpRank && info->pvpRank < 16 && player->GetHonorHighestRankInfo().rank == 18)
+    if (!isClassicInsignia && info->pvpRank && info->pvpRank < 16 && player->GetHonorHighestRankInfo().rank == 18)
         return 0;
 
     // skip non pvp items for some specs
@@ -3877,7 +3960,8 @@ void RandomItemMgr::BuildEquipCache()
                                 if (minLevel > level)
                                     continue;
 
-                                if (abs((int)minLevel - (int)level) > 20)
+                                if (abs((int)minLevel - (int)level) > 20 &&
+                                    !(sPlayerbotAIConfig.pvpTacticsOverhaul && IsClassicPvpInsignia(itemId) && level >= 20))
                                     continue;
 
                                 /*if (proto->Class == ITEM_CLASS_WEAPON && abs((int)minLevel - (int)level) > 10)
@@ -3928,6 +4012,47 @@ void RandomItemMgr::BuildEquipCache()
         equipCache[tabardKey] = tabardsList;
         equipCache[shirtKey] = shirtsList;
         sLog.outString("Equipment cache saved to DB");
+    }
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        static const uint32 classicInsigniaIds[] = {
+            18834, 18845, 18846,
+            18849, 18850, 18851, 18852, 18853, 18854,
+            18856, 18857, 18858, 18859,
+            18862, 18863, 18864
+        };
+
+        for (uint32 insigniaId : classicInsigniaIds)
+        {
+            ItemPrototype const* proto = sObjectMgr.GetItemPrototype(insigniaId);
+            if (!proto)
+                continue;
+
+            for (uint8 clazz = CLASS_WARRIOR; clazz < MAX_CLASSES; ++clazz)
+            {
+                if ((proto->AllowableClass & (1 << (clazz - 1))) == 0)
+                    continue;
+
+                for (uint32 spec = 1; spec <= MAX_STAT_SCALES; ++spec)
+                {
+                    auto scaleIt = m_weightScales.find(spec);
+                    if (scaleIt == m_weightScales.end() || !scaleIt->second.info.id || scaleIt->second.info.classId != clazz)
+                        continue;
+
+                    for (uint32 level = 20; level <= maxLevel; ++level)
+                    {
+                        for (uint8 slot : { EQUIPMENT_SLOT_TRINKET1, EQUIPMENT_SLOT_TRINKET2 })
+                        {
+                            BotEquipKey key(level, clazz, spec, slot, proto->Quality);
+                            RandomItemList& list = equipCache[key];
+                            if (std::find(list.begin(), list.end(), insigniaId) == list.end())
+                                list.push_back(insigniaId);
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -4509,4 +4634,244 @@ float RandomItemMgr::GetItemRarity(uint32 itemId)
 {
     auto it = rarityCache.find(itemId);
     return (it != rarityCache.end()) ? it->second : 0.0f;
+}
+
+namespace
+{
+    void AccumulateSpellResistanceMask(ItemResistanceValues& res, uint32 mask, uint32 val)
+    {
+        if (!val)
+            return;
+        if (mask & SPELL_SCHOOL_MASK_FIRE)
+            res.fire += val;
+        if (mask & SPELL_SCHOOL_MASK_NATURE)
+            res.nature += val;
+        if (mask & SPELL_SCHOOL_MASK_FROST)
+            res.frost += val;
+        if (mask & SPELL_SCHOOL_MASK_SHADOW)
+            res.shadow += val;
+        if (mask & SPELL_SCHOOL_MASK_ARCANE)
+            res.arcane += val;
+    }
+
+    void AccumulateEnchantResistances(ItemResistanceValues& res, uint32 enchantId)
+    {
+        if (!enchantId)
+            return;
+
+        SpellItemEnchantmentEntry const* pEnchant = sSpellItemEnchantmentStore.LookupEntry(enchantId);
+        if (!pEnchant)
+            return;
+
+        for (int s = 0; s < 3; ++s)
+        {
+            switch (pEnchant->type[s])
+            {
+                case ITEM_ENCHANTMENT_TYPE_RESISTANCE:
+                {
+                    if (pEnchant->amount[s] <= 0)
+                        break;
+                    uint32 const val = static_cast<uint32>(pEnchant->amount[s]);
+                    switch (pEnchant->spellid[s])
+                    {
+                        case SPELL_SCHOOL_FIRE:
+                            res.fire += val;
+                            break;
+                        case SPELL_SCHOOL_NATURE:
+                            res.nature += val;
+                            break;
+                        case SPELL_SCHOOL_FROST:
+                            res.frost += val;
+                            break;
+                        case SPELL_SCHOOL_SHADOW:
+                            res.shadow += val;
+                            break;
+                        case SPELL_SCHOOL_ARCANE:
+                            res.arcane += val;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                }
+                case ITEM_ENCHANTMENT_TYPE_EQUIP_SPELL:
+                {
+                    if (!pEnchant->spellid[s])
+                        break;
+                    SpellEntry const* spellInfo = sSpellTemplate.LookupEntry<SpellEntry>(pEnchant->spellid[s]);
+                    if (!spellInfo)
+                        break;
+                    for (uint32 j = 0; j < MAX_EFFECT_INDEX; ++j)
+                    {
+                        if (spellInfo->Effect[j] == SPELL_EFFECT_APPLY_AURA &&
+                            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_RESISTANCE &&
+                            spellInfo->EffectBasePoints[j] >= 0)
+                        {
+                            AccumulateSpellResistanceMask(res, static_cast<uint32>(spellInfo->EffectMiscValue[j]),
+                                static_cast<uint32>(spellInfo->EffectBasePoints[j] + 1));
+                        }
+                    }
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+    }
+}
+
+ItemResistanceValues RandomItemMgr::GetItemResistances(ItemPrototype const* proto, int32 randomPropertyId, uint32 enchantId)
+{
+    ItemResistanceValues res;
+    if (!proto)
+        return res;
+
+    res.fire += proto->FireRes;
+    res.nature += proto->NatureRes;
+    res.frost += proto->FrostRes;
+    res.shadow += proto->ShadowRes;
+    res.arcane += proto->ArcaneRes;
+
+    for (uint32 k = 0; k < MAX_ITEM_PROTO_SPELLS; ++k)
+    {
+        if (!proto->Spells[k].SpellId || proto->Spells[k].SpellTrigger != ITEM_SPELLTRIGGER_ON_EQUIP)
+            continue;
+        SpellEntry const* spellInfo = sSpellTemplate.LookupEntry<SpellEntry>(proto->Spells[k].SpellId);
+        if (!spellInfo)
+            continue;
+        for (uint32 j = 0; j < MAX_EFFECT_INDEX; ++j)
+        {
+            if (spellInfo->Effect[j] == SPELL_EFFECT_APPLY_AURA &&
+                spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_RESISTANCE &&
+                spellInfo->EffectBasePoints[j] >= 0)
+            {
+                AccumulateSpellResistanceMask(res, static_cast<uint32>(spellInfo->EffectMiscValue[j]),
+                    static_cast<uint32>(spellInfo->EffectBasePoints[j] + 1));
+            }
+        }
+    }
+
+    if (enchantId)
+        AccumulateEnchantResistances(res, enchantId);
+
+    if (randomPropertyId)
+    {
+        ItemRandomPropertiesEntry const* item_rand = sItemRandomPropertiesStore.LookupEntry(abs(randomPropertyId));
+        if (item_rand)
+        {
+            for (uint32 i = 0; i < 3; ++i)
+                AccumulateEnchantResistances(res, item_rand->enchant_id[i]);
+        }
+    }
+
+    return res;
+}
+
+uint32 RandomItemMgr::GetSchoolResistance(ItemResistanceValues const& res, SpellSchools school)
+{
+    switch (school)
+    {
+        case SPELL_SCHOOL_FIRE:   return res.fire;
+        case SPELL_SCHOOL_NATURE: return res.nature;
+        case SPELL_SCHOOL_FROST:  return res.frost;
+        case SPELL_SCHOOL_SHADOW: return res.shadow;
+        case SPELL_SCHOOL_ARCANE: return res.arcane;
+        default:                  return 0;
+    }
+}
+
+bool RandomItemMgr::IsClassicRaidTierToken(uint32 itemId)
+{
+    return (itemId >= 19716 && itemId <= 19724) || // Zul'Gurub Primal Hakkari tokens
+           (itemId >= 20884 && itemId <= 20890) || // AQ20 Qiraji tokens
+           (itemId >= 20926 && itemId <= 20933) || // AQ40 Ahn'Qiraj tier tokens
+           (itemId >= 22349 && itemId <= 22376);   // Naxxramas Desecrated tokens & Wartorn scraps
+}
+
+uint32 RandomItemMgr::GetRaidTierTokenClassMask(uint32 itemId)
+{
+    if (!IsClassicRaidTierToken(itemId))
+        return 0;
+
+    static std::once_flag initFlag;
+    static std::unordered_map<uint32, uint32> tokenMasks;
+
+    std::call_once(initFlag, []()
+    {
+        std::unordered_map<uint32, bool> hasAllClassQuest;
+        ObjectMgr::QuestMap const& questTemplates = sObjectMgr.GetQuestTemplates();
+        for (ObjectMgr::QuestMap::const_iterator itr = questTemplates.begin(); itr != questTemplates.end(); ++itr)
+        {
+            Quest const* quest = itr->second.get();
+            if (!quest)
+                continue;
+
+            for (uint32 obj = 0; obj < QUEST_ITEM_OBJECTIVES_COUNT; ++obj)
+            {
+                uint32 const reqItemId = quest->ReqItemId[obj];
+                if (!reqItemId || !IsClassicRaidTierToken(reqItemId))
+                    continue;
+
+                uint32 qMask = quest->GetRequiredClasses();
+                if (!qMask)
+                {
+                    uint32 rewMask = 0;
+                    for (uint32 r = 0; r < QUEST_REWARDS_COUNT; ++r)
+                    {
+                        if (!quest->RewItemId[r])
+                            continue;
+                        if (ItemPrototype const* rewProto = sObjectMgr.GetItemPrototype(quest->RewItemId[r]))
+                        {
+                            if (rewProto->AllowableClass != -1 && rewProto->AllowableClass != 0)
+                                rewMask |= static_cast<uint32>(rewProto->AllowableClass);
+                        }
+                    }
+                    for (uint32 r = 0; r < QUEST_REWARD_CHOICES_COUNT; ++r)
+                    {
+                        if (!quest->RewChoiceItemId[r])
+                            continue;
+                        if (ItemPrototype const* rewProto = sObjectMgr.GetItemPrototype(quest->RewChoiceItemId[r]))
+                        {
+                            if (rewProto->AllowableClass != -1 && rewProto->AllowableClass != 0)
+                                rewMask |= static_cast<uint32>(rewProto->AllowableClass);
+                        }
+                    }
+                    qMask = rewMask;
+                }
+
+                if (!qMask)
+                    hasAllClassQuest[reqItemId] = true;
+                else
+                    tokenMasks[reqItemId] |= qMask;
+            }
+        }
+
+        for (auto const& kv : hasAllClassQuest)
+        {
+            if (kv.second)
+                tokenMasks[kv.first] = 0xFFFFFFFFu;
+        }
+    });
+
+    uint32 mask = 0xFFFFFFFFu;
+    auto it = tokenMasks.find(itemId);
+    if (it != tokenMasks.end() && it->second != 0)
+        mask = it->second;
+
+    if (ItemPrototype const* proto = sObjectMgr.GetItemPrototype(itemId))
+    {
+        if (proto->AllowableClass != -1 && proto->AllowableClass != 0)
+            mask &= static_cast<uint32>(proto->AllowableClass);
+    }
+
+    return mask;
+}
+
+bool RandomItemMgr::IsBotEligibleForRaidTierToken(Player const* bot, ItemPrototype const* proto)
+{
+    if (!bot || !proto || !IsClassicRaidTierToken(proto->ItemId))
+        return false;
+
+    uint32 const mask = GetRaidTierTokenClassMask(proto->ItemId);
+    return (mask & (1u << (bot->getClass() - 1))) != 0;
 }

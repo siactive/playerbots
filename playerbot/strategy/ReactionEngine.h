@@ -46,7 +46,7 @@ namespace ai
         const Reaction* GetReaction() const;
 
     private:
-        bool FindReaction(bool isStunned);
+        bool FindReaction(bool isStunned, bool minimal = false);
         bool StartReaction();
         void StopReaction();
 
@@ -66,5 +66,6 @@ namespace ai
         int parallelInitialQueueSize = 0;
         int parallelIterationsUsed = 0;
         bool parallelReactionPlanned = false;
+        bool parallelMinimal = false;
     };
 }

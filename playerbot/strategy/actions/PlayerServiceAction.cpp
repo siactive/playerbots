@@ -44,6 +44,8 @@ namespace
     std::mutex s_serviceMutex;
     std::unordered_map<uint64, PendingPlayerService> s_pendingServices;
     std::unordered_map<uint32, time_t> s_ritualClickCooldown;
+    std::unordered_map<uint32, time_t> s_lastTradeAdByTeam;
+    std::unordered_map<uint32, time_t> s_lastTradeAdByBot;
 
     uint64 MakeServiceKey(uint32 botGuidLow, uint32 playerGuidLow)
     {
@@ -965,4 +967,150 @@ void PlayerServiceAction::TickActiveServices()
             s_ritualClickCooldown[helper->GetGUIDLow()] = now + 5;
         }
     }
+}
+
+std::string PlayerServiceAction::BuildTradeServiceAd(Player* bot)
+{
+    if (!sPlayerbotAIConfig.playerServicesEnabled || !sPlayerbotAIConfig.llmReactiveChat)
+        return "";
+
+    if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->GetGroup() || bot->InBattleGround())
+        return "";
+
+    PlayerbotAI* ai = bot->GetPlayerbotAI();
+    if (!ai || ai->IsRealPlayer() || ai->HasRealPlayerMaster())
+        return "";
+
+    if (!WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL))
+        return "";
+
+    AreaTableEntry const* zone = ai->GetCurrentZone();
+    std::string city = zone ? ai->GetLocalizedAreaName(zone) : "town";
+
+    // Collect eligible service offerings for this bot
+    std::vector<std::string> ads;
+
+    if (bot->HasSkill(SKILL_ENCHANTING))
+    {
+        uint32 const skill = bot->GetSkillValue(SKILL_ENCHANTING);
+        if (skill >= 50)
+        {
+            static char const* kEnchFormats[] = {
+                "Enchanter LFW in %s (%u skill) — open trade or pst 'enchant'!",
+                "LFW Enchanting (%u) in %s, drop item in non-trade slot or pst 'enchant'."
+            };
+            char buf[256];
+            if (urand(0, 1) == 0)
+                snprintf(buf, sizeof(buf), kEnchFormats[0], city.c_str(), skill);
+            else
+                snprintf(buf, sizeof(buf), kEnchFormats[1], skill, city.c_str());
+            ads.emplace_back(buf);
+        }
+    }
+
+    if (bot->getClass() == CLASS_MAGE)
+    {
+        std::vector<std::string> portals;
+        if (bot->GetTeam() == ALLIANCE)
+        {
+            if (bot->HasSpell(10059)) portals.push_back("SW");
+            if (bot->HasSpell(11416)) portals.push_back("IF");
+            if (bot->HasSpell(11419)) portals.push_back("Darn");
+        }
+        else if (bot->GetTeam() == HORDE)
+        {
+            if (bot->HasSpell(11417)) portals.push_back("Org");
+            if (bot->HasSpell(11418)) portals.push_back("UC");
+            if (bot->HasSpell(11420)) portals.push_back("TB");
+        }
+
+        if (!portals.empty() && (ai->HasCheat(BotCheatMask::item) || bot->HasItemCount(17032, 1)))
+        {
+            std::string pList;
+            for (size_t i = 0; i < portals.size(); ++i)
+            {
+                if (i > 0) pList += "/";
+                pList += portals[i];
+            }
+            ads.push_back("Mage LFW in " + city + ": Portals (" + pList + ") & conjured water/food — pst 'portal <city>' or 'water'!");
+        }
+        else if (bot->HasSpell(5504) || bot->HasSpell(587))
+        {
+            ads.push_back("Mage in " + city + " handing out conjured water/food — pst 'water' or 'food'!");
+        }
+    }
+
+    if (bot->getClass() == CLASS_ROGUE && bot->HasSpell(1804))
+    {
+        uint32 const lp = bot->GetSkillValue(SKILL_LOCKPICKING);
+        if (lp >= 50)
+        {
+            ads.push_back("Rogue LFW in " + city + ": Lockpicking (" + std::to_string(lp) + ") — pst 'lockpick' to pop lockboxes!");
+        }
+    }
+
+    if (ads.empty())
+        return "";
+
+    return ads[urand(0, ads.size() - 1)];
+}
+
+bool PlayerServiceAction::TrySendTradeServiceAd(Player* bot)
+{
+    std::string const ad = BuildTradeServiceAd(bot);
+    if (ad.empty())
+        return false;
+
+    PlayerbotAI* ai = bot->GetPlayerbotAI();
+    if (!ai || ai->HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT))
+        return false;
+
+    Team const team = bot->GetTeam();
+    bool hasRealPlayerInCityOrTrade = false;
+    for (auto const& [guidLow, plr] : sRandomPlayerbotMgr.GetPlayers())
+    {
+        if (!plr || !plr->IsInWorld() || plr->GetTeam() != team)
+            continue;
+        if (WorldPosition(plr).HasAreaFlag(AREA_FLAG_CAPITAL) || bot->IsWithinDistInMap(plr, 150.0f))
+        {
+            hasRealPlayerInCityOrTrade = true;
+            break;
+        }
+    }
+    if (!hasRealPlayerInCityOrTrade)
+        return false;
+
+    time_t const now = time(nullptr);
+    uint32 const teamKey = static_cast<uint32>(team);
+    uint32 const guidLow = bot->GetGUIDLow();
+
+    {
+        std::lock_guard<std::mutex> lock(s_serviceMutex);
+        auto teamIt = s_lastTradeAdByTeam.find(teamKey);
+        if (teamIt != s_lastTradeAdByTeam.end() && (now - teamIt->second) < 240)
+            return false;
+
+        auto botIt = s_lastTradeAdByBot.find(guidLow);
+        if (botIt != s_lastTradeAdByBot.end() && (now - botIt->second) < 900)
+            return false;
+
+        if (s_lastTradeAdByBot.size() > 512)
+        {
+            for (auto it = s_lastTradeAdByBot.begin(); it != s_lastTradeAdByBot.end(); )
+            {
+                if (now - it->second > 1800)
+                    it = s_lastTradeAdByBot.erase(it);
+                else
+                    ++it;
+            }
+        }
+    }
+
+    if (!ai->SayToTrade(ad))
+        return false;
+
+    std::lock_guard<std::mutex> lock(s_serviceMutex);
+    s_lastTradeAdByTeam[teamKey] = now;
+    s_lastTradeAdByBot[guidLow] = now;
+    return true;
 }

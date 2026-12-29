@@ -747,6 +747,9 @@ Strategy* Engine::GetStrategy(const std::string& name) const
 
 void Engine::ProcessTriggers(bool minimal)
 {
+    const bool hasExternalEvents = !unhandledExternalEvents.empty();
+    const bool shortCircuitExternal = !testMode && !sPlayerbotAIConfig.disableBotOptimizations;
+
     for (std::list<TriggerNode*>::iterator i = triggers.begin(); i != triggers.end(); i++)
     {
         TriggerNode* node = *i;
@@ -760,6 +763,10 @@ void Engine::ProcessTriggers(bool minimal)
             node->setTrigger(trigger);
         }
         if (!trigger)
+            continue;
+
+        if (shortCircuitExternal && trigger->IsExternalEventOnly() && !trigger->IsAlreadyTriggered() &&
+            (!hasExternalEvents || unhandledExternalEvents.find(trigger->getName()) == unhandledExternalEvents.end()))
             continue;
 
         if (testMode || trigger->IsAlreadyTriggered() || trigger->needCheck())
@@ -800,7 +807,10 @@ void Engine::ProcessTriggers(bool minimal)
             continue;
 
         // Deliberately left armed: its event has not reached an action yet (see above).
-        if (unhandledExternalEvents.find(trigger->getName()) != unhandledExternalEvents.end())
+        if (!unhandledExternalEvents.empty() && unhandledExternalEvents.find(trigger->getName()) != unhandledExternalEvents.end())
+            continue;
+
+        if (shortCircuitExternal && trigger->IsExternalEventOnly() && !trigger->IsAlreadyTriggered())
             continue;
 
         trigger->Reset();
@@ -810,6 +820,8 @@ void Engine::ProcessTriggers(bool minimal)
 void Engine::ProcessTriggersParallel(bool minimal, std::vector<TriggerNode*>& outDeferred)
 {
     outDeferred.clear();
+    const bool hasExternalEvents = !unhandledExternalEvents.empty();
+    const bool shortCircuitExternal = !testMode && !sPlayerbotAIConfig.disableBotOptimizations;
 
     for (std::list<TriggerNode*>::iterator i = triggers.begin(); i != triggers.end(); i++)
     {
@@ -832,6 +844,10 @@ void Engine::ProcessTriggersParallel(bool minimal, std::vector<TriggerNode*>& ou
             }
         }
         if (!trigger)
+            continue;
+
+        if (shortCircuitExternal && trigger->IsExternalEventOnly() && !trigger->IsAlreadyTriggered() &&
+            (!hasExternalEvents || unhandledExternalEvents.find(trigger->getName()) == unhandledExternalEvents.end()))
             continue;
 
         if (testMode || trigger->IsAlreadyTriggered() || trigger->needCheck())
@@ -881,7 +897,10 @@ void Engine::ProcessTriggersParallel(bool minimal, std::vector<TriggerNode*>& ou
             continue;
 
         // Deliberately left armed: its event has not reached an action yet.
-        if (unhandledExternalEvents.find(trigger->getName()) != unhandledExternalEvents.end())
+        if (!unhandledExternalEvents.empty() && unhandledExternalEvents.find(trigger->getName()) != unhandledExternalEvents.end())
+            continue;
+
+        if (shortCircuitExternal && trigger->IsExternalEventOnly() && !trigger->IsAlreadyTriggered())
             continue;
 
         trigger->Reset();
@@ -1157,15 +1176,19 @@ void Engine::PlanNextActionParallel(bool minimal, bool isStunned, PlannedAction&
                 }
             }
 
-            // Stop at the first highest-relevance candidate that passed isUseful/multipliers/prereqs.
+            // Collect up to top-K (K = 4) candidates that pass isUseful/multipliers/prereqs.
             // Keep isPossible() (Spell::CheckCast) and ListenAndExecute() strictly serial in Stage B!
-            outPlan.actionNode.reset(actionNode);
-            outPlan.action = action;
-            outPlan.event = event;
-            outPlan.relevance = relevance;
-            outPlan.skipPrerequisites = true;
+            PlannedCandidate candidate;
+            candidate.actionNode.reset(actionNode);
+            candidate.action = action;
+            candidate.event = event;
+            candidate.relevance = relevance;
+            candidate.skipPrerequisites = true;
+            outPlan.candidates.push_back(std::move(candidate));
             outPlan.iterationsUsed = iterations + 1;
-            break;
+            if (outPlan.candidates.size() >= PlannedAction::kMaxCandidates || sPlayerbotAIConfig.disableBotOptimizations)
+                break;
+            continue;
         }
         else
         {
@@ -1177,8 +1200,7 @@ void Engine::PlanNextActionParallel(bool minimal, bool isStunned, PlannedAction&
     }
     while (basket && ++iterations <= iterationsPerTick);
 
-    if (!outPlan.hasPlan())
-        outPlan.iterationsUsed = iterations;
+    outPlan.iterationsUsed = std::max(outPlan.iterationsUsed, iterations);
 
     if (profDelta)
     {
@@ -1196,9 +1218,14 @@ void Engine::CancelPlannedAction(PlannedAction& plan)
 {
     if (plan.hasPlan() && plan.plannedEngine == this && plan.engineGeneration == resetGeneration)
     {
-        ActionNode* retry = CreateActionNode(plan.actionNode->getName());
-        InitializeAction(retry);
-        queue.Push(retry, plan.relevance, true, plan.event);
+        for (PlannedCandidate const& cand : plan.candidates)
+        {
+            if (!cand.actionNode)
+                continue;
+            ActionNode* retry = CreateActionNode(cand.actionNode->getName());
+            InitializeAction(retry);
+            queue.Push(retry, cand.relevance, true, cand.event);
+        }
     }
     plan.Reset();
 }
@@ -1259,31 +1286,43 @@ bool Engine::ExecutePlannedAction(PlannedAction& plan, bool minimal, bool isStun
             callDeferredTrigUs = MapProf::ElapsedUs(td0, MapProf::Clock::now());
     }
 
-    // 2. If a deferred trigger pushed a higher-relevance action into queue, re-queue the
-    //    planned candidate so strict priority ordering is preserved 100% faithfully.
-    if (plan.hasPlan())
+    // 2 & 3. Try planned top-K candidates sequentially (isPossible + ListenAndExecute) while
+    //        preserving strict priority ordering against any deferred triggers or pushed alternatives.
+    auto requeueRemainingCandidates = [&](size_t startIdx)
     {
-        ActionBasket* topBasket = queue.Peek();
-        if ((topBasket && topBasket->getRelevance() > plan.relevance) || (minimal && plan.relevance < 100.0f))
+        for (size_t rem = startIdx; rem < plan.candidates.size(); ++rem)
         {
-            ActionNode* retry = CreateActionNode(plan.actionNode->getName());
+            PlannedCandidate& remCand = plan.candidates[rem];
+            if (!remCand.actionNode || !remCand.action)
+                continue;
+            ActionNode* retry = CreateActionNode(remCand.actionNode->getName());
             InitializeAction(retry);
-            queue.Push(retry, plan.relevance, true, plan.event);
-            if (std::find(plan.modifiedActions.begin(), plan.modifiedActions.end(), plan.action) == plan.modifiedActions.end())
-                plan.modifiedActions.push_back(plan.action);
-            plan.actionNode.reset();
-            plan.action = nullptr;
+            queue.Push(retry, remCand.relevance, true, remCand.event);
+            if (std::find(plan.modifiedActions.begin(), plan.modifiedActions.end(), remCand.action) == plan.modifiedActions.end())
+                plan.modifiedActions.push_back(remCand.action);
+            remCand.actionNode.reset();
+            remCand.action = nullptr;
         }
-    }
+    };
 
-    // 3. Execute the planned winner (isPossible + ListenAndExecute) if still top priority.
-    if (plan.hasPlan())
+    for (size_t idx = 0; idx < plan.candidates.size(); ++idx)
     {
-        std::shared_ptr<ActionNode> actionNode = std::move(plan.actionNode);
-        Action* action = plan.action;
-        Event event = plan.event;
-        float relevance = plan.relevance;
-        plan.action = nullptr;
+        PlannedCandidate& cand = plan.candidates[idx];
+        if (!cand.actionNode || !cand.action)
+            continue;
+
+        ActionBasket* topBasket = queue.Peek();
+        if ((topBasket && topBasket->getRelevance() > cand.relevance) || (minimal && cand.relevance < 100.0f))
+        {
+            requeueRemainingCandidates(idx);
+            break;
+        }
+
+        std::shared_ptr<ActionNode> actionNode = std::move(cand.actionNode);
+        Action* action = cand.action;
+        Event event = cand.event;
+        float relevance = cand.relevance;
+        cand.action = nullptr;
 
         ReleaseExternalEvent(event.getSource());
         action->setRelevance(relevance);
@@ -1351,6 +1390,8 @@ bool Engine::ExecutePlannedAction(PlannedAction& plan, bool minimal, bool isStun
                 LogAction("A:%s - OK", action->getName().c_str());
                 MultiplyAndPush(actionNode->getContinuers(), 0, false, event, "cont");
                 lastRelevance = relevance;
+                requeueRemainingCandidates(idx + 1);
+                break;
             }
             else
             {

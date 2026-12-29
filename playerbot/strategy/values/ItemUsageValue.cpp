@@ -51,6 +51,7 @@ static bool IsLeatherOrHide(uint32 itemId)
         case 4235: // Heavy Hide
         case 8169: // Thick Hide
         case 8171: // Rugged Hide
+        case 15417: // Devilsaur Leather
             return true;
         default:
             return false;
@@ -189,6 +190,134 @@ static bool IsEndgameFireRaidBot(Player const* bot)
     return false;
 }
 
+static bool IsEndgameProtectionPotionBot(Player const* bot)
+{
+    if (!bot || bot->GetLevel() < 55 || bot->GetLevel() > 60)
+        return false;
+
+    uint32 const mapId = bot->GetMapId();
+    if (mapId == 249 || mapId == 309 || mapId == 409 || mapId == 469 || mapId == 509 || mapId == 531 || mapId == 533)
+        return true;
+
+    if (bot->GetGroup() && bot->GetGroup()->IsRaidGroup())
+        return true;
+
+    if (sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot))
+        return true;
+
+    if (sPlayerbotAIConfig.randomBotRaidNearby || (bot->GetLevel() >= 60 && !bot->InBattleGround()))
+        return true;
+
+    return false;
+}
+
+static bool IsEndgameHighValueTradeGood(uint32 itemId)
+{
+    switch (itemId)
+    {
+        case 13506: // Flask of Petrification
+        case 13510: // Flask of the Titans
+        case 13511: // Flask of Distilled Wisdom
+        case 13512: // Flask of Supreme Power
+        case 13513: // Flask of Chromatic Resistance
+        case 14342: // Mooncloth
+        case 15417: // Devilsaur Leather
+        case 15407: // Cured Rugged Hide
+        case 15409: // Refined Deeprock Salt
+        case 12360: // Arcanite Bar
+        case 12811: // Righteous Orb
+        case 13468: // Black Lotus
+        case 7076:  // Essence of Earth
+        case 7078:  // Essence of Fire
+        case 7080:  // Essence of Water
+        case 7082:  // Essence of Air
+        case 12803: // Living Essence
+        case 12808: // Essence of Undeath
+            return true;
+        default:
+            return false;
+    }
+}
+
+static uint32 GetEndgameTradeGoodMinBaseValue(uint32 itemId)
+{
+    switch (itemId)
+    {
+        case 13510: // Flask of the Titans
+        case 13511: // Flask of Distilled Wisdom
+        case 13512: // Flask of Supreme Power
+        case 13513: // Flask of Chromatic Resistance
+            return 600000u; // 60g
+        case 13506: // Flask of Petrification
+            return 350000u; // 35g
+        case 13468: // Black Lotus
+            return 250000u; // 25g
+        case 12360: // Arcanite Bar
+            return 180000u; // 18g
+        case 12811: // Righteous Orb
+            return 150000u; // 15g
+        case 14342: // Mooncloth
+        case 15407: // Cured Rugged Hide
+            return 140000u; // 14g
+        case 15409: // Refined Deeprock Salt
+            return 100000u; // 10g
+        case 15417: // Devilsaur Leather
+        case 7078:  // Essence of Fire
+        case 7080:  // Essence of Water
+        case 7082:  // Essence of Air
+            return 45000u;  // 4g 50s
+        case 7076:  // Essence of Earth
+        case 12803: // Living Essence
+        case 12808: // Essence of Undeath
+            return 25000u;  // 2g 50s
+        default:
+            return 0u;
+    }
+}
+
+static bool IsRaidResistanceEligibleInvType(uint32 invType)
+{
+    switch (invType)
+    {
+        case INVTYPE_HEAD:
+        case INVTYPE_NECK:
+        case INVTYPE_SHOULDERS:
+        case INVTYPE_CLOAK:
+        case INVTYPE_CHEST:
+        case INVTYPE_ROBE:
+        case INVTYPE_WRISTS:
+        case INVTYPE_HANDS:
+        case INVTYPE_WAIST:
+        case INVTYPE_LEGS:
+        case INVTYPE_FEET:
+        case INVTYPE_FINGER:
+        case INVTYPE_TRINKET:
+            return true;
+        default:
+            return false;
+    }
+}
+
+static uint32 GetRaidResistanceMinThreshold(uint32 invType)
+{
+    switch (invType)
+    {
+        case INVTYPE_HEAD:
+        case INVTYPE_SHOULDERS:
+        case INVTYPE_CHEST:
+        case INVTYPE_ROBE:
+        case INVTYPE_LEGS:
+            return 10u;
+        default:
+            return 8u;
+    }
+}
+
+static uint32 GetRaidResistanceEquipBonus(uint32 resVal)
+{
+    return (resVal >= 5u) ? (resVal * 25u) : 0u;
+}
+
 static bool IsFirstAidSpell(uint32 spellId)
 {
     SkillLineAbilityMapBounds bounds = sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(spellId);
@@ -248,6 +377,25 @@ bool ItemUsageValue::IsRealCombatMainhand(ItemPrototype const* proto)
 static bool IsReserveTankClass(Player const* bot)
 {
     return bot && (bot->getClass() == CLASS_WARRIOR || bot->getClass() == CLASS_PALADIN);
+}
+
+bool ItemUsageValue::HasRealPlayerInGroup(Player* bot)
+{
+    if (!bot)
+        return false;
+
+    Group* group = bot->GetGroup();
+    if (!group)
+        return false;
+
+    for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+    {
+        Player* member = ref->getSource();
+        if (member && member != bot && member->IsInWorld() && !member->GetPlayerbotAI())
+            return true;
+    }
+
+    return false;
 }
 
 static bool IsInventoryItemBroken(Item const* item)
@@ -750,6 +898,17 @@ ItemUsage ItemUsageValue::Calculate()
     if (bot->getClass() == CLASS_WARLOCK && proto->ItemId == 6265 && CurrentStacks(ai, proto) <= 10)
         return ItemUsage::ITEM_USAGE_KEEP;
 
+    //KEEP AND ROLL NEED ON ELIGIBLE CLASSIC RAID TIER TOKENS
+    if (sPlayerbotAIConfig.endgameEconomyAndResistance && RandomItemMgr::IsClassicRaidTierToken(itemId))
+    {
+        if (CurrentItem(proto, bot) != nullptr)
+            return ItemUsage::ITEM_USAGE_KEEP;
+
+        return RandomItemMgr::IsBotEligibleForRaidTierToken(bot, proto)
+            ? ItemUsage::ITEM_USAGE_QUEST
+            : ItemUsage::ITEM_USAGE_NONE;
+    }
+
     //SKILL
     if (ai->HasActivePlayerMaster())
     {
@@ -949,6 +1108,17 @@ ItemUsage ItemUsageValue::Calculate()
             if (cnt < 10u)
                 return ItemUsage::ITEM_USAGE_KEEP;
         }
+        if (sPlayerbotAIConfig.endgameEconomyAndResistance &&
+            !sPlayerbotAIConfig.cheatFreePotions &&
+            (proto->ItemId == 13456 || proto->ItemId == 13458 || proto->ItemId == 13459) &&
+            IsEndgameProtectionPotionBot(bot))
+        {
+            uint32 const cnt = ai->GetInventoryItemsCountWithId(proto->ItemId);
+            if (cnt < 5u)
+                return ItemUsage::ITEM_USAGE_USE;
+            if (cnt < 10u)
+                return ItemUsage::ITEM_USAGE_KEEP;
+        }
         if (IsArmorKit(proto) && proto->RequiredLevel <= bot->GetLevel() &&
             (proto->ItemLevel == 1 || proto->ItemLevel + 18 >= bot->GetLevel()))
         {
@@ -1041,6 +1211,24 @@ ItemUsage ItemUsageValue::Calculate()
     // Keep 1 reserve shield (and 1 reserve 1H when wearing a 2H) in Warrior/Paladin bags for group tanking.
     if (IsReserveTankShieldToKeep(itemQualifier, bot) || IsReserveTankOneHandToKeep(itemQualifier, bot))
         return ItemUsage::ITEM_USAGE_KEEP;
+
+    if (sPlayerbotAIConfig.endgameEconomyAndResistance)
+    {
+        if (itemId == 15138 && bot->GetLevel() >= 55)
+            return ItemUsage::ITEM_USAGE_KEEP;
+
+        if (CurrentItem(proto, bot) != nullptr && GetActiveRaidResistanceSchool(bot) != SPELL_SCHOOL_NORMAL)
+        {
+            ItemUsage normalEquip = QueryItemUsageForEquip(itemQualifier, bot, true);
+            if (normalEquip == ItemUsage::ITEM_USAGE_EQUIP ||
+                normalEquip == ItemUsage::ITEM_USAGE_BAD_EQUIP ||
+                normalEquip == ItemUsage::ITEM_USAGE_BROKEN_EQUIP)
+                return ItemUsage::ITEM_USAGE_KEEP;
+        }
+
+        if (IsEndgameResistanceGearToKeep(itemQualifier, bot))
+            return ItemUsage::ITEM_USAGE_KEEP;
+    }
 
 #ifdef MANGOSBOT_TWO
     if (proto->Class == ITEM_CLASS_GLYPH)
@@ -1229,17 +1417,21 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
     }
 
     uint32 ahPrice = 0;
+    bool const endgameProtectGood = sPlayerbotAIConfig.endgameEconomyAndResistance && IsEndgameHighValueTradeGood(itemId);
 
     //VENDOR/AH
-    if (proto->SellPrice > 0 || AI_VALUE2_EXISTS(int, "manual int", "expected ah sell price for " + std::to_string(itemId),-1) != 0)
+    if (proto->SellPrice > 0 || endgameProtectGood || AI_VALUE2_EXISTS(int, "manual int", "expected ah sell price for " + std::to_string(itemId),-1) != 0)
     {
         // Items with SellPrice == 0 cannot be sold to vendors; fall back to NONE instead of VENDOR.
-        ItemUsage sellUsage = proto->SellPrice > 0 ? ItemUsage::ITEM_USAGE_VENDOR : ItemUsage::ITEM_USAGE_NONE;
+        // High-value Classic endgame goods/reagents are kept rather than vendored or trashed.
+        ItemUsage sellUsage = endgameProtectGood
+            ? ItemUsage::ITEM_USAGE_KEEP
+            : (proto->SellPrice > 0 ? ItemUsage::ITEM_USAGE_VENDOR : ItemUsage::ITEM_USAGE_NONE);
         Item* item = CurrentItem(proto, bot);
 
         // Only skip looting items worth less than 0.1% of bot's gold per stack when not already in bags;
         // sellable items already in bags keep ITEM_USAGE_VENDOR so CanSellValue / RpgSellAction clear them.
-        if (!ai->HasActivePlayerMaster() && sellUsage == ItemUsage::ITEM_USAGE_VENDOR && !item)
+        if (!endgameProtectGood && !ai->HasActivePlayerMaster() && sellUsage == ItemUsage::ITEM_USAGE_VENDOR && !item)
         {
             uint32 maxSellPrice = proto->SellPrice;
 
@@ -1283,11 +1475,12 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
         if (ahPrice - depositCost < sellPrice)
             return sellUsage; //It costs more to AH then sell.
 
-        bool const bypassTradeGoodMarkup = sPlayerbotAIConfig.professionProgressionFixes &&
+        bool const bypassTradeGoodMarkup = (sPlayerbotAIConfig.professionProgressionFixes &&
             proto->Class == ITEM_CLASS_TRADE_GOODS &&
             (sPlayerbotAIConfig.livingEconomyOverhaul
                 ? (count >= 1 && !IsItemSoldByAnyVendor(proto))
-                : (count >= 3));
+                : (count >= 3))) ||
+            (endgameProtectGood && count >= 1);
         if (!bypassTradeGoodMarkup && ahPrice - depositCost - sellPrice < bot->GetMoney() / 500)
             return sellUsage; //Do not move to AH for items with less than 0.2% of bots gold markup.
 
@@ -1317,19 +1510,256 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
     return ItemUsage::ITEM_USAGE_NONE;
 }
 
-uint8 ItemUsageValue::SelectBestDualEquipSlot(Player* bot, ItemPrototype const* proto, uint8 defaultSlot)
+SpellSchools ItemUsageValue::GetActiveRaidResistanceSchool(Player* bot)
+{
+    if (!bot || !sPlayerbotAIConfig.endgameEconomyAndResistance || bot->GetLevel() < 55)
+        return SPELL_SCHOOL_NORMAL;
+
+    auto checkBossEntry = [](Unit* unit) -> SpellSchools
+    {
+        if (!unit || !unit->IsAlive())
+            return SPELL_SCHOOL_NORMAL;
+        switch (unit->GetEntry())
+        {
+            case 15509: // Princess Huhuran
+            case 15299: // Viscidus
+                return SPELL_SCHOOL_NATURE;
+            case 15989: // Sapphiron
+                return SPELL_SCHOOL_FROST;
+            case 10184: // Onyxia
+            case 11583: // Nefarian
+            case 10162: // Lord Victor Nefarius
+            case 11502: // Ragnaros
+            case 12056: // Baron Geddon
+            case 13020: // Vaelastrasz the Corrupt
+            case 11983: // Firemaw
+            case 14601: // Ebonroc
+            case 11981: // Flamegor
+                return SPELL_SCHOOL_FIRE;
+            default:
+                return SPELL_SCHOOL_NORMAL;
+        }
+    };
+
+    if (PlayerbotAI* ai = bot->GetPlayerbotAI())
+    {
+        if (AiObjectContext* context = ai->GetAiObjectContext())
+        {
+            if (SpellSchools s = checkBossEntry(ai->GetUnit(AI_VALUE(ObjectGuid, "current target"))))
+                return s;
+            if (SpellSchools s = checkBossEntry(ai->GetUnit(AI_VALUE(ObjectGuid, "tank target"))))
+                return s;
+        }
+    }
+
+    switch (bot->GetMapId())
+    {
+        case 249: // Onyxia's Lair
+        case 409: // Molten Core
+        case 469: // Blackwing Lair
+            return SPELL_SCHOOL_FIRE;
+        case 531: // Temple of Ahn'Qiraj (AQ40)
+            return SPELL_SCHOOL_NATURE;
+        case 533: // Naxxramas
+            return SPELL_SCHOOL_FROST;
+        default:
+            return SPELL_SCHOOL_NORMAL;
+    }
+}
+
+bool ItemUsageValue::IsOnyxiaCloakRequired(Player* bot)
+{
+    if (!bot || !sPlayerbotAIConfig.endgameEconomyAndResistance || bot->GetLevel() < 55)
+        return false;
+
+    uint32 const mapId = bot->GetMapId();
+    if (mapId == 249 || mapId == 469)
+        return true;
+
+    auto isOnyxiaCloakBoss = [](Unit* unit) -> bool
+    {
+        if (!unit || !unit->IsAlive())
+            return false;
+        switch (unit->GetEntry())
+        {
+            case 10184: // Onyxia
+            case 11583: // Nefarian
+            case 10162: // Lord Victor Nefarius
+            case 11983: // Firemaw
+            case 14601: // Ebonroc
+            case 11981: // Flamegor
+                return true;
+            default:
+                return false;
+        }
+    };
+
+    if (PlayerbotAI* ai = bot->GetPlayerbotAI())
+    {
+        if (AiObjectContext* context = ai->GetAiObjectContext())
+        {
+            if (isOnyxiaCloakBoss(ai->GetUnit(AI_VALUE(ObjectGuid, "current target"))) ||
+                isOnyxiaCloakBoss(ai->GetUnit(AI_VALUE(ObjectGuid, "tank target"))))
+                return true;
+        }
+    }
+
+    return false;
+}
+
+bool ItemUsageValue::IsEndgameResistanceGearToKeep(ItemQualifier& itemQualifier, Player* bot)
+{
+    if (!bot || !sPlayerbotAIConfig.endgameEconomyAndResistance || bot->GetLevel() < 55 || bot->GetLevel() > 60)
+        return false;
+
+    ItemPrototype const* proto = itemQualifier.GetProto();
+    if (!proto || proto->Class != ITEM_CLASS_ARMOR || proto->Quality < ITEM_QUALITY_UNCOMMON)
+        return false;
+
+    if (!IsRaidResistanceEligibleInvType(proto->InventoryType))
+        return false;
+
+    if (proto->ItemLevel < 45 && proto->RequiredLevel < 45)
+        return false;
+
+    if (bot->CanUseItem(proto) != EQUIP_ERR_OK)
+        return false;
+
+    switch (proto->InventoryType)
+    {
+        case INVTYPE_HEAD:
+        case INVTYPE_SHOULDERS:
+        case INVTYPE_CHEST:
+        case INVTYPE_ROBE:
+        case INVTYPE_WAIST:
+        case INVTYPE_LEGS:
+        case INVTYPE_FEET:
+        case INVTYPE_WRISTS:
+        case INVTYPE_HANDS:
+            if (!sRandomItemMgr.ShouldEquipArmorForSpec(bot->getClass(), sRandomItemMgr.GetPlayerSpecId(bot), proto))
+                return false;
+            break;
+        default:
+            break;
+    }
+
+    ItemResistanceValues const candRes = RandomItemMgr::GetItemResistances(proto, itemQualifier.GetRandomPropertyId(), itemQualifier.GetEnchantId());
+    uint32 const minRes = GetRaidResistanceMinThreshold(proto->InventoryType);
+
+    auto sameInvTypeSlot = [proto](ItemPrototype const* other) -> bool
+    {
+        if (!other || other->Class != ITEM_CLASS_ARMOR)
+            return false;
+        if ((proto->InventoryType == INVTYPE_CHEST || proto->InventoryType == INVTYPE_ROBE) &&
+            (other->InventoryType == INVTYPE_CHEST || other->InventoryType == INVTYPE_ROBE))
+            return true;
+        return other->InventoryType == proto->InventoryType;
+    };
+
+    uint32 const slotCapacity = (proto->InventoryType == INVTYPE_FINGER || proto->InventoryType == INVTYPE_TRINKET) ? 2u : 1u;
+    Item* candItem = CurrentItem(proto, bot);
+    uint32 const candWeight = sRandomItemMgr.ItemStatWeight(bot, itemQualifier);
+    bool const candEquipped = candItem && candItem->GetBagSlot() == INVENTORY_SLOT_BAG_0 && candItem->GetSlot() < EQUIPMENT_SLOT_END;
+
+    static constexpr SpellSchools kResSchools[] = { SPELL_SCHOOL_FIRE, SPELL_SCHOOL_NATURE, SPELL_SCHOOL_FROST };
+    for (SpellSchools school : kResSchools)
+    {
+        uint32 const candVal = RandomItemMgr::GetSchoolResistance(candRes, school);
+        if (candVal < minRes)
+            continue;
+
+        uint32 strictlyBetter = 0;
+        auto checkOwnedItem = [&](Item* other, bool isEquipped)
+        {
+            if (!other || other == candItem)
+                return;
+            ItemPrototype const* otherProto = other->GetProto();
+            if (!sameInvTypeSlot(otherProto) || otherProto->Quality < ITEM_QUALITY_UNCOMMON || bot->CanUseItem(otherProto) != EQUIP_ERR_OK)
+                return;
+
+            ItemResistanceValues const otherRes = RandomItemMgr::GetItemResistances(otherProto, other->GetItemRandomPropertyId(), other->GetEnchantmentId(PERM_ENCHANTMENT_SLOT));
+            uint32 const otherVal = RandomItemMgr::GetSchoolResistance(otherRes, school);
+            if (otherVal < minRes)
+                return;
+
+            if (otherVal > candVal)
+            {
+                ++strictlyBetter;
+                return;
+            }
+            if (otherVal < candVal)
+                return;
+
+            uint32 const otherWeight = sRandomItemMgr.ItemStatWeight(bot, other);
+            if (otherWeight > candWeight)
+            {
+                ++strictlyBetter;
+                return;
+            }
+            if (otherWeight < candWeight)
+                return;
+
+            if (!candItem)
+            {
+                ++strictlyBetter;
+                return;
+            }
+            if (isEquipped && !candEquipped)
+            {
+                ++strictlyBetter;
+                return;
+            }
+            if (isEquipped == candEquipped && other->GetGUIDLow() < candItem->GetGUIDLow())
+                ++strictlyBetter;
+        };
+
+        for (uint8 eqSlot = EQUIPMENT_SLOT_START; eqSlot < EQUIPMENT_SLOT_END; ++eqSlot)
+            checkOwnedItem(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, eqSlot), true);
+
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+            checkOwnedItem(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot), false);
+
+        for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+        {
+            Item* bagItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag);
+            if (!bagItem || !bagItem->IsBag())
+                continue;
+            Bag* pBag = static_cast<Bag*>(bagItem);
+            for (uint32 slot = 0; slot < pBag->GetBagSize(); ++slot)
+                checkOwnedItem(pBag->GetItemByPos(slot), false);
+        }
+
+        if (strictlyBetter < slotCapacity)
+            return true;
+    }
+
+    return false;
+}
+
+uint8 ItemUsageValue::SelectBestDualEquipSlot(Player* bot, ItemPrototype const* proto, uint8 defaultSlot, bool ignoreRaidResistance)
 {
     if (!bot || !proto)
         return defaultSlot;
 
-    auto isWeaker = [bot](Item* a, Item* b) -> bool
+    SpellSchools const activeSchool = (!ignoreRaidResistance && sPlayerbotAIConfig.endgameEconomyAndResistance)
+        ? GetActiveRaidResistanceSchool(bot)
+        : SPELL_SCHOOL_NORMAL;
+
+    auto isWeaker = [bot, activeSchool](Item* a, Item* b) -> bool
     {
         if (!a)
             return true;
         if (!b)
             return false;
-        uint32 const wa = sRandomItemMgr.ItemStatWeight(bot, a);
-        uint32 const wb = sRandomItemMgr.ItemStatWeight(bot, b);
+        uint32 wa = sRandomItemMgr.ItemStatWeight(bot, a);
+        uint32 wb = sRandomItemMgr.ItemStatWeight(bot, b);
+        if (activeSchool != SPELL_SCHOOL_NORMAL)
+        {
+            ItemResistanceValues const ra = RandomItemMgr::GetItemResistances(a->GetProto(), a->GetItemRandomPropertyId(), a->GetEnchantmentId(PERM_ENCHANTMENT_SLOT));
+            ItemResistanceValues const rb = RandomItemMgr::GetItemResistances(b->GetProto(), b->GetItemRandomPropertyId(), b->GetEnchantmentId(PERM_ENCHANTMENT_SLOT));
+            wa += GetRaidResistanceEquipBonus(RandomItemMgr::GetSchoolResistance(ra, activeSchool));
+            wb += GetRaidResistanceEquipBonus(RandomItemMgr::GetSchoolResistance(rb, activeSchool));
+        }
         if (wa != wb)
             return wa < wb;
         if (a->GetProto()->Quality != b->GetProto()->Quality)
@@ -1401,7 +1831,7 @@ uint8 ItemUsageValue::SelectBestDualEquipSlot(Player* bot, ItemPrototype const* 
     return defaultSlot;
 }
 
-ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, Player* bot)
+ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, Player* bot, bool ignoreRaidResistance)
 {
     PlayerbotAI* ai = bot->GetPlayerbotAI();
     AiObjectContext* context = ai->GetAiObjectContext();
@@ -1481,7 +1911,7 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         (itemProto->InventoryType == INVTYPE_WEAPON && bot->CanDualWield()))
     {
         uint8 const defaultSlot = dest & 255;
-        uint8 const bestSlot = SelectBestDualEquipSlot(bot, itemProto, defaultSlot);
+        uint8 const bestSlot = SelectBestDualEquipSlot(bot, itemProto, defaultSlot, ignoreRaidResistance);
         if (bestSlot != defaultSlot)
             dest = ((INVENTORY_SLOT_BAG_0 << 8) | bestSlot);
     }
@@ -1619,6 +2049,27 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     if (!newAllowedForSpec)
         shouldEquip = false;
 
+    SpellSchools const activeRaidResSchool = (!ignoreRaidResistance && sPlayerbotAIConfig.endgameEconomyAndResistance)
+        ? GetActiveRaidResistanceSchool(bot)
+        : SPELL_SCHOOL_NORMAL;
+    bool const onyxiaCloakRequired = (!ignoreRaidResistance && sPlayerbotAIConfig.endgameEconomyAndResistance)
+        ? IsOnyxiaCloakRequired(bot)
+        : false;
+
+    if (activeRaidResSchool != SPELL_SCHOOL_NORMAL && newAllowedForSpec && IsRaidResistanceEligibleInvType(itemProto->InventoryType))
+    {
+        ItemResistanceValues const newResVals = RandomItemMgr::GetItemResistances(itemProto, itemQualifier.GetRandomPropertyId(), itemQualifier.GetEnchantId());
+        uint32 const resBonus = GetRaidResistanceEquipBonus(RandomItemMgr::GetSchoolResistance(newResVals, activeRaidResSchool));
+        if (resBonus)
+        {
+            statWeight += resBonus;
+            shouldEquip = true;
+        }
+    }
+
+    if (onyxiaCloakRequired && itemProto->ItemId == 15138)
+        shouldEquip = true;
+
     Item* oldItem = bot->GetItemByPos(dest);
     uint8 slot = dest & 255;
 
@@ -1715,6 +2166,19 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
 
     const ItemPrototype* oldItemProto = oldItem->GetProto();
 
+    if (onyxiaCloakRequired)
+    {
+        if (itemProto->ItemId == 15138 && oldItemProto->ItemId != 15138)
+        {
+            Item* newCloakItem = CurrentItem(itemProto, bot);
+            bool const newCloakBroken = newCloakItem && newCloakItem->GetUInt32Value(ITEM_FIELD_DURABILITY) == 0 && newCloakItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY) > 0;
+            bool const oldCloakBroken = oldItem->GetUInt32Value(ITEM_FIELD_DURABILITY) == 0 && oldItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY) > 0;
+            return (newCloakBroken && !oldCloakBroken) ? ItemUsage::ITEM_USAGE_BROKEN_EQUIP : ItemUsage::ITEM_USAGE_EQUIP;
+        }
+        if (oldItemProto->ItemId == 15138 && itemProto->ItemId != 15138)
+            return ItemUsage::ITEM_USAGE_NONE;
+    }
+
     if(MustEquipForQuest(itemProto, bot) && !MustEquipForQuest(oldItemProto, bot))
         return ItemUsage::ITEM_USAGE_EQUIP;
 
@@ -1745,6 +2209,11 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     }
 
     uint32 oldStatWeight = sRandomItemMgr.ItemStatWeight(bot, oldItem);
+    if (activeRaidResSchool != SPELL_SCHOOL_NORMAL && IsRaidResistanceEligibleInvType(oldItemProto->InventoryType))
+    {
+        ItemResistanceValues const oldResVals = RandomItemMgr::GetItemResistances(oldItemProto, oldItem->GetItemRandomPropertyId(), oldItem->GetEnchantmentId(PERM_ENCHANTMENT_SLOT));
+        oldStatWeight += GetRaidResistanceEquipBonus(RandomItemMgr::GetSchoolResistance(oldResVals, activeRaidResSchool));
+    }
     if (sPlayerbotAIConfig.livingEconomyOverhaul &&
         itemProto->InventoryType == INVTYPE_2HWEAPON &&
         slot == EQUIPMENT_SLOT_MAINHAND)
@@ -2113,6 +2582,8 @@ bool ItemUsageValue::IsItemNeededForSkill(ItemPrototype const* proto)
         return ai->HasSkill(SKILL_COOKING) && !(sPlayerbotAIConfig.livingEconomyOverhaul && ai->HasCheat(BotCheatMask::item));
     case 6256: //Fishing Rod
         return ai->HasSkill(SKILL_FISHING);
+    case 15846: //Salt Shaker
+        return sPlayerbotAIConfig.endgameEconomyAndResistance && ai->HasSkill(SKILL_LEATHERWORKING) && bot->GetSkillValue(SKILL_LEATHERWORKING) >= 250;
     }
 
     return false;
@@ -3062,7 +3533,8 @@ bool ItemUsageValue::AreCurrentAHListingsTooCheap(ItemPrototype const* proto, Pl
 {
     if (sPlayerbotAIConfig.livingEconomyOverhaul)
     {
-        bool const isRawTradeGood = (proto->Class == ITEM_CLASS_TRADE_GOODS && !IsItemSoldByAnyVendor(proto));
+        bool const isEndgameGood = sPlayerbotAIConfig.endgameEconomyAndResistance && IsEndgameHighValueTradeGood(proto->ItemId);
+        bool const isRawTradeGood = ((proto->Class == ITEM_CLASS_TRADE_GOODS || isEndgameGood) && !IsItemSoldByAnyVendor(proto));
         uint32 const factionLots = GetFactionAHListingCount(proto, bot);
         uint32 const maxLots = isRawTradeGood ? 60u : (proto->Class == ITEM_CLASS_TRADE_GOODS ? 45u : 12u);
         if (factionLots >= maxLots)
@@ -3346,7 +3818,9 @@ uint32 ItemUsageValue::GetItemBaseValue(ItemPrototype const* proto, uint8 maxRea
     uint32 basePrice = proto->SellPrice;
     if (sPlayerbotAIConfig.professionProgressionFixes && basePrice == 0 && proto->BuyPrice > 0)
         basePrice = proto->BuyPrice / 4;
-    uint32 const ownBaseValue = static_cast<uint32>(basePrice * GetRarityPriceMultiplier(proto) * GetLevelPriceMultiplier(proto) * 1.5f);
+    uint32 ownBaseValue = static_cast<uint32>(basePrice * GetRarityPriceMultiplier(proto) * GetLevelPriceMultiplier(proto) * 1.5f);
+    if (sPlayerbotAIConfig.endgameEconomyAndResistance)
+        ownBaseValue = std::max(ownBaseValue, GetEndgameTradeGoodMinBaseValue(proto->ItemId));
 
     //calculate total value of reagents if the item is craftable
     if (maxReagentLevel > 0 && GetAllReagentItemIdsForCraftingItem(proto).size() > 0)

@@ -157,6 +157,8 @@ AiPlayerbot.RandomBotAccountCount = 200
 
 # --- Local LLM Personas, Anti-Spam Responder Caps & Ambient /1 General Chat ---
 # AiPlayerbot.LLMPersonasEnabled = 0
+# (0-1) enable grounded LLM context (spec/comp/quests/profs), bot-to-bot /p & /raid banter, reactive boss/wipe/loot/levelup/downtime LLM chat, Trade LFW service ads, and landmark/dock crowds (C++ default 0 = upstream)
+# AiPlayerbot.LlmReactiveChat = 0
 # AiPlayerbot.LLMMaxChannelResponders = 0
 # AiPlayerbot.LLMMaxGuildResponders = 0
 # AiPlayerbot.LLMMaxSayResponders = 0
@@ -1103,6 +1105,18 @@ AiPlayerbot.RandomBotCountChangeMaxInterval = 7200
 
 #(0-1) allow non-guild random bots to play in Master Loot / Free-For-All / Rare+ threshold groups led by normal players without forcing +passive,+stay (C++ default 0 = upstream)
 # AiPlayerbot.AllowNonGuildMasterLoot = 0
+
+#(0-1) enable automatic {cross} focus fallback after {skull}, Classic class default CC icon bindings, human-marked CC icon protection, and OOC Sap/Trap/Seduction CC setup (C++ default 0 = upstream)
+# AiPlayerbot.SmartRtiAndCc = 0
+
+#(0-1) enable fair human-group loot etiquette: Greed/deferral on BoE Blues/Epics & 12-16 slot bags and Classic cross-role anti-ninja roll rules (C++ default 0 = upstream)
+# AiPlayerbot.FairHumanGroupLoot = 0
+
+#(0-1) enable WSG/AB tactical overhaul (FC preference, healer escort, wave regrouping, AB 3-cap & node caps/inc callouts, PvP Insignias, and BG healer queue balancing; C++ default 0 = upstream)
+# AiPlayerbot.PvpTacticsOverhaul = 0
+
+#(0-1) enable Classic 50-60 endgame economy & resistance (multi-day craft CDs/Salt Shaker/Alchemy Lab & Moonwell focus, white/essence/lotus caps, Onyxia Scale Cloak + FR/NR/FrR gear + protection potions + raid tier tokens; C++ default 0 = upstream)
+# AiPlayerbot.EndgameEconomyAndResistance = 0
 
 # How far random bots are teleported after death
 AiPlayerbot.RandomBotTeleportDistance = 100

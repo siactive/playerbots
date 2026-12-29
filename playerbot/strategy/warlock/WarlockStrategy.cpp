@@ -364,6 +364,10 @@ void WarlockCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("banish on cc", ACTION_INTERRUPT + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
+        "seduction",
+        NextAction::array(0, new NextAction("seduction on cc", ACTION_INTERRUPT + 2), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "fear",
         NextAction::array(0, new NextAction("fear on cc",  ACTION_INTERRUPT + 1), NULL)));
 
@@ -375,6 +379,14 @@ void WarlockCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void WarlockCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "banish",
+        NextAction::array(0, new NextAction("banish on cc", ACTION_INTERRUPT + 2), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "seduction",
+        NextAction::array(0, new NextAction("seduction on cc", ACTION_INTERRUPT + 2), NULL)));
 }
 
 void WarlockCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -384,11 +396,29 @@ void WarlockCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "fear pvp",
         NextAction::array(0, new NextAction("fear", ACTION_INTERRUPT + 1), NULL)));
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "devour magic on party",
+            NextAction::array(0, new NextAction("devour magic on party", ACTION_DISPEL + 5), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "devour magic",
+            NextAction::array(0, new NextAction("devour magic", ACTION_DISPEL + 1), NULL)));
+    }
 }
 
 void WarlockCcPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcPvpStrategy::InitNonCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "devour magic on party",
+            NextAction::array(0, new NextAction("devour magic on party", ACTION_DISPEL + 5), NULL)));
+    }
 }
 
 void WarlockCcPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -838,6 +868,10 @@ void WarlockCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("banish on cc", ACTION_INTERRUPT + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
+        "seduction",
+        NextAction::array(0, new NextAction("seduction on cc", ACTION_INTERRUPT + 2), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "fear",
         NextAction::array(0, new NextAction("fear on cc",  ACTION_INTERRUPT + 1), NULL)));
 
@@ -849,6 +883,14 @@ void WarlockCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void WarlockCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "banish",
+        NextAction::array(0, new NextAction("banish on cc", ACTION_INTERRUPT + 2), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "seduction",
+        NextAction::array(0, new NextAction("seduction on cc", ACTION_INTERRUPT + 2), NULL)));
 }
 
 void WarlockCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -858,11 +900,29 @@ void WarlockCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "fear pvp",
         NextAction::array(0, new NextAction("fear", ACTION_INTERRUPT + 1), NULL)));
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "devour magic on party",
+            NextAction::array(0, new NextAction("devour magic on party", ACTION_DISPEL + 5), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "devour magic",
+            NextAction::array(0, new NextAction("devour magic", ACTION_DISPEL + 1), NULL)));
+    }
 }
 
 void WarlockCcPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcPvpStrategy::InitNonCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "devour magic on party",
+            NextAction::array(0, new NextAction("devour magic on party", ACTION_DISPEL + 5), NULL)));
+    }
 }
 
 void WarlockCcPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1307,6 +1367,10 @@ void WarlockCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("banish on cc", ACTION_INTERRUPT + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
+        "seduction",
+        NextAction::array(0, new NextAction("seduction on cc", ACTION_INTERRUPT + 2), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "fear",
         NextAction::array(0, new NextAction("fear on cc",  ACTION_INTERRUPT + 1), NULL)));
 
@@ -1318,6 +1382,14 @@ void WarlockCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void WarlockCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "banish",
+        NextAction::array(0, new NextAction("banish on cc", ACTION_INTERRUPT + 2), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "seduction",
+        NextAction::array(0, new NextAction("seduction on cc", ACTION_INTERRUPT + 2), NULL)));
 }
 
 void WarlockCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1327,11 +1399,29 @@ void WarlockCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "fear pvp",
         NextAction::array(0, new NextAction("fear", ACTION_INTERRUPT + 1), NULL)));
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "devour magic on party",
+            NextAction::array(0, new NextAction("devour magic on party", ACTION_DISPEL + 5), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "devour magic",
+            NextAction::array(0, new NextAction("devour magic", ACTION_DISPEL + 1), NULL)));
+    }
 }
 
 void WarlockCcPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcPvpStrategy::InitNonCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "devour magic on party",
+            NextAction::array(0, new NextAction("devour magic on party", ACTION_DISPEL + 5), NULL)));
+    }
 }
 
 void WarlockCcPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

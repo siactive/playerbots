@@ -2,6 +2,7 @@
 
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/ChangeStrategyAction.h"
+#include "playerbot/strategy/values/AoeValues.h"
 
 namespace ai
 {
@@ -402,6 +403,12 @@ namespace ai
     public:
         CastEarthShockOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "earth shock") {}
         virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+        virtual bool Execute(Event& event) override
+        {
+            if (sPlayerbotAIConfig.pvpTacticsOverhaul && bot->GetGroup() && bot->HasSpell(8042) && ai->CanCastSpell(8042, GetTarget(), 0))
+                return ai->CastSpell(8042, GetTarget());
+            return CastSpellOnEnemyHealerAction::Execute(event);
+        }
     };
 
     BUFF_ACTION(CastShamanNaturesSwiftnessAction, "nature's swiftness");
@@ -417,6 +424,7 @@ namespace ai
 	{
 	public:
 		CastPurgeAction(PlayerbotAI* ai) : CastSpellAction(ai, "purge") {}
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
 	};
 
 	class CastStormstrikeAction : public CastMeleeSpellAction 
@@ -514,6 +522,11 @@ namespace ai
     {
     public:
         CastChainLightningAction(PlayerbotAI* ai) : CastSpellAction(ai, "chain lightning") {}
+        virtual bool isUseful() override
+        {
+            Unit* target = GetTarget();
+            return !AoeCountValue::HasBreakableCCOrCcMarkNearby(ai, target ? target : bot, 12.0f) && CastSpellAction::isUseful();
+        }
     };
 
     class CastLightningBoltAction : public CastSpellAction

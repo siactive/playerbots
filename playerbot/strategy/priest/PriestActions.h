@@ -33,8 +33,113 @@ namespace ai
     CURE_ACTION(CastDispelMagicAction, "dispel magic");
     CURE_PARTY_ACTION(CastDispelMagicOnPartyAction, "dispel magic", DISPEL_MAGIC);
     SPELL_ACTION(CastDispelMagicOnTargetAction, "dispel magic");
+
+    class CastDispelMagicCcOnPartyAction : public CastSpellAction
+    {
+    public:
+        CastDispelMagicCcOnPartyAction(PlayerbotAI* ai) : CastSpellAction(ai, "dispel magic") {}
+        virtual std::string getName() override { return "dispel magic cc on party"; }
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+        virtual bool isUseful() override { return sPlayerbotAIConfig.pvpTacticsOverhaul && CastSpellAction::isUseful(); }
+        virtual Unit* GetTarget() override
+        {
+            if (!sPlayerbotAIConfig.pvpTacticsOverhaul)
+                return nullptr;
+
+            auto scoreMember = [this](Unit* member) -> int
+            {
+                if (!member || !sServerFacade.IsAlive(member) || !bot->IsWithinDistInMap(member, 30.0f))
+                    return 0;
+
+                int best = 0;
+                for (auto const& kv : member->GetSpellAuraHolderMap())
+                {
+                    SpellAuraHolder const* holder = kv.second;
+                    if (!holder || holder->IsPositive())
+                        continue;
+
+                    SpellEntry const* proto = holder->GetSpellProto();
+                    if (!proto || proto->Dispel != DISPEL_MAGIC)
+                        continue;
+
+                    for (int32 eff = 0; eff < MAX_EFFECT_INDEX; ++eff)
+                    {
+                        Aura const* aura = holder->GetAuraByEffectIndex(SpellEffectIndex(eff));
+                        if (!aura)
+                            continue;
+                        switch (aura->GetModifier()->m_auraname)
+                        {
+                            case SPELL_AURA_MOD_CONFUSE:
+                            case SPELL_AURA_TRANSFORM:
+                            case SPELL_AURA_MOD_FEAR:
+                            case SPELL_AURA_MOD_CHARM:
+                            case SPELL_AURA_MOD_STUN:
+                            case SPELL_AURA_MOD_PACIFY_SILENCE:
+                            case SPELL_AURA_MOD_SILENCE:
+                                best = std::max(best, 100);
+                                break;
+                            case SPELL_AURA_MOD_ROOT:
+                                best = std::max(best, 50);
+                                break;
+                            default:
+                                break;
+                        }
+                    }
+                }
+
+                if (best > 0 && (member->HasAura(23333) || member->HasAura(23335) || member->HasAura(34976)))
+                    best += 50;
+
+                return best;
+            };
+
+            Unit* bestTarget = nullptr;
+            int bestScore = scoreMember(bot);
+            if (bestScore > 0)
+                bestTarget = bot;
+
+            if (Group* group = bot->GetGroup())
+            {
+                for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                {
+                    Player* member = ref->getSource();
+                    if (!member || member == bot)
+                        continue;
+                    int score = scoreMember(member);
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        bestTarget = member;
+                    }
+                }
+            }
+
+            return bestTarget;
+        }
+    };
+
     CC_ACTION(CastShackleUndeadAction, "shackle undead");
-    SPELL_ACTION_U(CastManaBurnAction, "mana burn", AI_VALUE2(uint8, "mana", "self target") < 50 && AI_VALUE2(uint8, "mana", "current target") >= 20);
+
+    class CastManaBurnAction : public CastSpellAction
+    {
+    public:
+        CastManaBurnAction(PlayerbotAI* ai) : CastSpellAction(ai, "mana burn") {}
+        virtual bool isUseful() override
+        {
+            if (!CastSpellAction::isUseful())
+                return false;
+
+            if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+            {
+                Unit* target = GetTarget();
+                return target && target->IsPlayer() && target->GetPowerType() == POWER_MANA &&
+                       AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.lowMana &&
+                       AI_VALUE2(uint8, "mana", "current target") >= 15;
+            }
+
+            return AI_VALUE2(uint8, "mana", "self target") < 50 && AI_VALUE2(uint8, "mana", "current target") >= 20;
+        }
+    };
     BUFF_ACTION(CastLevitateAction, "levitate");
     BUFF_ACTION(CastDivineSpiritAction, "divine spirit");
     BUFF_PARTY_ACTION(CastDivineSpiritOnPartyAction, "divine spirit");

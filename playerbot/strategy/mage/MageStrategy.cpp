@@ -412,6 +412,10 @@ void MageCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void MageCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "polymorph",
+        NextAction::array(0, new NextAction("polymorph", ACTION_INTERRUPT + 1), NULL)));
 }
 
 void MageCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -831,6 +835,10 @@ void MageCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void MageCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "polymorph",
+        NextAction::array(0, new NextAction("polymorph", ACTION_INTERRUPT + 1), NULL)));
 }
 
 void MageCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1262,6 +1270,10 @@ void MageCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void MageCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "polymorph",
+        NextAction::array(0, new NextAction("polymorph", ACTION_INTERRUPT + 1), NULL)));
 }
 
 void MageCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

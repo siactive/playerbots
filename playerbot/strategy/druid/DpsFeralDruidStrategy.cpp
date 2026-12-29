@@ -440,6 +440,17 @@ void DpsFeralDruidCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
 {
     DpsFeralDruidCcStrategy::InitCombatTriggers(triggers);
     DruidCcPvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "bash",
+            NextAction::array(0, new NextAction("bash", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "bash on enemy healer",
+            NextAction::array(0, new NextAction("bash on enemy healer", ACTION_INTERRUPT), NULL)));
+    }
 }
 
 void DpsFeralDruidCcPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -527,7 +538,7 @@ void DpsFeralDruidStealthStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
         NextAction::array(0, new NextAction("pounce", ACTION_NORMAL + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "kick",
+        "bash",
         NextAction::array(0, new NextAction("pounce", ACTION_NORMAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
@@ -939,6 +950,17 @@ void DpsFeralDruidCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
 {
     DpsFeralDruidCcStrategy::InitCombatTriggers(triggers);
     DruidCcPvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "bash",
+            NextAction::array(0, new NextAction("bash", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "bash on enemy healer",
+            NextAction::array(0, new NextAction("bash on enemy healer", ACTION_INTERRUPT), NULL)));
+    }
 }
 
 void DpsFeralDruidCcPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1026,7 +1048,7 @@ void DpsFeralDruidStealthStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
         NextAction::array(0, new NextAction("ravage", ACTION_NORMAL + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "kick",
+        "bash",
         NextAction::array(0, new NextAction("pounce", ACTION_NORMAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
@@ -1442,6 +1464,17 @@ void DpsFeralDruidCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
 {
     DpsFeralDruidCcStrategy::InitCombatTriggers(triggers);
     DruidCcPvpStrategy::InitCombatTriggers(triggers);
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+    {
+        triggers.push_back(new TriggerNode(
+            "bash",
+            NextAction::array(0, new NextAction("bash", ACTION_INTERRUPT), NULL)));
+
+        triggers.push_back(new TriggerNode(
+            "bash on enemy healer",
+            NextAction::array(0, new NextAction("bash on enemy healer", ACTION_INTERRUPT), NULL)));
+    }
 }
 
 void DpsFeralDruidCcPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -1529,7 +1562,7 @@ void DpsFeralDruidStealthStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
         NextAction::array(0, new NextAction("ravage", ACTION_NORMAL + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "kick",
+        "bash",
         NextAction::array(0, new NextAction("pounce", ACTION_NORMAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
