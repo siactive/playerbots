@@ -16,6 +16,7 @@
 #include "PullTriggers.h"
 #include "WorldBossTriggers.h"
 #include "ScarletMonasteryDungeonTriggers.h"
+#include "ClassicLowDungeonTriggers.h"
 #include "ClassicMidDungeonTriggers.h"
 #include "ClassicHighDungeonTriggers.h"
 #include "OnyxiasLairDungeonTriggers.h"
@@ -362,12 +363,37 @@ namespace ai
             creators["onyxia fear counter"] = [](PlayerbotAI* ai) { return new OnyxiaFearCounterTrigger(ai); };
             creators["onyxia phase 3 taunt"] = [](PlayerbotAI* ai) { return new OnyxiaPhase3TauntTrigger(ai); };
 
+            creators["start lucifron fight"] = [](PlayerbotAI* ai) { return new LucifronStartFightTrigger(ai); };
+            creators["end lucifron fight"] = [](PlayerbotAI* ai) { return new LucifronEndFightTrigger(ai); };
+            creators["lucifron mind control"] = [](PlayerbotAI* ai) { return new LucifronMindControlTrigger(ai); };
+            creators["lucifron protector focus"] = [](PlayerbotAI* ai) { return new LucifronProtectorFocusTrigger(ai); };
+            creators["lucifron cleanse"] = [](PlayerbotAI* ai) { return new LucifronCleanseTrigger(ai); };
+
             creators["start magmadar fight"] = [](PlayerbotAI* ai) { return new MagmadarStartFightTrigger(ai); };
             creators["end magmadar fight"] = [](PlayerbotAI* ai) { return new MagmadarEndFightTrigger(ai); };
             creators["magmadar lava bomb"] = [](PlayerbotAI* ai) { return new MagmadarLavaBombTrigger(ai); };
             creators["magmadar too close"] = [](PlayerbotAI* ai) { return new MagmadarTooCloseTrigger(ai); };
             creators["magmadar frenzy"] = [](PlayerbotAI* ai) { return new MagmadarFrenzyTrigger(ai); };
             creators["magmadar panic counter"] = [](PlayerbotAI* ai) { return new MagmadarPanicCounterTrigger(ai); };
+
+            creators["start gehennas fight"] = [](PlayerbotAI* ai) { return new GehennasStartFightTrigger(ai); };
+            creators["end gehennas fight"] = [](PlayerbotAI* ai) { return new GehennasEndFightTrigger(ai); };
+            creators["gehennas decurse"] = [](PlayerbotAI* ai) { return new GehennasDecurseTrigger(ai); };
+            creators["gehennas rain of fire"] = [](PlayerbotAI* ai) { return new GehennasRainOfFireTrigger(ai); };
+            creators["gehennas add focus"] = [](PlayerbotAI* ai) { return new GehennasAddFocusTrigger(ai); };
+
+            creators["start garr fight"] = [](PlayerbotAI* ai) { return new GarrStartFightTrigger(ai); };
+            creators["end garr fight"] = [](PlayerbotAI* ai) { return new GarrEndFightTrigger(ai); };
+            creators["garr banish firesworn"] = [](PlayerbotAI* ai) { return new GarrBanishFireswornTrigger(ai); };
+            creators["garr firesworn control"] = [](PlayerbotAI* ai) { return new GarrFireswornControlTrigger(ai); };
+            creators["garr dispel"] = [](PlayerbotAI* ai) { return new GarrDispelTrigger(ai); };
+
+            creators["start shazzrah fight"] = [](PlayerbotAI* ai) { return new ShazzrahStartFightTrigger(ai); };
+            creators["end shazzrah fight"] = [](PlayerbotAI* ai) { return new ShazzrahEndFightTrigger(ai); };
+            creators["shazzrah blink snapback"] = [](PlayerbotAI* ai) { return new ShazzrahBlinkSnapbackTrigger(ai); };
+            creators["shazzrah purge"] = [](PlayerbotAI* ai) { return new ShazzrahPurgeTrigger(ai); };
+            creators["shazzrah decurse"] = [](PlayerbotAI* ai) { return new ShazzrahDecurseTrigger(ai); };
+            creators["shazzrah melee evade"] = [](PlayerbotAI* ai) { return new ShazzrahMeleeEvadeTrigger(ai); };
 
             creators["start geddon fight"] = [](PlayerbotAI* ai) { return new GeddonStartFightTrigger(ai); };
             creators["end geddon fight"] = [](PlayerbotAI* ai) { return new GeddonEndFightTrigger(ai); };
@@ -376,6 +402,24 @@ namespace ai
             creators["geddon ignite mana"] = [](PlayerbotAI* ai) { return new GeddonIgniteManaTrigger(ai); };
             creators["geddon armageddon"] = [](PlayerbotAI* ai) { return new GeddonArmageddonTrigger(ai); };
 
+            creators["start sulfuron fight"] = [](PlayerbotAI* ai) { return new SulfuronStartFightTrigger(ai); };
+            creators["end sulfuron fight"] = [](PlayerbotAI* ai) { return new SulfuronEndFightTrigger(ai); };
+            creators["sulfuron interrupt heal"] = [](PlayerbotAI* ai) { return new SulfuronInterruptHealTrigger(ai); };
+            creators["sulfuron priest focus"] = [](PlayerbotAI* ai) { return new SulfuronPriestFocusTrigger(ai); };
+            creators["sulfuron dispel"] = [](PlayerbotAI* ai) { return new SulfuronDispelTrigger(ai); };
+
+            creators["start golemagg fight"] = [](PlayerbotAI* ai) { return new GolemaggStartFightTrigger(ai); };
+            creators["end golemagg fight"] = [](PlayerbotAI* ai) { return new GolemaggEndFightTrigger(ai); };
+            creators["golemagg boss focus"] = [](PlayerbotAI* ai) { return new GolemaggBossFocusTrigger(ai); };
+            creators["golemagg rager offtank"] = [](PlayerbotAI* ai) { return new GolemaggRagerOfftankTrigger(ai); };
+            creators["golemagg tank and melee"] = [](PlayerbotAI* ai) { return new GolemaggTankAndMeleeTrigger(ai); };
+
+            creators["start majordomo fight"] = [](PlayerbotAI* ai) { return new MajordomoStartFightTrigger(ai); };
+            creators["end majordomo fight"] = [](PlayerbotAI* ai) { return new MajordomoEndFightTrigger(ai); };
+            creators["majordomo reflect stop cast"] = [](PlayerbotAI* ai) { return new MajordomoReflectStopCastTrigger(ai); };
+            creators["majordomo polymorph healer"] = [](PlayerbotAI* ai) { return new MajordomoPolymorphHealerTrigger(ai); };
+            creators["majordomo target priority"] = [](PlayerbotAI* ai) { return new MajordomoTargetPriorityTrigger(ai); };
+            creators["majordomo tank control"] = [](PlayerbotAI* ai) { return new MajordomoTankControlTrigger(ai); };
             creators["majordomo summon ready"] = [](PlayerbotAI* ai) { return new MajordomoSummonReadyTrigger(ai); };
 
             creators["start ragnaros fight"] = [](PlayerbotAI* ai) { return new RagnarosStartFightTrigger(ai); };
@@ -1032,6 +1076,93 @@ namespace ai
             creators["strat barthilas flank taunt"] = [](PlayerbotAI* ai) { return new StratBarthilasFlankTauntTrigger(ai); };
             creators["strat galford mechanics"] = [](PlayerbotAI* ai) { return new StratGalfordMechanicsTrigger(ai); };
             creators["strat forresten timmy mechanics"] = [](PlayerbotAI* ai) { return new StratForrestenTimmyMechanicsTrigger(ai); };
+
+            // Classic Low-Tier 5-Man Dungeon Triggers
+            creators["enter ragefire chasm"] = [](PlayerbotAI* ai) { return new RagefireChasmEnterDungeonTrigger(ai); };
+            creators["leave ragefire chasm"] = [](PlayerbotAI* ai) { return new RagefireChasmLeaveDungeonTrigger(ai); };
+            creators["enter deadmines"] = [](PlayerbotAI* ai) { return new DeadminesEnterDungeonTrigger(ai); };
+            creators["leave deadmines"] = [](PlayerbotAI* ai) { return new DeadminesLeaveDungeonTrigger(ai); };
+            creators["enter wailing caverns"] = [](PlayerbotAI* ai) { return new WailingCavernsEnterDungeonTrigger(ai); };
+            creators["leave wailing caverns"] = [](PlayerbotAI* ai) { return new WailingCavernsLeaveDungeonTrigger(ai); };
+            creators["enter stockade"] = [](PlayerbotAI* ai) { return new StockadeEnterDungeonTrigger(ai); };
+            creators["leave stockade"] = [](PlayerbotAI* ai) { return new StockadeLeaveDungeonTrigger(ai); };
+            creators["enter razorfen kraul"] = [](PlayerbotAI* ai) { return new RazorfenKraulEnterDungeonTrigger(ai); };
+            creators["leave razorfen kraul"] = [](PlayerbotAI* ai) { return new RazorfenKraulLeaveDungeonTrigger(ai); };
+
+            // 1. Ragefire Chasm
+            creators["rfc start taragaman"] = [](PlayerbotAI* ai) { return new RfcStartTaragamanTrigger(ai); };
+            creators["rfc end taragaman"] = [](PlayerbotAI* ai) { return new RfcEndTaragamanTrigger(ai); };
+            creators["rfc start jergosh"] = [](PlayerbotAI* ai) { return new RfcStartJergoshTrigger(ai); };
+            creators["rfc end jergosh"] = [](PlayerbotAI* ai) { return new RfcEndJergoshTrigger(ai); };
+            creators["rfc taragaman taunt"] = [](PlayerbotAI* ai) { return new RfcTaragamanTauntTrigger(ai); };
+            creators["rfc taragaman position"] = [](PlayerbotAI* ai) { return new RfcTaragamanPositionTrigger(ai); };
+            creators["rfc jergosh interrupt"] = [](PlayerbotAI* ai) { return new RfcJergoshInterruptTrigger(ai); };
+            creators["rfc jergosh cleanse"] = [](PlayerbotAI* ai) { return new RfcJergoshCleanseTrigger(ai); };
+
+            // 2. The Deadmines
+            creators["deadm start rhahkzor"] = [](PlayerbotAI* ai) { return new DeadmStartRhahkzorTrigger(ai); };
+            creators["deadm end rhahkzor"] = [](PlayerbotAI* ai) { return new DeadmEndRhahkzorTrigger(ai); };
+            creators["deadm start sneed"] = [](PlayerbotAI* ai) { return new DeadmStartSneedTrigger(ai); };
+            creators["deadm end sneed"] = [](PlayerbotAI* ai) { return new DeadmEndSneedTrigger(ai); };
+            creators["deadm start smite"] = [](PlayerbotAI* ai) { return new DeadmStartSmiteTrigger(ai); };
+            creators["deadm end smite"] = [](PlayerbotAI* ai) { return new DeadmEndSmiteTrigger(ai); };
+            creators["deadm start greenskin"] = [](PlayerbotAI* ai) { return new DeadmStartGreenskinTrigger(ai); };
+            creators["deadm end greenskin"] = [](PlayerbotAI* ai) { return new DeadmEndGreenskinTrigger(ai); };
+            creators["deadm start vancleef"] = [](PlayerbotAI* ai) { return new DeadmStartVanCleefTrigger(ai); };
+            creators["deadm end vancleef"] = [](PlayerbotAI* ai) { return new DeadmEndVanCleefTrigger(ai); };
+            creators["deadm rhahkzor interrupt"] = [](PlayerbotAI* ai) { return new DeadmRhahkzorInterruptTrigger(ai); };
+            creators["deadm rhahkzor tank"] = [](PlayerbotAI* ai) { return new DeadmRhahkzorTankTrigger(ai); };
+            creators["deadm sneed fear dispel"] = [](PlayerbotAI* ai) { return new DeadmSneedFearDispelTrigger(ai); };
+            creators["deadm sneed eject"] = [](PlayerbotAI* ai) { return new DeadmSneedEjectTrigger(ai); };
+            creators["deadm smite reacquire"] = [](PlayerbotAI* ai) { return new DeadmSmiteReacquireTrigger(ai); };
+            creators["deadm greenskin interrupt"] = [](PlayerbotAI* ai) { return new DeadmGreenskinInterruptTrigger(ai); };
+            creators["deadm greenskin mechanics"] = [](PlayerbotAI* ai) { return new DeadmGreenskinMechanicsTrigger(ai); };
+            creators["deadm vancleef adds"] = [](PlayerbotAI* ai) { return new DeadmVanCleefAddsTrigger(ai); };
+
+            // 3. Wailing Caverns
+            creators["wc start fanglords"] = [](PlayerbotAI* ai) { return new WcStartFanglordsTrigger(ai); };
+            creators["wc end fanglords"] = [](PlayerbotAI* ai) { return new WcEndFanglordsTrigger(ai); };
+            creators["wc start verdan"] = [](PlayerbotAI* ai) { return new WcStartVerdanTrigger(ai); };
+            creators["wc end verdan"] = [](PlayerbotAI* ai) { return new WcEndVerdanTrigger(ai); };
+            creators["wc start mutanus"] = [](PlayerbotAI* ai) { return new WcStartMutanusTrigger(ai); };
+            creators["wc end mutanus"] = [](PlayerbotAI* ai) { return new WcEndMutanusTrigger(ai); };
+            creators["wc fanglords interrupt"] = [](PlayerbotAI* ai) { return new WcFanglordsInterruptTrigger(ai); };
+            creators["wc fanglords dispel snare"] = [](PlayerbotAI* ai) { return new WcFanglordsDispelSnareTrigger(ai); };
+            creators["wc verdan interrupt"] = [](PlayerbotAI* ai) { return new WcVerdanInterruptTrigger(ai); };
+            creators["wc verdan mechanics"] = [](PlayerbotAI* ai) { return new WcVerdanMechanicsTrigger(ai); };
+            creators["wc mutanus interrupt"] = [](PlayerbotAI* ai) { return new WcMutanusInterruptTrigger(ai); };
+            creators["wc mutanus dispel taunt"] = [](PlayerbotAI* ai) { return new WcMutanusDispelTauntTrigger(ai); };
+
+            // 4. The Stockade
+            creators["stock start targorr"] = [](PlayerbotAI* ai) { return new StockStartTargorrTrigger(ai); };
+            creators["stock end targorr"] = [](PlayerbotAI* ai) { return new StockEndTargorrTrigger(ai); };
+            creators["stock start hamhock"] = [](PlayerbotAI* ai) { return new StockStartHamhockTrigger(ai); };
+            creators["stock end hamhock"] = [](PlayerbotAI* ai) { return new StockEndHamhockTrigger(ai); };
+            creators["stock start bazil"] = [](PlayerbotAI* ai) { return new StockStartBazilTrigger(ai); };
+            creators["stock end bazil"] = [](PlayerbotAI* ai) { return new StockEndBazilTrigger(ai); };
+            creators["stock targorr mechanics"] = [](PlayerbotAI* ai) { return new StockTargorrMechanicsTrigger(ai); };
+            creators["stock hamhock interrupt purge"] = [](PlayerbotAI* ai) { return new StockHamhockInterruptPurgeTrigger(ai); };
+            creators["stock hamhock spread"] = [](PlayerbotAI* ai) { return new StockHamhockSpreadTrigger(ai); };
+            creators["stock bazil dispel fear"] = [](PlayerbotAI* ai) { return new StockBazilDispelFearTrigger(ai); };
+            creators["stock bazil snare"] = [](PlayerbotAI* ai) { return new StockBazilSnareTrigger(ai); };
+
+            // 5. Razorfen Kraul
+            creators["rfk start halmgar"] = [](PlayerbotAI* ai) { return new RfkStartHalmgarTrigger(ai); };
+            creators["rfk end halmgar"] = [](PlayerbotAI* ai) { return new RfkEndHalmgarTrigger(ai); };
+            creators["rfk start jargba"] = [](PlayerbotAI* ai) { return new RfkStartJargbaTrigger(ai); };
+            creators["rfk end jargba"] = [](PlayerbotAI* ai) { return new RfkEndJargbaTrigger(ai); };
+            creators["rfk start ramtusk"] = [](PlayerbotAI* ai) { return new RfkStartRamtuskTrigger(ai); };
+            creators["rfk end ramtusk"] = [](PlayerbotAI* ai) { return new RfkEndRamtuskTrigger(ai); };
+            creators["rfk start charlga"] = [](PlayerbotAI* ai) { return new RfkStartCharlgaTrigger(ai); };
+            creators["rfk end charlga"] = [](PlayerbotAI* ai) { return new RfkEndCharlgaTrigger(ai); };
+            creators["rfk halmgar interrupt"] = [](PlayerbotAI* ai) { return new RfkHalmgarInterruptTrigger(ai); };
+            creators["rfk halmgar totems adds"] = [](PlayerbotAI* ai) { return new RfkHalmgarTotemsAddsTrigger(ai); };
+            creators["rfk jargba interrupt mc"] = [](PlayerbotAI* ai) { return new RfkJargbaInterruptMcTrigger(ai); };
+            creators["rfk jargba adds"] = [](PlayerbotAI* ai) { return new RfkJargbaAddsTrigger(ai); };
+            creators["rfk ramtusk spearhide"] = [](PlayerbotAI* ai) { return new RfkRamtuskSpearhideTrigger(ai); };
+            creators["rfk ramtusk dispel tank"] = [](PlayerbotAI* ai) { return new RfkRamtuskDispelTankTrigger(ai); };
+            creators["rfk charlga interrupt purge"] = [](PlayerbotAI* ai) { return new RfkCharlgaInterruptPurgeTrigger(ai); };
+            creators["rfk charlga spread"] = [](PlayerbotAI* ai) { return new RfkCharlgaSpreadTrigger(ai); };
 
             // Test framework triggers
 #ifdef GenerateBotTests

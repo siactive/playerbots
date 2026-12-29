@@ -18,6 +18,242 @@ namespace ai
         MoltenCoreLeaveDungeonTrigger(PlayerbotAI* ai) : LeaveDungeonTrigger(ai, "leave molten core", "molten core", 409) {}
     };
 
+    class McRaidStartBossFightTrigger : public StartBossFightTrigger
+    {
+    public:
+        McRaidStartBossFightTrigger(PlayerbotAI* ai, std::string name, std::string bossStrategy, uint64 bossID)
+            : StartBossFightTrigger(ai, name, bossStrategy, bossID) {}
+        bool IsActive() override
+        {
+            return sPlayerbotAIConfig.classicRaidMechanics && bot && bot->IsInWorld() &&
+                   !bot->IsBeingTeleported() && bot->GetMapId() == 409 && StartBossFightTrigger::IsActive();
+        }
+    };
+
+    // 1. Lucifron (12118 + 12119)
+    class LucifronStartFightTrigger : public McRaidStartBossFightTrigger
+    {
+    public:
+        LucifronStartFightTrigger(PlayerbotAI* ai) : McRaidStartBossFightTrigger(ai, "start lucifron fight", "lucifron", 12118) {}
+    };
+    class LucifronEndFightTrigger : public EndBossFightTrigger
+    {
+    public:
+        LucifronEndFightTrigger(PlayerbotAI* ai) : EndBossFightTrigger(ai, "end lucifron fight", "lucifron", 12118) {}
+    };
+    class LucifronMindControlTrigger : public Trigger
+    {
+    public:
+        LucifronMindControlTrigger(PlayerbotAI* ai) : Trigger(ai, "lucifron mind control", 1) {}
+        bool IsActive() override;
+    };
+    class LucifronProtectorFocusTrigger : public Trigger
+    {
+    public:
+        LucifronProtectorFocusTrigger(PlayerbotAI* ai) : Trigger(ai, "lucifron protector focus", 1) {}
+        bool IsActive() override;
+    };
+    class LucifronCleanseTrigger : public Trigger
+    {
+    public:
+        LucifronCleanseTrigger(PlayerbotAI* ai) : Trigger(ai, "lucifron cleanse", 1) {}
+        bool IsActive() override;
+    };
+
+    // 3. Gehennas (12259 + 11661)
+    class GehennasStartFightTrigger : public McRaidStartBossFightTrigger
+    {
+    public:
+        GehennasStartFightTrigger(PlayerbotAI* ai) : McRaidStartBossFightTrigger(ai, "start gehennas fight", "gehennas", 12259) {}
+    };
+    class GehennasEndFightTrigger : public EndBossFightTrigger
+    {
+    public:
+        GehennasEndFightTrigger(PlayerbotAI* ai) : EndBossFightTrigger(ai, "end gehennas fight", "gehennas", 12259) {}
+    };
+    class GehennasDecurseTrigger : public Trigger
+    {
+    public:
+        GehennasDecurseTrigger(PlayerbotAI* ai) : Trigger(ai, "gehennas decurse", 1) {}
+        bool IsActive() override;
+    };
+    class GehennasRainOfFireTrigger : public Trigger
+    {
+    public:
+        GehennasRainOfFireTrigger(PlayerbotAI* ai) : Trigger(ai, "gehennas rain of fire", 1) {}
+        bool IsActive() override;
+    };
+    class GehennasAddFocusTrigger : public Trigger
+    {
+    public:
+        GehennasAddFocusTrigger(PlayerbotAI* ai) : Trigger(ai, "gehennas add focus", 1) {}
+        bool IsActive() override;
+    };
+
+    // 4. Garr (12057 + 12099)
+    class GarrStartFightTrigger : public McRaidStartBossFightTrigger
+    {
+    public:
+        GarrStartFightTrigger(PlayerbotAI* ai) : McRaidStartBossFightTrigger(ai, "start garr fight", "garr", 12057) {}
+    };
+    class GarrEndFightTrigger : public EndBossFightTrigger
+    {
+    public:
+        GarrEndFightTrigger(PlayerbotAI* ai) : EndBossFightTrigger(ai, "end garr fight", "garr", 12057) {}
+    };
+    class GarrBanishFireswornTrigger : public Trigger
+    {
+    public:
+        GarrBanishFireswornTrigger(PlayerbotAI* ai) : Trigger(ai, "garr banish firesworn", 1) {}
+        bool IsActive() override;
+    };
+    class GarrFireswornControlTrigger : public Trigger
+    {
+    public:
+        GarrFireswornControlTrigger(PlayerbotAI* ai) : Trigger(ai, "garr firesworn control", 1) {}
+        bool IsActive() override;
+    };
+    class GarrDispelTrigger : public Trigger
+    {
+    public:
+        GarrDispelTrigger(PlayerbotAI* ai) : Trigger(ai, "garr dispel", 1) {}
+        bool IsActive() override;
+    };
+
+    // 5. Shazzrah (12264)
+    class ShazzrahStartFightTrigger : public McRaidStartBossFightTrigger
+    {
+    public:
+        ShazzrahStartFightTrigger(PlayerbotAI* ai) : McRaidStartBossFightTrigger(ai, "start shazzrah fight", "shazzrah", 12264) {}
+    };
+    class ShazzrahEndFightTrigger : public EndBossFightTrigger
+    {
+    public:
+        ShazzrahEndFightTrigger(PlayerbotAI* ai) : EndBossFightTrigger(ai, "end shazzrah fight", "shazzrah", 12264) {}
+    };
+    class ShazzrahBlinkSnapbackTrigger : public Trigger
+    {
+    public:
+        ShazzrahBlinkSnapbackTrigger(PlayerbotAI* ai) : Trigger(ai, "shazzrah blink snapback", 1) {}
+        bool IsActive() override;
+    };
+    class ShazzrahPurgeTrigger : public Trigger
+    {
+    public:
+        ShazzrahPurgeTrigger(PlayerbotAI* ai) : Trigger(ai, "shazzrah purge", 1) {}
+        bool IsActive() override;
+    };
+    class ShazzrahDecurseTrigger : public Trigger
+    {
+    public:
+        ShazzrahDecurseTrigger(PlayerbotAI* ai) : Trigger(ai, "shazzrah decurse", 1) {}
+        bool IsActive() override;
+    };
+    class ShazzrahMeleeEvadeTrigger : public Trigger
+    {
+    public:
+        ShazzrahMeleeEvadeTrigger(PlayerbotAI* ai) : Trigger(ai, "shazzrah melee evade", 1) {}
+        bool IsActive() override;
+    };
+
+    // 7. Sulfuron Harbinger (12098 + 11662)
+    class SulfuronStartFightTrigger : public McRaidStartBossFightTrigger
+    {
+    public:
+        SulfuronStartFightTrigger(PlayerbotAI* ai) : McRaidStartBossFightTrigger(ai, "start sulfuron fight", "sulfuron", 12098) {}
+    };
+    class SulfuronEndFightTrigger : public EndBossFightTrigger
+    {
+    public:
+        SulfuronEndFightTrigger(PlayerbotAI* ai) : EndBossFightTrigger(ai, "end sulfuron fight", "sulfuron", 12098) {}
+    };
+    class SulfuronInterruptHealTrigger : public Trigger
+    {
+    public:
+        SulfuronInterruptHealTrigger(PlayerbotAI* ai) : Trigger(ai, "sulfuron interrupt heal", 1) {}
+        bool IsActive() override;
+    };
+    class SulfuronPriestFocusTrigger : public Trigger
+    {
+    public:
+        SulfuronPriestFocusTrigger(PlayerbotAI* ai) : Trigger(ai, "sulfuron priest focus", 1) {}
+        bool IsActive() override;
+    };
+    class SulfuronDispelTrigger : public Trigger
+    {
+    public:
+        SulfuronDispelTrigger(PlayerbotAI* ai) : Trigger(ai, "sulfuron dispel", 1) {}
+        bool IsActive() override;
+    };
+
+    // 8. Golemagg the Incinerator (11988 + 11672)
+    class GolemaggStartFightTrigger : public McRaidStartBossFightTrigger
+    {
+    public:
+        GolemaggStartFightTrigger(PlayerbotAI* ai) : McRaidStartBossFightTrigger(ai, "start golemagg fight", "golemagg", 11988) {}
+    };
+    class GolemaggEndFightTrigger : public EndBossFightTrigger
+    {
+    public:
+        GolemaggEndFightTrigger(PlayerbotAI* ai) : EndBossFightTrigger(ai, "end golemagg fight", "golemagg", 11988) {}
+    };
+    class GolemaggBossFocusTrigger : public Trigger
+    {
+    public:
+        GolemaggBossFocusTrigger(PlayerbotAI* ai) : Trigger(ai, "golemagg boss focus", 1) {}
+        bool IsActive() override;
+    };
+    class GolemaggRagerOfftankTrigger : public Trigger
+    {
+    public:
+        GolemaggRagerOfftankTrigger(PlayerbotAI* ai) : Trigger(ai, "golemagg rager offtank", 1) {}
+        bool IsActive() override;
+    };
+    class GolemaggTankAndMeleeTrigger : public Trigger
+    {
+    public:
+        GolemaggTankAndMeleeTrigger(PlayerbotAI* ai) : Trigger(ai, "golemagg tank and melee", 1) {}
+        bool IsActive() override;
+    };
+
+    // 9. Majordomo Executus (12018 + 11663 + 11664)
+    class MajordomoStartFightTrigger : public Trigger
+    {
+    public:
+        MajordomoStartFightTrigger(PlayerbotAI* ai) : Trigger(ai, "start majordomo fight", 1) {}
+        bool IsActive() override;
+    };
+    class MajordomoEndFightTrigger : public Trigger
+    {
+    public:
+        MajordomoEndFightTrigger(PlayerbotAI* ai) : Trigger(ai, "end majordomo fight", 2) {}
+        bool IsActive() override;
+    };
+    class MajordomoReflectStopCastTrigger : public Trigger
+    {
+    public:
+        MajordomoReflectStopCastTrigger(PlayerbotAI* ai) : Trigger(ai, "majordomo reflect stop cast", 1) {}
+        bool IsActive() override;
+    };
+    class MajordomoPolymorphHealerTrigger : public Trigger
+    {
+    public:
+        MajordomoPolymorphHealerTrigger(PlayerbotAI* ai) : Trigger(ai, "majordomo polymorph healer", 1) {}
+        bool IsActive() override;
+    };
+    class MajordomoTargetPriorityTrigger : public Trigger
+    {
+    public:
+        MajordomoTargetPriorityTrigger(PlayerbotAI* ai) : Trigger(ai, "majordomo target priority", 1) {}
+        bool IsActive() override;
+    };
+    class MajordomoTankControlTrigger : public Trigger
+    {
+    public:
+        MajordomoTankControlTrigger(PlayerbotAI* ai) : Trigger(ai, "majordomo tank control", 1) {}
+        bool IsActive() override;
+    };
+
     class MagmadarStartFightTrigger : public StartBossFightTrigger
     {
     public:

@@ -52,6 +52,7 @@
 
 #include "generic/DungeonStrategy.h"
 #include "generic/ScarletMonasteryDungeonStrategies.h"
+#include "generic/ClassicLowDungeonStrategies.h"
 #include "generic/ClassicMidDungeonStrategies.h"
 #include "generic/ClassicHighDungeonStrategies.h"
 #include "generic/WorldBossStrategies.h"
@@ -288,9 +289,45 @@ namespace ai
 
             // Dungeon Boss Strategies
             creators["onyxia"] = [](PlayerbotAI* ai) { return new OnyxiaFightStrategy(ai); };
+            creators["lucifron"] = [](PlayerbotAI* ai) { return new LucifronFightStrategy(ai); };
             creators["magmadar"] = [](PlayerbotAI* ai) { return new MagmadarFightStrategy(ai); };
+            creators["gehennas"] = [](PlayerbotAI* ai) { return new GehennasFightStrategy(ai); };
+            creators["garr"] = [](PlayerbotAI* ai) { return new GarrFightStrategy(ai); };
+            creators["shazzrah"] = [](PlayerbotAI* ai) { return new ShazzrahFightStrategy(ai); };
             creators["geddon"] = [](PlayerbotAI* ai) { return new GeddonFightStrategy(ai); };
+            creators["sulfuron"] = [](PlayerbotAI* ai) { return new SulfuronFightStrategy(ai); };
+            creators["golemagg"] = [](PlayerbotAI* ai) { return new GolemaggFightStrategy(ai); };
+            creators["majordomo"] = [](PlayerbotAI* ai) { return new MajordomoFightStrategy(ai); };
             creators["ragnaros"] = [](PlayerbotAI* ai) { return new RagnarosFightStrategy(ai); };
+
+            // Classic Low-Tier 5-Man Dungeon Strategies (5 dungeons, 17 boss strategies)
+            creators["ragefire chasm"] = [](PlayerbotAI* ai) { return new RagefireChasmDungeonStrategy(ai); };
+            creators["deadmines"] = [](PlayerbotAI* ai) { return new DeadminesDungeonStrategy(ai); };
+            creators["wailing caverns"] = [](PlayerbotAI* ai) { return new WailingCavernsDungeonStrategy(ai); };
+            creators["stockade"] = [](PlayerbotAI* ai) { return new StockadeDungeonStrategy(ai); };
+            creators["razorfen kraul"] = [](PlayerbotAI* ai) { return new RazorfenKraulDungeonStrategy(ai); };
+
+            creators["rfc taragaman"] = [](PlayerbotAI* ai) { return new RfcTaragamanOggleflintFightStrategy(ai); };
+            creators["rfc jergosh"] = [](PlayerbotAI* ai) { return new RfcJergoshBazzalanFightStrategy(ai); };
+
+            creators["deadm rhahkzor"] = [](PlayerbotAI* ai) { return new DeadmRhahkzorGilnidFightStrategy(ai); };
+            creators["deadm sneed"] = [](PlayerbotAI* ai) { return new DeadmSneedFightStrategy(ai); };
+            creators["deadm smite"] = [](PlayerbotAI* ai) { return new DeadmSmiteFightStrategy(ai); };
+            creators["deadm greenskin"] = [](PlayerbotAI* ai) { return new DeadmGreenskinCookieFightStrategy(ai); };
+            creators["deadm vancleef"] = [](PlayerbotAI* ai) { return new DeadmVanCleefFightStrategy(ai); };
+
+            creators["wc fanglords"] = [](PlayerbotAI* ai) { return new WcFanglordsFightStrategy(ai); };
+            creators["wc verdan"] = [](PlayerbotAI* ai) { return new WcVerdanSkumKreshFightStrategy(ai); };
+            creators["wc mutanus"] = [](PlayerbotAI* ai) { return new WcMutanusFightStrategy(ai); };
+
+            creators["stock targorr"] = [](PlayerbotAI* ai) { return new StockTargorrKamBruegalFightStrategy(ai); };
+            creators["stock hamhock"] = [](PlayerbotAI* ai) { return new StockHamhockFightStrategy(ai); };
+            creators["stock bazil"] = [](PlayerbotAI* ai) { return new StockBazilDextrenFightStrategy(ai); };
+
+            creators["rfk halmgar"] = [](PlayerbotAI* ai) { return new RfkRoogugHalmgarFightStrategy(ai); };
+            creators["rfk jargba"] = [](PlayerbotAI* ai) { return new RfkAggemJargbaFightStrategy(ai); };
+            creators["rfk ramtusk"] = [](PlayerbotAI* ai) { return new RfkRamtuskAgathelosHunterFightStrategy(ai); };
+            creators["rfk charlga"] = [](PlayerbotAI* ai) { return new RfkCharlgaFightStrategy(ai); };
             creators["suppression room"] = [](PlayerbotAI* ai) { return new SuppressionRoomStrategy(ai); };
             creators["razorgore"] = [](PlayerbotAI* ai) { return new RazorgoreFightStrategy(ai); };
             creators["vaelastrasz"] = [](PlayerbotAI* ai) { return new VaelastraszFightStrategy(ai); };

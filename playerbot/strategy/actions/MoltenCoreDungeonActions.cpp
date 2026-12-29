@@ -5,6 +5,8 @@
 #include "playerbot/strategy/values/HazardsValue.h"
 #include "Entities/GossipDef.h"
 #include "Maps/BotSenseState.h"
+#include "Spells/SpellMgr.h"
+#include "Spells/SpellAuras.h"
 #include "Grids/GridNotifiers.h"
 #include "Grids/GridNotifiersImpl.h"
 #include "Grids/CellImpl.h"
@@ -19,16 +21,34 @@ namespace
 {
     enum McNpcIds : uint32
     {
-        MC_NPC_MAGMADAR          = 11982,
-        MC_NPC_GEDDON            = 12056,
-        MC_NPC_MAJORDOMO         = 12018,
-        MC_NPC_RAGNAROS          = 11502,
-        MC_NPC_SON_OF_FLAME      = 12143,
-        MC_NPC_FLAME_OF_RAGNAROS = 13148,
+        MC_NPC_LUCIFRON             = 12118,
+        MC_NPC_FLAMEWAKER_PROTECTOR = 12119,
+        MC_NPC_MAGMADAR             = 11982,
+        MC_NPC_GEHENNAS             = 12259,
+        MC_NPC_FLAMEWAKER           = 11661,
+        MC_NPC_GARR                 = 12057,
+        MC_NPC_FIRESWORN            = 12099,
+        MC_NPC_SHAZZRAH             = 12264,
+        MC_NPC_GEDDON               = 12056,
+        MC_NPC_SULFURON             = 12098,
+        MC_NPC_FLAMEWAKER_PRIEST    = 11662,
+        MC_NPC_GOLEMAGG             = 11988,
+        MC_NPC_CORE_RAGER           = 11672,
+        MC_NPC_MAJORDOMO            = 12018,
+        MC_NPC_FLAMEWAKER_HEALER    = 11663,
+        MC_NPC_FLAMEWAKER_ELITE     = 11664,
+        MC_NPC_RAGNAROS             = 11502,
+        MC_NPC_SON_OF_FLAME         = 12143,
+        MC_NPC_FLAME_OF_RAGNAROS    = 13148,
     };
 
     enum McSpellIds : uint32
     {
+        MC_SPELL_IMPENDING_DOOM     = 19702,
+        MC_SPELL_LUCIFRON_CURSE     = 19703,
+        MC_SPELL_DOMINATE_MIND      = 20604,
+        MC_SPELL_DOMINATE_MIND_ALT  = 20740,
+
         MC_SPELL_TRANQUILIZING_SHOT = 19801,
         MC_SPELL_MAGMADAR_FRENZY    = 19451,
         MC_SPELL_FEAR_WARD          = 6346,
@@ -37,13 +57,48 @@ namespace
         MC_SPELL_BERSERKER_STANCE   = 2458,
         MC_SPELL_DEFENSIVE_STANCE   = 71,
 
+        MC_SPELL_GEHENNAS_CURSE     = 19716,
+        MC_SPELL_RAIN_OF_FIRE       = 19717,
+
+        MC_SPELL_MAGMA_SHACKLES     = 19496,
+        MC_SPELL_FIRESWORN_IMMO_1   = 15732,
+        MC_SPELL_FIRESWORN_IMMO_2   = 12742,
+        MC_SPELL_BANISH_R1          = 710,
+        MC_SPELL_BANISH_R2          = 18647,
+
+        MC_SPELL_ARCANE_EXPLOSION   = 19712,
+        MC_SPELL_SHAZZRAH_CURSE     = 19713,
+        MC_SPELL_DEADEN_MAGIC       = 19714,
+
         MC_SPELL_LIVING_BOMB        = 20475,
         MC_SPELL_IGNITE_MANA        = 19659,
         MC_SPELL_ARMAGEDDON         = 20478,
+
+        MC_SPELL_DARK_MENDING       = 19775,
+        MC_SPELL_PRIEST_SWP_1       = 19776,
+        MC_SPELL_PRIEST_SWP_2       = 23952,
+        MC_SPELL_PRIEST_IMMOLATE    = 20294,
+
+        MC_SPELL_MAGMA_SPLASH       = 13880,
+
+        MC_SPELL_MAGIC_REFLECTION   = 20619,
+        MC_SPELL_IMMUNE_POLY        = 21087,
+        MC_SPELL_HEALER_SB_1        = 21077,
+        MC_SPELL_HEALER_SB_2        = 24668,
+        MC_SPELL_ELITE_FB_1         = 20420,
+        MC_SPELL_ELITE_FB_2         = 20793,
+
         MC_SPELL_DISPEL_MAGIC_R1    = 527,
         MC_SPELL_DISPEL_MAGIC_R2    = 988,
         MC_SPELL_CLEANSE            = 4987,
+        MC_SPELL_FREEDOM            = 1044,
+        MC_SPELL_REMOVE_LESSER_CURSE = 475,
+        MC_SPELL_REMOVE_CURSE       = 2782,
+        MC_SPELL_PURGE_R1           = 370,
+        MC_SPELL_PURGE_R2           = 8012,
+        MC_SPELL_SHOOT_WAND         = 5019,
 
+        MC_SPELL_SHIELD_BLOCK       = 2565,
         MC_SPELL_SHIELD_WALL        = 871,
         MC_SPELL_LAST_STAND         = 12975,
         MC_SPELL_DIVINE_SHIELD      = 642,
@@ -924,4 +979,1142 @@ bool RagnarosSonsOfFlameAction::Execute(Event& event)
     }
 
     return switchedTarget || taunted;
+}
+
+namespace
+{
+    struct McActDynamicObjectCheck
+    {
+        WorldObject const* center;
+        uint32 spellId;
+        float range;
+
+        bool operator()(DynamicObject* dyn) const
+        {
+            return dyn && dyn->GetSpellId() == spellId && center->IsWithinDistInMap(dyn, range);
+        }
+    };
+
+    std::vector<Creature*> FindAliveMcCreaturesActSorted(Player* bot, uint32 entry, float maxRange)
+    {
+        std::vector<Creature*> out;
+        if (!bot || !bot->IsInWorld())
+            return out;
+
+        std::list<Unit*> units;
+        MaNGOS::AllCreaturesOfEntryInRangeCheck u_check(bot, entry, maxRange);
+        MaNGOS::UnitListSearcher<MaNGOS::AllCreaturesOfEntryInRangeCheck> searcher(units, u_check);
+        Cell::VisitAllObjects(bot, searcher, maxRange, ai::IsInParallelBotSense());
+
+        for (Unit* u : units)
+        {
+            Creature* c = dynamic_cast<Creature*>(u);
+            if (c && c->IsAlive() && c->IsInWorld() && !c->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_UNINTERACTIBLE))
+                out.push_back(c);
+        }
+
+        std::sort(out.begin(), out.end(), [](Creature const* a, Creature const* b)
+        {
+            return a->GetObjectGuid() < b->GetObjectGuid();
+        });
+        return out;
+    }
+
+    bool IsMcActCasting(Unit const* unit, uint32 spellId)
+    {
+        if (!unit)
+            return false;
+        if (Spell const* sp = unit->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+            if (sp->m_spellInfo && sp->m_spellInfo->Id == spellId && sp->getState() != SPELL_STATE_FINISHED)
+                return true;
+        if (Spell const* sp = unit->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
+            if (sp->m_spellInfo && sp->m_spellInfo->Id == spellId && sp->getState() != SPELL_STATE_FINISHED)
+                return true;
+        return false;
+    }
+
+    bool TryMcInterruptTarget(PlayerbotAI* ai, Player* bot, Unit* target, bool physicalOnly = false)
+    {
+        if (!ai || !bot || !target)
+            return false;
+
+        FaceTargetImmediately(bot, target);
+        static constexpr uint32 kMelee[] = {
+            6552u, 6554u,               // Pummel
+            72u, 1671u, 1672u,          // Shield Bash
+            1766u, 1767u, 1768u, 1769u  // Kick
+        };
+        for (uint32 id : kMelee)
+        {
+            if (bot->HasSpell(id) && bot->IsSpellReady(id) && ai->CanCastSpell(id, target, 0))
+            {
+                if (bot->IsNonMeleeSpellCasted(false))
+                    bot->InterruptNonMeleeSpells(false);
+                if (ai->CastSpell(id, target))
+                    return true;
+            }
+        }
+
+        if (physicalOnly)
+            return false;
+
+        static constexpr uint32 kRanged[] = {
+            2139u,                                              // Counterspell
+            10414u, 10413u, 10412u, 8046u, 8045u, 8044u, 8042u, // Earth Shock
+            15487u                                              // Silence
+        };
+        for (uint32 id : kRanged)
+        {
+            if (bot->HasSpell(id) && bot->IsSpellReady(id) && ai->CanCastSpell(id, target, 0))
+            {
+                if (bot->IsNonMeleeSpellCasted(false))
+                    bot->InterruptNonMeleeSpells(false);
+                if (ai->CastSpell(id, target))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    bool TryMcOffensivePurge(PlayerbotAI* ai, Player* bot, Unit* target, uint32& outDuration)
+    {
+        if (!ai || !bot || !target)
+            return false;
+
+        uint32 purgeSpell = 0;
+        if (bot->getClass() == CLASS_SHAMAN)
+        {
+            if (bot->HasSpell(MC_SPELL_PURGE_R2) && bot->IsSpellReady(MC_SPELL_PURGE_R2))
+                purgeSpell = MC_SPELL_PURGE_R2;
+            else if (bot->HasSpell(MC_SPELL_PURGE_R1) && bot->IsSpellReady(MC_SPELL_PURGE_R1))
+                purgeSpell = MC_SPELL_PURGE_R1;
+        }
+        else if (bot->getClass() == CLASS_PRIEST)
+        {
+            if (bot->HasSpell(MC_SPELL_DISPEL_MAGIC_R2) && bot->IsSpellReady(MC_SPELL_DISPEL_MAGIC_R2))
+                purgeSpell = MC_SPELL_DISPEL_MAGIC_R2;
+            else if (bot->HasSpell(MC_SPELL_DISPEL_MAGIC_R1) && bot->IsSpellReady(MC_SPELL_DISPEL_MAGIC_R1))
+                purgeSpell = MC_SPELL_DISPEL_MAGIC_R1;
+        }
+
+        if (!purgeSpell)
+            return false;
+
+        FaceTargetImmediately(bot, target);
+        if (ai->CanCastSpell(purgeSpell, target, 0))
+        {
+            if (bot->IsNonMeleeSpellCasted(false))
+                bot->InterruptNonMeleeSpells(false);
+            outDuration = sPlayerbotAIConfig.globalCoolDown;
+            return ai->CastSpell(purgeSpell, target, nullptr, false, &outDuration);
+        }
+        return false;
+    }
+
+    Player* SelectBestMcRaidCleanseTarget(Player* bot, float maxRange, std::initializer_list<uint32> auraIds,
+                                          bool prioTank, bool prioHealer, bool prioLowHp, bool prioMelee = false)
+    {
+        Player* best = nullptr;
+        int bestScore = -1;
+
+        auto evaluate = [&](Player* m)
+        {
+            if (!m || !m->IsInWorld() || m->GetMap() != bot->GetMap() || !sServerFacade.IsAlive(m))
+                return;
+            if (!bot->IsWithinDistInMap(m, maxRange + 10.0f))
+                return;
+
+            bool hasAura = false;
+            for (uint32 id : auraIds)
+            {
+                if (m->HasAura(id))
+                {
+                    hasAura = true;
+                    break;
+                }
+            }
+            if (!hasAura)
+                return;
+
+            int score = 10;
+            if (prioTank && PlayerbotAI::IsTank(m))
+                score += 120;
+            if (prioHealer && PlayerbotAI::IsHeal(m))
+                score += 95;
+            if (prioMelee && !PlayerbotAI::IsTank(m) && !PlayerbotAI::IsHeal(m) &&
+                (m->getClass() == CLASS_ROGUE || m->getClass() == CLASS_WARRIOR))
+                score += 75;
+            if (prioLowHp && m->GetHealthPercent() < 70.0f)
+                score += static_cast<int>(100.0f - m->GetHealthPercent());
+            if (bot->IsWithinDistInMap(m, maxRange))
+                score += 25;
+            if (m == bot)
+                score += 12;
+
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = m;
+            }
+        };
+
+        evaluate(bot);
+        if (Group* g = bot->GetGroup())
+        {
+            for (GroupReference* ref = g->GetFirstMember(); ref; ref = ref->next())
+                evaluate(ref->getSource());
+        }
+        return best;
+    }
+
+    bool ExecuteMcDecurse(McRaidMovementAction* act, PlayerbotAI* ai, Player* bot, std::initializer_list<uint32> auraIds,
+                          bool prioTank, bool prioHealer, bool prioLowHp, bool prioMelee = false)
+    {
+        uint32 spellId = 0;
+        if (bot->getClass() == CLASS_MAGE && bot->HasSpell(MC_SPELL_REMOVE_LESSER_CURSE) && bot->IsSpellReady(MC_SPELL_REMOVE_LESSER_CURSE))
+            spellId = MC_SPELL_REMOVE_LESSER_CURSE;
+        else if (bot->getClass() == CLASS_DRUID && bot->HasSpell(MC_SPELL_REMOVE_CURSE) && bot->IsSpellReady(MC_SPELL_REMOVE_CURSE))
+            spellId = MC_SPELL_REMOVE_CURSE;
+
+        if (!spellId)
+            return false;
+
+        constexpr float kMaxRange = 30.0f;
+        Player* target = SelectBestMcRaidCleanseTarget(bot, kMaxRange, auraIds, prioTank, prioHealer, prioLowHp, prioMelee);
+        if (!target)
+            return false;
+
+        if (!bot->IsWithinDistInMap(target, kMaxRange))
+            return ai->CanMove() && act->MoveNear(target, kMaxRange - 4.0f);
+
+        FaceTargetImmediately(bot, target);
+        if (ai->CanCastSpell(spellId, target, 0))
+        {
+            uint32 dur = sPlayerbotAIConfig.globalCoolDown;
+            if (ai->CastSpell(spellId, target, nullptr, false, &dur))
+            {
+                act->SetDuration(dur);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool ExecuteMcFriendlyMagicDispel(McRaidMovementAction* act, PlayerbotAI* ai, Player* bot, std::initializer_list<uint32> auraIds,
+                                      bool prioTank, bool prioHealer, bool prioLowHp)
+    {
+        uint32 spellId = 0;
+        float maxRange = 30.0f;
+        if (bot->getClass() == CLASS_PRIEST)
+        {
+            if (bot->HasSpell(MC_SPELL_DISPEL_MAGIC_R2) && bot->IsSpellReady(MC_SPELL_DISPEL_MAGIC_R2))
+                spellId = MC_SPELL_DISPEL_MAGIC_R2;
+            else if (bot->HasSpell(MC_SPELL_DISPEL_MAGIC_R1) && bot->IsSpellReady(MC_SPELL_DISPEL_MAGIC_R1))
+                spellId = MC_SPELL_DISPEL_MAGIC_R1;
+        }
+        else if (bot->getClass() == CLASS_PALADIN && bot->HasSpell(MC_SPELL_CLEANSE) && bot->IsSpellReady(MC_SPELL_CLEANSE))
+        {
+            spellId = MC_SPELL_CLEANSE;
+            maxRange = 40.0f;
+        }
+
+        if (!spellId)
+            return false;
+
+        Player* target = SelectBestMcRaidCleanseTarget(bot, maxRange, auraIds, prioTank, prioHealer, prioLowHp);
+        if (!target)
+            return false;
+
+        if (!bot->IsWithinDistInMap(target, maxRange))
+            return ai->CanMove() && act->MoveNear(target, maxRange - 4.0f);
+
+        FaceTargetImmediately(bot, target);
+        if (ai->CanCastSpell(spellId, target, 0))
+        {
+            uint32 dur = sPlayerbotAIConfig.globalCoolDown;
+            if (ai->CastSpell(spellId, target, nullptr, false, &dur))
+            {
+                act->SetDuration(dur);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool MoveBotAwayFromTargetAct(McRaidMovementAction* act, PlayerbotAI* ai, Player* bot, WorldObject const* danger, float safeDist, bool isReaction)
+    {
+        if (!act || !ai || !bot || !danger || !ai->CanMove())
+            return false;
+
+        WorldPosition const botPos(bot);
+        WorldPosition const dangerPos(danger);
+        std::list<HazardPosition> const& hazards = ai->GetAiObjectContext()->GetValue<std::list<HazardPosition>>("hazards")->Get();
+        float const baseAngle = dangerPos.getAngleTo(botPos);
+        static constexpr float kOffsets[] = { 0.0f, 0.45f, -0.45f, 0.9f, -0.9f, 1.35f, -1.35f, 2.0f, -2.0f };
+
+        for (float offset : kOffsets)
+        {
+            float const angle = baseAngle + offset;
+            WorldPosition candidate = dangerPos + WorldPosition(0, safeDist * std::cos(angle), safeDist * std::sin(angle), 1.0f);
+            candidate.setZ(candidate.getHeight());
+            if (IsPointNearMcHazards(candidate, hazards))
+                continue;
+            if (!botPos.canPathTo(candidate, bot))
+                continue;
+
+            if (act->MoveTo(bot->GetMapId(), candidate.getX(), candidate.getY(), candidate.getZ(), false, isReaction, false, true))
+            {
+                if (!isReaction)
+                    act->WaitForReach(botPos.distance(candidate));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool IsMcActBanished(Unit const* u)
+    {
+        return u && (u->HasAura(MC_SPELL_BANISH_R2) || u->HasAura(MC_SPELL_BANISH_R1));
+    }
+
+    uint32 GetMcActAuraStacks(Unit const* u, uint32 spellId)
+    {
+        if (!u || !spellId)
+            return 0;
+        if (SpellAuraHolder const* h = u->GetSpellAuraHolder(spellId))
+            return h->GetStackAmount();
+        return 0;
+    }
+}
+
+// --- 1. Lucifron (12118 + 2x 12119 Flamewaker Protector) ---
+bool LucifronMindControlAction::Execute(Event& /*event*/)
+{
+    for (Creature* prot : FindAliveMcCreaturesActSorted(bot, MC_NPC_FLAMEWAKER_PROTECTOR, 45.0f))
+    {
+        if (IsMcActCasting(prot, MC_SPELL_DOMINATE_MIND) && TryMcInterruptTarget(ai, bot, prot))
+            return true;
+    }
+
+    Group* group = bot->GetGroup();
+    if (!group)
+        return false;
+
+    Player* charmed = nullptr;
+    for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+    {
+        Player* m = ref->getSource();
+        if (!m || m == bot || !m->IsInWorld() || m->GetMap() != bot->GetMap() || !sServerFacade.IsAlive(m))
+            continue;
+        if (!sServerFacade.IsHostileTo(bot, m))
+            continue;
+        if (m->HasAura(MC_SPELL_DOMINATE_MIND) || m->HasAura(MC_SPELL_DOMINATE_MIND_ALT) || sServerFacade.IsCharmed(m))
+        {
+            charmed = m;
+            break;
+        }
+    }
+    if (!charmed)
+        return false;
+
+    if (!bot->IsWithinDistInMap(charmed, 30.0f))
+        return ai->CanMove() && MoveNear(charmed, 26.0f);
+
+    uint32 dur = sPlayerbotAIConfig.globalCoolDown;
+    if (TryMcOffensivePurge(ai, bot, charmed, dur))
+    {
+        SetDuration(dur);
+        return true;
+    }
+
+    if (bot->getClass() == CLASS_MAGE && !charmed->IsPolymorphed())
+    {
+        uint32 const polyId = bot->HasSpell(12826) ? 12826u : (bot->HasSpell(12825) ? 12825u : (bot->HasSpell(12824) ? 12824u : (bot->HasSpell(118) ? 118u : 0u)));
+        if (polyId && bot->IsSpellReady(polyId) && ai->CanCastSpell(polyId, charmed, 0))
+        {
+            FaceTargetImmediately(bot, charmed);
+            if (ai->CastSpell(polyId, charmed, nullptr, false, &dur))
+            {
+                SetDuration(dur);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool LucifronProtectorFocusAction::Execute(Event& /*event*/)
+{
+    std::vector<Creature*> prots = FindAliveMcCreaturesActSorted(bot, MC_NPC_FLAMEWAKER_PROTECTOR, 65.0f);
+    Creature* boss = FindMcBossInCombat(ai, MC_NPC_LUCIFRON);
+
+    if (ai->IsTank(bot))
+    {
+        if (IsPrimaryMcTank(ai, bot) && boss && boss->GetVictim() != bot)
+        {
+            SwitchCombatTarget(ai, bot, boss);
+            return TryTankTauntTarget(ai, bot, boss) || true;
+        }
+
+        for (Creature* prot : prots)
+        {
+            if (prot->GetVictim() != bot && (!prot->GetVictim() || !prot->GetVictim()->IsPlayer() || !PlayerbotAI::IsTank(static_cast<Player*>(prot->GetVictim()))))
+            {
+                SwitchCombatTarget(ai, bot, prot);
+                return TryTankTauntTarget(ai, bot, prot) || true;
+            }
+        }
+        return false;
+    }
+
+    if (prots.empty())
+        return false;
+
+    Creature* best = prots.front();
+    for (Creature* p : prots)
+        if (p->GetHealth() < best->GetHealth())
+            best = p;
+
+    bool switched = false;
+    if (AI_VALUE(ObjectGuid, "current target") != best->GetObjectGuid())
+    {
+        SwitchCombatTarget(ai, bot, best);
+        switched = true;
+    }
+
+    if (!ai->IsRanged(bot) && !ai->IsHeal(bot) && best->GetVictim() && best->GetVictim() != bot &&
+        best->HasInArc(bot, M_PI_F * 0.65f) && bot->GetDistance(best) <= 8.0f && ai->CanMove())
+    {
+        float const behindAngle = best->GetOrientation() + M_PI_F;
+        float const r = std::max(2.5f, best->GetCombatReach());
+        WorldPosition const targetPos(bot->GetMapId(), best->GetPositionX() + r * std::cos(behindAngle),
+                                      best->GetPositionY() + r * std::sin(behindAngle), best->GetPositionZ());
+        if (MoveTo(bot->GetMapId(), targetPos.getX(), targetPos.getY(), targetPos.getZ(), false, IsReaction(), false, true))
+            return true;
+    }
+
+    return switched;
+}
+
+bool LucifronCleanseAction::Execute(Event& /*event*/)
+{
+    if (ExecuteMcDecurse(this, ai, bot, { MC_SPELL_LUCIFRON_CURSE }, false, true, false))
+        return true;
+    return ExecuteMcFriendlyMagicDispel(this, ai, bot, { MC_SPELL_IMPENDING_DOOM }, true, true, true);
+}
+
+// --- 3. Gehennas (12259 + 2x 11661 Flamewaker) ---
+bool GehennasDecurseAction::Execute(Event& /*event*/)
+{
+    return ExecuteMcDecurse(this, ai, bot, { MC_SPELL_GEHENNAS_CURSE }, true, true, true);
+}
+
+bool GehennasRainOfFireAction::Execute(Event& /*event*/)
+{
+    if (!ai->CanMove())
+        return false;
+
+    std::list<DynamicObject*> dyns;
+    McActDynamicObjectCheck check{ bot, MC_SPELL_RAIN_OF_FIRE, 14.0f };
+    MaNGOS::DynamicObjectListSearcher<McActDynamicObjectCheck> searcher(dyns, check);
+    Cell::VisitAllObjects(bot, searcher, 14.0f, ai::IsInParallelBotSense());
+
+    if (!dyns.empty())
+    {
+        DynamicObject* closest = nullptr;
+        float bestDist = FLT_MAX;
+        for (DynamicObject* d : dyns)
+        {
+            float const dist = bot->GetDistance(d);
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                closest = d;
+            }
+        }
+        if (closest)
+            return MoveBotAwayFromTargetAct(this, ai, bot, closest, 14.0f, IsReaction());
+    }
+
+    if (bot->HasAura(MC_SPELL_RAIN_OF_FIRE))
+    {
+        if (Creature* boss = FindMcBossInCombat(ai, MC_NPC_GEHENNAS))
+            return MoveBotAwayFromTargetAct(this, ai, bot, boss, std::max(14.0f, bot->GetDistance(boss) + 8.0f), IsReaction());
+    }
+    return false;
+}
+
+bool GehennasAddFocusAction::Execute(Event& /*event*/)
+{
+    std::vector<Creature*> adds = FindAliveMcCreaturesActSorted(bot, MC_NPC_FLAMEWAKER, 65.0f);
+    Creature* boss = FindMcBossInCombat(ai, MC_NPC_GEHENNAS);
+
+    if (ai->IsTank(bot))
+    {
+        if (IsPrimaryMcTank(ai, bot) && boss && boss->GetVictim() != bot)
+        {
+            SwitchCombatTarget(ai, bot, boss);
+            return TryTankTauntTarget(ai, bot, boss) || true;
+        }
+
+        for (Creature* add : adds)
+        {
+            if (add->GetVictim() != bot && (!add->GetVictim() || !add->GetVictim()->IsPlayer() || !PlayerbotAI::IsTank(static_cast<Player*>(add->GetVictim()))))
+            {
+                SwitchCombatTarget(ai, bot, add);
+                return TryTankTauntTarget(ai, bot, add) || true;
+            }
+            if (add->GetVictim() == bot && ai->CanMove())
+            {
+                if (Group* g = bot->GetGroup())
+                {
+                    for (GroupReference* ref = g->GetFirstMember(); ref; ref = ref->next())
+                    {
+                        Player* m = ref->getSource();
+                        if (m && m->IsInWorld() && m->GetMap() == bot->GetMap() && sServerFacade.IsAlive(m) &&
+                            PlayerbotAI::IsHeal(m) && add->IsWithinDistInMap(m, 13.0f))
+                        {
+                            return MoveBotAwayFromTargetAct(this, ai, bot, m, 18.0f, IsReaction());
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    if (adds.empty())
+        return false;
+
+    Creature* best = adds.front();
+    for (Creature* a : adds)
+        if (a->GetHealth() < best->GetHealth())
+            best = a;
+
+    if (AI_VALUE(ObjectGuid, "current target") != best->GetObjectGuid())
+    {
+        SwitchCombatTarget(ai, bot, best);
+        return true;
+    }
+    return false;
+}
+
+// --- 4. Garr (12057 + 8x 12099 Firesworn) ---
+bool GarrBanishFireswornAction::Execute(Event& /*event*/)
+{
+    if (bot->getClass() != CLASS_WARLOCK)
+        return false;
+
+    uint32 const banishId = bot->HasSpell(MC_SPELL_BANISH_R2) ? MC_SPELL_BANISH_R2 : (bot->HasSpell(MC_SPELL_BANISH_R1) ? MC_SPELL_BANISH_R1 : 0);
+    if (!banishId || !bot->IsSpellReady(banishId))
+        return false;
+
+    std::vector<Creature*> adds = FindAliveMcCreaturesActSorted(bot, MC_NPC_FIRESWORN, 85.0f);
+    if (adds.size() <= 1)
+        return false;
+
+    std::vector<Player*> warlocks;
+    if (Group* g = bot->GetGroup())
+    {
+        for (GroupReference* ref = g->GetFirstMember(); ref; ref = ref->next())
+        {
+            Player* m = ref->getSource();
+            if (m && m->IsInWorld() && m->GetMap() == bot->GetMap() && sServerFacade.IsAlive(m) && m->getClass() == CLASS_WARLOCK)
+                warlocks.push_back(m);
+        }
+    }
+    else
+    {
+        warlocks.push_back(bot);
+    }
+
+    std::sort(warlocks.begin(), warlocks.end(), [](Player const* a, Player const* b) { return a->GetObjectGuid() < b->GetObjectGuid(); });
+    auto it = std::find(warlocks.begin(), warlocks.end(), bot);
+    if (it == warlocks.end())
+        return false;
+
+    size_t const myIdx = static_cast<size_t>(std::distance(warlocks.begin(), it));
+    if (myIdx >= adds.size() - 1)
+        return false;
+
+    Creature* assigned = adds[adds.size() - 1 - myIdx];
+    if (!assigned || IsMcActBanished(assigned))
+        return false;
+
+    if (!bot->IsWithinDistInMap(assigned, 28.0f))
+        return ai->CanMove() && MoveNear(assigned, 25.0f);
+
+    FaceTargetImmediately(bot, assigned);
+    if (ai->CanCastSpell(banishId, assigned, 0))
+    {
+        uint32 dur = sPlayerbotAIConfig.globalCoolDown;
+        if (ai->CastSpell(banishId, assigned, nullptr, false, &dur))
+        {
+            SetDuration(dur);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool GarrFireswornControlAction::Execute(Event& /*event*/)
+{
+    std::vector<Creature*> allAdds = FindAliveMcCreaturesActSorted(bot, MC_NPC_FIRESWORN, 85.0f);
+    std::vector<Creature*> unbanished;
+    for (Creature* c : allAdds)
+        if (!IsMcActBanished(c))
+            unbanished.push_back(c);
+
+    if (!ai->IsTank(bot) && !ai->IsRanged(bot) && !ai->IsHeal(bot))
+    {
+        for (Creature* c : unbanished)
+        {
+            if (c->GetHealthPercent() <= 16.0f && bot->GetDistance(c) < 13.5f)
+            {
+                if (Creature* boss = FindMcBossInCombat(ai, MC_NPC_GARR))
+                    SwitchCombatTarget(ai, bot, boss);
+                if (MoveBotAwayFromTargetAct(this, ai, bot, c, 15.5f, IsReaction()))
+                    return true;
+            }
+        }
+    }
+
+    Creature* boss = FindMcBossInCombat(ai, MC_NPC_GARR);
+    if (ai->IsTank(bot))
+    {
+        if (IsPrimaryMcTank(ai, bot) && boss && boss->GetVictim() != bot)
+        {
+            SwitchCombatTarget(ai, bot, boss);
+            return TryTankTauntTarget(ai, bot, boss) || true;
+        }
+
+        for (Creature* c : unbanished)
+        {
+            if (c->GetVictim() != bot && (!c->GetVictim() || !c->GetVictim()->IsPlayer() || !PlayerbotAI::IsTank(static_cast<Player*>(c->GetVictim()))))
+            {
+                SwitchCombatTarget(ai, bot, c);
+                return TryTankTauntTarget(ai, bot, c) || true;
+            }
+            if (c->GetVictim() == bot && boss && c->GetDistance(boss) < 17.0f && ai->CanMove())
+            {
+                return MoveBotAwayFromTargetAct(this, ai, bot, boss, 23.0f, IsReaction());
+            }
+        }
+        return false;
+    }
+
+    Unit* desired = nullptr;
+    if (!unbanished.empty())
+    {
+        Creature* focus = unbanished.front();
+        desired = (!ai->IsRanged(bot) && focus->GetHealthPercent() <= 16.0f && boss) ? boss : focus;
+    }
+    else
+    {
+        desired = boss;
+    }
+
+    if (desired && AI_VALUE(ObjectGuid, "current target") != desired->GetObjectGuid())
+    {
+        SwitchCombatTarget(ai, bot, desired);
+        return true;
+    }
+    return false;
+}
+
+bool GarrDispelAction::Execute(Event& /*event*/)
+{
+    if (bot->getClass() == CLASS_PALADIN && bot->HasSpell(MC_SPELL_FREEDOM) && bot->IsSpellReady(MC_SPELL_FREEDOM))
+    {
+        Player* snaredTank = SelectBestMcRaidCleanseTarget(bot, 30.0f, { MC_SPELL_MAGMA_SHACKLES }, true, false, false, true);
+        if (snaredTank && bot->IsWithinDistInMap(snaredTank, 30.0f) && ai->CanCastSpell(MC_SPELL_FREEDOM, snaredTank, 0))
+        {
+            FaceTargetImmediately(bot, snaredTank);
+            uint32 dur = sPlayerbotAIConfig.globalCoolDown;
+            if (ai->CastSpell(MC_SPELL_FREEDOM, snaredTank, nullptr, false, &dur))
+            {
+                SetDuration(dur);
+                return true;
+            }
+        }
+    }
+
+    return ExecuteMcFriendlyMagicDispel(this, ai, bot, { MC_SPELL_MAGMA_SHACKLES, MC_SPELL_FIRESWORN_IMMO_1, MC_SPELL_FIRESWORN_IMMO_2 }, true, true, true);
+}
+
+// --- 5. Shazzrah (12264) ---
+bool ShazzrahBlinkSnapbackAction::Execute(Event& /*event*/)
+{
+    Creature* boss = FindMcBossInCombat(ai, MC_NPC_SHAZZRAH);
+    if (!boss)
+    {
+        std::vector<Creature*> found = FindAliveMcCreaturesActSorted(bot, MC_NPC_SHAZZRAH, 65.0f);
+        if (!found.empty())
+            boss = found.front();
+    }
+    if (!boss || !boss->IsInCombat())
+        return false;
+
+    if (ai->IsTank(bot))
+    {
+        SwitchCombatTarget(ai, bot, boss);
+        FaceTargetImmediately(bot, boss);
+
+        float const dist2d = sServerFacade.GetDistance2d(bot, boss);
+        if (dist2d >= 8.0f && dist2d <= 25.0f)
+        {
+            if (bot->getClass() == CLASS_WARRIOR && ai->CanCastSpell(MC_SPELL_INTERCEPT, boss, 0))
+            {
+                if (ai->CastSpell(MC_SPELL_INTERCEPT, boss))
+                {
+                    TryTankTauntTarget(ai, bot, boss);
+                    return true;
+                }
+            }
+            else if (bot->getClass() == CLASS_DRUID && ai->CanCastSpell(MC_SPELL_FERAL_CHARGE, boss, 0))
+            {
+                if (ai->CastSpell(MC_SPELL_FERAL_CHARGE, boss))
+                {
+                    TryTankTauntTarget(ai, bot, boss);
+                    return true;
+                }
+            }
+        }
+
+        if (TryTankTauntTarget(ai, bot, boss))
+            return true;
+
+        if (!boss->CanReachWithMeleeAttack(bot) && ai->CanMove())
+            return MoveNear(boss, 3.0f);
+
+        return false;
+    }
+
+    if ((ai->IsRanged(bot) || ai->IsHeal(bot)) && bot->GetDistance(boss) < 13.0f)
+        return MoveBotAwayFromTargetAct(this, ai, bot, boss, 19.0f, IsReaction());
+
+    return false;
+}
+
+bool ShazzrahPurgeAction::Execute(Event& /*event*/)
+{
+    Creature* boss = FindMcBossInCombat(ai, MC_NPC_SHAZZRAH);
+    if (!boss || !boss->HasAura(MC_SPELL_DEADEN_MAGIC))
+        return false;
+
+    if (!bot->IsWithinDistInMap(boss, 30.0f))
+        return ai->CanMove() && MoveNear(boss, 26.0f);
+
+    uint32 dur = sPlayerbotAIConfig.globalCoolDown;
+    if (TryMcOffensivePurge(ai, bot, boss, dur))
+    {
+        SetDuration(dur);
+        return true;
+    }
+    return false;
+}
+
+bool ShazzrahDecurseAction::Execute(Event& /*event*/)
+{
+    return ExecuteMcDecurse(this, ai, bot, { MC_SPELL_SHAZZRAH_CURSE }, true, true, true, true);
+}
+
+bool ShazzrahMeleeEvadeAction::Execute(Event& /*event*/)
+{
+    Creature* boss = FindMcBossInCombat(ai, MC_NPC_SHAZZRAH);
+    if (!boss)
+        return false;
+
+    return MoveBotAwayFromTargetAct(this, ai, bot, boss, 15.0f, IsReaction());
+}
+
+// --- 7. Sulfuron Harbinger (12098 + 4x 11662 Flamewaker Priest) ---
+bool SulfuronInterruptHealAction::Execute(Event& /*event*/)
+{
+    for (Creature* priest : FindAliveMcCreaturesActSorted(bot, MC_NPC_FLAMEWAKER_PRIEST, 45.0f))
+    {
+        if (IsMcActCasting(priest, MC_SPELL_DARK_MENDING) && TryMcInterruptTarget(ai, bot, priest))
+            return true;
+    }
+    return false;
+}
+
+bool SulfuronPriestFocusAction::Execute(Event& /*event*/)
+{
+    std::vector<Creature*> priests = FindAliveMcCreaturesActSorted(bot, MC_NPC_FLAMEWAKER_PRIEST, 75.0f);
+    Creature* boss = FindMcBossInCombat(ai, MC_NPC_SULFURON);
+
+    if (priests.empty())
+    {
+        if (!ai->IsTank(bot) && boss && AI_VALUE(ObjectGuid, "current target") != boss->GetObjectGuid())
+        {
+            SwitchCombatTarget(ai, bot, boss);
+            return true;
+        }
+        return false;
+    }
+
+    Creature* focus = priests.front();
+    for (Creature* p : priests)
+        if (p->GetHealth() < focus->GetHealth())
+            focus = p;
+
+    if (ai->IsTank(bot))
+    {
+        if (IsPrimaryMcTank(ai, bot) && boss && boss->GetVictim() != bot)
+        {
+            SwitchCombatTarget(ai, bot, boss);
+            return TryTankTauntTarget(ai, bot, boss) || true;
+        }
+
+        for (Creature* p : priests)
+        {
+            if (p->GetVictim() != bot && (!p->GetVictim() || !p->GetVictim()->IsPlayer() || !PlayerbotAI::IsTank(static_cast<Player*>(p->GetVictim()))))
+            {
+                SwitchCombatTarget(ai, bot, p);
+                return TryTankTauntTarget(ai, bot, p) || true;
+            }
+        }
+
+        if (focus->GetVictim() == bot && priests.size() > 1 && ai->CanMove())
+        {
+            for (Creature* other : priests)
+            {
+                if (other != focus && focus->GetDistance(other) < 16.0f)
+                    return MoveBotAwayFromTargetAct(this, ai, bot, other, 20.0f, IsReaction());
+            }
+        }
+        return false;
+    }
+
+    if (AI_VALUE(ObjectGuid, "current target") != focus->GetObjectGuid())
+    {
+        SwitchCombatTarget(ai, bot, focus);
+        return true;
+    }
+    return false;
+}
+
+bool SulfuronDispelAction::Execute(Event& /*event*/)
+{
+    return ExecuteMcFriendlyMagicDispel(this, ai, bot, { MC_SPELL_PRIEST_SWP_1, MC_SPELL_PRIEST_SWP_2, MC_SPELL_PRIEST_IMMOLATE }, true, true, true);
+}
+
+// --- 8. Golemagg the Incinerator (11988 + 2x 11672 Core Rager) ---
+bool GolemaggBossFocusAction::Execute(Event& /*event*/)
+{
+    Creature* boss = FindMcBossInCombat(ai, MC_NPC_GOLEMAGG);
+    if (!boss)
+    {
+        std::vector<Creature*> found = FindAliveMcCreaturesActSorted(bot, MC_NPC_GOLEMAGG, 75.0f);
+        if (!found.empty())
+            boss = found.front();
+    }
+    if (!boss || !boss->IsInCombat())
+        return false;
+
+    if (AI_VALUE(ObjectGuid, "current target") != boss->GetObjectGuid())
+    {
+        SwitchCombatTarget(ai, bot, boss);
+        return true;
+    }
+    return false;
+}
+
+bool GolemaggRagerOfftankAction::Execute(Event& /*event*/)
+{
+    Creature* boss = FindMcBossInCombat(ai, MC_NPC_GOLEMAGG);
+    if (!boss)
+    {
+        std::vector<Creature*> found = FindAliveMcCreaturesActSorted(bot, MC_NPC_GOLEMAGG, 75.0f);
+        if (!found.empty())
+            boss = found.front();
+    }
+
+    if (IsPrimaryMcTank(ai, bot))
+    {
+        if (boss && boss->IsInCombat() && boss->GetVictim() != bot)
+        {
+            SwitchCombatTarget(ai, bot, boss);
+            return TryTankTauntTarget(ai, bot, boss) || true;
+        }
+        return false;
+    }
+
+    std::vector<Creature*> ragers = FindAliveMcCreaturesActSorted(bot, MC_NPC_CORE_RAGER, 80.0f);
+    if (ragers.empty())
+        return false;
+
+    std::vector<Player*> ots;
+    if (Group* g = bot->GetGroup())
+    {
+        for (GroupReference* ref = g->GetFirstMember(); ref; ref = ref->next())
+        {
+            Player* m = ref->getSource();
+            if (m && m->IsInWorld() && m->GetMap() == bot->GetMap() && sServerFacade.IsAlive(m) &&
+                PlayerbotAI::IsTank(m) && !IsPrimaryMcTank(ai, m))
+                ots.push_back(m);
+        }
+    }
+    if (ots.empty())
+        ots.push_back(bot);
+    std::sort(ots.begin(), ots.end(), [](Player const* a, Player const* b) { return a->GetObjectGuid() < b->GetObjectGuid(); });
+
+    auto it = std::find(ots.begin(), ots.end(), bot);
+    size_t const idx = (it != ots.end()) ? static_cast<size_t>(std::distance(ots.begin(), it)) : 0;
+    Creature* assigned = ragers[idx % ragers.size()];
+
+    SwitchCombatTarget(ai, bot, assigned);
+    if (assigned->GetVictim() != bot)
+    {
+        if (TryTankTauntTarget(ai, bot, assigned))
+            return true;
+        if (!assigned->CanReachWithMeleeAttack(bot) && ai->CanMove())
+            return MoveNear(assigned, 3.0f);
+        return true;
+    }
+
+    if (boss && assigned->GetDistance(boss) < 20.0f && ai->CanMove())
+        return MoveBotAwayFromTargetAct(this, ai, bot, boss, 25.0f, IsReaction());
+
+    return false;
+}
+
+bool GolemaggTankAndMeleeAction::Execute(Event& /*event*/)
+{
+    Creature* boss = FindMcBossInCombat(ai, MC_NPC_GOLEMAGG);
+    if (!boss)
+        return false;
+
+    if (ai->IsTank(bot))
+    {
+        uint32 dur = sPlayerbotAIConfig.globalCoolDown;
+        if (bot->getClass() == CLASS_WARRIOR)
+        {
+            if (bot->HasSpell(MC_SPELL_SHIELD_BLOCK) && bot->IsSpellReady(MC_SPELL_SHIELD_BLOCK) && ai->CanCastSpell(MC_SPELL_SHIELD_BLOCK, bot, 0))
+                return ai->CastSpell(MC_SPELL_SHIELD_BLOCK, bot);
+            if ((bot->GetHealthPercent() < 40.0f || GetMcActAuraStacks(bot, MC_SPELL_MAGMA_SPLASH) >= 8 || boss->GetHealthPercent() <= 10.0f))
+            {
+                if (!bot->HasAura(MC_SPELL_LAST_STAND) && bot->HasSpell(MC_SPELL_LAST_STAND) && bot->IsSpellReady(MC_SPELL_LAST_STAND) &&
+                    ai->CanCastSpell(MC_SPELL_LAST_STAND, bot, 0) && ai->CastSpell(MC_SPELL_LAST_STAND, bot, nullptr, false, &dur))
+                {
+                    SetDuration(dur);
+                    return true;
+                }
+                if (!bot->HasAura(MC_SPELL_SHIELD_WALL) && bot->HasSpell(MC_SPELL_SHIELD_WALL) && bot->IsSpellReady(MC_SPELL_SHIELD_WALL) &&
+                    ai->CanCastSpell(MC_SPELL_SHIELD_WALL, bot, 0) && ai->CastSpell(MC_SPELL_SHIELD_WALL, bot, nullptr, false, &dur))
+                {
+                    SetDuration(dur);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    if (!ai->IsRanged(bot) && !ai->IsHeal(bot) && boss->GetHealthPercent() <= 11.0f && bot->GetDistance(boss) < 14.5f)
+        return MoveBotAwayFromTargetAct(this, ai, bot, boss, 16.5f, IsReaction());
+
+    return false;
+}
+
+// --- 9. Majordomo Executus (12018 + 4x 11663 Healer + 4x 11664 Elite) ---
+bool MajordomoReflectStopCastAction::Execute(Event& /*event*/)
+{
+    bool acted = false;
+
+    Spell const* curSpell = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    if (!curSpell)
+        curSpell = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+
+    if (curSpell && curSpell->m_spellInfo && !IsPositiveSpell(curSpell->m_spellInfo) &&
+        (curSpell->m_spellInfo->DmgClass == SPELL_DAMAGE_CLASS_MAGIC || curSpell->m_spellInfo->School != SPELL_SCHOOL_NORMAL))
+    {
+        Unit* castTarget = curSpell->m_targets.getUnitTarget();
+        if (!castTarget)
+            castTarget = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
+        if (castTarget && castTarget->HasAura(MC_SPELL_MAGIC_REFLECTION))
+        {
+            bot->InterruptNonMeleeSpells(false);
+            acted = true;
+        }
+    }
+
+    if (ai->IsRanged(bot) && bot->getClass() != CLASS_HUNTER && !ai->IsHeal(bot))
+    {
+        Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
+        if (target && target->IsAlive() && target->HasAura(MC_SPELL_MAGIC_REFLECTION) &&
+            bot->HasSpell(MC_SPELL_SHOOT_WAND) && bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED) &&
+            !bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
+        {
+            FaceTargetImmediately(bot, target);
+            if (ai->CanCastSpell(MC_SPELL_SHOOT_WAND, target, 0) && ai->CastSpell(MC_SPELL_SHOOT_WAND, target))
+                acted = true;
+        }
+    }
+
+    return acted;
+}
+
+bool MajordomoPolymorphHealerAction::Execute(Event& /*event*/)
+{
+    if (bot->getClass() != CLASS_MAGE)
+        return false;
+
+    uint32 const polyId = bot->HasSpell(12826) ? 12826u : (bot->HasSpell(12825) ? 12825u : (bot->HasSpell(12824) ? 12824u : (bot->HasSpell(118) ? 118u : 0u)));
+    if (!polyId || !bot->IsSpellReady(polyId))
+        return false;
+
+    std::vector<Creature*> healers;
+    for (Creature* h : FindAliveMcCreaturesActSorted(bot, MC_NPC_FLAMEWAKER_HEALER, 85.0f))
+    {
+        if (sServerFacade.IsHostileTo(bot, h) && !h->HasAura(MC_SPELL_IMMUNE_POLY))
+            healers.push_back(h);
+    }
+    if (healers.size() <= 1)
+        return false;
+
+    std::vector<Player*> mages;
+    if (Group* g = bot->GetGroup())
+    {
+        for (GroupReference* ref = g->GetFirstMember(); ref; ref = ref->next())
+        {
+            Player* m = ref->getSource();
+            if (m && m->IsInWorld() && m->GetMap() == bot->GetMap() && sServerFacade.IsAlive(m) && m->getClass() == CLASS_MAGE)
+                mages.push_back(m);
+        }
+    }
+    else
+    {
+        mages.push_back(bot);
+    }
+
+    std::sort(mages.begin(), mages.end(), [](Player const* a, Player const* b) { return a->GetObjectGuid() < b->GetObjectGuid(); });
+    auto it = std::find(mages.begin(), mages.end(), bot);
+    if (it == mages.end())
+        return false;
+
+    size_t const myIdx = static_cast<size_t>(std::distance(mages.begin(), it));
+    if (myIdx >= healers.size() - 1)
+        return false;
+
+    Creature* assigned = healers[healers.size() - 1 - myIdx];
+    if (!assigned || assigned->IsPolymorphed() || assigned->HasAura(MC_SPELL_MAGIC_REFLECTION))
+        return false;
+
+    if (!bot->IsWithinDistInMap(assigned, 29.0f))
+        return ai->CanMove() && MoveNear(assigned, 25.0f);
+
+    FaceTargetImmediately(bot, assigned);
+    if (ai->CanCastSpell(polyId, assigned, 0))
+    {
+        uint32 dur = sPlayerbotAIConfig.globalCoolDown;
+        if (ai->CastSpell(polyId, assigned, nullptr, false, &dur))
+        {
+            SetDuration(dur);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool MajordomoTargetPriorityAction::Execute(Event& /*event*/)
+{
+    std::vector<Creature*> healers = FindAliveMcCreaturesActSorted(bot, MC_NPC_FLAMEWAKER_HEALER, 85.0f);
+    std::vector<Creature*> elites = FindAliveMcCreaturesActSorted(bot, MC_NPC_FLAMEWAKER_ELITE, 85.0f);
+
+    for (Creature* h : healers)
+    {
+        if (!h->IsPolymorphed() &&
+            (IsMcActCasting(h, MC_SPELL_HEALER_SB_1) || IsMcActCasting(h, MC_SPELL_HEALER_SB_2)) &&
+            TryMcInterruptTarget(ai, bot, h, h->HasAura(MC_SPELL_MAGIC_REFLECTION)))
+            return true;
+    }
+    for (Creature* e : elites)
+    {
+        if ((IsMcActCasting(e, MC_SPELL_ELITE_FB_1) || IsMcActCasting(e, MC_SPELL_ELITE_FB_2)) &&
+            TryMcInterruptTarget(ai, bot, e, e->HasAura(MC_SPELL_MAGIC_REFLECTION)))
+            return true;
+    }
+
+    if (ai->IsTank(bot) || ai->IsHeal(bot))
+        return false;
+
+    Creature* bestTarget = nullptr;
+    for (Creature* h : healers)
+    {
+        if (!sServerFacade.IsHostileTo(bot, h) || h->IsPolymorphed())
+            continue;
+        if (!bestTarget || h->GetHealth() < bestTarget->GetHealth())
+            bestTarget = h;
+    }
+    if (!bestTarget)
+    {
+        for (Creature* e : elites)
+        {
+            if (!sServerFacade.IsHostileTo(bot, e))
+                continue;
+            if (!bestTarget || e->GetHealth() < bestTarget->GetHealth())
+                bestTarget = e;
+        }
+    }
+    if (!bestTarget)
+    {
+        for (Creature* h : healers)
+        {
+            if (!sServerFacade.IsHostileTo(bot, h))
+                continue;
+            bestTarget = h;
+            break;
+        }
+    }
+
+    if (bestTarget && AI_VALUE(ObjectGuid, "current target") != bestTarget->GetObjectGuid())
+    {
+        SwitchCombatTarget(ai, bot, bestTarget);
+        return true;
+    }
+    return false;
+}
+
+bool MajordomoTankControlAction::Execute(Event& /*event*/)
+{
+    std::vector<Creature*> majordomos = FindAliveMcCreaturesActSorted(bot, MC_NPC_MAJORDOMO, 85.0f);
+    Creature* majordomo = (!majordomos.empty() && sServerFacade.IsHostileTo(bot, majordomos.front()) &&
+                           !majordomos.front()->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PLAYER))
+        ? majordomos.front() : nullptr;
+
+    if (IsPrimaryMcTank(ai, bot) && majordomo && majordomo->GetVictim() != bot)
+    {
+        SwitchCombatTarget(ai, bot, majordomo);
+        if (TryTankTauntTarget(ai, bot, majordomo))
+            return true;
+        if (!majordomo->CanReachWithMeleeAttack(bot) && ai->CanMove())
+            return MoveNear(majordomo, 3.0f);
+        return true;
+    }
+
+    for (Creature* e : FindAliveMcCreaturesActSorted(bot, MC_NPC_FLAMEWAKER_ELITE, 85.0f))
+    {
+        if (!sServerFacade.IsHostileTo(bot, e))
+            continue;
+        Unit* v = e->GetVictim();
+        if (!v || !v->IsPlayer() || !PlayerbotAI::IsTank(static_cast<Player*>(v)))
+        {
+            SwitchCombatTarget(ai, bot, e);
+            return TryTankTauntTarget(ai, bot, e) || true;
+        }
+    }
+    for (Creature* h : FindAliveMcCreaturesActSorted(bot, MC_NPC_FLAMEWAKER_HEALER, 85.0f))
+    {
+        if (!sServerFacade.IsHostileTo(bot, h) || h->IsPolymorphed())
+            continue;
+        Unit* v = h->GetVictim();
+        if (v && v->IsPlayer() && PlayerbotAI::IsHeal(static_cast<Player*>(v)))
+        {
+            SwitchCombatTarget(ai, bot, h);
+            return TryTankTauntTarget(ai, bot, h) || true;
+        }
+    }
+    return false;
 }

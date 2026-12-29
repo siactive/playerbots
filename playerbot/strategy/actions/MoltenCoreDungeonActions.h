@@ -17,6 +17,262 @@ namespace ai
         MoltenCoreDisableDungeonStrategyAction(PlayerbotAI* ai) : ChangeAllStrategyAction(ai, "disable molten core strategy", "-molten core") {}
     };
 
+    class McRaidMovementAction : public MovementAction
+    {
+    public:
+        McRaidMovementAction(PlayerbotAI* ai, std::string name) : MovementAction(ai, name) {}
+        using MovementAction::MoveNear;
+        using MovementAction::MoveTo;
+        using MovementAction::WaitForReach;
+        using Action::SetDuration;
+    };
+
+    // 1. Lucifron (12118 + 12119)
+    class LucifronEnableFightStrategyAction : public ChangeAllStrategyAction
+    {
+    public:
+        LucifronEnableFightStrategyAction(PlayerbotAI* ai) : ChangeAllStrategyAction(ai, "enable lucifron fight strategy", "+lucifron") {}
+    };
+    class LucifronDisableFightStrategyAction : public ChangeAllStrategyAction
+    {
+    public:
+        LucifronDisableFightStrategyAction(PlayerbotAI* ai) : ChangeAllStrategyAction(ai, "disable lucifron fight strategy", "-lucifron") {}
+    };
+    class LucifronMindControlAction : public McRaidMovementAction
+    {
+    public:
+        LucifronMindControlAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "lucifron mind control") {}
+        bool isPossible() override { return true; }
+        bool ShouldReactionInterruptCast() const override { return true; }
+        bool Execute(Event& event) override;
+    };
+    class LucifronProtectorFocusAction : public McRaidMovementAction
+    {
+    public:
+        LucifronProtectorFocusAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "lucifron protector focus") {}
+        bool isPossible() override { return true; }
+        bool Execute(Event& event) override;
+    };
+    class LucifronCleanseAction : public McRaidMovementAction
+    {
+    public:
+        LucifronCleanseAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "lucifron cleanse") {}
+        bool isPossible() override { return true; }
+        bool Execute(Event& event) override;
+    };
+
+    // 3. Gehennas (12259 + 11661)
+    class GehennasEnableFightStrategyAction : public ChangeAllStrategyAction
+    {
+    public:
+        GehennasEnableFightStrategyAction(PlayerbotAI* ai) : ChangeAllStrategyAction(ai, "enable gehennas fight strategy", "+gehennas") {}
+    };
+    class GehennasDisableFightStrategyAction : public ChangeAllStrategyAction
+    {
+    public:
+        GehennasDisableFightStrategyAction(PlayerbotAI* ai) : ChangeAllStrategyAction(ai, "disable gehennas fight strategy", "-gehennas") {}
+    };
+    class GehennasDecurseAction : public McRaidMovementAction
+    {
+    public:
+        GehennasDecurseAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "gehennas decurse") {}
+        bool isPossible() override { return true; }
+        bool Execute(Event& event) override;
+    };
+    class GehennasRainOfFireAction : public McRaidMovementAction
+    {
+    public:
+        GehennasRainOfFireAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "gehennas rain of fire") {}
+        bool ShouldReactionInterruptCast() const override { return true; }
+        bool Execute(Event& event) override;
+    };
+    class GehennasAddFocusAction : public McRaidMovementAction
+    {
+    public:
+        GehennasAddFocusAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "gehennas add focus") {}
+        bool isPossible() override { return true; }
+        bool Execute(Event& event) override;
+    };
+
+    // 4. Garr (12057 + 12099)
+    class GarrEnableFightStrategyAction : public ChangeAllStrategyAction
+    {
+    public:
+        GarrEnableFightStrategyAction(PlayerbotAI* ai) : ChangeAllStrategyAction(ai, "enable garr fight strategy", "+garr") {}
+    };
+    class GarrDisableFightStrategyAction : public ChangeAllStrategyAction
+    {
+    public:
+        GarrDisableFightStrategyAction(PlayerbotAI* ai) : ChangeAllStrategyAction(ai, "disable garr fight strategy", "-garr") {}
+    };
+    class GarrBanishFireswornAction : public McRaidMovementAction
+    {
+    public:
+        GarrBanishFireswornAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "garr banish firesworn") {}
+        bool isPossible() override { return true; }
+        bool Execute(Event& event) override;
+    };
+    class GarrFireswornControlAction : public McRaidMovementAction
+    {
+    public:
+        GarrFireswornControlAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "garr firesworn control") {}
+        bool isPossible() override { return true; }
+        bool Execute(Event& event) override;
+    };
+    class GarrDispelAction : public McRaidMovementAction
+    {
+    public:
+        GarrDispelAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "garr dispel") {}
+        bool isPossible() override { return true; }
+        bool Execute(Event& event) override;
+    };
+
+    // 5. Shazzrah (12264)
+    class ShazzrahEnableFightStrategyAction : public ChangeAllStrategyAction
+    {
+    public:
+        ShazzrahEnableFightStrategyAction(PlayerbotAI* ai) : ChangeAllStrategyAction(ai, "enable shazzrah fight strategy", "+shazzrah") {}
+    };
+    class ShazzrahDisableFightStrategyAction : public ChangeAllStrategyAction
+    {
+    public:
+        ShazzrahDisableFightStrategyAction(PlayerbotAI* ai) : ChangeAllStrategyAction(ai, "disable shazzrah fight strategy", "-shazzrah") {}
+    };
+    class ShazzrahBlinkSnapbackAction : public McRaidMovementAction
+    {
+    public:
+        ShazzrahBlinkSnapbackAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "shazzrah blink snapback") {}
+        bool isPossible() override { return true; }
+        bool ShouldReactionInterruptCast() const override { return true; }
+        bool Execute(Event& event) override;
+    };
+    class ShazzrahPurgeAction : public McRaidMovementAction
+    {
+    public:
+        ShazzrahPurgeAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "shazzrah purge") {}
+        bool isPossible() override { return true; }
+        bool Execute(Event& event) override;
+    };
+    class ShazzrahDecurseAction : public McRaidMovementAction
+    {
+    public:
+        ShazzrahDecurseAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "shazzrah decurse") {}
+        bool isPossible() override { return true; }
+        bool Execute(Event& event) override;
+    };
+    class ShazzrahMeleeEvadeAction : public McRaidMovementAction
+    {
+    public:
+        ShazzrahMeleeEvadeAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "shazzrah melee evade") {}
+        bool Execute(Event& event) override;
+    };
+
+    // 7. Sulfuron Harbinger (12098 + 11662)
+    class SulfuronEnableFightStrategyAction : public ChangeAllStrategyAction
+    {
+    public:
+        SulfuronEnableFightStrategyAction(PlayerbotAI* ai) : ChangeAllStrategyAction(ai, "enable sulfuron fight strategy", "+sulfuron") {}
+    };
+    class SulfuronDisableFightStrategyAction : public ChangeAllStrategyAction
+    {
+    public:
+        SulfuronDisableFightStrategyAction(PlayerbotAI* ai) : ChangeAllStrategyAction(ai, "disable sulfuron fight strategy", "-sulfuron") {}
+    };
+    class SulfuronInterruptHealAction : public McRaidMovementAction
+    {
+    public:
+        SulfuronInterruptHealAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "sulfuron interrupt heal") {}
+        bool isPossible() override { return true; }
+        bool ShouldReactionInterruptCast() const override { return true; }
+        bool Execute(Event& event) override;
+    };
+    class SulfuronPriestFocusAction : public McRaidMovementAction
+    {
+    public:
+        SulfuronPriestFocusAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "sulfuron priest focus") {}
+        bool isPossible() override { return true; }
+        bool Execute(Event& event) override;
+    };
+    class SulfuronDispelAction : public McRaidMovementAction
+    {
+    public:
+        SulfuronDispelAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "sulfuron dispel") {}
+        bool isPossible() override { return true; }
+        bool Execute(Event& event) override;
+    };
+
+    // 8. Golemagg the Incinerator (11988 + 11672)
+    class GolemaggEnableFightStrategyAction : public ChangeAllStrategyAction
+    {
+    public:
+        GolemaggEnableFightStrategyAction(PlayerbotAI* ai) : ChangeAllStrategyAction(ai, "enable golemagg fight strategy", "+golemagg") {}
+    };
+    class GolemaggDisableFightStrategyAction : public ChangeAllStrategyAction
+    {
+    public:
+        GolemaggDisableFightStrategyAction(PlayerbotAI* ai) : ChangeAllStrategyAction(ai, "disable golemagg fight strategy", "-golemagg") {}
+    };
+    class GolemaggBossFocusAction : public Action
+    {
+    public:
+        GolemaggBossFocusAction(PlayerbotAI* ai) : Action(ai, "golemagg boss focus") {}
+        bool Execute(Event& event) override;
+    };
+    class GolemaggRagerOfftankAction : public McRaidMovementAction
+    {
+    public:
+        GolemaggRagerOfftankAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "golemagg rager offtank") {}
+        bool isPossible() override { return true; }
+        bool Execute(Event& event) override;
+    };
+    class GolemaggTankAndMeleeAction : public McRaidMovementAction
+    {
+    public:
+        GolemaggTankAndMeleeAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "golemagg tank and melee") {}
+        bool isPossible() override { return true; }
+        bool Execute(Event& event) override;
+    };
+
+    // 9. Majordomo Executus (12018 + 11663 + 11664)
+    class MajordomoEnableFightStrategyAction : public ChangeAllStrategyAction
+    {
+    public:
+        MajordomoEnableFightStrategyAction(PlayerbotAI* ai) : ChangeAllStrategyAction(ai, "enable majordomo fight strategy", "+majordomo") {}
+    };
+    class MajordomoDisableFightStrategyAction : public ChangeAllStrategyAction
+    {
+    public:
+        MajordomoDisableFightStrategyAction(PlayerbotAI* ai) : ChangeAllStrategyAction(ai, "disable majordomo fight strategy", "-majordomo") {}
+    };
+    class MajordomoReflectStopCastAction : public Action
+    {
+    public:
+        MajordomoReflectStopCastAction(PlayerbotAI* ai) : Action(ai, "majordomo reflect stop cast") {}
+        bool ShouldReactionInterruptCast() const override { return true; }
+        bool Execute(Event& event) override;
+    };
+    class MajordomoPolymorphHealerAction : public McRaidMovementAction
+    {
+    public:
+        MajordomoPolymorphHealerAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "majordomo polymorph healer") {}
+        bool isPossible() override { return true; }
+        bool Execute(Event& event) override;
+    };
+    class MajordomoTargetPriorityAction : public McRaidMovementAction
+    {
+    public:
+        MajordomoTargetPriorityAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "majordomo target priority") {}
+        bool isPossible() override { return true; }
+        bool Execute(Event& event) override;
+    };
+    class MajordomoTankControlAction : public McRaidMovementAction
+    {
+    public:
+        MajordomoTankControlAction(PlayerbotAI* ai) : McRaidMovementAction(ai, "majordomo tank control") {}
+        bool isPossible() override { return true; }
+        bool Execute(Event& event) override;
+    };
+
     class MagmadarEnableFightStrategyAction : public ChangeAllStrategyAction
     {
     public:

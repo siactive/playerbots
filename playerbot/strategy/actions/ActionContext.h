@@ -77,6 +77,7 @@
 
 #include "WorldBossActions.h"
 #include "ScarletMonasteryDungeonActions.h"
+#include "ClassicLowDungeonActions.h"
 #include "ClassicMidDungeonActions.h"
 #include "ClassicHighDungeonActions.h"
 #include "OnyxiasLairDungeonActions.h"
@@ -427,11 +428,36 @@ namespace ai
             creators["onyxia fear counter"] = [](PlayerbotAI* ai) { return new OnyxiaFearCounterAction(ai); };
             creators["onyxia phase 3 taunt"] = [](PlayerbotAI* ai) { return new OnyxiaPhase3TauntAction(ai); };
 
+            creators["enable lucifron fight strategy"] = [](PlayerbotAI* ai) { return new LucifronEnableFightStrategyAction(ai); };
+            creators["disable lucifron fight strategy"] = [](PlayerbotAI* ai) { return new LucifronDisableFightStrategyAction(ai); };
+            creators["lucifron mind control"] = [](PlayerbotAI* ai) { return new LucifronMindControlAction(ai); };
+            creators["lucifron protector focus"] = [](PlayerbotAI* ai) { return new LucifronProtectorFocusAction(ai); };
+            creators["lucifron cleanse"] = [](PlayerbotAI* ai) { return new LucifronCleanseAction(ai); };
+
             creators["enable magmadar fight strategy"] = [](PlayerbotAI* ai) { return new MagmadarEnableFightStrategyAction(ai); };
             creators["disable magmadar fight strategy"] = [](PlayerbotAI* ai) { return new MagmadarDisableFightStrategyAction(ai); };
             creators["move away from magmadar"] = [](PlayerbotAI* ai) { return new MagmadarMoveAwayAction(ai); };
             creators["magmadar tranquilizing shot"] = [](PlayerbotAI* ai) { return new MagmadarTranquilizingShotAction(ai); };
             creators["magmadar panic counter"] = [](PlayerbotAI* ai) { return new MagmadarPanicCounterAction(ai); };
+
+            creators["enable gehennas fight strategy"] = [](PlayerbotAI* ai) { return new GehennasEnableFightStrategyAction(ai); };
+            creators["disable gehennas fight strategy"] = [](PlayerbotAI* ai) { return new GehennasDisableFightStrategyAction(ai); };
+            creators["gehennas decurse"] = [](PlayerbotAI* ai) { return new GehennasDecurseAction(ai); };
+            creators["gehennas rain of fire"] = [](PlayerbotAI* ai) { return new GehennasRainOfFireAction(ai); };
+            creators["gehennas add focus"] = [](PlayerbotAI* ai) { return new GehennasAddFocusAction(ai); };
+
+            creators["enable garr fight strategy"] = [](PlayerbotAI* ai) { return new GarrEnableFightStrategyAction(ai); };
+            creators["disable garr fight strategy"] = [](PlayerbotAI* ai) { return new GarrDisableFightStrategyAction(ai); };
+            creators["garr banish firesworn"] = [](PlayerbotAI* ai) { return new GarrBanishFireswornAction(ai); };
+            creators["garr firesworn control"] = [](PlayerbotAI* ai) { return new GarrFireswornControlAction(ai); };
+            creators["garr dispel"] = [](PlayerbotAI* ai) { return new GarrDispelAction(ai); };
+
+            creators["enable shazzrah fight strategy"] = [](PlayerbotAI* ai) { return new ShazzrahEnableFightStrategyAction(ai); };
+            creators["disable shazzrah fight strategy"] = [](PlayerbotAI* ai) { return new ShazzrahDisableFightStrategyAction(ai); };
+            creators["shazzrah blink snapback"] = [](PlayerbotAI* ai) { return new ShazzrahBlinkSnapbackAction(ai); };
+            creators["shazzrah purge"] = [](PlayerbotAI* ai) { return new ShazzrahPurgeAction(ai); };
+            creators["shazzrah decurse"] = [](PlayerbotAI* ai) { return new ShazzrahDecurseAction(ai); };
+            creators["shazzrah melee evade"] = [](PlayerbotAI* ai) { return new ShazzrahMeleeEvadeAction(ai); };
 
             creators["enable geddon fight strategy"] = [](PlayerbotAI* ai) { return new GeddonEnableFightStrategyAction(ai); };
             creators["disable geddon fight strategy"] = [](PlayerbotAI* ai) { return new GeddonDisableFightStrategyAction(ai); };
@@ -440,6 +466,24 @@ namespace ai
             creators["geddon ignite mana dispel"] = [](PlayerbotAI* ai) { return new GeddonIgniteManaDispelAction(ai); };
             creators["geddon armageddon"] = [](PlayerbotAI* ai) { return new GeddonArmageddonAction(ai); };
 
+            creators["enable sulfuron fight strategy"] = [](PlayerbotAI* ai) { return new SulfuronEnableFightStrategyAction(ai); };
+            creators["disable sulfuron fight strategy"] = [](PlayerbotAI* ai) { return new SulfuronDisableFightStrategyAction(ai); };
+            creators["sulfuron interrupt heal"] = [](PlayerbotAI* ai) { return new SulfuronInterruptHealAction(ai); };
+            creators["sulfuron priest focus"] = [](PlayerbotAI* ai) { return new SulfuronPriestFocusAction(ai); };
+            creators["sulfuron dispel"] = [](PlayerbotAI* ai) { return new SulfuronDispelAction(ai); };
+
+            creators["enable golemagg fight strategy"] = [](PlayerbotAI* ai) { return new GolemaggEnableFightStrategyAction(ai); };
+            creators["disable golemagg fight strategy"] = [](PlayerbotAI* ai) { return new GolemaggDisableFightStrategyAction(ai); };
+            creators["golemagg boss focus"] = [](PlayerbotAI* ai) { return new GolemaggBossFocusAction(ai); };
+            creators["golemagg rager offtank"] = [](PlayerbotAI* ai) { return new GolemaggRagerOfftankAction(ai); };
+            creators["golemagg tank and melee"] = [](PlayerbotAI* ai) { return new GolemaggTankAndMeleeAction(ai); };
+
+            creators["enable majordomo fight strategy"] = [](PlayerbotAI* ai) { return new MajordomoEnableFightStrategyAction(ai); };
+            creators["disable majordomo fight strategy"] = [](PlayerbotAI* ai) { return new MajordomoDisableFightStrategyAction(ai); };
+            creators["majordomo reflect stop cast"] = [](PlayerbotAI* ai) { return new MajordomoReflectStopCastAction(ai); };
+            creators["majordomo polymorph healer"] = [](PlayerbotAI* ai) { return new MajordomoPolymorphHealerAction(ai); };
+            creators["majordomo target priority"] = [](PlayerbotAI* ai) { return new MajordomoTargetPriorityAction(ai); };
+            creators["majordomo tank control"] = [](PlayerbotAI* ai) { return new MajordomoTankControlAction(ai); };
             creators["majordomo summon"] = [](PlayerbotAI* ai) { return new MajordomoSummonAction(ai); };
 
             creators["enable ragnaros fight strategy"] = [](PlayerbotAI* ai) { return new RagnarosEnableFightStrategyAction(ai); };
@@ -1082,6 +1126,93 @@ namespace ai
             creators["strat barthilas flank taunt"] = [](PlayerbotAI* ai) { return new StratBarthilasFlankTauntAction(ai); };
             creators["strat galford mechanics"] = [](PlayerbotAI* ai) { return new StratGalfordMechanicsAction(ai); };
             creators["strat forresten timmy mechanics"] = [](PlayerbotAI* ai) { return new StratForrestenTimmyMechanicsAction(ai); };
+
+            // Classic Low-Tier 5-Man Dungeon Actions
+            creators["enable ragefire chasm strategy"] = [](PlayerbotAI* ai) { return new RfcEnableDungeonAction(ai); };
+            creators["disable ragefire chasm strategy"] = [](PlayerbotAI* ai) { return new RfcDisableDungeonAction(ai); };
+            creators["enable deadmines strategy"] = [](PlayerbotAI* ai) { return new DeadmEnableDungeonAction(ai); };
+            creators["disable deadmines strategy"] = [](PlayerbotAI* ai) { return new DeadmDisableDungeonAction(ai); };
+            creators["enable wailing caverns strategy"] = [](PlayerbotAI* ai) { return new WcEnableDungeonAction(ai); };
+            creators["disable wailing caverns strategy"] = [](PlayerbotAI* ai) { return new WcDisableDungeonAction(ai); };
+            creators["enable stockade strategy"] = [](PlayerbotAI* ai) { return new StockEnableDungeonAction(ai); };
+            creators["disable stockade strategy"] = [](PlayerbotAI* ai) { return new StockDisableDungeonAction(ai); };
+            creators["enable razorfen kraul strategy"] = [](PlayerbotAI* ai) { return new RfkEnableDungeonAction(ai); };
+            creators["disable razorfen kraul strategy"] = [](PlayerbotAI* ai) { return new RfkDisableDungeonAction(ai); };
+
+            // 1. Ragefire Chasm
+            creators["enable rfc taragaman fight strategy"] = [](PlayerbotAI* ai) { return new RfcEnableTaragamanAction(ai); };
+            creators["disable rfc taragaman fight strategy"] = [](PlayerbotAI* ai) { return new RfcDisableTaragamanAction(ai); };
+            creators["enable rfc jergosh fight strategy"] = [](PlayerbotAI* ai) { return new RfcEnableJergoshAction(ai); };
+            creators["disable rfc jergosh fight strategy"] = [](PlayerbotAI* ai) { return new RfcDisableJergoshAction(ai); };
+            creators["rfc taragaman taunt"] = [](PlayerbotAI* ai) { return new RfcTaragamanTauntAction(ai); };
+            creators["rfc taragaman position"] = [](PlayerbotAI* ai) { return new RfcTaragamanPositionAction(ai); };
+            creators["rfc jergosh interrupt"] = [](PlayerbotAI* ai) { return new RfcJergoshInterruptAction(ai); };
+            creators["rfc jergosh cleanse"] = [](PlayerbotAI* ai) { return new RfcJergoshCleanseAction(ai); };
+
+            // 2. The Deadmines
+            creators["enable deadm rhahkzor fight strategy"] = [](PlayerbotAI* ai) { return new DeadmEnableRhahkzorAction(ai); };
+            creators["disable deadm rhahkzor fight strategy"] = [](PlayerbotAI* ai) { return new DeadmDisableRhahkzorAction(ai); };
+            creators["enable deadm sneed fight strategy"] = [](PlayerbotAI* ai) { return new DeadmEnableSneedAction(ai); };
+            creators["disable deadm sneed fight strategy"] = [](PlayerbotAI* ai) { return new DeadmDisableSneedAction(ai); };
+            creators["enable deadm smite fight strategy"] = [](PlayerbotAI* ai) { return new DeadmEnableSmiteAction(ai); };
+            creators["disable deadm smite fight strategy"] = [](PlayerbotAI* ai) { return new DeadmDisableSmiteAction(ai); };
+            creators["enable deadm greenskin fight strategy"] = [](PlayerbotAI* ai) { return new DeadmEnableGreenskinAction(ai); };
+            creators["disable deadm greenskin fight strategy"] = [](PlayerbotAI* ai) { return new DeadmDisableGreenskinAction(ai); };
+            creators["enable deadm vancleef fight strategy"] = [](PlayerbotAI* ai) { return new DeadmEnableVanCleefAction(ai); };
+            creators["disable deadm vancleef fight strategy"] = [](PlayerbotAI* ai) { return new DeadmDisableVanCleefAction(ai); };
+            creators["deadm rhahkzor interrupt"] = [](PlayerbotAI* ai) { return new DeadmRhahkzorInterruptAction(ai); };
+            creators["deadm rhahkzor tank"] = [](PlayerbotAI* ai) { return new DeadmRhahkzorTankAction(ai); };
+            creators["deadm sneed fear dispel"] = [](PlayerbotAI* ai) { return new DeadmSneedFearDispelAction(ai); };
+            creators["deadm sneed eject"] = [](PlayerbotAI* ai) { return new DeadmSneedEjectAction(ai); };
+            creators["deadm smite reacquire"] = [](PlayerbotAI* ai) { return new DeadmSmiteReacquireAction(ai); };
+            creators["deadm greenskin interrupt"] = [](PlayerbotAI* ai) { return new DeadmGreenskinInterruptAction(ai); };
+            creators["deadm greenskin mechanics"] = [](PlayerbotAI* ai) { return new DeadmGreenskinMechanicsAction(ai); };
+            creators["deadm vancleef adds"] = [](PlayerbotAI* ai) { return new DeadmVanCleefAddsAction(ai); };
+
+            // 3. Wailing Caverns
+            creators["enable wc fanglords fight strategy"] = [](PlayerbotAI* ai) { return new WcEnableFanglordsAction(ai); };
+            creators["disable wc fanglords fight strategy"] = [](PlayerbotAI* ai) { return new WcDisableFanglordsAction(ai); };
+            creators["enable wc verdan fight strategy"] = [](PlayerbotAI* ai) { return new WcEnableVerdanAction(ai); };
+            creators["disable wc verdan fight strategy"] = [](PlayerbotAI* ai) { return new WcDisableVerdanAction(ai); };
+            creators["enable wc mutanus fight strategy"] = [](PlayerbotAI* ai) { return new WcEnableMutanusAction(ai); };
+            creators["disable wc mutanus fight strategy"] = [](PlayerbotAI* ai) { return new WcDisableMutanusAction(ai); };
+            creators["wc fanglords interrupt"] = [](PlayerbotAI* ai) { return new WcFanglordsInterruptAction(ai); };
+            creators["wc fanglords dispel snare"] = [](PlayerbotAI* ai) { return new WcFanglordsDispelSnareAction(ai); };
+            creators["wc verdan interrupt"] = [](PlayerbotAI* ai) { return new WcVerdanInterruptAction(ai); };
+            creators["wc verdan mechanics"] = [](PlayerbotAI* ai) { return new WcVerdanMechanicsAction(ai); };
+            creators["wc mutanus interrupt"] = [](PlayerbotAI* ai) { return new WcMutanusInterruptAction(ai); };
+            creators["wc mutanus dispel taunt"] = [](PlayerbotAI* ai) { return new WcMutanusDispelTauntAction(ai); };
+
+            // 4. The Stockade
+            creators["enable stock targorr fight strategy"] = [](PlayerbotAI* ai) { return new StockEnableTargorrAction(ai); };
+            creators["disable stock targorr fight strategy"] = [](PlayerbotAI* ai) { return new StockDisableTargorrAction(ai); };
+            creators["enable stock hamhock fight strategy"] = [](PlayerbotAI* ai) { return new StockEnableHamhockAction(ai); };
+            creators["disable stock hamhock fight strategy"] = [](PlayerbotAI* ai) { return new StockDisableHamhockAction(ai); };
+            creators["enable stock bazil fight strategy"] = [](PlayerbotAI* ai) { return new StockEnableBazilAction(ai); };
+            creators["disable stock bazil fight strategy"] = [](PlayerbotAI* ai) { return new StockDisableBazilAction(ai); };
+            creators["stock targorr mechanics"] = [](PlayerbotAI* ai) { return new StockTargorrMechanicsAction(ai); };
+            creators["stock hamhock interrupt purge"] = [](PlayerbotAI* ai) { return new StockHamhockInterruptPurgeAction(ai); };
+            creators["stock hamhock spread"] = [](PlayerbotAI* ai) { return new StockHamhockSpreadAction(ai); };
+            creators["stock bazil dispel fear"] = [](PlayerbotAI* ai) { return new StockBazilDispelFearAction(ai); };
+            creators["stock bazil snare"] = [](PlayerbotAI* ai) { return new StockBazilSnareAction(ai); };
+
+            // 5. Razorfen Kraul
+            creators["enable rfk halmgar fight strategy"] = [](PlayerbotAI* ai) { return new RfkEnableHalmgarAction(ai); };
+            creators["disable rfk halmgar fight strategy"] = [](PlayerbotAI* ai) { return new RfkDisableHalmgarAction(ai); };
+            creators["enable rfk jargba fight strategy"] = [](PlayerbotAI* ai) { return new RfkEnableJargbaAction(ai); };
+            creators["disable rfk jargba fight strategy"] = [](PlayerbotAI* ai) { return new RfkDisableJargbaAction(ai); };
+            creators["enable rfk ramtusk fight strategy"] = [](PlayerbotAI* ai) { return new RfkEnableRamtuskAction(ai); };
+            creators["disable rfk ramtusk fight strategy"] = [](PlayerbotAI* ai) { return new RfkDisableRamtuskAction(ai); };
+            creators["enable rfk charlga fight strategy"] = [](PlayerbotAI* ai) { return new RfkEnableCharlgaAction(ai); };
+            creators["disable rfk charlga fight strategy"] = [](PlayerbotAI* ai) { return new RfkDisableCharlgaAction(ai); };
+            creators["rfk halmgar interrupt"] = [](PlayerbotAI* ai) { return new RfkHalmgarInterruptAction(ai); };
+            creators["rfk halmgar totems adds"] = [](PlayerbotAI* ai) { return new RfkHalmgarTotemsAddsAction(ai); };
+            creators["rfk jargba interrupt mc"] = [](PlayerbotAI* ai) { return new RfkJargbaInterruptMcAction(ai); };
+            creators["rfk jargba adds"] = [](PlayerbotAI* ai) { return new RfkJargbaAddsAction(ai); };
+            creators["rfk ramtusk spearhide"] = [](PlayerbotAI* ai) { return new RfkRamtuskSpearhideAction(ai); };
+            creators["rfk ramtusk dispel tank"] = [](PlayerbotAI* ai) { return new RfkRamtuskDispelTankAction(ai); };
+            creators["rfk charlga interrupt purge"] = [](PlayerbotAI* ai) { return new RfkCharlgaInterruptPurgeAction(ai); };
+            creators["rfk charlga spread"] = [](PlayerbotAI* ai) { return new RfkCharlgaSpreadAction(ai); };
 
 #ifdef GenerateBotTests
             creators["test"] = [](PlayerbotAI* ai) { return new TestAction(ai); };
