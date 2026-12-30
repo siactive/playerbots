@@ -370,6 +370,20 @@ namespace ai
 		virtual std::string GetTitle() const override;
 	};
 
+	enum class BotIntentTier : uint8
+	{
+		IDLE_OR_WANDER              = 0,
+		AMBIENT_CROWD_OR_DUEL       = 1,
+		QUEST_AND_GATHER            = 2,
+		WORLD_EVENT_OR_GUILD_OR_PVP = 3,
+		COMMITTED_QUEST_TURNIN      = 4,
+		TOWN_SERVICE_ERRAND         = 5,
+		DUNGEON_OR_RAID_COMMITTED   = 6,
+		URGENT_BROKEN_WEAPON        = 7,
+		BATTLEGROUND_ACTIVE         = 8,
+		HUMAN_MASTER                = 9
+	};
+
 	enum class TravelState : uint8
 	{
 		TRAVEL_STATE_IDLE = 0,
@@ -517,6 +531,8 @@ namespace ai
 		static bool IsOwnFactionHomeZone(const WorldPosition& position, Team team);
 		static bool IsStarterNurseryLocation(const WorldPosition& position);
 		static bool IsLocationLevelValid(const WorldPosition& position, const PlayerTravelInfo& info);
+		static BotIntentTier GetActiveBotIntentTier(Player* bot);
+		static bool CanPreemptBotIntent(Player* bot, BotIntentTier candidateTier);
 		static bool IsLordKazzakAlive();
 		static bool IsWithinLordKazzakAvoidance(const WorldPosition& pos);
 		static void UpdateLordKazzakAliveState();

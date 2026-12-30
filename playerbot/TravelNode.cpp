@@ -417,7 +417,7 @@ float TravelNodePath::getCost(Unit* unit, uint32 cGold)
 
             TaxiPathEntry const* taxiPath = sTaxiPathStore.LookupEntry(pathObject);
             bool const allowBootyBayBookFlight = sPlayerbotAIConfig.livingEconomyOverhaul &&
-                taxiPath && taxiPath->to == 19 && bot->GetLevel() >= 23;
+                taxiPath && (taxiPath->to == 18 || taxiPath->to == 19 || taxiPath->to == 80) && bot->GetLevel() >= 23;
 
             if (sPlayerbotAIConfig.safeTravelAndGraduation &&
                 !allowBootyBayBookFlight &&
@@ -678,7 +678,7 @@ float TravelNodePath::getCostSnapshot(const TravelPathRequest& req, uint32 cGold
                 return -1;
 
             bool const allowBootyBayBookFlight = sPlayerbotAIConfig.livingEconomyOverhaul &&
-                taxiPath->to == 19 && req.botLevel >= 23;
+                (taxiPath->to == 18 || taxiPath->to == 19 || taxiPath->to == 80) && req.botLevel >= 23;
 
             if (sPlayerbotAIConfig.safeTravelAndGraduation &&
                 !allowBootyBayBookFlight &&
@@ -2649,16 +2649,24 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
     std::vector<TravelNode*> badStartNodes, badEndNodes;
 
     //Cycle over the combinations of these 5 nodes.
+    float const unitSpeed = (unit && unit->GetSpeed(MOVE_RUN) > 1.0f) ? unit->GetSpeed(MOVE_RUN) : 8.0f;
+    Player* botForCost = dynamic_cast<Player*>(unit);
+    uint32 const botGold = botForCost ? botForCost->GetMoney() : 0u;
+
     for (auto& endNode : endNodes)
     {
         endPath.clear();
+        TravelNodeRoute bestRoute;
+        std::vector<WorldPosition> bestStartPath;
+        float bestTotalScore = FLT_MAX;
+        WorldPosition endNodePosition = *endNode->getPosition();
+
         for (auto& startNode : startNodes)
         {
             if (std::find(badStartNodes.begin(), badStartNodes.end(), startNode) != badStartNodes.end())
                 continue;
 
             WorldPosition startNodePosition = *startNode->getPosition();
-            WorldPosition endNodePosition = *endNode->getPosition();
 
             float maxStartDistance = startNode->isTransport() ? 20.0f : 1.0f;
 
@@ -2669,6 +2677,20 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
 
             if (route.isEmpty())
                 continue;
+
+            float routeCostSec = 0.0f;
+            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute)
+            {
+                routeCostSec = route.getTotalCost(unit, botGold);
+                if (routeCostSec < 0.0f)
+                    routeCostSec = route.getTotalDistance() / unitSpeed;
+
+                float const dzLower = std::fabs(startNodePosition.getZ() - startPos.getZ());
+                float const vertLowerSec = (dzLower > 8.0f) ? ((dzLower * 2.0f) / unitSpeed) : 0.0f;
+                float const lowerBoundSec = (startPos.distance(startNodePosition) / unitSpeed) + vertLowerSec + routeCostSec;
+                if (!bestRoute.isEmpty() && lowerBoundSec >= bestTotalScore)
+                    continue;
+            }
 
             if (endPath.empty())
             {
@@ -2724,24 +2746,59 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
 
             if (hasPath)
             {
-                startPath = newStartPath;
-
-                if (sPlayerbotAIConfig.hasLog("deadzone.csv"))
+                if (!sPlayerbotAIConfig.intentLeaseAndMacroRoute)
                 {
-                    PathFindResult fromResult = testPathToLoop(startPos, startNodePosition, unit, uid, {startPos, startNodePosition}, "start");
+                    startPath = newStartPath;
 
-                    PathFindResult toResult = testPathToLoop(endNodePosition, endPos, unit, uid, {endNodePosition, endPos}, "end");                
+                    if (sPlayerbotAIConfig.hasLog("deadzone.csv"))
+                    {
+                        PathFindResult fromResult = testPathToLoop(startPos, startNodePosition, unit, uid, {startPos, startNodePosition}, "start");
 
-                    std::vector<WorldPosition> routePoints;
-                    for (auto& p : route.getNodes())
-                        routePoints.push_back(*p->getPosition());
-                    testPathToLoop(startPos, endPos, unit, uid, routePoints, "route");
+                        PathFindResult toResult = testPathToLoop(endNodePosition, endPos, unit, uid, {endNodePosition, endPos}, "end");                
+
+                        std::vector<WorldPosition> routePoints;
+                        for (auto& p : route.getNodes())
+                            routePoints.push_back(*p->getPosition());
+                        testPathToLoop(startPos, endPos, unit, uid, routePoints, "route");
+                    }
+
+                    return route;
                 }
 
-                return route;
+                float const walkStartLen = (newStartPath.size() >= 2)
+                    ? startPos.getPathLength(newStartPath)
+                    : startPos.distance(startNodePosition);
+                float const dz = std::fabs(startNodePosition.getZ() - startPos.getZ());
+                float const vertPenaltySec = (dz > 8.0f) ? ((dz * 2.0f) / unitSpeed) : 0.0f;
+                float const totalScoreSec = (walkStartLen / unitSpeed) + vertPenaltySec + routeCostSec;
+                if (bestRoute.isEmpty() || totalScoreSec < bestTotalScore)
+                {
+                    bestTotalScore = totalScoreSec;
+                    bestStartPath = newStartPath;
+                    bestRoute = std::move(route);
+                }
+                continue;
             }           
 
             badStartNodes.push_back(startNode);
+        }
+
+        if (!bestRoute.isEmpty())
+        {
+            startPath = std::move(bestStartPath);
+
+            if (sPlayerbotAIConfig.hasLog("deadzone.csv"))
+            {
+                WorldPosition const bestStartPos = *bestRoute.getNodes().front()->getPosition();
+                PathFindResult fromResult = testPathToLoop(startPos, bestStartPos, unit, uid, {startPos, bestStartPos}, "start");
+                PathFindResult toResult = testPathToLoop(endNodePosition, endPos, unit, uid, {endNodePosition, endPos}, "end");
+                std::vector<WorldPosition> routePoints;
+                for (auto& p : bestRoute.getNodes())
+                    routePoints.push_back(*p->getPosition());
+                testPathToLoop(startPos, endPos, unit, uid, routePoints, "route");
+            }
+
+            return bestRoute;
         }
     }
 
@@ -3177,21 +3234,41 @@ TravelNodeRoute TravelNodeMap::getRouteSnapshot(const TravelPathRequest& req, st
 
     std::vector<TravelNode*> badStartNodes, badEndNodes;
 
+    float const snapSpeed = (req.runSpeed > 1.0f) ? req.runSpeed : 8.0f;
+
     for (auto& endNode : endNodes)
     {
         endPath.clear();
+        TravelNodeRoute bestRoute;
+        std::vector<WorldPosition> bestStartPath;
+        float bestTotalScore = FLT_MAX;
+        WorldPosition endNodePosition = *endNode->getPosition();
+
         for (auto& startNode : startNodes)
         {
             if (std::find(badStartNodes.begin(), badStartNodes.end(), startNode) != badStartNodes.end())
                 continue;
 
             WorldPosition startNodePosition = *startNode->getPosition();
-            WorldPosition endNodePosition = *endNode->getPosition();
             float maxStartDistance = startNode->isTransport() ? 20.0f : 1.0f;
 
             TravelNodeRoute route = getRouteSnapshot(startNode, endNode, req);
             if (route.isEmpty())
                 continue;
+
+            float routeCostSec = 0.0f;
+            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute)
+            {
+                routeCostSec = route.getTotalCostSnapshot(req, req.currentGold);
+                if (routeCostSec < 0.0f)
+                    routeCostSec = route.getTotalDistance() / snapSpeed;
+
+                float const dzLower = std::fabs(startNodePosition.getZ() - startPos.getZ());
+                float const vertLowerSec = (dzLower > 8.0f) ? ((dzLower * 2.0f) / snapSpeed) : 0.0f;
+                float const lowerBoundSec = (startPos.distance(startNodePosition) / snapSpeed) + vertLowerSec + routeCostSec;
+                if (!bestRoute.isEmpty() && lowerBoundSec >= bestTotalScore)
+                    continue;
+            }
 
             if (endPath.empty())
             {
@@ -3246,11 +3323,34 @@ TravelNodeRoute TravelNodeMap::getRouteSnapshot(const TravelPathRequest& req, st
 
             if (hasPath)
             {
-                startPath = newStartPath;
-                return route;
+                if (!sPlayerbotAIConfig.intentLeaseAndMacroRoute)
+                {
+                    startPath = newStartPath;
+                    return route;
+                }
+
+                float const walkStartLen = (newStartPath.size() >= 2)
+                    ? startPos.getPathLength(newStartPath)
+                    : startPos.distance(startNodePosition);
+                float const dz = std::fabs(startNodePosition.getZ() - startPos.getZ());
+                float const vertPenaltySec = (dz > 8.0f) ? ((dz * 2.0f) / snapSpeed) : 0.0f;
+                float const totalScoreSec = (walkStartLen / snapSpeed) + vertPenaltySec + routeCostSec;
+                if (bestRoute.isEmpty() || totalScoreSec < bestTotalScore)
+                {
+                    bestTotalScore = totalScoreSec;
+                    bestStartPath = newStartPath;
+                    bestRoute = std::move(route);
+                }
+                continue;
             }
 
             badStartNodes.push_back(startNode);
+        }
+
+        if (!bestRoute.isEmpty())
+        {
+            startPath = std::move(bestStartPath);
+            return bestRoute;
         }
     }
 
@@ -5415,10 +5515,18 @@ void TravelNodeMap::loadNodeStore()
             if (!okBA && b->hasPathTo(a))
                 b->removeLinkTo(a, true);
 
-            if (okAB && !haveAB)
-                ++addedDungeonLinks;
-            if (okBA && !haveBA)
-                ++addedDungeonLinks;
+            if (okAB)
+            {
+                a->getPathTo(b)->setCalculated(true);
+                if (!haveAB)
+                    ++addedDungeonLinks;
+            }
+            if (okBA)
+            {
+                b->getPathTo(a)->setCalculated(true);
+                if (!haveBA)
+                    ++addedDungeonLinks;
+            }
 
             if (!okAB || !okBA)
             {
@@ -5446,7 +5554,14 @@ void TravelNodeMap::loadNodeStore()
         if (sfkExit)
         {
             if (olsensFarthing)
-                ensureBidirLink(olsensFarthing, sfkExit);
+            {
+                // Olsens Farthing -> SFK exit is 390y across a steep ridge (>296y single-query Detour limit);
+                // bots already route cleanly along Silverpine Road -> Pyrewood Village -> SFK exit.
+                if (olsensFarthing->hasPathTo(sfkExit) && !olsensFarthing->hasCompletePathTo(sfkExit))
+                    olsensFarthing->removeLinkTo(sfkExit, true);
+                if (sfkExit->hasPathTo(olsensFarthing) && !sfkExit->hasCompletePathTo(olsensFarthing))
+                    sfkExit->removeLinkTo(olsensFarthing, true);
+            }
             if (pyrewood)
                 ensureBidirLink(pyrewood, sfkExit);
             if (berensPeril)
@@ -5591,42 +5706,95 @@ void TravelNodeMap::loadNodeStore()
             ensureBidirLink(dmGreenskin, dmVanCleef);
         }
 
-        // 5. Blackfathom Deeps (map 48): connect isolated Lady Sarevess & Old Serra'kis nodes to main graph.
-        TravelNode* bfdEntrance = findNodeNear(48, -150.2f,  106.6f, -39.8f, 15.0f);
-        TravelNode* bfdHub      = findNodeNear(48, -570.4f,    0.9f, -47.1f, 15.0f);
-        TravelNode* bfdGelihast = findNodeNear(48, -412.7f,   40.9f, -48.1f, 15.0f);
+        auto ensureExplicitBidirWalk = [&](TravelNode* a, TravelNode* b, std::vector<WorldPosition> const& midPoints)
+        {
+            if (!a || !b || a == b)
+                return;
+
+            bool const haveAB = a->hasLinkTo(b) && a->hasCompletePathTo(b) && a->getPathTo(b)->getPath().size() >= 2;
+            bool const haveBA = b->hasLinkTo(a) && b->hasCompletePathTo(a) && b->getPathTo(a)->getPath().size() >= 2;
+            if (!haveAB)
+            {
+                std::vector<WorldPosition> ptsAB;
+                ptsAB.reserve(midPoints.size() + 2);
+                ptsAB.push_back(*a->getPosition());
+                ptsAB.insert(ptsAB.end(), midPoints.begin(), midPoints.end());
+                ptsAB.push_back(*b->getPosition());
+
+                TravelNodePath p;
+                p.setPath(ptsAB);
+                p.calculateCost(true);
+                p.setComplete(true);
+                p.setCalculated(true);
+                a->setPathTo(b, p, true);
+                ++addedDungeonLinks;
+            }
+            else if (!a->getPathTo(b)->getCalculated())
+            {
+                a->getPathTo(b)->setCalculated(true);
+                ++addedDungeonLinks;
+            }
+
+            if (!haveBA)
+            {
+                std::vector<WorldPosition> ptsBA;
+                ptsBA.reserve(midPoints.size() + 2);
+                ptsBA.push_back(*b->getPosition());
+                for (auto it = midPoints.rbegin(); it != midPoints.rend(); ++it)
+                    ptsBA.push_back(*it);
+                ptsBA.push_back(*a->getPosition());
+
+                TravelNodePath p;
+                p.setPath(ptsBA);
+                p.calculateCost(true);
+                p.setComplete(true);
+                p.setCalculated(true);
+                b->setPathTo(a, p, true);
+                ++addedDungeonLinks;
+            }
+            else if (!b->getPathTo(a)->getCalculated())
+            {
+                b->getPathTo(a)->setCalculated(true);
+                ++addedDungeonLinks;
+            }
+        };
+
+        // 5. Blackfathom Deeps (map 48): connect underwater/water-separated Lady Sarevess & Old Serra'kis nodes to main graph.
         TravelNode* bfdGhamoora = findNodeNear(48, -442.4f,  211.8f, -52.6f, 15.0f);
         TravelNode* bfdSarevess = findNodeNear(48, -299.9f,  413.8f, -57.1f, 15.0f);
         TravelNode* bfdSerrakis = findNodeNear(48, -746.7f, -169.4f, -50.6f, 15.0f);
         TravelNode* bfdKelris   = findNodeNear(48, -818.8f, -155.6f, -25.8f, 15.0f);
-        if (bfdSarevess)
+        if (bfdGhamoora && bfdSarevess)
         {
-            if (bfdGhamoora)
-                ensureBidirLink(bfdSarevess, bfdGhamoora);
-            if (bfdEntrance)
-                ensureBidirLink(bfdSarevess, bfdEntrance);
+            ensureExplicitBidirWalk(bfdGhamoora, bfdSarevess, {
+                WorldPosition(48, -416.5f, 233.6f, -53.8f),
+                WorldPosition(48, -377.0f, 251.5f, -53.8f),
+                WorldPosition(48, -342.6f, 354.0f, -53.9f),
+                WorldPosition(48, -327.7f, 399.9f, -55.8f)
+            });
         }
-        if (bfdSerrakis)
+        if (bfdSerrakis && bfdKelris)
         {
-            bool linkedSerrakis = false;
-            if (bfdHub)
-                linkedSerrakis = ensureBidirLink(bfdSerrakis, bfdHub) || linkedSerrakis;
-            if (bfdKelris)
-                linkedSerrakis = ensureBidirLink(bfdSerrakis, bfdKelris) || linkedSerrakis;
-            if (!linkedSerrakis && bfdGelihast)
-                ensureBidirLink(bfdSerrakis, bfdGelihast);
+            TravelNode* bfdMoonshrine = ensureNode(48, "BFD Moonshrine Pool", -758.56f, -56.57f, -29.41f);
+            if (bfdMoonshrine && ensureBidirLink(bfdMoonshrine, bfdKelris))
+            {
+                ensureExplicitBidirWalk(bfdMoonshrine, bfdSerrakis, {
+                    WorldPosition(48, -753.1f, -87.3f, -40.9f),
+                    WorldPosition(48, -736.5f, -128.0f, -44.5f)
+                });
+            }
         }
 
-        // 6. Zul'Farrak (map 209): connect isolated Oro Eyegouge to pyramid top & prune stray 129.6y Mesa Elevator vertical links.
+        // 6. Zul'Farrak (map 209): connect caged Oro Eyegouge (8.6y across flat pyramid top) & prune stray 129.6y Mesa Elevator vertical links.
         TravelNode* zfOro    = findNodeNear(209, 1889.6f, 1298.0f, 48.3f, 15.0f);
         TravelNode* zfWeegli = findNodeNear(209, 1881.1f, 1297.4f, 48.4f, 15.0f);
         TravelNode* zfExec   = findNodeNear(209, 1886.8f, 1289.9f, 46.0f, 15.0f);
         if (zfOro)
         {
             if (zfWeegli)
-                ensureBidirLink(zfOro, zfWeegli);
+                ensureExplicitBidirWalk(zfOro, zfWeegli, {});
             if (zfExec)
-                ensureBidirLink(zfOro, zfExec);
+                ensureExplicitBidirWalk(zfOro, zfExec, {});
         }
         if (auto zfMapIt = m_map_nodes.find(209); zfMapIt != m_map_nodes.end())
         {
@@ -5735,6 +5903,190 @@ void TravelNodeMap::loadNodeStore()
             ensureBidirLink(sfkOdo, sfkBattlements);
             ensureBidirLink(sfkBattlements, sfkTowerBase);
             ensureBidirLink(sfkTowerBase, sfkFenrus);
+        }
+
+        // 11. Pre-instance overworld multi-story cave & tunnel slicing across 8 Classic dungeons:
+        //     Split 60-321 waypoint monolith cave edges into floor-anchored 20-40 waypoint short hops
+        //     so post-combat bots inside multi-level approaches always have a same-floor tunnel node nearby.
+        {
+            auto sliceCaveWalkLink = [&](TravelNode* nodeA, TravelNode* nodeB, std::initializer_list<const char*> anchorNames) -> bool
+            {
+                if (!nodeA || !nodeB || nodeA == nodeB || nodeA->getMapId() != nodeB->getMapId() || anchorNames.size() == 0)
+                    return false;
+
+                std::vector<WorldPosition> ptsAB;
+                std::vector<uint8> maxMobs = { 0, 0, 0 };
+                if (nodeA->hasCompletePathTo(nodeB) && nodeA->getPathTo(nodeB)->getPathType() == TravelNodePathType::walk)
+                {
+                    ptsAB = nodeA->getPathTo(nodeB)->getPath();
+                    maxMobs = nodeA->getPathTo(nodeB)->getMaxLevelCreature();
+                }
+                else if (nodeB->hasCompletePathTo(nodeA) && nodeB->getPathTo(nodeA)->getPathType() == TravelNodePathType::walk)
+                {
+                    ptsAB = nodeB->getPathTo(nodeA)->getPath();
+                    std::reverse(ptsAB.begin(), ptsAB.end());
+                    maxMobs = nodeB->getPathTo(nodeA)->getMaxLevelCreature();
+                }
+
+                size_t const numSegments = anchorNames.size() + 1;
+                if (ptsAB.size() < numSegments * 8)
+                    return false;
+
+                std::vector<TravelNode*> chain;
+                std::vector<size_t> splitIdx;
+                chain.reserve(numSegments + 1);
+                splitIdx.reserve(numSegments + 1);
+                chain.push_back(nodeA);
+                splitIdx.push_back(0);
+
+                size_t anchorIdx = 0;
+                for (const char* anchorName : anchorNames)
+                {
+                    ++anchorIdx;
+                    size_t const idx = ((ptsAB.size() - 1) * anchorIdx) / numSegments;
+                    WorldPosition const& wp = ptsAB[idx];
+                    TravelNode* mid = ensureNode(nodeA->getMapId(), anchorName, wp.getX(), wp.getY(), wp.getZ(), 10.0f);
+                    if (!mid)
+                        return false;
+                    if (mid == chain.back() || mid == nodeB)
+                        continue;
+                    chain.push_back(mid);
+                    splitIdx.push_back(idx);
+                }
+
+                chain.push_back(nodeB);
+                splitIdx.push_back(ptsAB.size() - 1);
+                if (chain.size() < 3)
+                    return false;
+
+                for (size_t s = 0; s + 1 < chain.size(); ++s)
+                {
+                    TravelNode* u = chain[s];
+                    TravelNode* v = chain[s + 1];
+                    std::vector<WorldPosition> segFwd(ptsAB.begin() + splitIdx[s], ptsAB.begin() + splitIdx[s + 1] + 1);
+                    if (segFwd.size() < 2)
+                        segFwd = { *u->getPosition(), *v->getPosition() };
+                    else
+                    {
+                        segFwd.front() = *u->getPosition();
+                        segFwd.back() = *v->getPosition();
+                    }
+
+                    if (!u->hasLinkTo(v) || !u->hasCompletePathTo(v))
+                    {
+                        TravelNodePath fwdPath(0.1f, 0.0f, (uint8)TravelNodePathType::walk, 0, true, maxMobs, 0.0f);
+                        fwdPath.setPath(segFwd);
+                        fwdPath.calculateCost(true);
+                        fwdPath.setComplete(true);
+                        fwdPath.setCalculated(true);
+                        u->setPathTo(v, fwdPath, true);
+                        ++addedDungeonLinks;
+                    }
+                    else
+                    {
+                        u->getPathTo(v)->setCalculated(true);
+                    }
+
+                    if (!v->hasLinkTo(u) || !v->hasCompletePathTo(u))
+                    {
+                        std::vector<WorldPosition> segRev(segFwd.rbegin(), segFwd.rend());
+                        TravelNodePath revPath(0.1f, 0.0f, (uint8)TravelNodePathType::walk, 0, true, maxMobs, 0.0f);
+                        revPath.setPath(segRev);
+                        revPath.calculateCost(true);
+                        revPath.setComplete(true);
+                        revPath.setCalculated(true);
+                        v->setPathTo(u, revPath, true);
+                        ++addedDungeonLinks;
+                    }
+                    else
+                    {
+                        v->getPathTo(u)->setCalculated(true);
+                    }
+                }
+
+                if (nodeA->hasLinkTo(nodeB))
+                {
+                    nodeA->removeLinkTo(nodeB, true);
+                    ++removedHazardLinks;
+                }
+                if (nodeB->hasLinkTo(nodeA))
+                {
+                    nodeB->removeLinkTo(nodeA, true);
+                    ++removedHazardLinks;
+                }
+                return true;
+            };
+
+            // 11a. Deadmines (map 0): Moonbrook Barn loft & multi-story mine spiral (1716 <-> 372, 130 pts, z = 50.7 -> 20.8).
+            TravelNode* dmMoonbrook = findNodeNear(0, -11052.1f, 1495.5f, 44.4f, 15.0f);
+            TravelNode* dmOuterExit = findNodeNear(0, -11208.7f, 1675.9f, 24.6f, 15.0f);
+            sliceCaveWalkLink(dmMoonbrook, dmOuterExit, { "Deadmines Barn Drop", "Deadmines Upper Mine", "Deadmines Lower Spiral" });
+
+            // 11b. Wailing Caverns (map 1): Lushwater Oasis ridge & Skull Cave descent (1502 <-> 1823, 111 pts; 1823 <-> 1687, 40 pts).
+            TravelNode* wcLushwater = findNodeNear(1, -1011.4f, -2158.2f, 85.3f, 15.0f);
+            TravelNode* wcC1        = findNodeNear(1,  -588.5f, -2037.7f, 57.6f, 15.0f);
+            TravelNode* wcOuterExit = findNodeNear(1,  -738.5f, -2217.8f, 16.9f, 15.0f);
+            sliceCaveWalkLink(wcLushwater, wcC1, { "WC Lushwater Ridge", "WC Skull Rim" });
+            sliceCaveWalkLink(wcC1, wcOuterExit, { "WC Skull Cave Mid" });
+
+            // 11c. Blackfathom Deeps (map 1): Zoram Strand submerged temple & stairwell (151 <-> 1818, 59 pts; 1828 <-> 225, 60 pts).
+            TravelNode* bfdZoram    = findNodeNear(1, 3911.1f, 916.2f,   0.8f, 15.0f);
+            TravelNode* bfdC1       = findNodeNear(1, 4158.0f, 877.6f, -20.7f, 15.0f);
+            TravelNode* bfdC3       = findNodeNear(1, 4157.5f, 916.4f, -17.4f, 15.0f);
+            TravelNode* bfdOuterExt = findNodeNear(1, 4246.7f, 743.4f, -24.9f, 15.0f);
+            sliceCaveWalkLink(bfdZoram, bfdC1, { "BFD Zoram Ruin Dive" });
+            sliceCaveWalkLink(bfdC3, bfdOuterExt, { "BFD Underwater Stairwell" });
+
+            // 11d. Gnomeregan (map 0): Train Depot & Workshop clockwork tunnels (710/714 <-> 715, 76-81 pts).
+            TravelNode* gnomFrontEnt  = findNodeNear(0, -4858.3f, 785.0f, 237.1f, 15.0f);
+            TravelNode* gnomFrontExit = findNodeNear(0, -4859.0f, 770.2f, 241.8f, 15.0f);
+            TravelNode* gnomBackExit  = findNodeNear(0, -5162.6f, 927.8f, 257.2f, 15.0f);
+            sliceCaveWalkLink(gnomFrontEnt, gnomBackExit, { "Gnomeregan Train Depot", "Gnomeregan Workshop Tunnel" });
+            sliceCaveWalkLink(gnomFrontExit, gnomBackExit, { "Gnomeregan Train Depot", "Gnomeregan Workshop Tunnel" });
+
+            // 11e. Uldaman (map 0): Khaz'goroth north digsite cavern (206/860 <-> 1628, 98/321 pts) & back cave (192 <-> 1629, 136 pts).
+            TravelNode* uldFrontExit = findNodeNear(0, -6066.2f, -2954.6f, 209.8f, 15.0f);
+            if (uldFrontExit)
+            {
+                TravelNode* uldMakers = nullptr;
+                TravelNode* uldLoch   = nullptr;
+                for (auto const& [nbr, linkPath] : *uldFrontExit->getLinks())
+                {
+                    if (!nbr || !linkPath || linkPath->getPathType() != TravelNodePathType::walk)
+                        continue;
+                    if (nbr->getName() == "Badlands The Makers Terrace")
+                        uldMakers = nbr;
+                    else if (nbr->getName() == "Loch Modan The Loch")
+                        uldLoch = nbr;
+                }
+                sliceCaveWalkLink(uldMakers, uldFrontExit, { "Uldaman North Digsite Upper", "Uldaman North Digsite Lower" });
+                sliceCaveWalkLink(uldLoch, uldFrontExit, { "Uldaman Loch Pass North", "Uldaman Loch Pass Mid", "Uldaman Digsite Mouth" });
+            }
+            TravelNode* uldAgmonds  = findNodeNear(0, -7047.1f, -3311.2f, 240.6f, 15.0f);
+            TravelNode* uldBackExit = findNodeNear(0, -6620.0f, -3765.7f, 266.3f, 15.0f);
+            sliceCaveWalkLink(uldAgmonds, uldBackExit, { "Uldaman South Canyon", "Uldaman Back Approach", "Uldaman Back Cave" });
+
+            // 11f. Sunken Temple (map 0): Pool of Tears underwater hall & multi-tier spiral (1830/1559 <-> 1394, 118-135 pts).
+            TravelNode* stC3        = findNodeNear(0, -10325.2f, -3865.9f,  -44.5f, 15.0f);
+            TravelNode* stAtal      = findNodeNear(0, -10359.8f, -3911.1f,  -99.3f, 15.0f);
+            TravelNode* stOuterExit = findNodeNear(0, -10176.6f, -3995.4f, -112.2f, 15.0f);
+            sliceCaveWalkLink(stC3, stOuterExit, { "ST Spiral Upper", "ST Spiral Mid", "ST Spiral Lower" });
+            sliceCaveWalkLink(stAtal, stOuterExit, { "ST Submerged Hall", "ST Portal Corridor" });
+
+            // 11g. Maraudon (map 1): Wicked Grotto Orange & Purple tunnels (1816 <-> 896/897, 95-121 pts; 892/896 <-> 897, 152-154 pts).
+            TravelNode* maraSurface    = findNodeNear(1, -1424.0f, 2945.0f, 134.5f, 15.0f);
+            TravelNode* maraOrangeEnt  = findNodeNear(1, -1182.0f, 2861.9f,  81.3f, 10.0f);
+            TravelNode* maraOrangeExit = findNodeNear(1, -1182.8f, 2877.4f,  85.9f, 10.0f);
+            TravelNode* maraPurpleExit = findNodeNear(1, -1468.2f, 2614.2f,  76.4f, 10.0f);
+            sliceCaveWalkLink(maraSurface, maraOrangeExit, { "Maraudon Grotto Fork", "Maraudon Orange Cavern" });
+            sliceCaveWalkLink(maraSurface, maraPurpleExit, { "Maraudon Grotto Fork", "Maraudon Purple Upper", "Maraudon Purple Lower" });
+            sliceCaveWalkLink(maraOrangeExit, maraPurpleExit, { "Maraudon Cross-Tunnel East", "Maraudon Cross-Tunnel Mid", "Maraudon Cross-Tunnel West" });
+            sliceCaveWalkLink(maraOrangeEnt, maraPurpleExit, { "Maraudon Cross-Tunnel East", "Maraudon Cross-Tunnel Mid", "Maraudon Cross-Tunnel West" });
+
+            // 11h. Blackrock Mountain (map 0): Lower BRS balcony to MC/BRD chain floor (238 <-> 943, 108-119 pts).
+            TravelNode* brmLowerBrsExit = findNodeNear(0, -7558.4f, -1309.4f, 248.5f, 15.0f);
+            TravelNode* brmMcExit       = findNodeNear(0, -7508.3f, -1039.7f, 180.9f, 15.0f);
+            sliceCaveWalkLink(brmLowerBrsExit, brmMcExit, { "BRM Upper Chain", "BRM Central Buttress" });
         }
 
         if (addedDungeonNodes || addedDungeonLinks || removedHazardLinks)

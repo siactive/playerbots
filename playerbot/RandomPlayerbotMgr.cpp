@@ -1828,6 +1828,9 @@ void RandomPlayerbotMgr::ProcessWorldEvents()
         if (capitalDungeonLfmMgr.HasActiveDungeonCommitment(bot) ||
             capitalRaidLfmMgr.HasActiveRaidCommitment(bot))
             return false;
+        if (sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
+            !TravelMgr::CanPreemptBotIntent(bot, BotIntentTier::WORLD_EVENT_OR_GUILD_OR_PVP))
+            return false;
         return true;
     };
 
@@ -2045,6 +2048,10 @@ void RandomPlayerbotMgr::ProcessCapitalGateDuels()
                 return;
             if (capitalDungeonLfmMgr.HasActiveDungeonCommitment(bot) ||
                 capitalRaidLfmMgr.HasActiveRaidCommitment(bot))
+                return;
+
+            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
+                !TravelMgr::CanPreemptBotIntent(bot, BotIntentTier::AMBIENT_CROWD_OR_DUEL))
                 return;
 
             if (sPlayerbotAIConfig.livingEconomyOverhaul)
@@ -2468,6 +2475,10 @@ void RandomPlayerbotMgr::ProcessLivingWorldCrowds()
                 capitalRaidLfmMgr.HasActiveRaidCommitment(bot))
                 return;
 
+            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
+                !TravelMgr::CanPreemptBotIntent(bot, BotIntentTier::AMBIENT_CROWD_OR_DUEL))
+                return;
+
             if (sPlayerbotAIConfig.livingEconomyOverhaul)
             {
                 if (ai::CanRepairValue::HasBrokenEquippedWeapon(bot))
@@ -2838,6 +2849,10 @@ void RandomPlayerbotMgr::ProcessZoneAttacks()
 
             if (capitalDungeonLfmMgr.HasActiveDungeonCommitment(bot) ||
                 capitalRaidLfmMgr.HasActiveRaidCommitment(bot))
+                return;
+
+            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
+                !TravelMgr::CanPreemptBotIntent(bot, BotIntentTier::WORLD_EVENT_OR_GUILD_OR_PVP))
                 return;
 
             if (sPlayerbotAIConfig.livingEconomyOverhaul)

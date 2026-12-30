@@ -457,22 +457,41 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                     {
                         uint32 spare = rawMoney - reserve;
                         uint32 const lvl = bot->GetLevel();
+                        bool inMountVaultRamp = false;
 #ifdef MANGOSBOT_ZERO
-                        if (sPlayerbotAIConfig.livingEconomyOverhaul && lvl >= 32 &&
+                        if (sPlayerbotAIConfig.livingEconomyOverhaul && lvl >= 30 &&
                             (useSkillSlice || useDeBootstrapSlice || isBagUpgrade || isGreenGearUpgrade || (isReserveTankShield && !PlayerbotAI::IsTank(bot))))
                         {
                             uint32 const mountNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount);
                             if (mountNeed > 0)
-                                spare = rawMoney > (reserve + mountNeed) ? (rawMoney - reserve - mountNeed) : 0u;
+                            {
+                                if (rawMoney > reserve + mountNeed)
+                                {
+                                    spare = rawMoney - reserve - mountNeed;
+                                }
+                                else if (lvl < 40 && rawMoney > reserve + 2 * GOLD &&
+                                         (useSkillSlice || useDeBootstrapSlice || (lvl < 36 && (isBagUpgrade || isGreenGearUpgrade))))
+                                {
+                                    // 85% Protected Mount Vault during lvl 30-39: lock 85%+ of gold for lvl 40 mount while keeping
+                                    // capped <= 35s raw crafting material turnover alive (and tapering discretionary gear/bags to 0 at 36-39).
+                                    uint32 const protectedVault = std::max<uint32>(reserve, static_cast<uint32>((static_cast<uint64>(rawMoney) * 85ull) / 100ull));
+                                    spare = rawMoney > protectedVault ? (rawMoney - protectedVault) : 0u;
+                                    inMountVaultRamp = true;
+                                }
+                                else
+                                {
+                                    spare = 0u;
+                                }
+                            }
                         }
 #endif
                         if (useSkillSlice)
                         {
-                            uint32 const craftSlice = spare / 2u;
+                            uint32 const craftSlice = inMountVaultRamp ? spare : (spare / 2u);
                             uint32 const endgameSkillCap = sPlayerbotAIConfig.endgameEconomyAndResistance
                                 ? (lvl < 50 ? 30000u : 250000u)
                                 : 10000u;
-                            uint32 const levelCap = isEndgameRecipeSkill ? 100000u : (lvl < 20 ? 1500u : (lvl < 40 ? 2500u : endgameSkillCap));
+                            uint32 const levelCap = isEndgameRecipeSkill ? 100000u : (lvl < 20 ? 1500u : (inMountVaultRamp ? 3500u : (lvl < 40 ? 2500u : endgameSkillCap)));
                             budget = std::max<uint32>(budget, std::min<uint32>(craftSlice, levelCap));
                         }
                         else if (isProtPotionUseSlice)
@@ -482,14 +501,14 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                         }
                         else if (useDeBootstrapSlice)
                         {
-                            uint32 const deSlice = static_cast<uint32>((static_cast<uint64>(spare) * 3u) / 4u);
-                            uint32 const levelCap = lvl < 20 ? 1800u : (lvl < 40 ? 2500u : 10000u);
+                            uint32 const deSlice = inMountVaultRamp ? spare : static_cast<uint32>((static_cast<uint64>(spare) * 3u) / 4u);
+                            uint32 const levelCap = lvl < 20 ? 1800u : (inMountVaultRamp ? 2000u : (lvl < 40 ? 2500u : 10000u));
                             budget = std::max<uint32>(budget, std::min<uint32>(deSlice, levelCap));
                         }
-                        else if (isBagUpgrade && (lvl < 38 || AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount) == 0))
+                        else if (isBagUpgrade && (!inMountVaultRamp ? (lvl < 38 || AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount) == 0) : (lvl < 36)))
                         {
-                            uint32 const bagSlice = spare / 2u;
-                            uint32 const levelCap = lvl < 20 ? 1000u : (lvl < 40 ? 5000u : 25000u);
+                            uint32 const bagSlice = inMountVaultRamp ? spare : (spare / 2u);
+                            uint32 const levelCap = lvl < 20 ? 1000u : (inMountVaultRamp ? 2500u : (lvl < 40 ? 5000u : 25000u));
                             budget = std::max<uint32>(budget, std::min<uint32>(bagSlice, levelCap));
                         }
                         else if (isHunterRangedUpgrade || isCasterWandUpgrade || isBareHandedMainhand)
@@ -521,11 +540,11 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                             uint32 const levelCap = lvl < 20 ? 2000u : (lvl < 30 ? 6000u : (lvl < 40 ? 15000u : 40000u));
                             budget = std::max<uint32>(budget, std::min<uint32>(shieldSlice, levelCap));
                         }
-                        else if (isGreenGearUpgrade && lvl < 38)
+                        else if (isGreenGearUpgrade && (inMountVaultRamp ? (lvl < 36) : (lvl < 38)))
                         {
-                            uint32 const gearSlice = (spare * 35u) / 100u;
+                            uint32 const gearSlice = inMountVaultRamp ? spare : ((spare * 35u) / 100u);
                             uint32 const lowCap = (buyProto->Class == ITEM_CLASS_WEAPON) ? 2500u : 1000u;
-                            uint32 const levelCap = lvl < 20 ? lowCap : 5000u;
+                            uint32 const levelCap = lvl < 20 ? lowCap : (inMountVaultRamp ? 2500u : 5000u);
                             budget = std::max<uint32>(budget, std::min<uint32>(gearSlice, levelCap));
                         }
                     }
@@ -784,6 +803,11 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
         bool bidItems = false;
         uint32 queuedBids = 0;
         uint32 skillBuys = 0;
+        uint32 const maxSkillBuysPerVisit =
+            (sPlayerbotAIConfig.livingEconomyOverhaul &&
+             bot->GetLevel() >= 32 && bot->GetLevel() < 40 &&
+             AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount) > 0)
+            ? 2u : 3u;
         std::unordered_map<uint32, uint32> queuedProtPotionCounts;
         std::unordered_set<uint32> boughtEquipSlots;
         std::unordered_set<uint32> bidEndgameRecipes;
@@ -809,7 +833,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             if (isProtPotionBid && usage != ItemUsage::ITEM_USAGE_USE)
                 usage = ItemUsage::ITEM_USAGE_USE;
 
-            if (sPlayerbotAIConfig.livingEconomyOverhaul && usage == ItemUsage::ITEM_USAGE_SKILL && skillBuys >= 3u)
+            if (sPlayerbotAIConfig.livingEconomyOverhaul && usage == ItemUsage::ITEM_USAGE_SKILL && skillBuys >= maxSkillBuysPerVisit)
                 continue;
 
             if (bidProto && isEndgameAhRecipeId(bidProto->ItemId) && bidEndgameRecipes.count(bidProto->ItemId))

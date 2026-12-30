@@ -5,6 +5,7 @@
 #include "playerbot/strategy/values/PossibleRpgTargetsValue.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/strategy/values/BudgetValues.h"
+#include "playerbot/strategy/values/GuildValues.h"
 #include "GuildCreateActions.h"
 #include "RpgSubActions.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
@@ -165,6 +166,45 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
     bool const wantsBank = livingEco && (AI_VALUE(bool, "should bank deposit") || AI_VALUE(bool, "should bank withdraw"));
     bool const wantsTradeTrain = livingEco && AI_VALUE2(bool, "should travel named", "trainer trade");
     bool const wantsBgMarkTurnin = livingEco && AI_VALUE2(bool, "should travel named", "bg mark turnin");
+    uint32 const skillBookBudget = (livingEco && AI_VALUE(bool, "can buy") && AI_VALUE(uint8, "bag space") < 90)
+        ? NeedsProfessionReagentsValue::GetSecondarySkillBookBudget(ai)
+        : 0u;
+    Player* curBot = bot;
+    auto isNeededSkillBookVendor = [curBot, skillBookBudget](uint32 entry) -> bool
+    {
+#ifdef MANGOSBOT_ZERO
+        if (!skillBookBudget || !curBot)
+            return false;
+        auto needsBook = [curBot, skillBookBudget](uint32 itemId, uint16 skillId, uint32 spellId, uint16 minSkill, bool reqMax150, uint32 price) -> bool
+        {
+            if (skillBookBudget < price || !curBot->HasSkill(skillId))
+                return false;
+            uint16 const cur = curBot->GetSkillValuePure(skillId);
+            uint16 const mx = curBot->GetSkillMaxPure(skillId);
+            if (cur < minSkill || (reqMax150 && mx != 150))
+                return false;
+            return !curBot->HasSpell(spellId) && !curBot->HasItemCount(itemId, 1, true);
+        };
+        switch (entry)
+        {
+            case 2626:  return curBot->GetLevel() >= 20 && needsBook(16083, SKILL_FISHING, 7732, 140, true, 10000u);
+            case 3955:
+            case 12033: return needsBook(16072, SKILL_COOKING, 3413, 140, true, 10000u);
+            case 2805:
+            case 13476:
+                return needsBook(16084, SKILL_FIRST_AID, 7924, 140, true, 10000u) ||
+                       needsBook(16112, SKILL_FIRST_AID, 7929, 180, false, 2200u) ||
+                       needsBook(16113, SKILL_FIRST_AID, 10840, 210, false, 5000u);
+            default:
+                return false;
+        }
+#else
+        (void)curBot;
+        (void)skillBookBudget;
+        (void)entry;
+        return false;
+#endif
+    };
     bool const wantsHomeBind = sPlayerbotAIConfig.safeTravelAndGraduation && !ai->HasRealPlayerMaster() &&
         RpgHomeBindTrigger::IsCurrentHomeBindStale(bot);
     std::set<int32> tradeTrainerEntries;
@@ -206,6 +246,7 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
             (wantsAh && guidP.HasNpcFlag(UNIT_NPC_FLAG_AUCTIONEER)) ||
             (wantsBank && guidP.HasNpcFlag(UNIT_NPC_FLAG_BANKER)) ||
             (wantsBgMarkTurnin && (guidP.GetEntry() == 15351 || guidP.GetEntry() == 15350)) ||
+            (!guidP.IsGameObject() && guidP.HasNpcFlag(UNIT_NPC_FLAG_VENDOR) && isNeededSkillBookVendor(guidP.GetEntry())) ||
             isNeededTradeTrainer ||
             isNeededFocusGo)) ||
             (sPlayerbotAIConfig.endgameEconomyAndResistance && isNeededFocusGo) ||

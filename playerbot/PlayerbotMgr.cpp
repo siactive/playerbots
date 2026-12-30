@@ -463,6 +463,9 @@ void PlayerbotHolder::OnBotLogin(Player * const bot)
     if (sPlayerbotAIConfig.autoGrantDungeonKeys && !ai->IsRealPlayer() && !ai->HasRealPlayerMaster())
         AutoLearnSpellAction::SyncDungeonKeyItems(bot);
 
+    if (sPlayerbotAIConfig.livingEconomyOverhaul && !ai->IsRealPlayer() && !ai->HasRealPlayerMaster())
+        AutoLearnSpellAction::SyncNeutralHarborTaxiNodes(bot);
+
     if (sPlayerbotAIConfig.disableBotResSickness && !ai->IsRealPlayer() &&
         bot->HasAura(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS))
         bot->RemoveAurasDueToSpell(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS);

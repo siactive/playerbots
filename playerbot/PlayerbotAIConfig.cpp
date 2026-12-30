@@ -283,6 +283,7 @@ bool PlayerbotAIConfig::Initialize()
     pvpTacticsOverhaul = config.GetBoolDefault("AiPlayerbot.PvpTacticsOverhaul", false);
     endgameEconomyAndResistance = config.GetBoolDefault("AiPlayerbot.EndgameEconomyAndResistance", false);
     classicRaidMechanics = config.GetBoolDefault("AiPlayerbot.ClassicRaidMechanics", false);
+    intentLeaseAndMacroRoute = config.GetBoolDefault("AiPlayerbot.IntentLeaseAndMacroRoute", false);
     enableMinimalMove = config.GetBoolDefault("AiPlayerbot.EnableMinimalMove", true);
     
     randomBotTeleportDistance = config.GetIntDefault("AiPlayerbot.RandomBotTeleportDistance", 1000);

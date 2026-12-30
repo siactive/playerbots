@@ -1500,6 +1500,67 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
     if (outAsyncPending)
         *outAsyncPending = false;
 
+    float totalDistance = startPosition.distance(endPosition);
+    float maxDistChange = totalDistance * 0.1f;
+    float const effectiveMaxDistChange = sPlayerbotAIConfig.intentLeaseAndMacroRoute
+        ? std::max(5.0f, maxDistChange)
+        : maxDistChange;
+
+    if (sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
+        lastMove.lastPath.empty() &&
+        !lastMove.macroPath.empty())
+    {
+        uint32 const nowMs = WorldTimer::getMSTime();
+        bool const validMacroGoal =
+            !bot->GetTransport() &&
+            lastMove.macroPath.getFront().getMapId() == startPosition.getMapId() &&
+            lastMove.macroPath.getBack().getMapId() == endPosition.getMapId() &&
+            lastMove.macroEndPos &&
+            lastMove.macroEndPos.getMapId() == endPosition.getMapId() &&
+            lastMove.macroEndPos.distance(endPosition) <= std::max(15.0f, maxDistChange) &&
+            WorldTimer::getMSTimeDiff(lastMove.macroUpdatedMs, nowMs) <= 180000u;
+
+        if (validMacroGoal)
+        {
+            bool nearMacroPath = false;
+            uint32 const mapId = startPosition.getMapId();
+            for (auto const& pt : lastMove.macroPath.getPath())
+            {
+                if (pt.point.getMapId() != mapId)
+                    continue;
+                if (pt.isWalkable())
+                {
+                    if (pt.point.sqDistance2d(startPosition) <= (55.0f * 55.0f) &&
+                        std::fabs(pt.point.getZ() - startPosition.getZ()) <= 12.0f)
+                    {
+                        nearMacroPath = true;
+                        break;
+                    }
+                }
+                else if (pt.type == PathNodeType::NODE_AREA_TRIGGER || pt.type == PathNodeType::NODE_STATIC_PORTAL)
+                {
+                    if (pt.point.sqDistance(startPosition) <= (18.0f * 18.0f))
+                    {
+                        nearMacroPath = true;
+                        break;
+                    }
+                }
+            }
+
+            if (nearMacroPath)
+                lastMove.lastPath = lastMove.macroPath;
+            else
+                lastMove.clearMacroPath();
+        }
+        else if (!lastMove.macroEndPos ||
+                 lastMove.macroEndPos.getMapId() != endPosition.getMapId() ||
+                 lastMove.macroEndPos.distance(endPosition) > std::max(40.0f, maxDistChange * 2.0f) ||
+                 WorldTimer::getMSTimeDiff(lastMove.macroUpdatedMs, nowMs) > 180000u)
+        {
+            lastMove.clearMacroPath();
+        }
+    }
+
     if (!lastMove.lastPath.empty())
     {
         bool invalidLastPath =
@@ -1544,14 +1605,17 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
         {
             bool nearCachedPath = false;
             uint32 const mapId = startPosition.getMapId();
+            float const maxNearWalk2d = sPlayerbotAIConfig.intentLeaseAndMacroRoute ? 55.0f : 45.0f;
+            float const maxNearWalkDz = sPlayerbotAIConfig.intentLeaseAndMacroRoute ? 12.0f : 10.0f;
+            float const maxNearPortal3d = sPlayerbotAIConfig.intentLeaseAndMacroRoute ? 18.0f : 15.0f;
             for (auto const& pt : lastMove.lastPath.getPath())
             {
                 if (pt.point.getMapId() != mapId)
                     continue;
                 if (pt.isWalkable())
                 {
-                    if (pt.point.sqDistance2d(startPosition) <= (45.0f * 45.0f) &&
-                        std::fabs(pt.point.getZ() - startPosition.getZ()) <= 10.0f)
+                    if (pt.point.sqDistance2d(startPosition) <= (maxNearWalk2d * maxNearWalk2d) &&
+                        std::fabs(pt.point.getZ() - startPosition.getZ()) <= maxNearWalkDz)
                     {
                         nearCachedPath = true;
                         break;
@@ -1559,7 +1623,7 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
                 }
                 else if (pt.type == PathNodeType::NODE_AREA_TRIGGER || pt.type == PathNodeType::NODE_STATIC_PORTAL)
                 {
-                    if (pt.point.sqDistance(startPosition) <= (15.0f * 15.0f))
+                    if (pt.point.sqDistance(startPosition) <= (maxNearPortal3d * maxNearPortal3d))
                     {
                         nearCachedPath = true;
                         break;
@@ -1574,11 +1638,8 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
             lastMove.lastPath.clear();
     }
 
-    float totalDistance = startPosition.distance(endPosition);
-    float maxDistChange = totalDistance * 0.1f;
-
     // Last long path still leads to roughly the same destination.
-    if (!lastMove.lastPath.empty() && lastMove.lastPath.getBack().distance(endPosition) < maxDistChange)
+    if (!lastMove.lastPath.empty() && lastMove.lastPath.getBack().distance(endPosition) < effectiveMaxDistChange)
     {
         return lastMove.lastPath;
     }
@@ -2194,6 +2255,9 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
 
     if (totalDistance < sPlayerbotAIConfig.targetPosRecalcDistance)
     {
+        if (sPlayerbotAIConfig.intentLeaseAndMacroRoute)
+            lastMove.clearMacroPath();
+
         if (!lastMove.lastPath.empty() && lastMove.lastPath.getBack().distance(endPos) <= totalDistance)
             lastMove.clear();
 
@@ -2242,7 +2306,11 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
     bool specialMovement = movePath.UpcommingSpecialMovement(startPos, sPlayerbotAIConfig.reactDistance,bot->GetTransport(), ai);
 
     if (specialMovement)
+    {
+        if (sPlayerbotAIConfig.intentLeaseAndMacroRoute && !bot->GetTransport() && movePath.getPath().size() >= 2)
+            lastMove.setMacroPath(movePath, endPos, WorldTimer::getMSTime());
         return HandleSpecialMovement(movePath);
+    }
     
     if (bot->GetTransport()) //Transports needed to be handled before now.
         return false;
@@ -2252,20 +2320,21 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
         // Progressively trim already-passed walkable prefix points before caching lastPath so tight
         // switchbacks/hairpins (e.g. Moonbrook Barn loft spiral into Deadmines) never snap backwards,
         // while never cutting past the walkable anchor preceding any special movement node.
+        size_t firstSpecialIdx = movePath.getPath().size();
+        for (size_t ti = 0; ti < movePath.getPath().size(); ++ti)
+        {
+            if (!movePath.getPath()[ti].isWalkable())
+            {
+                firstSpecialIdx = ti;
+                break;
+            }
+        }
+
         auto nextIt = movePath.getNextPoint(startPos, 0.0f, false);
         if (nextIt != movePath.getPath().end())
         {
             const auto& pts = movePath.getPath();
             size_t const cutIdx = static_cast<size_t>(nextIt - pts.begin());
-            size_t firstSpecialIdx = pts.size();
-            for (size_t ti = 0; ti < pts.size(); ++ti)
-            {
-                if (!pts[ti].isWalkable())
-                {
-                    firstSpecialIdx = ti;
-                    break;
-                }
-            }
 
             if (cutIdx < firstSpecialIdx)
             {
@@ -2285,6 +2354,20 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
 
         lastMove.moveEvent = ai->GetLastEvent();
         lastMove.setPath(movePath);
+        if (sPlayerbotAIConfig.intentLeaseAndMacroRoute)
+        {
+            bool hasSpecialRemaining = false;
+            for (auto const& remPt : movePath.getPath())
+            {
+                if (!remPt.isWalkable())
+                {
+                    hasSpecialRemaining = true;
+                    break;
+                }
+            }
+            if (movePath.getPath().size() >= 3 || hasSpecialRemaining)
+                lastMove.setMacroPath(movePath, endPos, WorldTimer::getMSTime());
+        }
     }
 
     movePath.ClipPath(ai, mover, ignoreEnemyTargets);

@@ -52,6 +52,9 @@ void AutoLearnSpellAction::LearnSpells(std::ostringstream* out)
 
     if (sPlayerbotAIConfig.autoGrantDungeonKeys)
         SyncDungeonKeyItems(bot, out);
+
+    if (sPlayerbotAIConfig.livingEconomyOverhaul)
+        SyncNeutralHarborTaxiNodes(bot);
 #endif
 
     if (!ai->HasActivePlayerMaster()) //Hunter spells for pets.
@@ -605,6 +608,33 @@ void AutoLearnSpellAction::SyncDungeonKeyItems(Player* bot, std::ostringstream* 
 #else
     (void)bot;
     (void)out;
+#endif
+}
+
+void AutoLearnSpellAction::SyncNeutralHarborTaxiNodes(Player* bot)
+{
+#ifdef MANGOSBOT_ZERO
+    if (!sPlayerbotAIConfig.livingEconomyOverhaul || !bot || bot->GetLevel() < 23)
+        return;
+
+    PlayerbotAI* ai = bot->GetPlayerbotAI();
+    if (!ai || ai->IsRealPlayer() || ai->HasRealPlayerMaster() || !sRandomPlayerbotMgr.IsFreeBot(bot))
+        return;
+
+    if (bot->GetTeam() == ALLIANCE)
+    {
+        bot->m_taxi.SetTaximaskNode(2);  // Stormwind, Elwynn
+        bot->m_taxi.SetTaximaskNode(19); // Booty Bay, Stranglethorn (Alliance - Gyll)
+        bot->m_taxi.SetTaximaskNode(80); // Ratchet, The Barrens
+    }
+    else
+    {
+        bot->m_taxi.SetTaximaskNode(25); // Crossroads, The Barrens
+        bot->m_taxi.SetTaximaskNode(18); // Booty Bay, Stranglethorn (Horde - Gringer)
+        bot->m_taxi.SetTaximaskNode(80); // Ratchet, The Barrens
+    }
+#else
+    (void)bot;
 #endif
 }
 

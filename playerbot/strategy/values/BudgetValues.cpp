@@ -536,7 +536,23 @@ uint32 FreeMoneyForValue::Calculate()
     uint32 savedMoney = AI_VALUE2(uint32, "total money needed for", getQualifier()) - AI_VALUE2(uint32, "money needed for", getQualifier());
 
     if (savedMoney > money)
+    {
+        if (sPlayerbotAIConfig.livingEconomyOverhaul && !getQualifier().empty() &&
+            NeedMoneyFor(stoi(getQualifier())) == NeedMoneyFor::consumables &&
+            bot->GetLevel() >= 20)
+        {
+            // Keep a <= 40s sustenance micro-slice for vendor water, food, potions, and poison reagents during the lvl 30-39 mount ramp.
+            uint32 const essentialRepairAmmo =
+                AI_VALUE(uint32, "repair cost") +
+                AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
+            if (money > essentialRepairAmmo + 1 * GOLD)
+            {
+                uint32 const sustenanceSlice = (money - essentialRepairAmmo) / 10u;
+                return std::min<uint32>(sustenanceSlice, 40 * SILVER);
+            }
+        }
         return 0;
+    }
 
     return money - savedMoney;
 };

@@ -190,6 +190,7 @@ public:
     bool pvpTacticsOverhaul = false;
     bool endgameEconomyAndResistance = false;
     bool classicRaidMechanics = false;
+    bool intentLeaseAndMacroRoute = false;
     bool enableMinimalMove;
     uint32 randomBotTeleportDistance;
     bool randomBotTeleportNearPlayer;

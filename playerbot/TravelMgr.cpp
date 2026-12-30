@@ -2056,7 +2056,8 @@ void TravelTarget::CheckStatus()
                             return;
                         }
                     }
-                    else if (cond == "should travel named::world event" || cond == "should travel named::duel gate")
+                    else if (cond == "should travel named::world event" || cond == "should travel named::duel gate" ||
+                             cond == "should travel named::living crowd" || cond == "should travel named::dock crowd")
                     {
                         if (bot->GetGroup() || bot->InBattleGround() || ai->HasRealPlayerMaster() || needUrgentRepair || (statusTime != 0 && GetTimeLeft() <= 0))
                         {
@@ -2072,6 +2073,7 @@ void TravelTarget::CheckStatus()
                         bool const lostSquad = !group || !group->IsLeader(bot->GetObjectGuid()) ||
                             group->GetMembersCount() < 4 || bot->InBattleGround() ||
                             ai->HasRealPlayerMaster() ||
+                            (sPlayerbotAIConfig.intentLeaseAndMacroRoute && !inDungeon && needUrgentRepair) ||
                             !sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot);
                         if (inDungeon || lostSquad)
                         {
@@ -2088,6 +2090,7 @@ void TravelTarget::CheckStatus()
                         bool const lostSquad = !group || !group->IsLeader(bot->GetObjectGuid()) ||
                             !group->IsRaidGroup() || bot->InBattleGround() ||
                             ai->HasRealPlayerMaster() ||
+                            (sPlayerbotAIConfig.intentLeaseAndMacroRoute && !inRaid && needUrgentRepair) ||
                             !sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot);
                         if (inRaid || lostSquad)
                         {
@@ -4493,6 +4496,186 @@ void TravelMgr::SetNullTravelTarget(Player* player) const
     TravelTarget* target = player->GetPlayerbotAI()->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
 
     SetNullTravelTarget(target);
+}
+
+BotIntentTier TravelMgr::GetActiveBotIntentTier(Player* bot)
+{
+    if (!bot || !bot->IsInWorld())
+        return BotIntentTier::IDLE_OR_WANDER;
+
+    PlayerbotAI* ai = bot->GetPlayerbotAI();
+    if (!ai || ai->IsRealPlayer() || ai->HasRealPlayerMaster())
+        return BotIntentTier::HUMAN_MASTER;
+
+    if (Group* grp = bot->GetGroup())
+    {
+        if (Player* ldr = sObjectMgr.GetPlayer(grp->GetLeaderGuid()))
+        {
+            if (!ldr->GetPlayerbotAI() || ldr->GetPlayerbotAI()->IsRealPlayer())
+                return BotIntentTier::HUMAN_MASTER;
+        }
+    }
+
+    if (bot->InBattleGround())
+        return BotIntentTier::BATTLEGROUND_ACTIVE;
+
+    MapEntry const* mapEntry = sMapStore.LookupEntry(bot->GetMapId());
+    bool const inInstance = mapEntry && mapEntry->IsDungeon();
+
+    if (!inInstance && sPlayerbotAIConfig.livingEconomyOverhaul)
+    {
+        bool hasBrokenWeapon = false;
+        static constexpr uint8 kWeaponSlots[] = { EQUIPMENT_SLOT_MAINHAND, EQUIPMENT_SLOT_OFFHAND, EQUIPMENT_SLOT_RANGED };
+        for (uint8 slot : kWeaponSlots)
+        {
+            Item const* wItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+            if (!wItem)
+                continue;
+            ItemPrototype const* proto = wItem->GetProto();
+            if (!proto || proto->Class != ITEM_CLASS_WEAPON)
+                continue;
+            uint32 const maxDur = wItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
+            if (maxDur > 0 && wItem->GetUInt32Value(ITEM_FIELD_DURABILITY) == 0)
+            {
+                hasBrokenWeapon = true;
+                break;
+            }
+        }
+
+        uint32 totalMaxDur = 0;
+        uint32 totalCurDur = 0;
+        if (!hasBrokenWeapon)
+        {
+            for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+            {
+                Item const* eqItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+                if (!eqItem)
+                    continue;
+                uint32 const maxDur = eqItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
+                if (!maxDur)
+                    continue;
+                totalMaxDur += maxDur;
+                totalCurDur += eqItem->GetUInt32Value(ITEM_FIELD_DURABILITY);
+            }
+        }
+
+        if (hasBrokenWeapon || (totalMaxDur > 0 && (totalCurDur * 100u / totalMaxDur) <= 15u))
+            return BotIntentTier::URGENT_BROKEN_WEAPON;
+    }
+
+    if (inInstance ||
+        sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot) ||
+        sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot))
+    {
+        return BotIntentTier::DUNGEON_OR_RAID_COMMITTED;
+    }
+
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (!context)
+        return BotIntentTier::IDLE_OR_WANDER;
+
+    auto* targetVal = context->GetValue<TravelTarget*>("travel target");
+    TravelTarget* target = targetVal ? targetVal->Get() : nullptr;
+    if (!target)
+        return BotIntentTier::IDLE_OR_WANDER;
+
+    TravelStatus const st = target->GetStatus();
+    if (st != TravelStatus::TRAVEL_STATUS_PREPARE &&
+        st != TravelStatus::TRAVEL_STATUS_READY &&
+        st != TravelStatus::TRAVEL_STATUS_TRAVEL &&
+        st != TravelStatus::TRAVEL_STATUS_WORK)
+    {
+        return BotIntentTier::IDLE_OR_WANDER;
+    }
+
+    auto classifyCondition = [](std::string const& cond) -> int
+    {
+        if (cond == "should travel named::dungeon lfm" || cond == "should travel named::raid lfm")
+            return static_cast<int>(BotIntentTier::DUNGEON_OR_RAID_COMMITTED);
+        if (cond == "should travel named::skill book vendor" ||
+            cond == "should travel named::reagent vendor" ||
+            cond == "should travel named::craft station" ||
+            cond == "should travel named::mount" ||
+            cond == "should travel named::trainer mount" ||
+            cond.rfind("should travel named::trainer", 0) == 0)
+            return static_cast<int>(BotIntentTier::TOWN_SERVICE_ERRAND);
+        if (cond == "should travel named::world event" ||
+            cond == "should travel named::guild order" ||
+            cond == "should travel named::guild meeting" ||
+            cond == "should travel named::pvp" ||
+            cond == "should travel named::pvp defense" ||
+            cond == "should travel named::bg mark turnin")
+            return static_cast<int>(BotIntentTier::WORLD_EVENT_OR_GUILD_OR_PVP);
+        if (cond == "should travel named::pvp vendor")
+            return static_cast<int>(BotIntentTier::QUEST_AND_GATHER);
+        if (cond == "should travel named::living crowd" ||
+            cond == "should travel named::dock crowd" ||
+            cond == "should travel named::duel gate")
+            return static_cast<int>(BotIntentTier::AMBIENT_CROWD_OR_DUEL);
+        if (cond == "should travel named::city")
+            return static_cast<int>(BotIntentTier::IDLE_OR_WANDER);
+        return -1;
+    };
+
+    if (st == TravelStatus::TRAVEL_STATUS_PREPARE)
+    {
+        auto* futCondVal = context->GetValue<std::string>("manual string", "future travel condition");
+        if (futCondVal)
+        {
+            int const cTier = classifyCondition(futCondVal->Get());
+            if (cTier >= 0)
+                return static_cast<BotIntentTier>(cTier);
+        }
+        return BotIntentTier::QUEST_AND_GATHER;
+    }
+
+    int bestCondTier = -1;
+    for (std::string const& cond : target->GetConditions())
+    {
+        int const cTier = classifyCondition(cond);
+        if (cTier > bestCondTier)
+            bestCondTier = cTier;
+    }
+    if (bestCondTier >= 0)
+        return static_cast<BotIntentTier>(bestCondTier);
+
+    TravelDestination* dest = target->GetDestination();
+    if (!dest || typeid(*dest) == typeid(NullTravelDestination))
+        return BotIntentTier::IDLE_OR_WANDER;
+
+    switch (dest->GetPurpose())
+    {
+        case TravelDestinationPurpose::Repair:
+        case TravelDestinationPurpose::Vendor:
+        case TravelDestinationPurpose::AH:
+        case TravelDestinationPurpose::Mail:
+        case TravelDestinationPurpose::Bank:
+        case TravelDestinationPurpose::Trainer:
+            return BotIntentTier::TOWN_SERVICE_ERRAND;
+        case TravelDestinationPurpose::QuestTaker:
+            return BotIntentTier::COMMITTED_QUEST_TURNIN;
+        case TravelDestinationPurpose::Boss:
+            if (bot->GetGroup() && bot->GetGroup()->GetMembersCount() >= 4)
+                return BotIntentTier::DUNGEON_OR_RAID_COMMITTED;
+            return BotIntentTier::QUEST_AND_GATHER;
+        case TravelDestinationPurpose::QuestGiver:
+        case TravelDestinationPurpose::QuestObjective1:
+        case TravelDestinationPurpose::QuestObjective2:
+        case TravelDestinationPurpose::QuestObjective3:
+        case TravelDestinationPurpose::QuestObjective4:
+        case TravelDestinationPurpose::GatherSkinning:
+        case TravelDestinationPurpose::GatherMining:
+        case TravelDestinationPurpose::GatherHerbalism:
+        case TravelDestinationPurpose::GatherFishing:
+            return BotIntentTier::QUEST_AND_GATHER;
+        default:
+            return BotIntentTier::IDLE_OR_WANDER;
+    }
+}
+
+bool TravelMgr::CanPreemptBotIntent(Player* bot, BotIntentTier candidateTier)
+{
+    return static_cast<uint8>(candidateTier) > static_cast<uint8>(GetActiveBotIntentTier(bot));
 }
 
 void TravelMgr::AddMapTransfer(WorldPosition start, WorldPosition end, float portalDistance, bool makeShortcuts)

@@ -101,6 +101,9 @@ namespace ai
             rideTotalMs = other.rideTotalMs;
             lastRideEntry = other.lastRideEntry;
             lastPath = other.lastPath;
+            macroPath = other.macroPath;
+            macroEndPos = other.macroEndPos;
+            macroUpdatedMs = other.macroUpdatedMs;
             lastMoveShort = other.lastMoveShort;
             nextTeleport = other.nextTeleport;
             moveEvent = Event();
@@ -111,6 +114,7 @@ namespace ai
         void clear()
         {
             lastPath.clear();
+            clearMacroPath();
             lastFollow = NULL;
             lastAreaTrigger = 0;
             lastTransportEntry = 0;
@@ -139,6 +143,20 @@ namespace ai
         }
 
         void setPath(TravelPath path) { lastPath = path; }
+
+        void setMacroPath(const TravelPath& path, const WorldPosition& endPos, uint32 nowMs)
+        {
+            macroPath = path;
+            macroEndPos = endPos;
+            macroUpdatedMs = nowMs;
+        }
+
+        void clearMacroPath()
+        {
+            macroPath.clear();
+            macroEndPos = WorldPosition();
+            macroUpdatedMs = 0;
+        }
     public:
         std::vector<uint32> taxiNodes;
         ObjectGuid taxiMaster;
@@ -157,6 +175,9 @@ namespace ai
         time_t lastFlee;
         WorldPosition lastFleeTo;
         TravelPath lastPath;
+        TravelPath macroPath;
+        WorldPosition macroEndPos;
+        uint32 macroUpdatedMs = 0;
         WorldPosition lastMoveShort;
         time_t nextTeleport;
         Event moveEvent;

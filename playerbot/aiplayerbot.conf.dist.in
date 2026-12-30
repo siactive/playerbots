@@ -1121,6 +1121,9 @@ AiPlayerbot.RandomBotCountChangeMaxInterval = 7200
 #(0-1) enable Part 6 Classic raid boss mechanics, progression locks, raid portals, and dispel/possession guards (C++ default 0 = upstream)
 # AiPlayerbot.ClassicRaidMechanics = 0
 
+#(0-1) enable centralized BotIntentLease travel preemption hierarchy, persistent MacroRoute post-combat floor resume, and branch-and-bound start-node scoring (C++ default 0 = upstream)
+# AiPlayerbot.IntentLeaseAndMacroRoute = 0
+
 # How far random bots are teleported after death
 AiPlayerbot.RandomBotTeleportDistance = 100
 

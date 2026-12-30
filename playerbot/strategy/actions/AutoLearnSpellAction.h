@@ -18,6 +18,7 @@ namespace ai
         static void SyncArtisanSecondaryProfessions(Player* bot, std::ostringstream* out = nullptr);
         static void SyncPrimaryProfessionSpecializations(Player* bot, std::ostringstream* out = nullptr);
         static void SyncDungeonKeyItems(Player* bot, std::ostringstream* out = nullptr);
+        static void SyncNeutralHarborTaxiNodes(Player* bot);
 
     private: 
         void LearnSpells(std::ostringstream* out);

@@ -163,6 +163,8 @@ bool ChooseTravelTargetAction::Execute(Event& event)
 
     if (!SetBestTarget(requester, &newTarget, destinationList))
     {
+        if (sPlayerbotAIConfig.livingEconomyOverhaul && futureTravelPurpose == "skill book vendor")
+            SET_AI_VALUE2(time_t, "manual time", "last skill book vendor trip", time(nullptr) - 1500);
         SET_AI_VALUE2(bool, "no active travel destinations", futureTravelPurpose, true);
         ai->TellDebug(ai->GetMaster(), "No target set", "debug travel");
         return false;
@@ -175,7 +177,7 @@ bool ChooseTravelTargetAction::Execute(Event& event)
     else if (futureTravelPurpose == "reagent vendor" && !WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL))
         SET_AI_VALUE2(time_t, "manual time", "last dynamic reagent vendor trip", time(nullptr));
     else if (futureTravelPurpose == "skill book vendor")
-        SET_AI_VALUE2(time_t, "manual time", "last skill book vendor trip", time(nullptr));
+        SET_AI_VALUE2(time_t, "manual time", "last skill book vendor trip", sPlayerbotAIConfig.livingEconomyOverhaul ? (time(nullptr) - 1500) : time(nullptr));
     else if (futureTravelPurpose == "bg mark turnin" && !WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL))
         SET_AI_VALUE2(time_t, "manual time", "last bg mark turnin trip", time(nullptr));
 
@@ -1879,13 +1881,17 @@ bool RequestNamedTravelTargetAction::isUseful()
 {
 	std::string travelName = getQualifier();
 
-	// Defense orders may interrupt the current travel target, but never group, battleground or instance activity.
+	// Defense orders may interrupt lower-tier travel targets, but never group, battleground, instance, quest-turnin, or town service errands.
 	if (travelName == "pvp defense")
 	{
 		if (bot->InBattleGround() || bot->GetGroup() || !WorldPosition(bot).isOverworld())
 			return false;
 
 		if (!ai->AllowActivity(TRAVEL_ACTIVITY))
+			return false;
+
+		if (sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
+			!TravelMgr::CanPreemptBotIntent(bot, BotIntentTier::WORLD_EVENT_OR_GUILD_OR_PVP))
 			return false;
 
 		TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
@@ -1914,6 +1920,10 @@ bool RequestNamedTravelTargetAction::isUseful()
 		if (!ai->AllowActivity(TRAVEL_ACTIVITY))
 			return false;
 
+		if (sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
+			static_cast<uint8>(TravelMgr::GetActiveBotIntentTier(bot)) > static_cast<uint8>(BotIntentTier::DUNGEON_OR_RAID_COMMITTED))
+			return false;
+
 		TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
 		if (travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_PREPARE)
 			return false;
@@ -1939,6 +1949,10 @@ bool RequestNamedTravelTargetAction::isUseful()
 			return false;
 
 		if (!ai->AllowActivity(TRAVEL_ACTIVITY))
+			return false;
+
+		if (sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
+			static_cast<uint8>(TravelMgr::GetActiveBotIntentTier(bot)) > static_cast<uint8>(BotIntentTier::DUNGEON_OR_RAID_COMMITTED))
 			return false;
 
 		TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");

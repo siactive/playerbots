@@ -220,11 +220,28 @@ uint32 VendorHasUsefulItemValue::GetSpecialTradeskillVendorBudget(PlayerbotAI* a
 
     uint32 const rawMoney = bot->GetMoney();
     uint32 const lvl = bot->GetLevel();
-    uint32 reserve = AI_VALUE(uint32, "max repair cost") +
+    uint32 const baseReserve = AI_VALUE(uint32, "max repair cost") +
         AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
+    uint32 reserve = baseReserve;
 #ifdef MANGOSBOT_ZERO
-    if (lvl >= 32u)
-        reserve += AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount);
+    if (lvl >= 30u)
+    {
+        uint32 const mountNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount);
+        if (mountNeed > 0)
+        {
+            if (lvl < 40u && rawMoney <= baseReserve + mountNeed)
+            {
+                // 85% Protected Mount Vault at lvl 30-39: keep 85%+ of liquid gold locked for Apprentice Riding + Mount
+                // while allowing up to 15s for vendor crafting threads, vials, coal, and spices so professions don't freeze.
+                if (rawMoney <= baseReserve + 1 * GOLD)
+                    return freeTradeskillMoney;
+                uint32 const protectedVault = std::max<uint32>(baseReserve, static_cast<uint32>((static_cast<uint64>(rawMoney) * 85ull) / 100ull));
+                uint32 const workingSpare = rawMoney > protectedVault ? (rawMoney - protectedVault) : 0u;
+                return std::max<uint32>(freeTradeskillMoney, std::min<uint32>(workingSpare, 1500u));
+            }
+            reserve += mountNeed;
+        }
+    }
 #endif
     if (rawMoney <= reserve)
         return freeTradeskillMoney;
