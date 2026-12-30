@@ -1286,7 +1286,7 @@ bool NeedQuestRewardValue::Calculate()
 
 bool NeedQuestRewardValue::ShouldAutonomousBotSkipQuest(Player const* bot, Quest const* quest)
 {
-    if (!sPlayerbotAIConfig.safeTravelAndGraduation || !bot || !quest)
+    if ((!sPlayerbotAIConfig.safeTravelAndGraduation && !sPlayerbotAIConfig.avoidOppositeFactionHomeZones) || !bot || !quest)
         return false;
 
     PlayerbotAI* botAi = bot->GetPlayerbotAI();
@@ -1297,9 +1297,23 @@ bool NeedQuestRewardValue::ShouldAutonomousBotSkipQuest(Player const* bot, Quest
     if (IsClassicRaidAttunementQuest(qId))
         return false;
 
+    uint32 const botLvl = bot->GetLevel();
+
+    // Skip quests targeting an opposite-faction overworld home zone below level 40 (e.g. Neutral Ratchet Goblin
+    // quests sending Alliance lvl 14-26 bots across Crossroads / Camp Taurajo in The Barrens). Dungeon ZoneOrSort
+    // IDs (RFK 1717, WC 718, SFK 209, Deadmines 1581, Stockade 717) are non-home-zone IDs and remain untouched.
+    if (sPlayerbotAIConfig.avoidOppositeFactionHomeZones && botLvl < 40)
+    {
+        int32 const zoneOrSort = quest->GetZoneOrSort();
+        if (zoneOrSort > 0 && TravelMgr::IsOppositeFactionHomeZone(static_cast<uint32>(zoneOrSort), bot->GetTeam()))
+            return true;
+    }
+
+    if (!sPlayerbotAIConfig.safeTravelAndGraduation)
+        return false;
+
     // 1. Defer deep-Orange / Red quests (QuestLevel >= botLevel + 4) until the bot levels up into range
     //    (e.g. Lvl-30 Brutal Armor offered at MinLevel 20 -> wait until Lvl 27+; Lvl-40 Whirlwind Weapon at Lvl 37+).
-    uint32 const botLvl = bot->GetLevel();
     int32 const qLvl = quest->GetQuestLevel();
     if (qLvl > 0 && botLvl < 57 && static_cast<uint32>(qLvl) >= botLvl + 4u)
         return true;
@@ -1308,9 +1322,12 @@ bool NeedQuestRewardValue::ShouldAutonomousBotSkipQuest(Player const* bot, Quest
     // 2. Uncompletable Classic scripted RP / Lockpicking / Pickpocketing / invisible-manifestation traps (0% bot completion).
     switch (qId)
     {
-        // Mage: invisible Rift Spawn / Manifestation scroll quests in Stormwind
+        // Mage: Mirror Lake water-elemental RP & invisible Rift Spawn / Manifestation scroll quests in Stormwind
+        case 1860: case 1861:
         case 1919: case 1920: case 1921:
         case 1959: case 1960: case 1961:
+        // Warlock: The Orb of Soran'ruk multi-continent BFD + Southern Barrens trap (0% autonomous completion)
+        case 1738: case 1739: case 1740:
         // Rogue: Pickpocket / Lockpicking / /salute flare / Polly / Touch of Zanzil curse chains
         case 1885: case 1886: case 1898: case 1899:
         case 1998: case 1999:

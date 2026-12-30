@@ -256,7 +256,12 @@ namespace ai
 
             if (closestGrave && sPlayerbotAIConfig.avoidOppositeFactionHomeZones)
             {
-                if (TravelMgr::IsOppositeFactionHomeZone(WorldPosition(bot), bot->GetTeam()))
+                bool const urgentBrokenInEnemyHome = sPlayerbotAIConfig.livingEconomyOverhaul &&
+                    !ai->HasRealPlayerMaster() &&
+                    !AI_VALUE(bool, "can fight equal");
+                uint32 const botParentZoneId = sTerrainMgr.GetZoneId(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+                if (TravelMgr::IsOppositeFactionHomeZone(WorldPosition(bot), bot->GetTeam()) ||
+                    (urgentBrokenInEnemyHome && botParentZoneId && TravelMgr::IsOppositeFactionHomeZone(botParentZoneId, bot->GetTeam())))
                 {
                     closestGrave = nullptr;
                 }

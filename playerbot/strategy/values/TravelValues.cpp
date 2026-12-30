@@ -880,6 +880,10 @@ bool ShouldTravelNamedValue::Calculate()
         if (bot->GetLevel() < sPlayerbotAIConfig.worldPvpMinLevel)
             return false;
 
+        if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+            (!AI_VALUE(bool, "can fight equal") || AI_VALUE(uint8, "durability") < 40))
+            return false;
+
         int32 rpgStyle = AI_VALUE2(int32, "manual saved int", "rpg style override");
 
         if (rpgStyle < 0)
@@ -913,6 +917,10 @@ bool ShouldTravelNamedValue::Calculate()
             return false;
 
         if (!botPos.isOverworld())
+            return false;
+
+        if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+            (!AI_VALUE(bool, "can fight equal") || AI_VALUE(uint8, "durability") < 40))
             return false;
 
         uint32 areaId = 0;

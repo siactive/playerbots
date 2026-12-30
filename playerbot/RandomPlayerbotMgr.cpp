@@ -4,6 +4,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/PlayerbotFactory.h"
 #include "strategy/values/LastMovementValue.h"
+#include "strategy/values/MaintenanceValues.h"
 #include "strategy/actions/MovementActions.h"
 #include "strategy/actions/BattleGroundTactics.h"
 #include "strategy/actions/PlayerServiceAction.h"
@@ -2045,6 +2046,28 @@ void RandomPlayerbotMgr::ProcessCapitalGateDuels()
             if (capitalDungeonLfmMgr.HasActiveDungeonCommitment(bot) ||
                 capitalRaidLfmMgr.HasActiveRaidCommitment(bot))
                 return;
+
+            if (sPlayerbotAIConfig.livingEconomyOverhaul)
+            {
+                if (ai::CanRepairValue::HasBrokenEquippedWeapon(bot))
+                    return;
+
+                uint32 totalMaxDur = 0;
+                uint32 totalCurDur = 0;
+                for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+                {
+                    Item const* eqItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+                    if (!eqItem)
+                        continue;
+                    uint32 const maxDur = eqItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
+                    if (!maxDur)
+                        continue;
+                    totalMaxDur += maxDur;
+                    totalCurDur += eqItem->GetUInt32Value(ITEM_FIELD_DURABILITY);
+                }
+                if (totalMaxDur > 0 && (totalCurDur * 100u / totalMaxDur) < 40u)
+                    return;
+            }
             candidates.push_back(bot);
         });
 
@@ -2445,6 +2468,28 @@ void RandomPlayerbotMgr::ProcessLivingWorldCrowds()
                 capitalRaidLfmMgr.HasActiveRaidCommitment(bot))
                 return;
 
+            if (sPlayerbotAIConfig.livingEconomyOverhaul)
+            {
+                if (ai::CanRepairValue::HasBrokenEquippedWeapon(bot))
+                    return;
+
+                uint32 totalMaxDur = 0;
+                uint32 totalCurDur = 0;
+                for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+                {
+                    Item const* eqItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+                    if (!eqItem)
+                        continue;
+                    uint32 const maxDur = eqItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
+                    if (!maxDur)
+                        continue;
+                    totalMaxDur += maxDur;
+                    totalCurDur += eqItem->GetUInt32Value(ITEM_FIELD_DURABILITY);
+                }
+                if (totalMaxDur > 0 && (totalCurDur * 100u / totalMaxDur) < 40u)
+                    return;
+            }
+
             candidates.push_back(bot);
         });
 
@@ -2794,6 +2839,28 @@ void RandomPlayerbotMgr::ProcessZoneAttacks()
             if (capitalDungeonLfmMgr.HasActiveDungeonCommitment(bot) ||
                 capitalRaidLfmMgr.HasActiveRaidCommitment(bot))
                 return;
+
+            if (sPlayerbotAIConfig.livingEconomyOverhaul)
+            {
+                if (ai::CanRepairValue::HasBrokenEquippedWeapon(bot))
+                    return;
+
+                uint32 totalMaxDur = 0;
+                uint32 totalCurDur = 0;
+                for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+                {
+                    Item const* eqItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+                    if (!eqItem)
+                        continue;
+                    uint32 const maxDur = eqItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
+                    if (!maxDur)
+                        continue;
+                    totalMaxDur += maxDur;
+                    totalCurDur += eqItem->GetUInt32Value(ITEM_FIELD_DURABILITY);
+                }
+                if (totalMaxDur > 0 && (totalCurDur * 100u / totalMaxDur) < 40u)
+                    return;
+            }
 
             const int32 level = (int32)bot->GetLevel();
             if (attackEvent.isCapital)

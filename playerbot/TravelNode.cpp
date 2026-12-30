@@ -415,15 +415,18 @@ float TravelNodePath::getCost(Unit* unit, uint32 cGold)
                     return -1;
             }
 
+            TaxiPathEntry const* taxiPath = sTaxiPathStore.LookupEntry(pathObject);
+            bool const allowBootyBayBookFlight = sPlayerbotAIConfig.livingEconomyOverhaul &&
+                taxiPath && taxiPath->to == 19 && bot->GetLevel() >= 23;
+
             if (sPlayerbotAIConfig.safeTravelAndGraduation &&
+                !allowBootyBayBookFlight &&
                 bot->GetLevel() < DEFAULT_MAX_LEVEL)
             {
                 int32 const maxFlightDelta = (bot->GetLevel() >= 35) ? 10 : 5;
                 if (endAreaLevel > static_cast<int32>(bot->GetLevel()) + maxFlightDelta)
                     return -1;
             }
-
-            TaxiPathEntry const* taxiPath = sTaxiPathStore.LookupEntry(pathObject);
 
             if (taxiPath)
             {
@@ -500,6 +503,15 @@ float TravelNodePath::getCost(Unit* unit, uint32 cGold)
             endAreaLevel > static_cast<int32>(level) + 10)
         {
             modifier += 0.5f * static_cast<float>(endAreaLevel - static_cast<int32>(level) - 10);
+        }
+
+        uint8 const enemyAreaTeam = isAlliance ? AREATEAM_HORDE : AREATEAM_ALLY;
+        if (sPlayerbotAIConfig.avoidOppositeFactionHomeZones &&
+            getPathType() == TravelNodePathType::walk &&
+            level < 45 &&
+            (startAreaTeam == enemyAreaTeam || endAreaTeam == enemyAreaTeam))
+        {
+            modifier += 8.0f;
         }
     }
     else if (getPathType() == TravelNodePathType::flightPath)
@@ -661,17 +673,21 @@ float TravelNodePath::getCostSnapshot(const TravelPathRequest& req, uint32 cGold
                     return -1;
             }
 
+            TaxiPathEntry const* taxiPath = sTaxiPathStore.LookupEntry(pathObject);
+            if (!taxiPath)
+                return -1;
+
+            bool const allowBootyBayBookFlight = sPlayerbotAIConfig.livingEconomyOverhaul &&
+                taxiPath->to == 19 && req.botLevel >= 23;
+
             if (sPlayerbotAIConfig.safeTravelAndGraduation &&
+                !allowBootyBayBookFlight &&
                 req.botLevel < DEFAULT_MAX_LEVEL)
             {
                 int32 const maxFlightDelta = (req.botLevel >= 35) ? 10 : 5;
                 if (endAreaLevel > static_cast<int32>(req.botLevel) + maxFlightDelta)
                     return -1;
             }
-
-            TaxiPathEntry const* taxiPath = sTaxiPathStore.LookupEntry(pathObject);
-            if (!taxiPath)
-                return -1;
 
             if (!req.isTaxiCheater && taxiPath->price > cGold)
                 return -1;
@@ -727,6 +743,15 @@ float TravelNodePath::getCostSnapshot(const TravelPathRequest& req, uint32 cGold
             endAreaLevel > static_cast<int32>(req.botLevel) + 10)
         {
             modifier += 0.5f * static_cast<float>(endAreaLevel - static_cast<int32>(req.botLevel) - 10);
+        }
+
+        uint8 const enemyAreaTeam = req.isAlliance ? AREATEAM_HORDE : AREATEAM_ALLY;
+        if (sPlayerbotAIConfig.avoidOppositeFactionHomeZones &&
+            pathType == TravelNodePathType::walk &&
+            req.botLevel < 45 &&
+            (startAreaTeam == enemyAreaTeam || endAreaTeam == enemyAreaTeam))
+        {
+            modifier += 8.0f;
         }
     }
     else if (pathType == TravelNodePathType::flightPath)

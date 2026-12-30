@@ -622,7 +622,29 @@ bool ChooseRpgTargetAction::isUseful()
     if (guidP && guidP.distance(bot) < sPlayerbotAIConfig.reactDistance * 2)
         return false;
 
-    if (AI_VALUE(bool, "travel target traveling"))
+    bool hasNearbyUrgentArmorer = false;
+    if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+        !ai->HasRealPlayerMaster() &&
+        (!bot->GetGroup() || ai->IsGroupLeader()) &&
+        !AI_VALUE(bool, "can fight equal") &&
+        AI_VALUE(bool, "can repair"))
+    {
+        for (ObjectGuid const& candGuid : AI_VALUE(std::list<ObjectGuid>, "possible rpg targets"))
+        {
+            Unit* cand = ai->GetUnit(candGuid);
+            if (cand && cand->IsAlive() &&
+                cand->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_REPAIR) &&
+                !sServerFacade.IsHostileTo(cand, bot) &&
+                sServerFacade.GetDistance2d(bot, cand) <= 50.0f &&
+                fabs(cand->GetPositionZ() - bot->GetPositionZ()) <= 12.0f)
+            {
+                hasNearbyUrgentArmorer = true;
+                break;
+            }
+        }
+    }
+
+    if (!hasNearbyUrgentArmorer && AI_VALUE(bool, "travel target traveling"))
         return false;
 
     if (bot->GetGroup() && !ai->IsGroupLeader())
@@ -642,7 +664,7 @@ bool ChooseRpgTargetAction::isUseful()
             return false;
     }
 
-    if (sPlayerbotAIConfig.safeTravelAndGraduation)
+    if (sPlayerbotAIConfig.safeTravelAndGraduation && !hasNearbyUrgentArmorer)
     {
         if (!bot->GetGroup() || ai->IsGroupLeader())
         {

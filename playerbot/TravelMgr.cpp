@@ -4305,7 +4305,14 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
         static_cast<uint32>(TravelDestinationPurpose::QuestTaker) |
         static_cast<uint32>(TravelDestinationPurpose::Boss);
 
+    constexpr uint32 kSub40QuestHomeZoneFilteredPurposes =
+        static_cast<uint32>(TravelDestinationPurpose::QuestGiver) |
+        static_cast<uint32>(TravelDestinationPurpose::QuestAllObjective);
+
     const bool filterOppositeHomeZones = sPlayerbotAIConfig.avoidOppositeFactionHomeZones && entries.empty();
+    const bool filterSub40OppositeHomeQuests = sPlayerbotAIConfig.avoidOppositeFactionHomeZones &&
+        !info.HasRealPlayer() &&
+        info.GetLevel() < 40;
     const bool filterKazzakAvoidance = !info.IsInRaid() && !info.HasRealPlayer() && IsLordKazzakAlive();
     const bool filterStarterNurseries = sPlayerbotAIConfig.safeTravelAndGraduation &&
         info.GetLevel() >= 10 &&
@@ -4314,10 +4321,12 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
 
     for (auto& dest : destinations)
     {
-        const bool skipOppositeHomeZone = filterOppositeHomeZones &&
-            ((static_cast<uint32>(dest->GetPurpose()) & kRoutineHomeZoneFilteredPurposes) != 0);
+        uint32 const destPurposeMask = static_cast<uint32>(dest->GetPurpose());
+        const bool skipOppositeHomeZone =
+            (filterOppositeHomeZones && ((destPurposeMask & kRoutineHomeZoneFilteredPurposes) != 0)) ||
+            (filterSub40OppositeHomeQuests && ((destPurposeMask & kSub40QuestHomeZoneFilteredPurposes) != 0));
         const bool skipKazzakZone = filterKazzakAvoidance &&
-            ((static_cast<uint32>(dest->GetPurpose()) & kKazzakAvoidedPurposes) != 0);
+            ((destPurposeMask & kKazzakAvoidedPurposes) != 0);
 
         bool bypassAreaLevelForBookVendor = false;
         bool bypassAreaLevelForArtisanTrainer = false;

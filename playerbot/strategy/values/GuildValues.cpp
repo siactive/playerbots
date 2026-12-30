@@ -1242,7 +1242,14 @@ std::vector<uint32> NeedsProfessionReagentsValue::GetNeededSecondarySkillBooks(P
 
     Player* bot = ai->GetBot();
     AiObjectContext* context = ai->GetAiObjectContext();
-    if (!bot || !context || !bot->IsInWorld() || bot->GetGroup() || bot->InBattleGround())
+    if (!bot || !context || !bot->IsInWorld() || bot->InBattleGround())
+        return result;
+
+    bool const canRunBookTrip = !bot->GetGroup() ||
+        (ai->IsGroupLeader() && !ai->HasRealPlayerMaster() &&
+         !sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot) &&
+         !sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot));
+    if (!canRunBookTrip)
         return result;
 
     if (!WorldPosition(bot).isOverworld() || !ai->AllowActivity(TRAVEL_ACTIVITY))

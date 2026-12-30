@@ -268,7 +268,18 @@ bool MoveToRpgTargetAction::isUseful()
         if (bot->IsMoving() && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
             return false;
 
-    if (AI_VALUE(bool, "travel target traveling"))
+    bool const isUrgentNearbyArmorer = sPlayerbotAIConfig.livingEconomyOverhaul &&
+        !ai->HasRealPlayerMaster() &&
+        (!bot->GetGroup() || ai->IsGroupLeader()) &&
+        unit && unit->IsAlive() &&
+        unit->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_REPAIR) &&
+        !sServerFacade.IsHostileTo(unit, bot) &&
+        sServerFacade.GetDistance2d(bot, unit) <= 55.0f &&
+        fabs(unit->GetPositionZ() - bot->GetPositionZ()) <= 12.0f &&
+        !AI_VALUE(bool, "can fight equal") &&
+        AI_VALUE(bool, "can repair");
+
+    if (!isUrgentNearbyArmorer && AI_VALUE(bool, "travel target traveling"))
         return false;
 
     if (bot->GetGroup() && !ai->IsGroupLeader())
@@ -288,7 +299,7 @@ bool MoveToRpgTargetAction::isUseful()
             return false;
     }
 
-    if (sPlayerbotAIConfig.safeTravelAndGraduation && (!bot->GetGroup() || ai->IsGroupLeader()))
+    if (sPlayerbotAIConfig.safeTravelAndGraduation && !isUrgentNearbyArmorer && (!bot->GetGroup() || ai->IsGroupLeader()))
     {
         if (AI_VALUE(bool, "travel target ready"))
             return false;

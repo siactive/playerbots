@@ -45,8 +45,8 @@ bool ChooseTravelTargetAction::GetWorldPvpTarget(Player* bot, uint32& areaId, st
     struct WorldPvpPair { uint32 minLevel; uint32 maxLevel; uint32 hordeTargetArea; uint32 allianceTargetArea; };
     static const WorldPvpPair pairs[] =
     {
-        { 22, 60, 271, 272 }, // Hillsbrad Foothills: Southshore (22) / Tarren Mill (20)
-        { 25, 29, 415, 431 }, // Ashenvale: Astranaar (20) / Splintertree Post (25)
+        { 28, 60, 271, 272 }, // Hillsbrad Foothills: Southshore (lvl 55 guards) / Tarren Mill (lvl 55 guards)
+        { 28, 34, 415, 431 }, // Ashenvale: Astranaar (lvl 55 guards) / Splintertree Post (lvl 40 guards)
         { 30, 39, 320, 321 }, // Arathi Highlands: Refuge Pointe (30) / Hammerfall (30)
         { 35, 39,  99, 117 }, // Stranglethorn Vale: Rebel Camp (30) / Grom'gol Base Camp (35)
         { 40, 60,  42, 380 }, // Iconic raids: Darkshire (25) / The Crossroads (15)
@@ -470,9 +470,33 @@ TravelPoint ChooseTravelTargetAction::PickBestTarget(Player* bot, Player* reques
     bool distanceCheck = true;
     std::unordered_map<TravelDestination*, bool> isActive;
 
+    bool const urgentNearestRepair = sPlayerbotAIConfig.livingEconomyOverhaul &&
+        !forced &&
+        !info.GetBoolValue("can fight equal");
+
     for (auto& [partition, travelPointList] : partitionedList)
     {
         botAi->TellDebug(requester, "Found " + std::to_string(travelPointList.size()) + " points at range " + PrintPartion(partition), "debug travel");
+
+        if (urgentNearestRepair && travelPointList.size() > 1)
+        {
+            bool hasRepairPoint = false;
+            for (auto const& pt : travelPointList)
+            {
+                if (std::get<0>(pt) && std::get<0>(pt)->GetPurpose() == TravelDestinationPurpose::Repair)
+                {
+                    hasRepairPoint = true;
+                    break;
+                }
+            }
+            if (hasRepairPoint)
+            {
+                std::sort(travelPointList.begin(), travelPointList.end(), [](const TravelPoint& a, const TravelPoint& b)
+                    {
+                        return std::get<2>(a) < std::get<2>(b);
+                    });
+            }
+        }
 
         for (auto& [destination, position, distance] : travelPointList)
         {
@@ -493,9 +517,18 @@ TravelPoint ChooseTravelTargetAction::PickBestTarget(Player* bot, Player* reques
 
             if (forced || (isActive[destination] = destination->IsActive(bot, info)))
             {
+                constexpr uint32 kNoSkipServicePurposes =
+                    static_cast<uint32>(TravelDestinationPurpose::Repair) |
+                    static_cast<uint32>(TravelDestinationPurpose::Vendor) |
+                    static_cast<uint32>(TravelDestinationPurpose::AH) |
+                    static_cast<uint32>(TravelDestinationPurpose::Mail) |
+                    static_cast<uint32>(TravelDestinationPurpose::Bank) |
+                    static_cast<uint32>(TravelDestinationPurpose::Trainer);
+                bool const isServiceErrand = destination &&
+                    ((static_cast<uint32>(destination->GetPurpose()) & kNoSkipServicePurposes) != 0);
                 bool const inSameDungeon = bot && bot->GetMap() && bot->GetMap()->IsDungeon() &&
                     position && position->getMapId() == bot->GetMapId();
-                if (!inSameDungeon && partition != std::prev(partitionedList.end())->first && !urand(0, 10)) //10% chance to skip to a longer partition.
+                if (!inSameDungeon && !isServiceErrand && partition != std::prev(partitionedList.end())->first && !urand(0, 10)) //10% chance to skip to a longer partition.
                 {
                     botAi->TellDebug(requester, "Skipping range " + PrintPartion(partition), "debug travel");
                     break;
