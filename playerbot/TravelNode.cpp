@@ -1457,19 +1457,20 @@ void TravelPath::makeShortCut(WorldPosition startPos, float maxDist, Unit* bot)
 
         if (p.point.getMapId() == startPos.getMapId() && p.isWalkable())
         {
+            float const dz = std::fabs(p.point.getZ() - startPos.getZ());
             float curDist = p.point.sqDistance(startPos);
 
             if (&p != &fullPath.front())
                 totalDist += p.point.sqDistance(std::prev(&p)->point);
 
-            if (curDist < sPlayerbotAIConfig.tooCloseDistance * sPlayerbotAIConfig.tooCloseDistance) //We are on the path. This is a good starting point
+            if (dz <= 6.0f && curDist < sPlayerbotAIConfig.tooCloseDistance * sPlayerbotAIConfig.tooCloseDistance) //We are on the path. This is a good starting point
             {
                 minDist = curDist;
                 totalDist = curDist;
                 newPath.clear();
             }
 
-            if (p.type != PathNodeType::NODE_PREPATH) //Only look at the part after the first node and in the same map.
+            if (p.type != PathNodeType::NODE_PREPATH && dz <= 6.0f) //Only look at the part after the first node, in the same map, and on the same vertical floor/tier.
             {
                 if (!firstNode)
                     firstNode = p.point;
@@ -1839,7 +1840,7 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets)
     if (!inDungeon)
     {
         size_t scanned = 0;
-        for (auto it = fullPath.begin(); it != fullPath.end() && scanned < 80; ++it, ++scanned)
+        for (auto it = fullPath.begin(); it != fullPath.end() && scanned < 160; ++it, ++scanned)
         {
             if (it->point.getMapId() != mover->GetMapId())
                 break;

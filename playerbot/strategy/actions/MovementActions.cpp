@@ -2249,6 +2249,40 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
 
     if (!movePath.empty())
     {
+        // Progressively trim already-passed walkable prefix points before caching lastPath so tight
+        // switchbacks/hairpins (e.g. Moonbrook Barn loft spiral into Deadmines) never snap backwards,
+        // while never cutting past the walkable anchor preceding any special movement node.
+        auto nextIt = movePath.getNextPoint(startPos, 0.0f, false);
+        if (nextIt != movePath.getPath().end())
+        {
+            const auto& pts = movePath.getPath();
+            size_t const cutIdx = static_cast<size_t>(nextIt - pts.begin());
+            size_t firstSpecialIdx = pts.size();
+            for (size_t ti = 0; ti < pts.size(); ++ti)
+            {
+                if (!pts[ti].isWalkable())
+                {
+                    firstSpecialIdx = ti;
+                    break;
+                }
+            }
+
+            if (cutIdx < firstSpecialIdx)
+            {
+                if (cutIdx > 0)
+                    movePath.cutTo(cutIdx, false);
+            }
+            else if (firstSpecialIdx > 1)
+            {
+                size_t const anchorIdx = firstSpecialIdx - 1;
+                if (pts[anchorIdx].point.getMapId() == startPos.getMapId() &&
+                    pts[anchorIdx].point.sqDistance(startPos) <= sPlayerbotAIConfig.sightDistance * sPlayerbotAIConfig.sightDistance)
+                {
+                    movePath.cutTo(anchorIdx, false);
+                }
+            }
+        }
+
         lastMove.moveEvent = ai->GetLastEvent();
         lastMove.setPath(movePath);
     }

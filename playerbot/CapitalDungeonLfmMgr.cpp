@@ -102,16 +102,15 @@ namespace
     constexpr float LFM_NEAR_RADIUS = 3200.0f; // Stormwind <-> Elwynn <-> Westfall, Orgrimmar <-> Durotar <-> N. Barrens
     constexpr float LFM_WIDE_RADIUS = 5500.0f; // + Loch Modan / Ironforge / S. Barrens / Silverpine
 
-    // Prevent shipping low-level squads across the ocean into opposite-faction starter heartlands
-    // (e.g. EK Alliance -> Barrens Wailing Caverns, or Horde -> Westfall Deadmines / Dun Morogh Gnomeregan).
+    // Prevent shipping low-level squads into opposite-faction starter heartlands regardless of continent
+    // (e.g. Alliance -> Barrens Wailing Caverns, EK Alliance -> <32 RFK, or Horde -> Westfall Deadmines / Dun Morogh Gnomeregan).
     bool IsCrossContinentLowLevelMismatch(Team team, uint32 leaderMap, ClassicDungeonSpec const& spec)
     {
-        if (spec.preferredMapId == UINT32_MAX || leaderMap == spec.preferredMapId)
-            return false;
-
-        if (team == ALLIANCE && leaderMap == 0)
+        if (team == ALLIANCE)
         {
-            if (spec.mapId == 43 /*Wailing Caverns*/ || (spec.mapId == 47 /*Razorfen Kraul*/ && spec.minLevel < 32))
+            if (spec.mapId == 43 /*Wailing Caverns*/)
+                return true;
+            if (leaderMap == 0 && spec.mapId == 47 /*Razorfen Kraul*/ && spec.minLevel < 32)
                 return true;
         }
         else if (team == HORDE)
@@ -119,6 +118,9 @@ namespace
             if (spec.mapId == 36 /*Deadmines*/ || spec.mapId == 90 /*Gnomeregan*/)
                 return true;
         }
+
+        if (spec.preferredMapId == UINT32_MAX || leaderMap == spec.preferredMapId)
+            return false;
 
         return false;
     }
@@ -2509,6 +2511,7 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
             for (auto const& spec : GetDungeonCatalog())
             {
                 if (spec.hostZoneId == zone && spec.preferredMapId == p->GetMapId() &&
+                    !IsCrossContinentLowLevelMismatch(team, p->GetMapId(), spec) &&
                     lvl >= spec.minLevel && lvl <= spec.maxLevel &&
                     (spec.teamMask == 0 || spec.teamMask == static_cast<uint32>(team)))
                     return 0;

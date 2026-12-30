@@ -1224,21 +1224,26 @@ void PlayerbotAI::ApplySenseResult(BotSenseJob& job)
         const bool combinedMinimal = (job.mainMinimal || job.minimal);
         const bool isStunnedNow = bot->IsTaxiFlying();
 
-        if (job.mainPlan.wasPlanned)
-            currentEngine->ExecutePlannedAction(job.mainPlan, combinedMinimal, isStunnedNow);
-        else
-            currentEngine->DoNextAction(nullptr, 0, combinedMinimal, isStunnedNow);
+        bool const executed = job.mainPlan.wasPlanned
+            ? currentEngine->ExecutePlannedAction(job.mainPlan, combinedMinimal, isStunnedNow)
+            : currentEngine->DoNextAction(nullptr, 0, combinedMinimal, isStunnedNow);
 
         RunPostDoNextActionCleanup(job.mainMinimal);
         LogKillEvents();
 
-        bool min = job.minimal;
-        if (!inCombat)
-            min = true;
-        if (bot && HasRealPlayerMaster())
-            min = false;
+        // Do not stamp a 1000ms (20-tick) minimal lockout when a Map::Update background throttle tick
+        // (job.minimal == true) skipped normal triggers without executing an action; leave the bot ready
+        // to catch its upcoming non-minimal continent slice within a few ticks.
+        if (executed || !job.minimal || job.mainMinimal)
+        {
+            bool min = job.minimal;
+            if (!inCombat)
+                min = true;
+            if (bot && HasRealPlayerMaster())
+                min = false;
 
-        YieldAIInternalThread(min);
+            YieldAIInternalThread(min);
+        }
 
         if (profTopLevel)
             mapProf->aiInternalWallUs += MapProf::ElapsedUs(intT0, MapProf::Clock::now());
