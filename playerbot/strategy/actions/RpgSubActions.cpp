@@ -34,14 +34,108 @@ void RpgHelper::BeforeExecute()
     setFacing(guidP());
 }
 
+namespace
+{
+    bool HasPendingRpgServiceTrigger(PlayerbotAI* ai)
+    {
+        if (!ai || !ai->GetAiObjectContext())
+            return false;
+
+        AiObjectContext* context = ai->GetAiObjectContext();
+        static constexpr const char* kPendingServiceTriggers[] = {
+            "rpg sell", "rpg repair", "rpg buy",
+            "rpg ah sell", "rpg ah buy", "rpg get mail",
+            "rpg train", "rpg start quest", "rpg end quest",
+            "rpg home bind", "rpg bank deposit", "rpg bank withdraw",
+            "rpg discover"
+        };
+
+        for (const char* trigName : kPendingServiceTriggers)
+        {
+            if (AI_VALUE2(bool, "trigger active", trigName))
+                return true;
+        }
+
+        return false;
+    }
+}
+
 void RpgHelper::AfterExecute(bool doDelay, bool waitForGroup, std::string nextAction)
 {
     uint32 goToDifferentTargetChance = 10;
     if (ai->HasRealPlayerMaster() || bot->GetGroup())
         goToDifferentTargetChance = 30;
 
-    if (nextAction == "rpg" && urand(0, 100) < goToDifferentTargetChance)
-        nextAction = "rpg cancel"; 
+    if (sPlayerbotAIConfig.livingEconomyOverhaul && (nextAction == "rpg" || nextAction.empty()))
+    {
+        if (waitForGroup)
+        {
+            // Refresh 2s-cached maintenance values so follow-up service steps (e.g. sell -> repair -> buy,
+            // ah sell -> ah buy, bank deposit -> bank withdraw) evaluate fresh post-action state immediately.
+            RESET_AI_VALUE(uint8, "bag space");
+            RESET_AI_VALUE(uint8, "durability");
+            RESET_AI_VALUE(uint8, "lowest durability");
+            RESET_AI_VALUE(bool, "can sell");
+            RESET_AI_VALUE(bool, "should sell");
+            RESET_AI_VALUE(bool, "can repair");
+            RESET_AI_VALUE(bool, "should repair");
+            RESET_AI_VALUE(bool, "can buy");
+            RESET_AI_VALUE(bool, "can ah sell");
+            RESET_AI_VALUE(bool, "should ah sell");
+            RESET_AI_VALUE(bool, "can ah buy");
+            RESET_AI_VALUE(bool, "can get mail");
+            RESET_AI_VALUE(bool, "should get mail");
+            RESET_AI_VALUE(bool, "should bank deposit");
+            RESET_AI_VALUE(bool, "should bank withdraw");
+
+            GuidPosition const curTarget = guidP();
+            std::string const curTargetKey = std::to_string(curTarget.GetRawValue());
+            std::string const prevTargetKey = AI_VALUE2(std::string, "manual string", "rpg service chain target");
+            int32 chainCount = (prevTargetKey == curTargetKey)
+                ? AI_VALUE2(int32, "manual int", "rpg service chain count")
+                : 0;
+
+            if (!doDelay)
+            {
+                // Service action returned false (no progress made): cancel cleanly so it cannot loop.
+                SET_AI_VALUE2(int32, "manual int", "rpg service chain count", 0);
+                nextAction = "rpg cancel";
+            }
+            else
+            {
+                ++chainCount;
+                SET_AI_VALUE2(std::string, "manual string", "rpg service chain target", curTargetKey);
+                SET_AI_VALUE2(int32, "manual int", "rpg service chain count", chainCount);
+
+                if (chainCount < 8 && HasPendingRpgServiceTrigger(ai))
+                {
+                    // More service actions remain on this NPC/GO (e.g. buy after sell, repair after sell, ah buy after ah sell).
+                    nextAction.clear();
+                }
+                else
+                {
+                    SET_AI_VALUE2(int32, "manual int", "rpg service chain count", 0);
+                    TravelTarget* tt = AI_VALUE(TravelTarget*, "travel target");
+                    int32 const curEntry = curTarget.IsGameObject()
+                        ? -static_cast<int32>(curTarget.GetEntry())
+                        : static_cast<int32>(curTarget.GetEntry());
+                    bool const isActiveTravelStop = tt && tt->IsActive() && tt->GetEntry() != 0 && tt->GetEntry() == curEntry;
+                    if (isActiveTravelStop || chainCount >= 8 || urand(0, 100) < goToDifferentTargetChance)
+                        nextAction = "rpg cancel";
+                    else
+                        nextAction.clear();
+                }
+            }
+        }
+        else if (nextAction == "rpg")
+        {
+            nextAction = (urand(0, 100) < goToDifferentTargetChance) ? "rpg cancel" : "";
+        }
+    }
+    else if (nextAction == "rpg" && urand(0, 100) < goToDifferentTargetChance)
+    {
+        nextAction = "rpg cancel";
+    }
     
     SET_AI_VALUE(std::string, "next rpg action", nextAction);
 
@@ -152,9 +246,11 @@ bool RpgCancelAction::Execute(Event& event)
 {
     rpg->OnCancel();  
 
-    if (!urand(0,3) || AI_VALUE(GuidPosition, "rpg target").GetEntry() != AI_VALUE(TravelTarget*, "travel target")->GetEntry() || AI_VALUE(TravelTarget*, "travel target")->GetStatus() != TravelStatus::TRAVEL_STATUS_WORK) //1 out of 4 to ignore current travel target after cancel.
+    bool const completedAllServices = sPlayerbotAIConfig.livingEconomyOverhaul && !HasPendingRpgServiceTrigger(ai);
+    if (completedAllServices || !urand(0,3) || AI_VALUE(GuidPosition, "rpg target").GetEntry() != AI_VALUE(TravelTarget*, "travel target")->GetEntry() || AI_VALUE(TravelTarget*, "travel target")->GetStatus() != TravelStatus::TRAVEL_STATUS_WORK) //1 out of 4 to ignore current travel target after cancel unless all service actions are finished.
         AI_VALUE(std::set<ObjectGuid>&, "ignore rpg target").insert(AI_VALUE(GuidPosition, "rpg target")); 
 
+    SET_AI_VALUE2(int32, "manual int", "rpg service chain count", 0);
     RESET_AI_VALUE(GuidPosition, "rpg target"); rpg->AfterExecute(false, false, ""); DoDelay(); 
     RESET_AI_VALUE2(int32, "manual int", "rpg ai chat line");
     RESET_AI_VALUE2(std::string, "manual string", "llmcontext rpg");

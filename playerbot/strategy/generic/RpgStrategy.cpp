@@ -15,10 +15,18 @@ float RpgActionMultiplier::GetValue(Action* action)
 
     if (dynamic_cast<RpgEnabled*>(action))
     {
+        if (sPlayerbotAIConfig.livingEconomyOverhaul && nextAction == "rpg")
+            nextAction.clear();
+
         if (!nextAction.empty() && name != nextAction)
             return 0.1f;
         else if(nextAction.empty() && name == "rpg cancel")
             return 0.1f;
+        else if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+                 name != "rpg stay" && name != "rpg work" && name != "rpg emote" &&
+                 name != "rpg ai chat" && name != "rpg use" && name != "rpg gossip talk" &&
+                 name != "rpg spell")
+            return 1.0f;
         else
             return 1.0f - (0.1f * urand(0, 2));
     }
