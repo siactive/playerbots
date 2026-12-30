@@ -378,4 +378,14 @@ Paired with `siactive/mangos-classic@944b371f3` (Part 6 ScriptDevAI/DB/Orb fixes
 
 ---
 
+## 4l. Deadmines Moonbrook Barn Spiral Pathing, Faction-Heartland LFM Affinity & Minimal-Tick Lockout Fixes (`2ef4ee32`, `local-custom`)
+
+Paired with `siactive/mangos-classic@f50f61213`.
+
+- **Progressive Walkable-Prefix Trimming & Spiral Floor Shortcut Guard (`TravelNode.{h,cpp}`, `MovementActions.cpp`):** Exposed `TravelPath::getNextPoint` publicly and trimmed already-passed contiguous walkable prefix points off `movePath` before `lastMove.setPath(movePath)` in `MovementAction::MoveTo2` (never cutting past the walkable anchor preceding any `!isWalkable()` special node) so tight `180°` switchbacks like the Moonbrook Barn loft (`1716 -> 372`, waypoints `19 -> 22 -> 24`) never snap backwards; added a `|dZ| <= 6.0f` vertical floor filter in `TravelPath::makeShortCut` so surface approaches (`z = 44..50`) never shortcut through walls/floors toward underground spiral mine tunnels (`z = 21..35`), and expanded `TravelPath::ClipPath`'s `approachesPortal` pre-scan from `80` to `160` points.
+- **Same-Continent Opposite-Faction Heartland Dungeon LFM Exclusion (`CapitalDungeonLfmMgr.cpp`):** Moved faction starter-heartland exclusions (`ALLIANCE` -> `WC 43` and `leaderMap == 0` `<32 RFK 47`; `HORDE` -> `Deadmines 36` and `Gnomeregan 90`) above `leaderMap == spec.preferredMapId` in `IsCrossContinentLowLevelMismatch` and honored `!IsCrossContinentLowLevelMismatch` in `DispatchPreformedCapitalSquads`'s `leaderTier` so Kalimdor-formed Alliance `Lvl 19–25` 5-mans route to `BFD 48` / EK dungeons instead of Horde Barrens `WC 43`.
+- **Throttled `minimal = true` No-Op Lockout Skip (`PlayerbotAI.cpp`):** Updated `PlayerbotAI::ApplySenseResult` to skip the `1000ms` (`20`-tick) `YieldAIInternalThread(true)` delay when a `Map::Update`-throttled `job.minimal == true` tick executes zero actions (`!executed && !job.mainMinimal`), eliminating harmonic phase aliasing against `Map::Update`'s background slice stride and keeping overworld squads running continuously at full `7 yd/s` speed (`26` concurrent active dungeon instances verified at `T+92m`, including `4` active Deadmines `map 36` instances).
+
+---
+
 </details>
