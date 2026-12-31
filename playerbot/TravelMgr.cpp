@@ -90,14 +90,16 @@ namespace
 
         if (mapId == 36) // The Deadmines
         {
+            // Exclude non-boss single-spawn patrol/trash elites so squads never backtrack to
+            // post-Gilnid Mast Room spawns (4418) or target ship-deck trash separately from bosses.
+            if (entry == 4418 /*Defias Wizard*/ || entry == 657 /*Defias Pirate*/ || entry == 1732 /*Defias Squallshaper*/)
+                return true;
             if ((entry == 642 || entry == 3586 /*Miner Johnson*/) &&
                 inst->GetData(0 /*TYPE_RHAHKZOR*/) != kEncDone)
                 return true;
-            if ((entry == 1763 || entry == 4418 /*Defias Wizard*/) &&
-                inst->GetData(1 /*TYPE_SNEED*/) != kEncDone)
+            if (entry == 1763 && inst->GetData(1 /*TYPE_SNEED*/) != kEncDone)
                 return true;
-            if ((entry == 646 || entry == 647 || entry == 639 || entry == 645 ||
-                 entry == 657 /*Defias Pirate*/ || entry == 1732 /*Defias Squallshaper*/) &&
+            if ((entry == 646 || entry == 647 || entry == 639 || entry == 645) &&
                 inst->GetData(3 /*TYPE_IRON_CLAD_DOOR*/) != kEncDone)
                 return true;
         }

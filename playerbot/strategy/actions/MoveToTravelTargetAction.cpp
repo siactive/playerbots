@@ -189,13 +189,18 @@ bool MoveToTravelTargetAction::Execute(Event& event)
 
     if (botLocation.getMapId() == location.getMapId() && botLocation.sqDistance2d(location) < 10000.0f)
     {
-        float maxDistance = target->GetDestination()->GetRadiusMin();
+        bool const isDungeonBossTarget = botLocation.isDungeon() &&
+            dynamic_cast<BossTravelDestination*>(target->GetDestination()) != nullptr;
+        if (!isDungeonBossTarget)
+        {
+            float maxDistance = target->GetDestination()->GetRadiusMin();
 
-        float angle = 2 * M_PI * urand(0, 100) / 100.0;
-        float mod = urand(50, 100) / 100.0;
+            float angle = 2 * M_PI * urand(0, 100) / 100.0;
+            float mod = urand(50, 100) / 100.0;
 
-        x += cos(angle) * maxDistance * mod;
-        y += sin(angle) * maxDistance * mod;
+            x += cos(angle) * maxDistance * mod;
+            y += sin(angle) * maxDistance * mod;
+        }
 
         if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
         {

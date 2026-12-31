@@ -1043,6 +1043,27 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
                 {
                     camp.enteredRaid = true;
                     camp.enteredRaidAt = now;
+
+                    // Grant the full configured raid run duration from actual instance entry
+                    // rather than burning it during overworld travel and staging.
+                    time_t const extendedExpire = now + sPlayerbotAIConfig.capitalRaidLfmOrderDurationSec;
+                    if (extendedExpire > camp.expiresAt)
+                    {
+                        camp.expiresAt = extendedExpire;
+                        auto extendOrder = [&](uint32 guidLow)
+                        {
+                            auto ordIt = m_raidOrders.find(guidLow);
+                            if (ordIt != m_raidOrders.end() &&
+                                ordIt->second.groupId == group->GetId() &&
+                                ordIt->second.expiresAt < extendedExpire)
+                            {
+                                ordIt->second.expiresAt = extendedExpire;
+                            }
+                        };
+                        extendOrder(camp.leaderGuid.GetCounter());
+                        for (auto const& slot : group->GetMemberSlots())
+                            extendOrder(slot.guid.GetCounter());
+                    }
                 }
 
                 uint32 const entryTimeoutSec = sPlayerbotAIConfig.capitalRaidLfmEntryTimeoutSec;

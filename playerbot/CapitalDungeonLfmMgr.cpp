@@ -1315,6 +1315,27 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
                 {
                     camp.enteredDungeon = true;
                     camp.enteredDungeonAt = now;
+
+                    // Grant the full configured dungeon run duration from actual instance entry
+                    // rather than burning it during overworld travel and portal rallying.
+                    time_t const extendedExpire = now + sPlayerbotAIConfig.capitalDungeonLfmOrderDurationSec;
+                    if (extendedExpire > camp.expiresAt)
+                    {
+                        camp.expiresAt = extendedExpire;
+                        auto extendOrder = [&](uint32 guidLow)
+                        {
+                            auto ordIt = m_dungeonOrders.find(guidLow);
+                            if (ordIt != m_dungeonOrders.end() &&
+                                ordIt->second.groupId == group->GetId() &&
+                                ordIt->second.expiresAt < extendedExpire)
+                            {
+                                ordIt->second.expiresAt = extendedExpire;
+                            }
+                        };
+                        extendOrder(camp.leaderGuid.GetCounter());
+                        for (auto const& slot : group->GetMemberSlots())
+                            extendOrder(slot.guid.GetCounter());
+                    }
                 }
 
                 uint32 const entryTimeoutSec = sPlayerbotAIConfig.capitalDungeonLfmEntryTimeoutSec;
