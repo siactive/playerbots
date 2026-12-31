@@ -193,11 +193,44 @@ bool RequiresItemToUse(const ItemPrototype* itemProto, PlayerbotAI* ai, Player* 
     if (!ai->HasCheat(BotCheatMask::item))
         return true;
 
-    if (!sPlayerbotAIConfig.cheatFreePotions &&
-        (ItemUsageValue::IsHealingPotion(itemProto) || ItemUsageValue::IsManaPotion(itemProto) ||
-         (sPlayerbotAIConfig.endgameEconomyAndResistance &&
-          (itemProto->ItemId == 13456 || itemProto->ItemId == 13457 || itemProto->ItemId == 13458 || itemProto->ItemId == 13459))))
-        return true;
+    if (!sPlayerbotAIConfig.cheatFreePotions)
+    {
+        if (ItemUsageValue::IsHealingPotion(itemProto) || ItemUsageValue::IsManaPotion(itemProto) || ItemUsageValue::IsBandage(itemProto))
+            return true;
+
+        // Classic Healthstones use SubClass 6 (ITEM_SUBCLASS_ITEM_ENHANCEMENT) + SPELL_EFFECT_HEAL
+        if (itemProto->Class == ITEM_CLASS_CONSUMABLE && itemProto->SubClass == ITEM_SUBCLASS_ITEM_ENHANCEMENT)
+        {
+            for (int j = 0; j < MAX_ITEM_PROTO_SPELLS; ++j)
+            {
+                if (SpellEntry const* sp = itemProto->Spells[j].SpellId ? sServerFacade.LookupSpellInfo(itemProto->Spells[j].SpellId) : nullptr)
+                {
+                    if (sp->Effect[0] == SPELL_EFFECT_HEAL || sp->Effect[1] == SPELL_EFFECT_HEAL || sp->Effect[2] == SPELL_EFFECT_HEAL)
+                        return true;
+                }
+            }
+        }
+
+        switch (itemProto->ItemId)
+        {
+            case 5634:  // Free Action Potion
+            case 8956:  // Oil of Immolation
+            case 13455: // Greater Stoneshield Potion
+            case 13456: // Greater Frost Protection Potion
+            case 13457: // Greater Fire Protection Potion
+            case 13458: // Greater Nature Protection Potion
+            case 13459: // Greater Shadow Protection Potion
+            case 10646: // Goblin Sapper Charge
+            case 4390:  // Iron Grenade
+            case 15993: // Thorium Grenade
+            case 20520: // Dark Rune
+            case 18606: // Alliance Battle Standard
+            case 18607: // Horde Battle Standard
+                return true;
+            default:
+                break;
+        }
+    }
 
     if (sPlayerbotAIConfig.endgameEconomyAndResistance && itemProto->ItemId == 15846) // Salt Shaker
         return true;

@@ -201,6 +201,8 @@ namespace ai
     public:
         UseHealthstoneAction(PlayerbotAI* ai) : UseItemIdAction(ai, "healthstone") {}
 
+        bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreePotions; }
+
         bool isUseful() override { return UseItemIdAction::isUseful() && AI_VALUE2(bool, "combat", "self target"); }
 
         uint32 GetItemId() override
@@ -208,6 +210,9 @@ namespace ai
             std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", getName());
             if (items.empty())
             {
+                if (!sPlayerbotAIConfig.cheatFreePotions)
+                    return 0;
+
                 const uint32 level = bot->GetLevel();
                 if(level < 12)
                 {
@@ -296,6 +301,8 @@ namespace ai
     public:
         UseWhipperRootTuberAction(PlayerbotAI* ai) : UseItemIdAction(ai, "whipper root tuber") {}
 
+        bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreePotions; }
+
         bool isUseful() override { return bot->GetLevel() >= 45 && UseItemIdAction::isUseful() && AI_VALUE2(bool, "combat", "self target"); }
 
         uint32 GetItemId() override { return 11951; }
@@ -375,6 +382,7 @@ namespace ai
     {
     public:
         UseGoblinSapperChargeAction(PlayerbotAI* ai) : UseItemIdAction(ai, "goblin sapper") {}
+        bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreePotions; }
         virtual bool isUseful() override { return UseItemIdAction::isUseful() && bot->GetSkillValue(202) >= 205 && bot->GetHealth() > 1000; }
 
         virtual uint32 GetItemId() override
@@ -392,6 +400,7 @@ namespace ai
     {
     public:
         UseOilOfImmolationAction(PlayerbotAI* ai) : UseItemIdAction(ai, "oil of immolation") {}
+        bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreePotions; }
         virtual bool isUseful() override
         {
 #ifndef MANGOSBOT_ZERO
@@ -409,6 +418,7 @@ namespace ai
     {
     public:
         UseStoneshieldPotionAction(PlayerbotAI* ai) : UseItemIdAction(ai, "stoneshield potion") {}
+        bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreePotions; }
         virtual bool isUseful() override
         {
 #ifndef MANGOSBOT_ZERO
@@ -425,6 +435,7 @@ namespace ai
     {
     public:
         UseBgBannerAction(PlayerbotAI* ai) : UseItemIdAction(ai, "bg banner") {}
+        bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreePotions; }
 
         virtual bool isUseful() override
         {
@@ -487,6 +498,8 @@ namespace ai
     public:
         UseBandageAction(PlayerbotAI* ai) : UseTargetedItemIdAction(ai, "use bandage", 8000U) {}
 
+        bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreePotions; }
+
         virtual bool isUseful() override
         {
             if (!UseTargetedItemIdAction::isUseful())
@@ -523,36 +536,42 @@ namespace ai
         virtual uint32 GetItemId() override
         {
             int firstAidSkillValue = bot->GetSkillValue(129);
+            static constexpr std::pair<int, uint32> kBandages[] = {
 #ifdef MANGOSBOT_TWO
-            if (firstAidSkillValue >= 400)
-                return 34722;
-            if (firstAidSkillValue >= 350)
-                return 34721;
+                { 400, 34722 },
+                { 350, 34721 },
 #endif
 #ifndef MANGOSBOT_ZERO
-            if (firstAidSkillValue >= 325)
-                return 21991;
-            if (firstAidSkillValue >= 300)
-                return 21990;
+                { 325, 21991 },
+                { 300, 21990 },
 #endif
-            if (firstAidSkillValue >= 225)
-                return 14530;
-            if (firstAidSkillValue >= 200)
-                return 14529;
-            if (firstAidSkillValue >= 175)
-                return 8545;
-            if (firstAidSkillValue >= 150)
-                return 8544;
-            if (firstAidSkillValue >= 125)
-                return 6451;
-            if (firstAidSkillValue >= 100)
-                return 6450;
-            if (firstAidSkillValue >= 75)
-                return 3531;
-            if (firstAidSkillValue >= 50)
-                return 3530;
-            if (firstAidSkillValue >= 20)
-                return 2581;
+                { 225, 14530 },
+                { 200, 14529 },
+                { 175, 8545 },
+                { 150, 8544 },
+                { 125, 6451 },
+                { 100, 6450 },
+                { 75,  3531 },
+                { 50,  3530 },
+                { 20,  2581 },
+                { 1,   1251 },
+            };
+
+            if (!sPlayerbotAIConfig.cheatFreePotions)
+            {
+                for (auto const& [reqSkill, itemId] : kBandages)
+                {
+                    if (firstAidSkillValue >= reqSkill && bot->HasItemCount(itemId, 1))
+                        return itemId;
+                }
+                return 0;
+            }
+
+            for (auto const& [reqSkill, itemId] : kBandages)
+            {
+                if (firstAidSkillValue >= reqSkill)
+                    return itemId;
+            }
             return 1251;
         }
 
@@ -564,6 +583,8 @@ namespace ai
     {
     public:
         ThrowGrenadeAction(PlayerbotAI* ai) : UseTargetedItemIdAction(ai, "throw grenade") {}
+
+        bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreePotions; }
 
         virtual std::string GetTargetName() override { return "current target"; }
 
@@ -592,9 +613,22 @@ namespace ai
 
         virtual uint32 GetItemId() override
         { 
-            if (bot->GetSkillValue(202) >= 325)
+            int engSkill = bot->GetSkillValue(202);
+            if (!sPlayerbotAIConfig.cheatFreePotions)
+            {
+#ifndef MANGOSBOT_ZERO
+                if (engSkill >= 325 && bot->HasItemCount(23737, 1))
+                    return 23737;
+#endif
+                if (engSkill >= 260 && bot->HasItemCount(15993, 1))
+                    return 15993;
+                if (engSkill >= 175 && bot->HasItemCount(4390, 1))
+                    return 4390;
+                return 0;
+            }
+            if (engSkill >= 325)
                 return 23737;
-            if (bot->GetSkillValue(202) >= 260)
+            if (engSkill >= 260)
                 return 15993;
             return 4390; 
         }
@@ -604,6 +638,8 @@ namespace ai
     {
     public:
         UseDarkRuneAction(PlayerbotAI* ai) : UseItemIdAction(ai, "dark rune") {}
+
+        bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreePotions; }
 
         virtual bool isUseful() override
         {
@@ -629,6 +665,8 @@ namespace ai
     public:
         UseFireProtectionPotionAction(PlayerbotAI* ai) : UseItemIdAction(ai, "fire protection potion") {}
 
+        bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreePotions; }
+
         virtual bool isUseful() override
         {
             return UseItemIdAction::isUseful() && !bot->HasAura(17543) && (bot->GetLevel() >= 48);
@@ -641,6 +679,8 @@ namespace ai
     {
     public:
         UseNatureProtectionPotionAction(PlayerbotAI* ai) : UseItemIdAction(ai, "nature protection potion") {}
+
+        bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreePotions; }
 
         virtual bool isUseful() override
         {
@@ -656,6 +696,8 @@ namespace ai
     public:
         UseFrostProtectionPotionAction(PlayerbotAI* ai) : UseItemIdAction(ai, "frost protection potion") {}
 
+        bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreePotions; }
+
         virtual bool isUseful() override
         {
             return sPlayerbotAIConfig.endgameEconomyAndResistance &&
@@ -670,6 +712,8 @@ namespace ai
     public:
         UseShadowProtectionPotionAction(PlayerbotAI* ai) : UseItemIdAction(ai, "shadow protection potion") {}
 
+        bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreePotions; }
+
         virtual bool isUseful() override
         {
             return sPlayerbotAIConfig.endgameEconomyAndResistance &&
@@ -683,6 +727,8 @@ namespace ai
     {
     public:
         UseFreeActionPotionAction(PlayerbotAI* ai) : UseItemIdAction(ai, "free action potion") {}
+
+        bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreePotions; }
 
         virtual bool isUseful() override
         {

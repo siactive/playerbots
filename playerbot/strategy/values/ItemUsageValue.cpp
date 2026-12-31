@@ -1040,7 +1040,23 @@ ItemUsage ItemUsageValue::Calculate()
     if (proto->Class == ITEM_CLASS_KEY)
         return ItemUsage::ITEM_USAGE_USE;
 
-    bool const allowPotionUsage = !sPlayerbotAIConfig.cheatFreePotions && (IsHealingPotion(proto) || IsManaPotion(proto));
+    // Retain real conjured Warlock Healthstones (SubClass 6 in Classic 1.12.1) so bots never discard them.
+    if ((proto->Flags & ITEM_FLAG_CONJURED) &&
+        proto->Class == ITEM_CLASS_CONSUMABLE &&
+        proto->SubClass == ITEM_SUBCLASS_ITEM_ENHANCEMENT &&
+        bot->CanUseItem(proto) == EQUIP_ERR_OK)
+    {
+        for (int j = 0; j < MAX_ITEM_PROTO_SPELLS; ++j)
+        {
+            if (SpellEntry const* sp = proto->Spells[j].SpellId ? sServerFacade.LookupSpellInfo(proto->Spells[j].SpellId) : nullptr)
+            {
+                if (sp->Effect[0] == SPELL_EFFECT_HEAL || sp->Effect[1] == SPELL_EFFECT_HEAL || sp->Effect[2] == SPELL_EFFECT_HEAL)
+                    return ItemUsage::ITEM_USAGE_KEEP;
+            }
+        }
+    }
+
+    bool const allowPotionUsage = !sPlayerbotAIConfig.cheatFreePotions && (IsHealingPotion(proto) || IsManaPotion(proto) || IsBandage(proto));
     if (proto->Class == ITEM_CLASS_CONSUMABLE && (!ai->HasCheat(BotCheatMask::item) || allowPotionUsage))
     {
         std::string foodType = "";
@@ -1123,6 +1139,71 @@ ItemUsage ItemUsageValue::Calculate()
                 return ItemUsage::ITEM_USAGE_USE;
             if (cnt < 10u)
                 return ItemUsage::ITEM_USAGE_KEEP;
+        }
+        if (!sPlayerbotAIConfig.cheatFreePotions)
+        {
+            // Free Action Potion (lvl 20+ PvP/BG combat consumable)
+            if (proto->ItemId == 5634 && bot->GetLevel() >= 20)
+            {
+                uint32 const cnt = ai->GetInventoryItemsCountWithId(proto->ItemId);
+                if (cnt < 3u)
+                    return ItemUsage::ITEM_USAGE_USE;
+                if (cnt < 5u)
+                    return ItemUsage::ITEM_USAGE_KEEP;
+            }
+            // Oil of Immolation (lvl 31+ melee/tank specs that trigger oil of immolation)
+            if (proto->ItemId == 8956 && bot->GetLevel() >= 31)
+            {
+                uint8 const cls = bot->getClass();
+                bool const usesImmolation =
+                    cls == CLASS_WARRIOR || cls == CLASS_ROGUE || cls == CLASS_PALADIN ||
+                    ((cls == CLASS_SHAMAN || cls == CLASS_DRUID) && !PlayerbotAI::IsHeal(bot, false));
+                if (usesImmolation)
+                {
+                    uint32 const cnt = ai->GetInventoryItemsCountWithId(proto->ItemId);
+                    if (cnt < 3u)
+                        return ItemUsage::ITEM_USAGE_USE;
+                    if (cnt < 5u)
+                        return ItemUsage::ITEM_USAGE_KEEP;
+                }
+            }
+            // Greater Stoneshield Potion (lvl 46+ tanks)
+            if (proto->ItemId == 13455 && bot->GetLevel() >= 46 && PlayerbotAI::IsTank(bot, false))
+            {
+                uint32 const cnt = ai->GetInventoryItemsCountWithId(proto->ItemId);
+                if (cnt < 5u)
+                    return ItemUsage::ITEM_USAGE_USE;
+                if (cnt < 10u)
+                    return ItemUsage::ITEM_USAGE_KEEP;
+            }
+            // Dark Rune (lvl 55+ non-Mage mana users; Mages use Mana Gem)
+            if (proto->ItemId == 20520 && bot->GetLevel() >= 55 && bot->HasMana() && bot->getClass() != CLASS_MAGE)
+            {
+                uint32 const cnt = ai->GetInventoryItemsCountWithId(proto->ItemId);
+                if (cnt < 3u)
+                    return ItemUsage::ITEM_USAGE_USE;
+                if (cnt < 5u)
+                    return ItemUsage::ITEM_USAGE_KEEP;
+            }
+            // Goblin Sapper Charge (Engineering >= 205)
+            if (proto->ItemId == 10646 && bot->GetSkillValue(SKILL_ENGINEERING) >= 205)
+            {
+                uint32 const cnt = ai->GetInventoryItemsCountWithId(proto->ItemId);
+                if (cnt < 3u)
+                    return ItemUsage::ITEM_USAGE_USE;
+                if (cnt < 5u)
+                    return ItemUsage::ITEM_USAGE_KEEP;
+            }
+            // Iron / Thorium Grenades (Engineering >= 175/260, lvl >= 52 matching ThrowGrenadeAction)
+            if ((proto->ItemId == 4390 && bot->GetLevel() >= 52 && bot->GetSkillValue(SKILL_ENGINEERING) >= 175) ||
+                (proto->ItemId == 15993 && bot->GetLevel() >= 52 && bot->GetSkillValue(SKILL_ENGINEERING) >= 260))
+            {
+                uint32 const cnt = ai->GetInventoryItemsCountWithId(proto->ItemId);
+                if (cnt < 5u)
+                    return ItemUsage::ITEM_USAGE_USE;
+                if (cnt < 10u)
+                    return ItemUsage::ITEM_USAGE_KEEP;
+            }
         }
         if (IsArmorKit(proto) && proto->RequiredLevel <= bot->GetLevel() &&
             (proto->ItemLevel == 1 || proto->ItemLevel + 18 >= bot->GetLevel()))
