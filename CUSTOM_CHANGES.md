@@ -455,4 +455,13 @@ Paired with `siactive/mangos-classic@342e525da` (`0` DB migrations, `0` new `.co
 
 ---
 
+## 4s. Strict `CheatFreePotions = 0` Enforcement & Combat Consumable AH Demand (`68885f28`, `local-custom`)
+
+`PlayerBots`-only update (`0` core edits, `0` DB migrations, `0` new `.conf` keys, `SenseThreads = 8`-safe).
+
+- **Closed All Combat Consumable `CheatFreePotions = 0` Bypasses (`UseItemAction.{h,cpp}`):** Fixed `UseHealthstoneAction` (which previously fabricated level-scaled Classic `SubClass = 6` Healthstones `5512/5511/5509/5510/9421` out of thin air for every class because `IsHealingPotion()` only matched `SubClass IN (0,1,3,8)`), plus `UseBandageAction`, `UseWhipperRootTuberAction`, `UseFreeActionPotionAction` (`5634`), `UseOilOfImmolationAction` (`8956`), `UseStoneshieldPotionAction` (`13455`), `UseGoblinSapperChargeAction` (`10646`), `ThrowGrenadeAction` (`4390`/`15993`), `UseDarkRuneAction` (`20520`), `UseBgBannerAction` (`18606`/`18607`), and all 4 Greater Protection Potion actions to enforce `RequireOwnedItem() { return !sPlayerbotAIConfig.cheatFreePotions; }` and matching `RequiresItemToUse()` guards; updated `UseBandageAction::GetItemId()` and `ThrowGrenadeAction::GetItemId()` to select the highest skill-eligible bandage/grenade actually present in bags when `CheatFreePotions = 0`.
+- **Organic AH Demand & Conjured Healthstone Retention (`ItemUsageValue.cpp`):** Added `ITEM_USAGE_KEEP` retention for owned conjured Warlock Healthstones (`ITEM_FLAG_CONJURED`, `SubClass = 6`, `SPELL_EFFECT_HEAL`); included `IsBandage(proto)` in `allowPotionUsage` when `CheatFreePotions = 0`; and under `LivingEconomyOverhaul = 1 && !CheatFreePotions` wired `ITEM_USAGE_USE` / `ITEM_USAGE_KEEP` AH shopping caps for **Free Action Potion** (`5634`, lvl `20+`, `3`/`5`), **Oil of Immolation** (`8956`, lvl `31+` melee/tank specs, `3`/`5`), **Greater Stoneshield Potion** (`13455`, lvl `46+` tanks, `5`/`10`), **Dark Rune** (`20520`, lvl `55+` non-Mage mana classes, `3`/`5`), **Goblin Sapper Charge** (`10646`, Eng `205+`, `3`/`5`), and **Iron / Thorium Grenades** (`4390`/`15993`, lvl `52+` Eng `175+`/`260+`, `5`/`10`).
+
+---
+
 </details>
