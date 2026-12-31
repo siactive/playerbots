@@ -445,4 +445,14 @@ Paired with `siactive/mangos-classic@f50f61213`.
 
 ---
 
+## 4r. WSG Roof-Jump `MoveTo2(noPath)`, Flag Z-Guard & Rogue/Feral Stealthed BG Whitelists (`d967aed4`, `local-custom`)
+
+Paired with `siactive/mangos-classic@342e525da` (`0` DB migrations, `0` new `.conf` keys, `SenseThreads = 8`-safe).
+
+- **`MoveTo2` Direct `noPath = true` Ledge Jumps (`MovementActions.cpp`):** Restored legacy `noPath = true` semantics in `MovementAction::MoveTo2` (when `!bot->GetTransport() && startPos.getMapId() == endPos.getMapId()`), clearing cached `lastPath`/`macroPath` and building a direct 2-point `{startPos, endPos}` path that bypasses `ResolveMovePath`, `makeShortCut`, and `ClipPath` before `DispatchMovement(..., generatePath = false)`. Stops Detour navmesh from clamping WSG Horde/Alliance roof & 2nd-floor drop points (`wsgRoofJump()`) and raid direct-move/jump calls back onto the upper ledge.
+- **WSG `atFlag()` Vertical Z-Guard & Ready-State Check (`BattleGroundTactics.cpp`):** Added `|bot.z - go.z| <= 8.0f` and `go->GetLootState() == GO_READY && !go->GetMap()->IsInRemoveList(go)` guards for `BATTLEGROUND_WS` in `BGTactics::atFlag()` so bots on WSG roofs (`~21y` above) or 2nd-floor balconies (`~9–10y` above) are not hijacked at priority `85.0f` away from `wsgRoofJump()` and do not double-click already-deactivated flags.
+- **Rogue & Feral Druid Stealthed BG/Travel Action Whitelists (`RogueStrategy.cpp`, `DpsFeralDruidStrategy.cpp`):** Replaced mismatched `ActionContext` registration keys (`"bg move to objective"`, `"bg check flag"`, etc.) in `RogueStealthedStrategyMultiplier` with the actual `action->getName()` strings (`"bg tactics"`, `"move to start"`, `"move to objective"`, `"select objective"`, `"check objective"`, `"check flag"`, `"attack fc"`, `"protect fc"`, `"use buff"`, `"bg banner"`, plus `"choose group travel target"`, `"refresh travel target"`, `"clear rpg target"`), and brought `DpsFeralDruidStealthedStrategyMultiplier` to parity (including an immediate `!ai->HasAura("prowl", bot)` unblock guard) so stealthed Rogues and prowling Feral Druids move to objectives and capture flags in Battlegrounds instead of freezing.
+
+---
+
 </details>
