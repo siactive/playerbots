@@ -2493,12 +2493,12 @@ bool BGTactics::wsgPaths()
                 MoveTo(bg->GetMapId(), 985.940125f, 1423.260254f, 345.418121f);
                 return true;
             }
-            else if (bot->GetPositionX() < 1054.5f) //to the gate at the upper tunnel
+            else if (bot->GetPositionX() < (sPlayerbotAIConfig.pvpTacticsOverhaul ? 1052.5f : 1054.5f)) //to the gate at the upper tunnel
             {
                 MoveTo(bg->GetMapId(), 1055.182251f, 1396.967529f, 339.361511f);
                 return true;
             }
-            else if (bot->GetPositionX() < 1070.f) //to the horde entrance jump
+            else if (bot->GetPositionX() < (sPlayerbotAIConfig.pvpTacticsOverhaul ? 1075.f : 1070.f)) //to the horde entrance jump
             {
                 MoveTo(bg->GetMapId(), 1077.87f, 1400.27f, 323.153f, false, false, true);
                 return true;
@@ -2637,12 +2637,13 @@ bool BGTactics::wsgPaths()
                 MoveTo(bg->GetMapId(), 1459.490234f, 1494.175072f, 351.565155f);
                 return true;
             }
-            else if (bot->GetPositionX() > 1424.f || (bot->GetPositionX() > 1388.f && bot->GetPositionY() > 1530.f && bot->GetPositionZ() > 335.0f)) //to the graveyard
+            else if (bot->GetPositionX() > (sPlayerbotAIConfig.pvpTacticsOverhaul ? 1425.f : 1424.f) ||
+                     (bot->GetPositionX() > 1388.f && bot->GetPositionY() > (sPlayerbotAIConfig.pvpTacticsOverhaul ? 1532.5f : 1530.f) && bot->GetPositionZ() > 335.0f)) //to the graveyard
             {
                 MoveTo(bg->GetMapId(), 1422.106201f, 1529.851196f, 342.0f);
                 return true;
             }
-            else if (bot->GetPositionX() > 1400.f) // to the field (jump down)
+            else if (bot->GetPositionX() > 1400.f || (sPlayerbotAIConfig.pvpTacticsOverhaul && bot->GetPositionX() > 1388.f && bot->GetPositionZ() > 335.0f)) // to the field (jump down)
             {
                 MoveTo(bg->GetMapId(), 1387.85f, 1538.06f, 321.855f, false, false, true);
                 return true;
@@ -3014,15 +3015,44 @@ bool BGTactics::Execute(Event& event)
     
     if (getName() == "protect fc")
     {
-        if (!bot->IsMounted() && !sServerFacade.IsInCombat(bot))
-            if (ai->DoSpecificAction("check mount state"))
-                return true;
+        if (sPlayerbotAIConfig.pvpTacticsOverhaul && bgType == BATTLEGROUND_WS)
+        {
+            BattleGroundWS* wsBg = static_cast<BattleGroundWS*>(bg);
+            Team const myTeam = bot->GetTeam();
+            Team const otherTeam = BattleGround::GetOtherTeam(myTeam);
+            PvpTeamIndex const myTeamIdx = GetTeamIndexByTeamId(myTeam);
+            PvpTeamIndex const otherTeamIdx = GetTeamIndexByTeamId(otherTeam);
+            Player* teamFC = !wsBg->GetFlagCarrierGuid(otherTeamIdx).IsEmpty() ? bg->GetBgMap()->GetPlayer(wsBg->GetFlagCarrierGuid(otherTeamIdx)) : nullptr;
+            if (teamFC && !sServerFacade.IsAlive(teamFC))
+                teamFC = nullptr;
+            Player* enemyFC = !wsBg->GetFlagCarrierGuid(myTeamIdx).IsEmpty() ? bg->GetBgMap()->GetPlayer(wsBg->GetFlagCarrierGuid(myTeamIdx)) : nullptr;
+            if (enemyFC && !sServerFacade.IsAlive(enemyFC))
+                enemyFC = nullptr;
 
-        uint32 role = context->GetValue<uint32>("bg role")->Get();
-        bool supporter = role < 5 || (sPlayerbotAIConfig.pvpTacticsOverhaul && ai->IsHeal(bot));
-        if (supporter)
+            // Deterministic escort cap prevents absorbing 10/10 flag-room turtles; Z-check prevents roof lock-in.
+            if (!shouldWsgEscortFc(wsBg, teamFC, enemyFC) ||
+                std::fabs(bot->GetPositionZ() - teamFC->GetPositionZ()) > 10.0f)
+                return false;
+
+            if (!bot->IsMounted() && !sServerFacade.IsInCombat(bot))
+                if (ai->DoSpecificAction("check mount state"))
+                    return true;
+
             if (protectFC())
                 return true;
+        }
+        else
+        {
+            if (!bot->IsMounted() && !sServerFacade.IsInCombat(bot))
+                if (ai->DoSpecificAction("check mount state"))
+                    return true;
+
+            uint32 role = context->GetValue<uint32>("bg role")->Get();
+            bool supporter = role < 5 || (sPlayerbotAIConfig.pvpTacticsOverhaul && ai->IsHeal(bot));
+            if (supporter)
+                if (protectFC())
+                    return true;
+        }
     }
 
     if (getName() == "move to objective")
@@ -3034,10 +3064,11 @@ bool BGTactics::Execute(Event& event)
             return true;
 
 #ifdef MANGOSBOT_ZERO
-        if (sServerFacade.IsInCombat(bot) && !(bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG)))
+        bool const hasFlag = bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG);
 #else
-        if (sServerFacade.IsInCombat(bot) && !(bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG) || bot->HasAura(EY_SPELL_NETHERSTORM_FLAG)))
+        bool const hasFlag = bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG) || bot->HasAura(EY_SPELL_NETHERSTORM_FLAG);
 #endif
+        if (sServerFacade.IsInCombat(bot) && !hasFlag && !canWsgPusherCombatAdvance())
         {
             //bot->GetMotionMaster()->MovementExpired();
             return false;
@@ -3051,15 +3082,11 @@ bool BGTactics::Execute(Event& event)
         else
             return true;
 
-        // bot with flag should only move to objective
-#ifdef MANGOSBOT_ZERO
-        if (bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG))
-#else
-        if (bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG) || bot->HasAura(EY_SPELL_NETHERSTORM_FLAG))
-#endif
+        // bot with flag should only move to objective (in WSG overhaul, allow startNewPathFree fallback)
+        if (hasFlag && !(sPlayerbotAIConfig.pvpTacticsOverhaul && bgType == BATTLEGROUND_WS))
             return false;
 
-        if (startNewPathBegin(*vPaths))
+        if (!hasFlag && startNewPathBegin(*vPaths))
             return true;
 
         if (startNewPathFree(*vPaths))
@@ -3258,9 +3285,9 @@ bool BGTactics::selectObjective(bool reset)
         Team const otherTeam = BattleGround::GetOtherTeam(myTeam);
         PvpTeamIndex const myTeamIdx = GetTeamIndexByTeamId(myTeam);
         PvpTeamIndex const otherTeamIdx = GetTeamIndexByTeamId(otherTeam);
-        // After 25m of active play (27m incl. 2m gate delay), break double-FC roof turtles naturally.
+        // After 15m of active play (17m incl. 2m gate delay), break double-FC roof turtles naturally.
         bool const wsgOvertime = sPlayerbotAIConfig.pvpTacticsOverhaul &&
-            wsBg->GetStartTime() >= (27 * MINUTE * IN_MILLISECONDS);
+            wsBg->GetStartTime() >= (17 * MINUTE * IN_MILLISECONDS);
 
         if (bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG))
         {
@@ -3389,33 +3416,9 @@ bool BGTactics::selectObjective(bool reset)
                     }
                 };
 
-                bool const isHealer = ai->IsHeal(bot);
-                bool escortingFc = false;
-                if (teamFC && (isHealer || supporter))
-                {
-                    if (isHealer)
-                    {
-                        uint32 closerHealers = 0;
-                        float const myDistToFc = sServerFacade.GetDistance2d(bot, teamFC);
-                        for (auto const& ref : bg->GetBgMap()->GetPlayers())
-                        {
-                            Player* ally = ref.getSource();
-                            if (!ally || ally == bot || ally == teamFC || ally->GetTeam() != myTeam || !sServerFacade.IsAlive(ally))
-                                continue;
-                            if (!ai->IsHeal(ally))
-                                continue;
-                            float const allyDist = sServerFacade.GetDistance2d(ally, teamFC);
-                            if (allyDist <= 45.0f || allyDist < myDistToFc)
-                                ++closerHealers;
-                        }
-                        if (closerHealers < 2 || role < 6)
-                            escortingFc = true;
-                    }
-                    else
-                    {
-                        escortingFc = true;
-                    }
-                }
+                // Deterministic FC escort allocation: cap escorts (2 normal double-FC, 1 at 15m+, 0 all-in at 20m+;
+                // 3 when only our team holds flag) so 7-9 teammates always hunt the enemy FC instead of absorbing 10/10 at base.
+                bool const escortingFc = shouldWsgEscortFc(wsBg, teamFC, enemyFC);
 
                 // Recover dropped flags with priority if closer or supporter
                 if (ourDroppedGo && (escortingFc || supporter || !enemyDroppedGo || bot->GetDistance(ourDroppedGo) <= bot->GetDistance(enemyDroppedGo)))
@@ -3429,7 +3432,8 @@ bool BGTactics::selectObjective(bool reset)
                 else if (escortingFc && teamFC)
                 {
                     pos.Set(teamFC->GetPositionX(), teamFC->GetPositionY(), teamFC->GetPositionZ(), bot->GetMapId());
-                    if (sServerFacade.GetDistance2d(bot, teamFC) < 50.0f)
+                    if (sServerFacade.GetDistance2d(bot, teamFC) < 50.0f &&
+                        std::fabs(bot->GetPositionZ() - teamFC->GetPositionZ()) <= 10.0f)
                         Follow(teamFC);
                 }
                 else if (teamFC && enemyFC)
@@ -3498,12 +3502,15 @@ bool BGTactics::selectObjective(bool reset)
                                 continue;
                             if (sPlayerbotAIConfig.pvpTacticsOverhaul)
                             {
-                                // Only escort an FC candidate who has already pushed out past own base/graveyard;
-                                // otherwise push directly toward enemy flag to prevent spawn/GY mutual-escort deadlocks.
+                                // Only escort an FC candidate when a flag is already in play or the candidate
+                                // is inside/near the enemy base; prevents premature midfield supporter balling.
+                                bool const nearEnemyBase = (myTeam == ALLIANCE)
+                                    ? (ally->GetPositionX() < 1050.0f)
+                                    : (ally->GetPositionX() > 1380.0f);
                                 bool const pushedOut = (myTeam == ALLIANCE)
                                     ? (ally->GetPositionX() < 1360.0f)
                                     : (ally->GetPositionX() > 1080.0f);
-                                if (!pushedOut)
+                                if (!nearEnemyBase && (!(teamFlagTaken() || flagTaken()) || !pushedOut))
                                     continue;
                             }
                             uint8 const t = getFcTier(ally);
@@ -4988,22 +4995,56 @@ bool BGTactics::selectObjectiveWp(std::vector<BattleBotPath*> const& vPaths)
 
     if (sPlayerbotAIConfig.pvpTacticsOverhaul && bgType == BATTLEGROUND_WS)
     {
-        // WSG Overhaul: search local same-floor waypoints (<= 30y) before wide (<= 85y) fallback,
-        // tie-break equal/near-equal endpoint distances by proximity to the bot, and exclude dead-end
-        // endpoints inside the loop so bots inside the Horde/Alliance tunnels never snap through solid
-        // tunnel walls/ceilings onto outdoor ramp paths that share the same tunnel-exit endpoint.
-        float closestDistToMe = FLT_MAX;
-        for (float const searchMaxDist : { 30.0f, 85.0f })
+        uint32 const role = context->GetValue<uint32>("bg role")->Get();
+        bool const hasFlag = bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG);
+        bool const wsgOvertime = bg->GetStartTime() >= (17 * MINUTE * IN_MILLISECONDS);
+        bool const useGyJump = (role % 3 != 0) || hasFlag || wsgOvertime;
+
+        bool const atAllyGY = bot->GetPositionX() > 1388.f && bot->GetPositionY() > 1515.f && bot->GetPositionZ() > 335.0f;
+        bool const atHordeGY = bot->GetPositionY() < 1400.0f && bot->GetPositionX() < 1075.0f && bot->GetPositionZ() > 330.0f;
+        if (useGyJump &&
+            ((bot->GetTeam() == ALLIANCE && atAllyGY && pos.x < bot->GetPositionX()) ||
+             (bot->GetTeam() == HORDE && atHordeGY && pos.x > bot->GetPositionX())))
         {
+            return wsgPaths();
+        }
+
+        // Keep underground tunnel segments strictly on the 30y local pass so flankers do not snap through
+        // tunnel ceilings onto outdoor ramp paths; widen to 90y outside tunnels for GYJump side flanks.
+        bool const inBaseTunnel =
+            (bot->GetPositionX() >= 945.0f && bot->GetPositionX() <= 1045.0f && bot->GetPositionZ() >= 328.0f &&
+             bot->GetPositionY() >= 1445.0f && bot->GetPositionY() <= 1470.0f) ||
+            (bot->GetPositionX() >= 1405.0f && bot->GetPositionX() <= 1515.0f && bot->GetPositionZ() >= 332.0f &&
+             bot->GetPositionY() >= 1448.0f && bot->GetPositionY() <= 1475.0f);
+
+        // WSG Overhaul: search local same-floor waypoints (<= 30y) and wide flank paths (<= 90y),
+        // with a 140y fallback tier for flag carriers. Penalize center-tunnel paths for flankers/FCs
+        // so tunnel exits fan out onto side/GYJump flank paths instead of colliding 10v10 midfield.
+        bool const preferFlank = (role % 3 != 0) || hasFlag;
+        float closestDistToMe = FLT_MAX;
+        for (float const searchMaxDist : { 30.0f, 90.0f, 140.0f })
+        {
+            if (searchMaxDist > 90.0f && !hasFlag)
+                break;
+
             for (const auto& pPath : vPaths)
             {
                 if (!pPath || pPath->size() < 2)
                     continue;
 
+                if (useGyJump &&
+                    ((atAllyGY && pPath == &vPath_WSG_AllianceGraveyard_to_AllianceTunnel) ||
+                     (atHordeGY && pPath == &vPath_WSG_HordeGraveyard_to_HordeTunnel)))
+                    continue;
+
+                float const tunnelPenalty = (preferFlank &&
+                    (pPath == &vPath_WSG_HordeTunnel_to_AllianceTunnel_1 ||
+                     pPath == &vPath_WSG_HordeTunnel_to_AllianceTunnel_2)) ? 45.0f : 0.0f;
+
                 // Forward traversal (cannot start at the final waypoint)
                 {
                     BattleBotWaypoint const& lastPoint = pPath->back();
-                    float const dt = sqrt(Position(pos.x, pos.y, pos.z, 0.f).GetDistance(Position(lastPoint.x, lastPoint.y, lastPoint.z, 0.f)));
+                    float const dt = sqrt(Position(pos.x, pos.y, pos.z, 0.f).GetDistance(Position(lastPoint.x, lastPoint.y, lastPoint.z, 0.f))) + tunnelPenalty;
                     float candDm = FLT_MAX;
                     uint32 candI = UINT32_MAX;
                     for (uint32 i = 0; i + 1 < pPath->size(); ++i)
@@ -5036,7 +5077,7 @@ bool BGTactics::selectObjectiveWp(std::vector<BattleBotPath*> const& vPaths)
                 // Reverse traversal (cannot start at waypoint 0)
                 {
                     BattleBotWaypoint const& firstPoint = pPath->front();
-                    float const dt = sqrt(Position(pos.x, pos.y, pos.z, 0.f).GetDistance(Position(firstPoint.x, firstPoint.y, firstPoint.z, 0.f)));
+                    float const dt = sqrt(Position(pos.x, pos.y, pos.z, 0.f).GetDistance(Position(firstPoint.x, firstPoint.y, firstPoint.z, 0.f))) + tunnelPenalty;
                     float candDm = FLT_MAX;
                     uint32 candI = UINT32_MAX;
                     for (uint32 i = 1; i < pPath->size(); ++i)
@@ -5064,7 +5105,7 @@ bool BGTactics::selectObjectiveWp(std::vector<BattleBotPath*> const& vPaths)
                 }
             }
 
-            if (pClosestPath)
+            if (pClosestPath && (!preferFlank || inBaseTunnel || searchMaxDist >= 90.0f))
                 break;
         }
     }
@@ -5178,12 +5219,22 @@ bool BGTactics::resetObjective()
     if (!bg)
         return false;
 
-    // sometimes change role (never reroll AB defender/attacker roles on arrival/reset)
+    // sometimes change role (never reroll AB defender/attacker roles on arrival/reset,
+    // and preserve WSG roles only while alive and actively pushed out into midfield/enemy territory)
     BattleGroundTypeId const resetBgType = bg->GetTypeId();
+    bool skipRoleReroll = false;
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul && resetBgType == BATTLEGROUND_WS && bot->IsAlive())
+    {
+        bool const inMidOrEnemy = (bot->GetTeam() == ALLIANCE)
+            ? (bot->GetPositionX() < 1360.0f)
+            : (bot->GetPositionX() > 1080.0f);
+        if (inMidOrEnemy)
+            skipRoleReroll = true;
+    }
 #ifdef MANGOSBOT_ZERO
-    if (resetBgType != BATTLEGROUND_AB && !urand(0, 3) && !(bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG)))
+    if (!skipRoleReroll && resetBgType != BATTLEGROUND_AB && !urand(0, 3) && !(bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG)))
 #else
-    if (resetBgType != BATTLEGROUND_AB && !urand(0, 3) && !(bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG) || bot->HasAura(EY_SPELL_NETHERSTORM_FLAG)))
+    if (!skipRoleReroll && resetBgType != BATTLEGROUND_AB && !urand(0, 3) && !(bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG) || bot->HasAura(EY_SPELL_NETHERSTORM_FLAG)))
 #endif
         context->GetValue<uint32>("bg role")->Set(urand(0, 9));
 
@@ -5191,7 +5242,7 @@ bool BGTactics::resetObjective()
     ai::PositionEntry pos = context->GetValue<ai::PositionMap&>("position")->Get()["bg objective"];
     // do not switch hiding spots - disabled for now until hiding spots reimplemented since it causes bots to stop moving
     bool const wsgOvertime = sPlayerbotAIConfig.pvpTacticsOverhaul && resetBgType == BATTLEGROUND_WS &&
-        bg->GetStartTime() >= (27 * MINUTE * IN_MILLISECONDS);
+        bg->GetStartTime() >= (17 * MINUTE * IN_MILLISECONDS);
     if (!wsgOvertime && teamFlagTaken() && (bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG)))
     {
         if (pos.x != WS_FLAG_POS_HORDE.x && pos.x != WS_FLAG_POS_ALLIANCE.x && pos.y != WS_FLAG_POS_HORDE.y && pos.y != WS_FLAG_POS_ALLIANCE.y)
@@ -5210,12 +5261,13 @@ bool BGTactics::moveToObjectiveWp(BattleBotPath* const& currentPath, uint32 curr
 
     uint32 const lastPointInPath = reverse ? 0 : ((*currentPath).size() - 1);
 
-    if ((currentPoint == lastPointInPath) ||
 #ifdef MANGOSBOT_ZERO
-        (bot->IsInCombat() && !(bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG))) || !bot->IsAlive())
+    bool const hasFlag = bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG);
 #else
-        (bot->IsInCombat() && !(bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG) || bot->HasAura(EY_SPELL_NETHERSTORM_FLAG))) || !bot->IsAlive())
+    bool const hasFlag = bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG) || bot->HasAura(EY_SPELL_NETHERSTORM_FLAG);
 #endif
+    if ((currentPoint == lastPointInPath) ||
+        (sServerFacade.IsInCombat(bot) && !hasFlag && !canWsgPusherCombatAdvance()) || !bot->IsAlive())
     {
         // Path is over.
         //ostringstream out; out << "Reached path end!";
@@ -5339,9 +5391,31 @@ bool BGTactics::startNewPathFree(std::vector<BattleBotPath*> const& vPaths)
 
     ai::PositionEntry objPos = context->GetValue<ai::PositionMap&>("position")->Get()["bg objective"];
     bool const orientToObjective = sPlayerbotAIConfig.pvpTacticsOverhaul && objPos.isSet();
+    bool wsgSkipGyTunnel = false;
+    bool wsgAtAllyGY = false;
+    bool wsgAtHordeGY = false;
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul && bgType == BATTLEGROUND_WS && objPos.isSet())
+    {
+        uint32 const role = context->GetValue<uint32>("bg role")->Get();
+        bool const hasFlag = bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG);
+        bool const wsgOvertime = bg->GetStartTime() >= (27 * MINUTE * IN_MILLISECONDS);
+        wsgSkipGyTunnel = (role % 3 != 0) || hasFlag || wsgOvertime;
+        wsgAtAllyGY = bot->GetPositionX() > 1388.f && bot->GetPositionY() > 1515.f && bot->GetPositionZ() > 335.0f;
+        wsgAtHordeGY = bot->GetPositionY() < 1400.0f && bot->GetPositionX() < 1075.0f && bot->GetPositionZ() > 330.0f;
+        if (wsgSkipGyTunnel &&
+            ((bot->GetTeam() == ALLIANCE && wsgAtAllyGY && objPos.x < bot->GetPositionX()) ||
+             (bot->GetTeam() == HORDE && wsgAtHordeGY && objPos.x > bot->GetPositionX())))
+        {
+            return wsgPaths();
+        }
+    }
 
     for (const auto& pPath : vPaths)
     {
+        if (wsgSkipGyTunnel &&
+            ((wsgAtAllyGY && pPath == &vPath_WSG_AllianceGraveyard_to_AllianceTunnel) ||
+             (wsgAtHordeGY && pPath == &vPath_WSG_HordeGraveyard_to_HordeTunnel)))
+            continue;
         // skip mine paths of own faction (legacy upstream behavior; enabled in Epic AV tactics so bots capture & harvest own mine)
         if (!sPlayerbotAIConfig.avEpicTactics)
         {
@@ -5437,6 +5511,12 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
     std::list<ObjectGuid> closePlayers;
     float flagRange;
 
+#ifdef MANGOSBOT_ZERO
+    bool const hasFlag = bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG);
+#else
+    bool const hasFlag = bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG) || bot->HasAura(EY_SPELL_NETHERSTORM_FLAG);
+#endif
+
     switch (bgType)
     {
     case BATTLEGROUND_AB:
@@ -5457,6 +5537,13 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
         closeObjects = *context->GetValue<std::list<ObjectGuid> >("nearest game objects no los");
         closePlayers = *context->GetValue<std::list<ObjectGuid> >("closest friendly players");
         flagRange = VISIBILITY_DISTANCE_TINY;
+        if (sPlayerbotAIConfig.pvpTacticsOverhaul && bgType == BATTLEGROUND_WS)
+        {
+            if (hasFlag)
+                flagRange = 25.0f;
+            else if (sServerFacade.IsInCombat(bot))
+                flagRange = 20.0f;
+        }
         break;
     }
     }
@@ -5510,6 +5597,9 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
         }
 #endif
         if (atBase && bgType == BATTLEGROUND_WS && !(bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG)))
+            continue;
+
+        if (sPlayerbotAIConfig.pvpTacticsOverhaul && bgType == BATTLEGROUND_WS && hasFlag && !atBase)
             continue;
 
         switch (bgType)
@@ -5605,7 +5695,9 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
                         }
                         else if (getFcTier(plr) > myTier && getFcTier(plr) >= 2 &&
                                  !plr->hasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL) &&
-                                 sServerFacade.GetDistance2d(plr, go) <= 22.0f)
+                                 (!sPlayerbotAIConfig.pvpTacticsOverhaul
+                                     ? sServerFacade.GetDistance2d(plr, go) <= 22.0f
+                                     : (!sServerFacade.IsInCombat(plr) && sServerFacade.GetDistance2d(plr, go) <= 10.0f)))
                         {
                             betterFcNear = true;
                         }
@@ -5730,6 +5822,122 @@ bool BGTactics::teamFlagTaken()
     return state == BG_WS_FLAG_STATE_ON_PLAYER || state == BG_WS_FLAG_STATE_ON_GROUND;
 }
 
+bool BGTactics::canWsgPusherCombatAdvance()
+{
+    if (!sPlayerbotAIConfig.pvpTacticsOverhaul)
+        return false;
+
+    BattleGround* bg = bot->GetBattleGround();
+    if (!bg)
+        return false;
+
+    BattleGroundTypeId bgType = bg->GetTypeId();
+#ifdef MANGOSBOT_TWO
+    if (bgType == BATTLEGROUND_RB)
+        bgType = bg->GetTypeId(true);
+#endif
+    if (bgType != BATTLEGROUND_WS)
+        return false;
+
+    uint32 const role = context->GetValue<uint32>("bg role")->Get();
+    bool const wsgOvertime = bg->GetStartTime() >= (17 * MINUTE * IN_MILLISECONDS);
+    if (role < 5 && !wsgOvertime && !flagTaken())
+        return false;
+
+    for (Unit* attacker : bot->getAttackers())
+    {
+        if (attacker && sServerFacade.IsAlive(attacker) && sServerFacade.GetDistance2d(bot, attacker) <= 12.0f)
+            return false;
+    }
+
+    for (auto const& ref : bg->GetBgMap()->GetPlayers())
+    {
+        Player* enemy = ref.getSource();
+        if (!enemy || enemy->GetTeam() == bot->GetTeam() || !sServerFacade.IsAlive(enemy))
+            continue;
+        if (sServerFacade.GetDistance2d(bot, enemy) <= 12.0f)
+            return false;
+    }
+
+    if (teamFlagTaken())
+        return true;
+
+    BattleGroundWS* wsBg = static_cast<BattleGroundWS*>(bg);
+    Team const otherTeam = BattleGround::GetOtherTeam(bot->GetTeam());
+    Position const& enemyStand = (bot->GetTeam() == ALLIANCE) ? WS_FLAG_POS_HORDE : WS_FLAG_POS_ALLIANCE;
+    if (wsBg->GetFlagState(otherTeam) == BG_WS_FLAG_STATE_ON_BASE &&
+        sServerFacade.GetDistance2d(bot, enemyStand.x, enemyStand.y) <= 55.0f)
+    {
+        return true;
+    }
+
+    for (Team t : { bot->GetTeam(), otherTeam })
+    {
+        if (wsBg->GetFlagState(t) == BG_WS_FLAG_STATE_ON_GROUND)
+        {
+            if (GameObject* go = bg->GetBgMap()->GetGameObject(wsBg->GetDroppedFlagGuid(t)))
+            {
+                if (sServerFacade.isSpawned(go) && sServerFacade.GetDistance2d(bot, go) <= 55.0f)
+                    return true;
+            }
+        }
+    }
+
+    if (flagTaken())
+    {
+        ai::PositionEntry objPos = context->GetValue<ai::PositionMap&>("position")->Get()["bg objective"];
+        if (objPos.isSet() && sServerFacade.GetDistance2d(bot, objPos.x, objPos.y) <= 55.0f)
+            return true;
+    }
+
+    return false;
+}
+
+bool BGTactics::shouldWsgEscortFc(BattleGroundWS* wsBg, Player* teamFC, Player* enemyFC) const
+{
+    if (!wsBg || !teamFC || teamFC == bot || !sServerFacade.IsAlive(teamFC) || !sServerFacade.IsAlive(bot))
+        return false;
+
+    uint32 const elapsedMs = wsBg->GetStartTime();
+    bool const wsgOvertime = elapsedMs >= (17 * MINUTE * IN_MILLISECONDS);      // 15m active play
+    bool const wsgHardOvertime = elapsedMs >= (22 * MINUTE * IN_MILLISECONDS);  // 20m active play
+
+    uint32 maxEscorts = 3u;
+    if (enemyFC)
+    {
+        if (wsgHardOvertime)
+            return false; // 20m+ double-FC standoff: all 9 teammates rush enemy FC to break the stalemate
+        maxEscorts = wsgOvertime ? 1u : 2u;
+    }
+
+    int const myHealRank = ai->IsHeal(bot) ? 0 : 1;
+    float const myDist = sServerFacade.GetDistance2d(bot, teamFC);
+    uint32 const myGuid = bot->GetGUIDLow();
+    Team const myTeam = bot->GetTeam();
+
+    uint32 betterEscorts = 0;
+    for (auto const& ref : wsBg->GetBgMap()->GetPlayers())
+    {
+        Player* ally = ref.getSource();
+        if (!ally || ally == bot || ally == teamFC || ally->GetTeam() != myTeam || !sServerFacade.IsAlive(ally))
+            continue;
+
+        int const allyHealRank = ai->IsHeal(ally) ? 0 : 1;
+        float const allyDist = sServerFacade.GetDistance2d(ally, teamFC);
+        uint32 const allyGuid = ally->GetGUIDLow();
+
+        bool const allyAhead = (allyHealRank != myHealRank)
+            ? (allyHealRank < myHealRank)
+            : (allyDist != myDist)
+                ? (allyDist < myDist)
+                : (allyGuid < myGuid);
+        if (allyAhead && ++betterEscorts >= maxEscorts)
+            return false;
+    }
+
+    return true;
+}
+
 bool BGTactics::protectFC()
 {
     BattleGround *bg = bot->GetBattleGround();
@@ -5745,7 +5953,8 @@ bool BGTactics::protectFC()
         if (!fcGuid.IsEmpty())
             teamFC = bg->GetBgMap()->GetPlayer(fcGuid);
     }
-    if (teamFC && teamFC != bot && sServerFacade.IsAlive(teamFC) && bot->IsWithinDistInMap(teamFC, 50.0f))
+    if (teamFC && teamFC != bot && sServerFacade.IsAlive(teamFC) && bot->IsWithinDistInMap(teamFC, 50.0f) &&
+        (!sPlayerbotAIConfig.pvpTacticsOverhaul || std::fabs(bot->GetPositionZ() - teamFC->GetPositionZ()) <= 10.0f))
         return Follow(teamFC);
 
     return false;

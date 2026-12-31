@@ -202,7 +202,7 @@ bool FishAction::Execute(Event& event)
     uint8 bagIndex = pole->GetBagSlot();
     uint8 slot = pole->GetSlot();
 
-    if (slot != EQUIPMENT_SLOT_MAINHAND)
+    if (bagIndex != INVENTORY_SLOT_BAG_0 || slot != EQUIPMENT_SLOT_MAINHAND)
         EquipAction::EquipItem(ai, GetMaster(), pole);
 
     uint32 fishSpellId = 0;

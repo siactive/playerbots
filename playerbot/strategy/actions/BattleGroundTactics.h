@@ -80,6 +80,8 @@ private:
     bool CheckFlagAv();
     bool flagTaken();
     bool teamFlagTaken();
+    bool canWsgPusherCombatAdvance();
+    bool shouldWsgEscortFc(BattleGroundWS* wsBg, Player* teamFC, Player* enemyFC) const;
     bool protectFC();
     bool useBuff();
     uint32 getDefendersCount(Position point, float range, bool combat = true);

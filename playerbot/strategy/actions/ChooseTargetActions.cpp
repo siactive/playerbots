@@ -225,7 +225,35 @@ bool ai::AttackAnythingAction::Execute(Event& event)
 
 bool AttackEnemyPlayerAction::isUseful()
 {
-    return !sPlayerbotAIConfig.IsInPvpProhibitedZone(sServerFacade.GetAreaId(bot));
+    if (sPlayerbotAIConfig.IsInPvpProhibitedZone(sServerFacade.GetAreaId(bot)))
+        return false;
+
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul && bot->InBattleGround())
+    {
+        if (bot->HasAura(23333) || bot->HasAura(23335) || bot->HasAura(34976))
+            return false;
+
+        if (bot->GetBattleGroundTypeId() == BATTLEGROUND_WS)
+        {
+            std::list<ObjectGuid> const gos = AI_VALUE(std::list<ObjectGuid>, "nearest game objects no los");
+            for (ObjectGuid const& guid : gos)
+            {
+                GameObject* go = ai->GetGameObject(guid);
+                if (!go || !sServerFacade.isSpawned(go) || go->IsInUse() || go->GetGoState() != GO_STATE_READY)
+                    continue;
+
+                uint32 const entry = go->GetEntry();
+                bool const clickableFlag =
+                    (entry == 179785 || entry == 179786) ||
+                    (bot->GetTeam() == ALLIANCE && entry == 179831) ||
+                    (bot->GetTeam() == HORDE && entry == 179830);
+                if (clickableFlag && bot->IsWithinDistInMap(go, 15.0f))
+                    return false;
+            }
+        }
+    }
+
+    return true;
 }
 
 bool AttackEnemyFlagCarrierAction::isUseful()

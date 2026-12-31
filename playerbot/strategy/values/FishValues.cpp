@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "FishValues.h"
+#include "playerbot/TravelMgr.h"
 
 using namespace ai;
 
@@ -45,6 +46,15 @@ bool DoneFishingValue::Calculate()
         std::string spellName = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL)->m_spellInfo->SpellName[0];
         if (spellName.find("Fishing") == 0)
             return false;
+    }
+
+    if (sPlayerbotAIConfig.livingEconomyOverhaul && !bot->IsInCombat() && AI_VALUE(bool, "travel target working"))
+    {
+        if (TravelTarget* target = AI_VALUE(TravelTarget*, "leader travel target"))
+        {
+            if (target->GetDestination() && target->GetDestination()->GetPurpose() == TravelDestinationPurpose::GatherFishing)
+                return false;
+        }
     }
 
     return true;

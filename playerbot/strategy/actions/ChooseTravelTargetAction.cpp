@@ -27,6 +27,35 @@ static bool IsSoloPureNodeGatherer(PlayerbotAI* ai, Player* bot)
         (ai->HasSkill(SKILL_HERBALISM) && !ai->HasSkill(SKILL_ALCHEMY));
 }
 
+static bool IsEligibleSmallFishingGroupLeader(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !bot || !bot->IsInWorld() || !bot->GetMap() || bot->GetMap()->IsDungeon() || bot->InBattleGround())
+        return false;
+
+    if (ai->HasRealPlayerMaster() || !ai->IsGroupLeader())
+        return false;
+
+    Group* group = bot->GetGroup();
+    if (!group || group->IsRaidGroup() || group->GetMembersCount() > 3)
+        return false;
+
+    if (bot->GetSkillMax(SKILL_FISHING) <= 150)
+        return false;
+
+    if (sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot) ||
+        sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot))
+        return false;
+
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        Player* member = sObjectMgr.GetPlayer(slot.guid);
+        if (!member || member->isRealPlayer() || !ai->IsSafe(member) || !member->GetPlayerbotAI() || member->GetPlayerbotAI()->HasRealPlayerMaster())
+            return false;
+    }
+
+    return true;
+}
+
 inline std::string GetTravelPurposeName(std::string purpose)
 {
     if (Qualified::isValidNumberString(purpose) && TravelDestinationPurposeName.find(TravelDestinationPurpose(stoi(purpose))) != TravelDestinationPurposeName.end())
@@ -245,6 +274,30 @@ void ChooseTravelTargetAction::setNewTarget(Player* requester, TravelTarget* new
                 break;
             default:
                 break;
+        }
+    }
+
+    // Record completed/replaced capital trainer and Bank visits only when replacing an existing target
+    // (never when starting a new trip) so bots do not ping-pong inside capital hubs.
+    if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+        oldTarget && oldTarget != newTarget &&
+        oldTarget->GetPosition() &&
+        oldTarget->GetPosition()->HasAreaFlag(AREA_FLAG_CAPITAL))
+    {
+        if (!ai->HasRealPlayerMaster() &&
+            (!bot->GetGroup() || ai->IsGroupLeader()) &&
+            oldTarget->GetDestination() &&
+            oldTarget->GetDestination()->GetPurpose() == TravelDestinationPurpose::Bank)
+        {
+            SET_AI_VALUE2(time_t, "manual time", "last group capital bank", time(nullptr));
+        }
+
+        for (std::string const& cond : oldTarget->GetConditions())
+        {
+            if (cond == "should travel named::trainer class")
+                SET_AI_VALUE2(time_t, "manual time", "last capital class trainer", time(nullptr));
+            else if (cond == "should travel named::trainer trade")
+                SET_AI_VALUE2(time_t, "manual time", "last capital trade trainer", time(nullptr));
         }
     }
 
@@ -1087,13 +1140,33 @@ bool RequestTravelTargetAction::isAllowed() const
         if (gatherSkill != SKILL_NONE && bot->GetSkillValue(gatherSkill) >= 300)
             return urand(1, 100) < 30;
 
-        // Above level*5 (past catch-up band), moderate solo gather trips (30% primary, 15% fishing) so bots
-        // still spend 70-85% of travel cycles questing/leveling while advancing unlocked skill caps.
+        if (sPlayerbotAIConfig.livingEconomyOverhaul && gatherSkill == SKILL_FISHING)
+        {
+            if (bot->GetSkillMax(SKILL_FISHING) > 150 &&
+                bot->GetSkillValue(SKILL_FISHING) < bot->GetSkillMax(SKILL_FISHING))
+            {
+                if (!bot->GetGroup())
+                    return urand(1, 100) <= 45;
+
+                if (IsEligibleSmallFishingGroupLeader(ai, bot) &&
+                    !NeedQuestObjectiveValue::HasIncompleteObjective(ai))
+                    return urand(1, 100) <= 15;
+
+                return false;
+            }
+
+            if (!bot->GetGroup() && bot->GetSkillValue(SKILL_FISHING) >= bot->GetSkillMaxForLevel(bot))
+                return urand(1, 100) <= 20;
+        }
+
+        // Above level*5 (past catch-up band), moderate solo primary gather trips (30%) so bots
+        // still spend 70% of travel cycles questing/leveling while advancing unlocked skill caps.
         if (sPlayerbotAIConfig.livingEconomyOverhaul &&
             !bot->GetGroup() &&
             gatherSkill != SKILL_NONE &&
+            gatherSkill != SKILL_FISHING &&
             bot->GetSkillValue(gatherSkill) >= bot->GetSkillMaxForLevel(bot))
-            return (gatherSkill == SKILL_FISHING) ? (urand(1, 100) <= 15) : (urand(1, 100) < 30);
+            return urand(1, 100) < 30;
 
         if (sPlayerbotAIConfig.safeTravelAndGraduation)
         {
@@ -1872,6 +1945,8 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         travelName == "skill book vendor" ? "should travel named::skill book vendor" :
         travelName == "bg mark turnin" ? "should travel named::bg mark turnin" :
         travelName == "craft station" ? "should travel named::craft station" :
+        travelName == "trainer class" ? "should travel named::trainer class" :
+        travelName == "trainer trade" ? "should travel named::trainer trade" :
         event.getSource());
     SET_AI_VALUE2(int, "manual int", "future travel relevance", relevance * 100);
 
@@ -2179,7 +2254,7 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
         AI_VALUE(uint8, "free quest log slots") >= 4 &&
         !hasNearLevelObjective)
     {
-        destinationFetches[0].range = std::max(destinationFetches[0].range, 3000.0f);
+        destinationFetches[0].range = std::max(destinationFetches[0].range, bot->GetLevel() >= 25 ? 4500.0f : 3000.0f);
     }
     else if (safeGrad &&
         bot->GetGroup() &&

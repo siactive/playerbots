@@ -195,7 +195,8 @@ uint32 SpellIdValue::Calculate()
 
             if (!id)
             {
-                highestSpellId = *itr;
+                if (!highestSpellId)
+                    highestSpellId = *itr;
                 continue;
             }
 

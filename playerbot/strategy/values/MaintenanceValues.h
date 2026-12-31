@@ -114,7 +114,7 @@ namespace ai
             if (sPlayerbotAIConfig.livingEconomyOverhaul && !ai->HasRealPlayerMaster())
             {
                 time_t const lastEmpty = AI_VALUE2_EXISTS(time_t, "manual time", "last ah sell empty", 0);
-                if (lastEmpty && (time(nullptr) - lastEmpty) < 300)
+                if (lastEmpty && (time(nullptr) - lastEmpty) < 1200 && AI_VALUE(uint8, "bag space") < 90)
                     return false;
             }
             return ai->HasStrategy("rpg vendor", BotState::BOT_STATE_NON_COMBAT) && AI_VALUE2(uint32, "item count", "usage " + std::to_string((uint8)ItemUsage::ITEM_USAGE_AH)) >= 1 && AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::ah) > GetAuctionDeposit();

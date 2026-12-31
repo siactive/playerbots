@@ -1,8 +1,39 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/ServerFacade.h"
 #include "BattlegroundStrategy.h"
 
 using namespace ai;
+
+namespace
+{
+    class WarsongFcMultiplier : public Multiplier
+    {
+    public:
+        WarsongFcMultiplier(PlayerbotAI* ai) : Multiplier(ai, "warsong fc") {}
+
+        float GetValue(Action* action) override
+        {
+            if (!action || !sPlayerbotAIConfig.pvpTacticsOverhaul)
+                return 1.0f;
+
+            if (!bot->InBattleGround() || !(bot->HasAura(23333) || bot->HasAura(23335)))
+                return 1.0f;
+
+            float const ownFlagX = (bot->GetTeam() == ALLIANCE) ? 1539.219f : 915.958f;
+            float const ownFlagY = (bot->GetTeam() == ALLIANCE) ? 1481.747f : 1433.925f;
+            if (sServerFacade.GetDistance2d(bot, ownFlagX, ownFlagY) <= 8.0f)
+                return 1.0f;
+
+            std::string const& name = action->getName();
+            if (name == "attack enemy player" || name == "attack anything" ||
+                name == "reach melee" || name == "reach spell")
+                return 0.0f;
+
+            return 1.0f;
+        }
+    };
+}
 
 void BGStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
 {
@@ -65,7 +96,7 @@ void WarsongStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
 {
     triggers.push_back(new TriggerNode(
         "bg active",
-        NextAction::array(0, new NextAction("bg check flag", 70.0f), NULL)));
+        NextAction::array(0, new NextAction("bg check flag", sPlayerbotAIConfig.pvpTacticsOverhaul ? 85.0f : 70.0f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "often",
@@ -87,15 +118,19 @@ void WarsongStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
         "player has flag",
         NextAction::array(0,
             new NextAction("jump::position bg objective", 16.0f),
-            new NextAction("bg move to objective", 15.0f),
+            new NextAction("bg move to objective", sPlayerbotAIConfig.pvpTacticsOverhaul ? 68.0f : 15.0f),
             NULL)));
 
     triggers.push_back(new TriggerNode(
         "player has flag",
-        NextAction::array(0, new NextAction("rocket boots", 21.0f), NULL)));
+        NextAction::array(0, new NextAction("rocket boots", sPlayerbotAIConfig.pvpTacticsOverhaul ? 69.0f : 21.0f), NULL)));
 
     if (sPlayerbotAIConfig.pvpTacticsOverhaul)
     {
+        triggers.push_back(new TriggerNode(
+            "player has flag",
+            NextAction::array(0, new NextAction("bg check flag", 86.0f), NULL)));
+
         triggers.push_back(new TriggerNode(
             "team flagcarrier near",
             NextAction::array(0, new NextAction("bg protect fc", 35.0f), NULL)));
@@ -109,6 +144,12 @@ void WarsongStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
 void WarsongStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     InitNonCombatTriggers(triggers);
+}
+
+void WarsongStrategy::InitCombatMultipliers(std::list<Multiplier*>& multipliers)
+{
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+        multipliers.push_back(new WarsongFcMultiplier(ai));
 }
 
 void AlteracStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)

@@ -1136,7 +1136,8 @@ bool GrindTravelDestination::IsPossible(const PlayerTravelInfo& info) const
         botPowerLevel >= 60)
     {
         int32 const durPenalty = (botPowerLevel < 80) ? 1 : 0;
-        maxLevel = std::max<int32>(maxLevel, std::max<int32>(1, botLevel - 1 - durPenalty));
+        int32 const targetMaxLevel = (botPowerLevel >= 80) ? botLevel : std::max<int32>(1, botLevel - 1 - durPenalty);
+        maxLevel = std::max<int32>(maxLevel, targetMaxLevel);
         minLevel = std::max<int32>(minLevel, std::max<int32>(1, botLevel - 4 - durPenalty));
     }
 
@@ -1162,7 +1163,17 @@ bool GrindTravelDestination::IsPossible(const PlayerTravelInfo& info) const
          cInfo->CreatureType == CREATURE_TYPE_UNDEAD ||
          cInfo->CreatureType == CREATURE_TYPE_DRAGONKIN));
 
-    if (cInfo->MinLootGold == 0 && !isEndgameFarmMob)
+    const bool isLevelingBeast = (sPlayerbotAIConfig.safeTravelAndGraduation &&
+        botLevel < DEFAULT_MAX_LEVEL &&
+        cInfo->MinLootGold == 0 &&
+        cInfo->MaxLevel >= 10 &&
+        cInfo->Rank == CREATURE_ELITE_NORMAL &&
+        cInfo->LootId > 0 &&
+        cInfo->NpcFlags == 0 &&
+        cInfo->CreatureType == CREATURE_TYPE_BEAST &&
+        !info.GetBoolValue("should get money"));
+
+    if (cInfo->MinLootGold == 0 && !isEndgameFarmMob && !isLevelingBeast)
         return false;
 
     if (cInfo->Rank > CREATURE_ELITE_NORMAL && !info.GetBoolValue("can fight elite"))
@@ -4191,9 +4202,9 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
             {
                 float const x = position.getX();
                 if (x >= -12300.0f)
-                    areaLevel = std::min(areaLevel, 32);
+                    areaLevel = std::min(areaLevel, 30);
                 else if (x >= -12800.0f)
-                    areaLevel = std::min(areaLevel, 36);
+                    areaLevel = std::min(areaLevel, 34);
             }
         }
     }

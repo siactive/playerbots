@@ -15,6 +15,35 @@
 
 using namespace ai;
 
+static bool IsEligibleSmallFishingGroupLeader(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !bot || !bot->IsInWorld() || !bot->GetMap() || bot->GetMap()->IsDungeon() || bot->InBattleGround())
+        return false;
+
+    if (ai->HasRealPlayerMaster() || !ai->IsGroupLeader())
+        return false;
+
+    Group* group = bot->GetGroup();
+    if (!group || group->IsRaidGroup() || group->GetMembersCount() > 3)
+        return false;
+
+    if (bot->GetSkillMax(SKILL_FISHING) <= 150)
+        return false;
+
+    if (sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot) ||
+        sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot))
+        return false;
+
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        Player* member = sObjectMgr.GetPlayer(slot.guid);
+        if (!member || member->isRealPlayer() || !ai->IsSafe(member) || !member->GetPlayerbotAI() || member->GetPlayerbotAI()->HasRealPlayerMaster())
+            return false;
+    }
+
+    return true;
+}
+
 EntryGuidps EntryGuidpsValue::Calculate()
 {
     EntryGuidps guidps;
@@ -206,7 +235,9 @@ EntryTravelPurposeMap EntryTravelPurposeMapValue::Calculate()
             (cInfo->CreatureType == CREATURE_TYPE_ELEMENTAL ||
              cInfo->CreatureType == CREATURE_TYPE_DEMON ||
              cInfo->CreatureType == CREATURE_TYPE_UNDEAD ||
-             cInfo->CreatureType == CREATURE_TYPE_DRAGONKIN)))
+             cInfo->CreatureType == CREATURE_TYPE_DRAGONKIN)) ||
+            (cInfo->MaxLevel >= 10 && cInfo->Rank == CREATURE_ELITE_NORMAL && cInfo->LootId > 0 && cInfo->NpcFlags == 0 &&
+             cInfo->CreatureType == CREATURE_TYPE_BEAST))
         {
             purpose |= (uint32)TravelDestinationPurpose::Grind;
         }
@@ -392,12 +423,18 @@ bool NeedTravelPurposeValue::Calculate()
 
     auto isGroupCapitalErrandOnCooldown = [&](TravelDestinationPurpose errandPurpose, char const* cooldownKey) -> bool
     {
-        if (!capitalSoloOrLeader)
+        bool const bankEligible = (errandPurpose == TravelDestinationPurpose::Bank &&
+            sPlayerbotAIConfig.livingEconomyOverhaul &&
+            !ai->HasRealPlayerMaster() &&
+            (!bot->GetGroup() || ai->IsGroupLeader()) &&
+            WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL));
+        if (!capitalSoloOrLeader && !bankEligible)
             return false;
 
         if (TravelTarget* curTarget = AI_VALUE(TravelTarget*, "travel target"))
         {
             if (!curTarget->IsActive() &&
+                curTarget->GetStatus() != TravelStatus::TRAVEL_STATUS_PREPARE &&
                 curTarget->GetDestination() &&
                 curTarget->GetDestination()->GetPurpose() == errandPurpose &&
                 curTarget->GetPosition() &&
@@ -408,7 +445,15 @@ bool NeedTravelPurposeValue::Calculate()
         }
 
         time_t const lastErrand = AI_VALUE2_EXISTS(time_t, "manual time", cooldownKey, 0);
-        return lastErrand && (time(nullptr) - lastErrand) < 300;
+        time_t cooldownSec = 300;
+        if (sPlayerbotAIConfig.livingEconomyOverhaul &&
+            bot->GetLevel() < DEFAULT_MAX_LEVEL &&
+            AI_VALUE(uint8, "bag space") < 85 &&
+            AI_VALUE(bool, "can fight equal"))
+        {
+            cooldownSec = 900;
+        }
+        return lastErrand && (time(nullptr) - lastErrand) < cooldownSec;
     };
 
     SkillType skill;
@@ -460,6 +505,10 @@ bool NeedTravelPurposeValue::Calculate()
             !ai->HasRealPlayerMaster() &&
             (!bot->GetGroup() || ai->IsGroupLeader()) &&
             WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&
+            !(bot->GetLevel() < DEFAULT_MAX_LEVEL &&
+              AI_VALUE(uint8, "bag space") < 85 &&
+              AI_VALUE(bool, "can fight equal") &&
+              isGroupCapitalErrandOnCooldown(TravelDestinationPurpose::Bank, "last group capital bank")) &&
             (AI_VALUE(bool, "should bank deposit") || AI_VALUE(bool, "should bank withdraw")))
             return true;
         break;
@@ -486,15 +535,25 @@ bool NeedTravelPurposeValue::Calculate()
             return true;
         }
 
-        // Under LivingEconomyOverhaul, let solo gatherers (Mining/Herbalism/Skinning at 30%, Fishing at 15%)
+        // Under LivingEconomyOverhaul, let solo gatherers (Mining/Herbalism/Skinning at 30%, Fishing at 20%/45%)
         // continue gathering past level*5 up to their trained cap (e.g. Journeyman 150 / Expert 225) at a
         // moderated travel roll (see RequestTravelTargetAction::isAllowed) while still prioritizing leveling.
+        // Also allow overworld small bot-only group leaders with Expert+ Fishing (max > 150) to gather
+        // when quest-idle and free of LFM/raid commitments.
         if (sPlayerbotAIConfig.livingEconomyOverhaul &&
             bot->GetSkillValue(skill) > 0 &&
             bot->GetSkillValue(skill) < bot->GetSkillMax(skill) &&
-            !bot->GetGroup() && AI_VALUE(uint8, "bag space") < 80)
+            AI_VALUE(uint8, "bag space") < 80)
         {
-            return true;
+            if (!bot->GetGroup())
+                return true;
+
+            if (purpose == TravelDestinationPurpose::GatherFishing &&
+                IsEligibleSmallFishingGroupLeader(ai, bot) &&
+                !NeedQuestObjectiveValue::HasIncompleteObjective(ai))
+            {
+                return true;
+            }
         }
 
         if (bot->GetSkillValue(skill) >= 300 && !bot->GetGroup() && AI_VALUE(uint8, "bag space") < 80)
@@ -1100,6 +1159,103 @@ bool ShouldTravelNamedValue::Calculate()
             bool const inCapital = botPos.HasAreaFlag(AREA_FLAG_CAPITAL);
             if (inCapital)
             {
+                bool alreadyHeading = false;
+                if (bot->GetLevel() < DEFAULT_MAX_LEVEL)
+                {
+                    std::string const expectedCond = (name == "trainer class")
+                        ? "should travel named::trainer class"
+                        : "should travel named::trainer trade";
+                    TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
+                    bool hasExpectedCond = false;
+                    if (travelTarget)
+                    {
+                        for (std::string const& cond : travelTarget->GetConditions())
+                        {
+                            if (cond == expectedCond)
+                            {
+                                hasExpectedCond = true;
+                                break;
+                            }
+                        }
+
+                        if (hasExpectedCond && travelTarget->IsActive() && travelTarget->GetStatus() != TravelStatus::TRAVEL_STATUS_COOLDOWN)
+                            alreadyHeading = true;
+                    }
+
+                    if (!alreadyHeading)
+                    {
+                        if (hasExpectedCond &&
+                            ((!travelTarget->IsActive() && travelTarget->GetStatus() != TravelStatus::TRAVEL_STATUS_PREPARE) ||
+                             travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_COOLDOWN) &&
+                            travelTarget->GetPosition() &&
+                            travelTarget->GetPosition()->HasAreaFlag(AREA_FLAG_CAPITAL))
+                        {
+                            return false;
+                        }
+
+                        char const* cooldownKey = (name == "trainer class")
+                            ? "last capital class trainer"
+                            : "last capital trade trainer";
+                        time_t const lastCapTrain = AI_VALUE2_EXISTS(time_t, "manual time", cooldownKey, 0);
+                        if (lastCapTrain && (time(nullptr) - lastCapTrain) < 900)
+                            return false;
+                    }
+                }
+
+                if (!alreadyHeading &&
+                    name == "trainer trade" &&
+                    bot->GetLevel() < DEFAULT_MAX_LEVEL &&
+                    NeedQuestObjectiveValue::HasIncompleteObjective(ai))
+                {
+                    std::unordered_map<uint32, std::vector<uint32>> costsBySkill;
+                    for (TrainerSpell const* tSpell : trainableSpells)
+                    {
+                        if (!tSpell || tSpell->reqSkill == 0 || tSpell->spellCost > freeMoney)
+                            continue;
+
+#ifdef MANGOSBOT_ZERO
+                        uint32 const learnedSpellId = tSpell->learnedSpell;
+#else
+                        uint32 const learnedSpellId = !tSpell->learnedSpell.empty() ? tSpell->learnedSpell[0] : 0;
+#endif
+                        uint16 const skillId = static_cast<uint16>(tSpell->reqSkill);
+                        if (!bot->HasSkill(skillId))
+                            continue;
+
+                        uint16 const cur = bot->GetSkillValuePure(skillId);
+                        uint16 const mx = bot->GetSkillMaxPure(skillId);
+                        if (learnedSpellId && SpellMgr::IsProfessionSpell(learnedSpellId) && mx > 0 && cur >= mx && mx < 300)
+                            return true;
+
+                        SkillLineEntry const* sl = sSkillLineStore.LookupEntry(skillId);
+                        if (!sl || sl->categoryId != SKILL_CATEGORY_PROFESSION)
+                            continue;
+
+                        costsBySkill[skillId].push_back(tSpell->spellCost);
+                    }
+
+                    for (auto& [skillId, costs] : costsBySkill)
+                    {
+                        if (costs.size() < 2u)
+                            continue;
+
+                        std::sort(costs.begin(), costs.end());
+                        uint32 remaining = freeMoney;
+                        uint32 affordableCount = 0u;
+                        for (uint32 cost : costs)
+                        {
+                            if (cost > remaining)
+                                break;
+                            remaining -= cost;
+                            ++affordableCount;
+                            if (affordableCount >= 2u)
+                                return true;
+                        }
+                    }
+
+                    return false;
+                }
+
                 // Already in a capital (zero travel cost): train anything affordable incrementally.
                 bool foundSpell = false;
                 uint32 minCost = 0;

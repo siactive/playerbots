@@ -6,6 +6,7 @@
 #include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/values/GuildValues.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
+#include "playerbot/strategy/values/QuestValues.h"
 
 using namespace ai;
 
@@ -72,10 +73,12 @@ bool ShouldAHSellValue::Calculate()
 
     if (sPlayerbotAIConfig.livingEconomyOverhaul)
     {
+        uint8 const bagSpace = AI_VALUE(uint8, "bag space");
+
         if (!ai->HasRealPlayerMaster())
         {
             time_t const lastEmpty = AI_VALUE2_EXISTS(time_t, "manual time", "last ah sell empty", 0);
-            if (lastEmpty && (time(nullptr) - lastEmpty) < 300)
+            if (lastEmpty && (time(nullptr) - lastEmpty) < 1200 && bagSpace < 90)
                 return false;
         }
 
@@ -85,8 +88,10 @@ bool ShouldAHSellValue::Calculate()
 
         if (inCapital || bagsFull)
         {
-            uint32 const minStackCount = inCapital ? 2u : 6u;
-            uint32 const minAhItems = inCapital ? 2u : 4u;
+            bool const levelingCapitalCalm = inCapital && bot->GetLevel() < DEFAULT_MAX_LEVEL && bagSpace < 75;
+            uint32 const minStackCount = !inCapital ? 6u : (levelingCapitalCalm ? 5u : 2u);
+            uint32 const minAhItems = !inCapital ? 4u : (levelingCapitalCalm ? 4u : 2u);
+            bool const allowLowSupplySingle = inCapital && (!levelingCapitalCalm || !NeedQuestObjectiveValue::HasIncompleteObjective(ai));
             uint32 ahItemCount = 0;
 
             for (auto& item : items)
@@ -106,7 +111,7 @@ bool ShouldAHSellValue::Calculate()
                     CraftSpellsValue::IsMarketFinishedGood(proto) ||
                     (proto->Class == ITEM_CLASS_TRADE_GOODS &&
                         (item->GetCount() >= minStackCount ||
-                         (inCapital && !ItemUsageValue::IsItemSoldByAnyVendor(proto) &&
+                         (allowLowSupplySingle && !ItemUsageValue::IsItemSoldByAnyVendor(proto) &&
                           ItemUsageValue::GetFactionAHListingCount(proto, bot) < 15u)))))
                     return true;
 
@@ -117,7 +122,7 @@ bool ShouldAHSellValue::Calculate()
             // Emergency bag-relief valve: if an open-world bot is critically full (>=95%)
             // with zero local vendorable items, allow an AH trip to free space.
             if (!inCapital && bagsFull && ahItemCount >= 1 &&
-                !AI_VALUE(bool, "can sell") && AI_VALUE(uint8, "bag space") >= 95)
+                !AI_VALUE(bool, "can sell") && bagSpace >= 95)
                 return true;
         }
 

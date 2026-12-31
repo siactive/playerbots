@@ -230,11 +230,15 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
             if (postedItem)
             {
                 SET_AI_VALUE2(time_t, "manual time", "last openworld rawmat ah trip", ::time(nullptr));
-                SET_AI_VALUE2(time_t, "manual time", "last ah sell empty", 0);
+                bool const capitalLevelingDone = bot->GetLevel() < DEFAULT_MAX_LEVEL &&
+                    WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&
+                    AI_VALUE(uint8, "bag space") < 85 &&
+                    postedItems < 12;
+                SET_AI_VALUE2(time_t, "manual time", "last ah sell empty", capitalLevelingDone ? ::time(nullptr) : 0);
             }
             else if (!items.empty())
             {
-                // All candidate AH items failed deposit/profitability/tradability checks: back off 5m
+                // All candidate AH items failed deposit/profitability/tradability checks: back off
                 // so the bot exits the AH ring instead of looping across adjacent Auctioneers.
                 SET_AI_VALUE2(time_t, "manual time", "last ah sell empty", ::time(nullptr));
             }

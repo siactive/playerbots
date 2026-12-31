@@ -55,6 +55,7 @@ namespace ai
     private:
         void InitNonCombatTriggers(std::list<TriggerNode*>& triggers) override;
         void InitCombatTriggers(std::list<TriggerNode*>& triggers) override;
+        void InitCombatMultipliers(std::list<Multiplier*>& multipliers) override;
     };
 
     class AlteracStrategy : public Strategy

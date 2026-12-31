@@ -4125,7 +4125,7 @@ bool ItemUsageValue::IsItemUsefulForFutureCraft(ItemPrototype const* proto)
 
         uint32 const inBags = ai->GetInventoryItemsCountWithId(proto->ItemId);
         uint32 const inBank = CountItemInPersonalBank(bot, proto->ItemId);
-        return (inBank == 0 && inBags <= 1);
+        return (inBags + inBank <= 1);
     }
 
     if (proto->Class != ITEM_CLASS_TRADE_GOODS && proto->Class != ITEM_CLASS_MISC && proto->Class != ITEM_CLASS_REAGENT)
