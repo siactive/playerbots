@@ -1627,6 +1627,10 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
             constexpr uint32 GO_SHRINE_3 = 21120;
             constexpr uint32 GO_SHRINE_4 = 21121;
             constexpr uint32 GO_FATHOM_STONE = 177964;
+            constexpr uint32 NPC_AKUMAI_SNAPJAW = 4825;
+            constexpr uint32 NPC_AKUMAI_SERVANT = 4978;
+            constexpr uint32 NPC_BARBED_CRUSTACEAN = 4823;
+            constexpr uint32 NPC_MURKSHALLOW_SOFTSHELL = 4977;
             constexpr uint32 TYPE_KELRIS = 1;
             constexpr uint32 TYPE_SHRINE = 2;
             constexpr uint32 TYPE_AQUANIS = 3;
@@ -1637,13 +1641,25 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
             if (!IsLeaderOrSolo(ai, bot))
                 return {};
 
-            if (HasAliveHostileWithinRange(ai, bot, 25.0f))
-                return {};
-
             if (inst && inst->GetData(TYPE_KELRIS) == ENC_DONE && inst->GetData(TYPE_SHRINE) != ENC_DONE)
             {
+                // Shrine waves spawn after a 3s delay along the east/west walls (~50y from the shrines).
+                // Scan 65y on the Kelris floor (|dZ| <= 10y) for both general hostiles and wave spawns
+                // so squads clear one wave completely before lighting the next Fire of Aku'mai.
+                if (HasAliveHostileWithinRange(ai, bot, 65.0f, 10.0f))
+                    return {};
+
+                for (uint32 waveEntry : { NPC_AKUMAI_SNAPJAW, NPC_AKUMAI_SERVANT, NPC_BARBED_CRUSTACEAN, NPC_MURKSHALLOW_SOFTSHELL })
+                {
+                    for (Creature* waveMob : FindCreaturesByEntry(bot, waveEntry, 65.0f, true))
+                    {
+                        if (std::fabs(waveMob->GetPositionZ() - BFD_KELRIS_Z) <= 10.0f && bot->CanAttack(waveMob))
+                            return {};
+                    }
+                }
+
                 if (GameObject* shrine = FindNearestProgressGameObject(bot, { GO_SHRINE_1, GO_SHRINE_2, GO_SHRINE_3, GO_SHRINE_4 }, CLASSIC_PROGRESS_SCAN_RANGE))
-                    return MakeGoTarget(shrine, 10);
+                    return MakeGoTarget(shrine, 15);
 
                 if (bot->GetDistance(BFD_KELRIS_X, BFD_KELRIS_Y, BFD_KELRIS_Z) > 25.0f)
                     return MakeMoveTarget(BFD_KELRIS_X, BFD_KELRIS_Y, BFD_KELRIS_Z, 2);
@@ -1651,6 +1667,9 @@ ClassicDungeonProgressTarget ClassicDungeonProgressAction::FindProgressTarget(Pl
                 if (HasClosedGameObjectNearby(bot, GO_PORTAL_DOOR, 80.0f))
                     return MakeHoldTarget();
             }
+
+            if (HasAliveHostileWithinRange(ai, bot, 25.0f))
+                return {};
 
             if (!inst || inst->GetData(TYPE_AQUANIS) == ENC_NOT_STARTED)
             {

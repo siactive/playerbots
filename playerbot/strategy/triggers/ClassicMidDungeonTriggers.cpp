@@ -246,6 +246,45 @@ namespace
         return (cls == CLASS_MAGE && (bot->HasSpell(12826) || bot->HasSpell(12825) || bot->HasSpell(12824) || bot->HasSpell(118))) ||
                (cls == CLASS_PALADIN && (bot->HasSpell(10308) || bot->HasSpell(5589) || bot->HasSpell(5588) || bot->HasSpell(853)));
     }
+
+    bool HasReadyMidInterrupt(Player* bot)
+    {
+        if (!bot || bot->hasUnitState(UNIT_STAT_STUNNED) || bot->HasAuraType(SPELL_AURA_MOD_STUN))
+            return false;
+        static constexpr uint32 kInterrupts[] = {
+            6552u, 6554u,                                           // Pummel
+            72u, 1671u, 1672u,                                      // Shield Bash
+            1766u, 1767u, 1768u, 1769u,                             // Kick
+            2139u,                                                  // Counterspell
+            8042u, 8044u, 8045u, 8046u, 10412u, 10413u, 10414u,     // Earth Shock
+            15487u                                                  // Silence
+        };
+        for (uint32 id : kInterrupts)
+        {
+            if (bot->HasSpell(id) && sServerFacade.IsSpellReady(bot, id))
+                return true;
+        }
+        return false;
+    }
+
+    bool HasReadyMidTankMitigation(Player* bot)
+    {
+        if (!bot || bot->hasUnitState(UNIT_STAT_STUNNED) || bot->HasAuraType(SPELL_AURA_MOD_STUN))
+            return false;
+        if (bot->getClass() == CLASS_WARRIOR)
+        {
+            for (uint32 id : { 2565u /*Shield Block*/, 871u /*Shield Wall*/, 12975u /*Last Stand*/ })
+                if (bot->HasSpell(id) && !bot->HasAura(id) && sServerFacade.IsSpellReady(bot, id))
+                    return true;
+        }
+        else if (bot->getClass() == CLASS_DRUID)
+        {
+            for (uint32 id : { 22842u /*Frenzied Regen*/, 22812u /*Barkskin*/ })
+                if (bot->HasSpell(id) && !bot->HasAura(id) && sServerFacade.IsSpellReady(bot, id))
+                    return true;
+        }
+        return false;
+    }
 }
 
 // 1. Shadowfang Keep (Map 33)
@@ -282,7 +321,7 @@ bool SfkOdoRageTrigger::IsActive()
 // 2. Blackfathom Deeps (Map 48)
 bool BfdKelrisInterruptTrigger::IsActive()
 {
-    if (!IsMidMap(bot, 48)) return false;
+    if (!IsMidMap(bot, 48) || !HasReadyMidInterrupt(bot)) return false;
     return IsBossCastingAny(FindMidCreature(bot, 4832, 45.0f), { 15587u /*Mind Blast*/, 8399u /*Sleep*/ });
 }
 bool BfdKelrisDispelTrigger::IsActive()
@@ -298,7 +337,8 @@ bool BfdAkumaiFlankTrigger::IsActive()
     if (!IsMidMap(bot, 48) || ai->IsHeal(bot)) return false;
     Creature* akumai = FindMidCreature(bot, 4829, 30.0f);
     if (!akumai || !akumai->IsInCombat()) return false;
-    if (PlayerbotAI::IsTank(bot)) return akumai->HasAura(3490 /*Frenzied Rage*/);
+    if (PlayerbotAI::IsTank(bot)) return akumai->HasAura(3490 /*Frenzied Rage*/) && HasReadyMidTankMitigation(bot);
+    if (!ai->IsMelee(bot)) return false;
     return IsInBossFrontCone(akumai, bot, 16.0f);
 }
 

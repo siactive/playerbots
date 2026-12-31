@@ -5706,20 +5706,73 @@ void TravelNodeMap::loadNodeStore()
             ensureBidirLink(dmGreenskin, dmVanCleef);
         }
 
+        auto densifyWalkPath = [](std::vector<WorldPosition> const& ctrlPts, float maxStep = 8.0f) -> std::vector<WorldPosition>
+        {
+            std::vector<WorldPosition> out;
+            if (ctrlPts.empty())
+                return out;
+
+            out.push_back(ctrlPts.front());
+            for (size_t i = 1; i < ctrlPts.size(); ++i)
+            {
+                WorldPosition const& prev = ctrlPts[i - 1];
+                WorldPosition const& next = ctrlPts[i];
+                float const segDist = prev.distance(next);
+                uint32 const steps = (segDist > maxStep) ? static_cast<uint32>(std::ceil(segDist / maxStep)) : 1u;
+                for (uint32 s = 1; s <= steps; ++s)
+                {
+                    if (s == steps)
+                    {
+                        out.push_back(next);
+                    }
+                    else
+                    {
+                        float const t = static_cast<float>(s) / static_cast<float>(steps);
+                        out.emplace_back(
+                            next.getMapId(),
+                            prev.getX() + (next.getX() - prev.getX()) * t,
+                            prev.getY() + (next.getY() - prev.getY()) * t,
+                            prev.getZ() + (next.getZ() - prev.getZ()) * t);
+                    }
+                }
+            }
+            return out;
+        };
+
+        auto pathHasLargeGap = [](TravelNodePath* path, float maxSeg = 20.0f) -> bool
+        {
+            if (!path)
+                return true;
+            std::vector<WorldPosition> const& pts = path->getPath();
+            if (pts.size() < 2)
+                return true;
+            float const maxSegSq = maxSeg * maxSeg;
+            for (size_t i = 1; i < pts.size(); ++i)
+            {
+                if (pts[i - 1].sqDistance(pts[i]) > maxSegSq)
+                    return true;
+            }
+            return false;
+        };
+
         auto ensureExplicitBidirWalk = [&](TravelNode* a, TravelNode* b, std::vector<WorldPosition> const& midPoints)
         {
             if (!a || !b || a == b)
                 return;
 
-            bool const haveAB = a->hasLinkTo(b) && a->hasCompletePathTo(b) && a->getPathTo(b)->getPath().size() >= 2;
-            bool const haveBA = b->hasLinkTo(a) && b->hasCompletePathTo(a) && b->getPathTo(a)->getPath().size() >= 2;
+            bool const haveAB = a->hasLinkTo(b) && a->hasCompletePathTo(b) && !pathHasLargeGap(a->getPathTo(b), 20.0f);
+            bool const haveBA = b->hasLinkTo(a) && b->hasCompletePathTo(a) && !pathHasLargeGap(b->getPathTo(a), 20.0f);
             if (!haveAB)
             {
-                std::vector<WorldPosition> ptsAB;
-                ptsAB.reserve(midPoints.size() + 2);
-                ptsAB.push_back(*a->getPosition());
-                ptsAB.insert(ptsAB.end(), midPoints.begin(), midPoints.end());
-                ptsAB.push_back(*b->getPosition());
+                std::vector<WorldPosition> rawAB;
+                rawAB.reserve(midPoints.size() + 2);
+                rawAB.push_back(*a->getPosition());
+                rawAB.insert(rawAB.end(), midPoints.begin(), midPoints.end());
+                rawAB.push_back(*b->getPosition());
+                std::vector<WorldPosition> ptsAB = densifyWalkPath(rawAB, 8.0f);
+
+                if (a->hasLinkTo(b))
+                    a->removeLinkTo(b, true);
 
                 TravelNodePath p;
                 p.setPath(ptsAB);
@@ -5737,12 +5790,16 @@ void TravelNodeMap::loadNodeStore()
 
             if (!haveBA)
             {
-                std::vector<WorldPosition> ptsBA;
-                ptsBA.reserve(midPoints.size() + 2);
-                ptsBA.push_back(*b->getPosition());
+                std::vector<WorldPosition> rawBA;
+                rawBA.reserve(midPoints.size() + 2);
+                rawBA.push_back(*b->getPosition());
                 for (auto it = midPoints.rbegin(); it != midPoints.rend(); ++it)
-                    ptsBA.push_back(*it);
-                ptsBA.push_back(*a->getPosition());
+                    rawBA.push_back(*it);
+                rawBA.push_back(*a->getPosition());
+                std::vector<WorldPosition> ptsBA = densifyWalkPath(rawBA, 8.0f);
+
+                if (b->hasLinkTo(a))
+                    b->removeLinkTo(a, true);
 
                 TravelNodePath p;
                 p.setPath(ptsBA);
@@ -5759,7 +5816,9 @@ void TravelNodeMap::loadNodeStore()
             }
         };
 
-        // 5. Blackfathom Deeps (map 48): connect underwater/water-separated Lady Sarevess & Old Serra'kis nodes to main graph.
+        // 5. Blackfathom Deeps (map 48 & map 1 approach):
+        //    (a) Connect underwater/water-separated Lady Sarevess & Old Serra'kis nodes with <=8y steps.
+        //    (b) Prune one-way Darkshore solid-roof plunging links (z = +10.5 -> -21.0) into underground c2-Blackfathom Deeps.
         TravelNode* bfdGhamoora = findNodeNear(48, -442.4f,  211.8f, -52.6f, 15.0f);
         TravelNode* bfdSarevess = findNodeNear(48, -299.9f,  413.8f, -57.1f, 15.0f);
         TravelNode* bfdSerrakis = findNodeNear(48, -746.7f, -169.4f, -50.6f, 15.0f);
@@ -5782,6 +5841,35 @@ void TravelNodeMap::loadNodeStore()
                     WorldPosition(48, -753.1f, -87.3f, -40.9f),
                     WorldPosition(48, -736.5f, -128.0f, -44.5f)
                 });
+            }
+        }
+        if (TravelNode* bfdCaveC2 = findNodeNear(1, 4156.6f, 909.9f, -21.0f, 10.0f))
+        {
+            if (auto kalIt = m_map_nodes.find(1); kalIt != m_map_nodes.end())
+            {
+                for (TravelNode* srcNode : kalIt->second)
+                {
+                    if (!srcNode || srcNode == bfdCaveC2 || !srcNode->hasLinkTo(bfdCaveC2))
+                        continue;
+                    TravelNodePath* linkPath = srcNode->getPathTo(bfdCaveC2);
+                    if (!linkPath)
+                        continue;
+                    bool hasRoofPlunge = false;
+                    std::vector<WorldPosition> const& pts = linkPath->getPath();
+                    for (size_t i = 1; i < pts.size(); ++i)
+                    {
+                        if (std::fabs(pts[i].getZ() - pts[i - 1].getZ()) > 20.0f)
+                        {
+                            hasRoofPlunge = true;
+                            break;
+                        }
+                    }
+                    if (hasRoofPlunge)
+                    {
+                        srcNode->removeLinkTo(bfdCaveC2, true);
+                        ++removedHazardLinks;
+                    }
+                }
             }
         }
 
