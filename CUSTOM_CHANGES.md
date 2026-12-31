@@ -464,4 +464,14 @@ Paired with `siactive/mangos-classic@342e525da` (`0` DB migrations, `0` new `.co
 
 ---
 
+## 4t. Dungeon/Raid LFM Entry-Timer Extension, Deadmines Non-Boss Exclusion & In-Dungeon Boss Jitter Guard (`e8438969`, `local-custom`)
+
+`PlayerBots`-only update (`0` core edits, `0` DB migrations, `0` new `.conf` keys, `SenseThreads = 8`-safe).
+
+- **Full Run Duration From Instance Entry (`CapitalDungeonLfmMgr.cpp`, `CapitalRaidLfmMgr.cpp`):** When the first squad member enters the target dungeon (`enteredDungeon`) or raid (`enteredRaid`), both `camp.expiresAt` and every group member's `m_dungeonOrders`/`m_raidOrders` `expiresAt` are now extended to `now + OrderDurationSec` so long overland walks/portal rallies (Deadmines, SFK, WC, Gnomeregan, Uldaman, BRD, raids) no longer eat the run clock and drop wipe/corpse-run/BG commitment protection right before the final boss.
+- **Exclude Non-Boss Single-Spawn Deadmines Trash (`TravelMgr.cpp`):** Permanently excluded `4418` (*Defias Wizard*, a post-Gilnid behind-the-group Mast Room patrol previously mis-gated on Sneed), `657` (*Defias Pirate*), and `1732` (*Defias Squallshaper*) in `IsDungeonProgressionEntryLocked` so Deadmines squads advance cleanly from Gilnid → Cannon → Smite → Cookie → Greenskin → VanCleef without backtracking.
+- **Exact Boss Destination Coords in Dungeons (`MoveToTravelTargetAction.cpp`):** Skipped the random `2.5–5.0y` 360° `GetRadiusMin()` `(x, y)` jitter for in-dungeon `BossTravelDestination` moves so squads path to the boss's actual valid navmesh position instead of scattering off narrow ship stern railings, bridges, or ledges (e.g., Edwin VanCleef's platform).
+
+---
+
 </details>
