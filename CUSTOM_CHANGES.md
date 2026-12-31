@@ -474,4 +474,14 @@ Paired with `siactive/mangos-classic@342e525da` (`0` DB migrations, `0` new `.co
 
 ---
 
+## 4u. Blackfathom Deeps (`Map 48`) Pathing, 4-Shrine Wave Pacing & Kelris/Aku'mai Combat Trigger Fixes (`9226181e`, `local-custom`)
+
+`PlayerBots`-only update (`0` core edits, `0` DB migrations, `0` new `.conf` keys, boot-persisted `classicmangos.ai_playerbot_travelnode*`, `SenseThreads = 8`-safe).
+
+- **BFD Underwater Boss Bridges & Darkshore Solid-Roof Prune (`TravelNode.cpp`):** Updated `ensureExplicitBidirWalk` to subdivide any segment longer than `8.0y` into `<= 8.0y` steps and force-rebuild any existing link whose max segment exceeds `20.0y`, fixing the `108.1y` gap on `Ghamoo-ra <-> Lady Sarevess` and `44.1y` gap on `BFD Moonshrine Pool <-> Old Serra'kis` that `TravelPath::ClipPath` (`sqDistance > 900.0f`) previously clipped/aborted; pruned the two bogus Map `1` Darkshore links (`Remtravel's Excavation 354` & `The Master's Glaive 357` -> `c2-Blackfathom Deeps 1859`) that plunged `31.4–31.5y` straight down through solid hillside rock (`Z = +10.5 -> -21.0`) so Alliance squads route cleanly through `Zoram Strand -> BFD Zoram Ruin Dive -> cave`.
+- **4-Shrine Aku'mai One-Wave-At-A-Time Pacing (`DungeonStrategy.cpp`):** Widened the post-Kelris `MAP_BLACKFATHOM_DEEPS` shrine hostile check from `25y` to `65y` (`|dZ| <= 10y`), added explicit `FindCreaturesByEntry` checks for all 4 shrine wave NPCs (`4825`, `4978`, `4823`, `4977`) covering both `50y` east/west alcove spawn walls, and raised the shrine click cooldown (`10s -> 15s`) so squads clear one wave at a time instead of lighting all 4 braziers during the 3s spawn delay and wiping to 19 simultaneous mobs.
+- **Kelris & Aku'mai Trigger Hygiene (`ClassicMidDungeonTriggers.cpp`):** Added `HasReadyMidInterrupt` and `HasReadyMidTankMitigation` helpers; gated `BfdKelrisInterruptTrigger` (`100.0f`) on `HasReadyMidInterrupt(bot)` so non-interrupters/healers don't spam it; gated `BfdAkumaiFlankTrigger` (`94.0f`) tank mitigation on `HasReadyMidTankMitigation(bot)` and DPS flanking on `ai->IsMelee(bot)` so Mages/Warlocks/Hunters stop walking into `5y` melee / `Poison Cloud`.
+
+---
+
 </details>
