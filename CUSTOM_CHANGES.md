@@ -435,4 +435,14 @@ Paired with `siactive/mangos-classic@f50f61213`.
 
 ---
 
+## 4q. Bot Stealth Tracking & Visibility Hardening (`9770b0f9`, `local-custom`)
+
+`PlayerBots`-only update (`0` core edits, `0` DB migrations, `0` new `.conf` keys, `SenseThreads = 8`-safe).
+
+- **Attack-Lock Deadlock & Vanish Grace Window (`PossibleTargetsValue.cpp`):** `IsHiddenFrom(target, player)` now respects `target->CanBeDetected()` (Vanish's 1s undetectable timer) for non-exempt viewers (preserving self, pets, GMs, party/raid `IsFogOfWarVisibleStealth`, and caster Hunter's Mark `SPELL_AURA_MOD_STALKED`) and re-enforces `!IsStunned`, `isInFrontInMap(MAX_PLAYER_STEALTH_DETECT_RANGE)`, `GetStealthVisibilityDistance`, and `IsWithinLOS` whenever `VISIBILITY_GROUP_STEALTH && !target->getAttackers().empty()` — preventing ranged `bot->Attack(target)` calls from triggering core `Unit.cpp:8317` and permanently revealing a still-stealthed player in `360°` through walls to every bot within `60y`.
+- **Stale `MoveChase` Cleanup & Combat/Movement Guards (`PlayerbotAI.cpp`, `ChooseTargetActions.cpp`, `ReachTargetActions.h`, `MovementActions.cpp`, `AttackAction.cpp`, `DpsTargetValue.cpp`, `InvalidTargetValue.cpp`):** `PlayerbotAI::OnCombatEnded()` and `SelectNewTargetAction::Execute()` now clear active `CHASE_MOTION_TYPE` via `StopMoving()` and drop hidden `current`/`attack`/`pull` targets and selection so `ChaseMovementGenerator` stops tracking vanished/stealthed players after combat ends or target drop; added `IsHiddenFrom` checks across `ReachTargetAction`, `MovementAction::{Follow,ChaseTo,Flee}`, `MoveOutOfEnemyContactAction`, `SetFacingTargetAction`, `SetBehindTargetAction`, `AttackAction::IsTargetValid`, `DpsTargetValue` tank-assist, and all qualifiers of `InvalidTargetValue`.
+- **Duels, Friendly RPG, Battlegrounds & Spectators (`DuelTargetValue.cpp`, `EnemyPlayerValue.cpp`, `RpgTriggers.{h,cpp}`, `MoveToRpgTargetAction.cpp`, `ChooseRpgTargetAction.cpp`, `RpgSubActions.{h,cpp}`, `BattleGroundTactics.cpp`, `NearestNonBotPlayersValue.cpp`, `RandomPlayerbotMgr.cpp`):** Closed stealth bypasses for duel opponents; added `IsHiddenFrom` re-checks in `NoRpgTargetTrigger`, `MoveToRpgTargetAction` (dropping target & stopping movement), `ChooseRpgTargetAction`, `RpgSubAction`, `RpgHelper::BeforeExecute`, and `RpgDuelAction` so friendly bots immediately lose track of players who stealth; filtered `bg->GetBgMap()->GetPlayers()` enemy proximity/callout/flag/banner scans (and prowling Druid FC-candidate escorts) in `BattleGroundTactics.cpp`; and guarded `NearestNonBotPlayersValue` and `ProcessCapitalGateDuels` spectators with `IsHiddenFrom`.
+
+---
+
 </details>
