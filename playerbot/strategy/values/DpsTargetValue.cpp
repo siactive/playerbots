@@ -5,6 +5,7 @@
 #include "RtiValue.h"
 #include "RtiTargetValue.h"
 #include "PossibleAttackTargetsValue.h"
+#include "PossibleTargetsValue.h"
 #include "MotionGenerators/MotionMaster.h"
 #include <cmath>
 
@@ -136,6 +137,7 @@ ObjectGuid DpsTargetValue::Calculate()
 
             if (tankTarget && sServerFacade.IsAlive(tankTarget) && tankTarget->IsInCombat() &&
                 !sServerFacade.IsFriendlyTo(tankTarget, bot) &&
+                !PossibleTargetsValue::IsHiddenFrom(tankTarget, bot) &&
                 !IsMcDeathPreventedDpsTarget(bot, ai, tankTarget) &&
                 !PossibleAttackTargetsValue::IsImmuneToDamage(tankTarget, bot) &&
                 !tankTarget->HasBreakableByDamageCrowdControlAura() &&

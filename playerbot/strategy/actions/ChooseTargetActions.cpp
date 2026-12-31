@@ -5,6 +5,7 @@
 #include "playerbot/TravelMgr.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
+#include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include <cmath>
 
 static bool IsPatrollingCreature(Creature const* creature)
@@ -293,6 +294,13 @@ bool SelectNewTargetAction::Execute(Event& event)
     {
         SET_AI_VALUE(ObjectGuid, "attack target", ObjectGuid());
     }
+    ObjectGuid pullTarget = AI_VALUE(ObjectGuid, "pull target");
+    if (pullTarget)
+    {
+        Unit* pullUnit = ai->GetUnit(pullTarget);
+        if (!pullUnit || PossibleTargetsValue::IsHiddenFrom(pullUnit, bot))
+            SET_AI_VALUE(ObjectGuid, "pull target", ObjectGuid());
+    }
 
     // Save the old target and clear the current target
     if(target)
@@ -305,6 +313,10 @@ bool SelectNewTargetAction::Execute(Event& event)
     bot->SetSelectionGuid(ObjectGuid());
     ai->InterruptSpell();
     bot->AttackStop();
+    if (bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
+    {
+        ai->StopMoving();
+    }
     // Stop pet attacking without overwriting an explicit COMMAND_STAY order
     Pet* pet = bot->GetPet();
     if (pet)

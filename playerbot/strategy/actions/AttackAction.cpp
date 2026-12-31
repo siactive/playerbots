@@ -7,6 +7,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/generic/CombatStrategy.h"
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
+#include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/strategy/values/RtiTargetValue.h"
 
 using namespace ai;
@@ -305,6 +306,10 @@ bool AttackAction::IsTargetValid(Player* requester, Unit* target)
             ai->TellPlayerNoFacing(requester, msg.str());
         }
 
+        return false;
+    }
+    else if (PossibleTargetsValue::IsHiddenFrom(target, bot))
+    {
         return false;
     }
 

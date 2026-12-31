@@ -41,6 +41,7 @@
 #include "strategy/ItemVisitors.h"
 #include "strategy/values/LootValues.h"
 #include "strategy/values/AttackersValue.h"
+#include "strategy/values/PossibleTargetsValue.h"
 #include "Entities/Transports.h"
 #include "playerbot/TransportTrace.h"
 #include "strategy/actions/MovementActions.h"
@@ -1752,11 +1753,39 @@ void PlayerbotAI::OnCombatEnded()
         // Reset the combat start timestamp
         aiObjectContext->GetValue<time_t>("combat start time")->Set(0);
 
-        // Stop following on combat end
-        if ((HasStrategy("follow", BotState::BOT_STATE_COMBAT) || HasStrategy("wander", BotState::BOT_STATE_COMBAT)) &&
-            !(HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) || HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT)))
+        // Stop following or chasing on combat end (prevents ChaseMovementGenerator from
+        // continuing to track a vanished/stealthed target after combat drops).
+        bool const isChasing = bot->GetMotionMaster() &&
+            bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE;
+        if (isChasing ||
+            ((HasStrategy("follow", BotState::BOT_STATE_COMBAT) || HasStrategy("wander", BotState::BOT_STATE_COMBAT)) &&
+             !(HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) || HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT))))
         {
             StopMoving();
+        }
+
+        // Drop any held target/selection that is now hidden in stealth or invisibility.
+        auto clearIfHidden = [&](const char* key)
+        {
+            ObjectGuid guid = aiObjectContext->GetValue<ObjectGuid>(key)->Get();
+            if (!guid)
+                return;
+            Unit* u = GetUnit(guid);
+            if (!u || PossibleTargetsValue::IsHiddenFrom(u, bot))
+                aiObjectContext->GetValue<ObjectGuid>(key)->Set(ObjectGuid());
+        };
+        clearIfHidden("current target");
+        clearIfHidden("attack target");
+        clearIfHidden("pull target");
+
+        if (ObjectGuid selGuid = bot->GetSelectionGuid())
+        {
+            Unit* sel = GetUnit(selGuid);
+            if (sel && PossibleTargetsValue::IsHiddenFrom(sel, bot))
+            {
+                bot->SetSelectionGuid(ObjectGuid());
+                bot->AttackStop();
+            }
         }
 
         ChangeEngine(BotState::BOT_STATE_NON_COMBAT);

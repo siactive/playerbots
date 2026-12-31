@@ -3,6 +3,7 @@
 #include "playerbot/AiFactory.h"
 #include "EnemyPlayerValue.h"
 #include "PossibleAttackTargetsValue.h"
+#include "PossibleTargetsValue.h"
 #include "TargetValue.h"
 
 using namespace ai;
@@ -136,8 +137,10 @@ bool HasEnemyPlayersValue::Calculate()
 
 ObjectGuid EnemyPlayerValue::Calculate()
 {
-    // Prioritize the duel opponent
-    if(bot->duel && bot->duel->opponent && !sServerFacade.IsFriendlyTo(bot->duel->opponent, bot))
+    // Prioritize the duel opponent (only when visible / detected)
+    if (bot->duel && bot->duel->opponent &&
+        !sServerFacade.IsFriendlyTo(bot->duel->opponent, bot) &&
+        !PossibleTargetsValue::IsHiddenFrom(bot->duel->opponent, bot))
     {
         return bot->duel->opponent->GetObjectGuid();
     }

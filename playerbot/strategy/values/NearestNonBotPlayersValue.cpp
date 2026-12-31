@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "NearestNonBotPlayersValue.h"
+#include "PossibleTargetsValue.h"
 
 #include "Grids/GridNotifiers.h"
 #include "Grids/GridNotifiersImpl.h"
@@ -20,9 +21,12 @@ bool NearestNonBotPlayersValue::AcceptUnit(Unit* unit)
 {
     ObjectGuid guid = unit->GetObjectGuid();
 #ifdef MANGOS
-    return guid.IsPlayer() && !((Player*)unit)->GetPlayerbotAI() && (!((Player*)unit)->isGameMaster() || ((Player*)unit)->isGMVisible());
+    if (!guid.IsPlayer() || ((Player*)unit)->GetPlayerbotAI() || (((Player*)unit)->isGameMaster() && !((Player*)unit)->isGMVisible()))
+        return false;
 #endif
 #ifdef CMANGOS
-    return guid.IsPlayer() && !((Player*)unit)->GetPlayerbotAI() && (!((Player*)unit)->IsGameMaster() || ((Player*)unit)->isGMVisible());
+    if (!guid.IsPlayer() || ((Player*)unit)->GetPlayerbotAI() || (((Player*)unit)->IsGameMaster() && !((Player*)unit)->isGMVisible()))
+        return false;
 #endif
+    return !PossibleTargetsValue::IsHiddenFrom(unit, bot);
 }

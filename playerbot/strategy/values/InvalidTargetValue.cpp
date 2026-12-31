@@ -17,6 +17,12 @@ bool InvalidTargetValue::Calculate()
         return true;
     }
 
+    // Lose any target (including duel opponents) when it vanishes into stealth/invisibility
+    if (PossibleTargetsValue::IsHiddenFrom(target, bot))
+    {
+        return true;
+    }
+
     Unit* duelTarget = ai->GetUnit(AI_VALUE(ObjectGuid, "duel target"));
     if (duelTarget && duelTarget == target)
     {
@@ -26,12 +32,6 @@ bool InvalidTargetValue::Calculate()
     if (qualifier == "current target")
     {
         if (target->GetObjectGuid() != bot->GetSelectionGuid())
-        {
-            return true;
-        }
-
-        // Lose the selection when the target vanishes in stealth/invisibility
-        if (PossibleTargetsValue::IsHiddenFrom(target, bot))
         {
             return true;
         }

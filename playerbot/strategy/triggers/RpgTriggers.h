@@ -8,7 +8,7 @@ namespace ai
     public:
         NoRpgTargetTrigger(PlayerbotAI* ai, std::string name = "no rpg target", int checkInterval = 10) : Trigger(ai, name, checkInterval) {}
 
-        virtual bool IsActive() override { return !AI_VALUE(GuidPosition, "rpg target") || AI_VALUE2(float, "distance", "rpg target") > sPlayerbotAIConfig.reactDistance * 2; };
+        virtual bool IsActive() override;
     };
 
     class HasRpgTargetTrigger : public NoRpgTargetTrigger

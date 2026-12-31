@@ -5,6 +5,7 @@
 #include "ChooseRpgTargetAction.h"
 #include "UseItemAction.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
+#include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "SayAction.h"
 
 namespace ai
@@ -57,7 +58,7 @@ namespace ai
             if (gp.IsPlayer())
             {
                 Player* player = gp.GetPlayer();
-                return player && player->IsInWorld();
+                return player && player->IsInWorld() && !PossibleTargetsValue::IsHiddenFrom(player, bot);
             }
             Creature* unit = gp.GetCreature(bot->GetInstanceId());
             return unit && unit->IsWithinDistInMap(bot, INTERACTION_DISTANCE);

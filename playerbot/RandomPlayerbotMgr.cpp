@@ -5,6 +5,7 @@
 #include "playerbot/PlayerbotFactory.h"
 #include "strategy/values/LastMovementValue.h"
 #include "strategy/values/MaintenanceValues.h"
+#include "strategy/values/PossibleTargetsValue.h"
 #include "strategy/actions/MovementActions.h"
 #include "strategy/actions/BattleGroundTactics.h"
 #include "strategy/actions/PlayerServiceAction.h"
@@ -1973,7 +1974,9 @@ void RandomPlayerbotMgr::ProcessCapitalGateDuels()
                     continue;
                 for (Player* duelist : activeDuelists)
                 {
-                    if (duelist->GetMapId() == spec->GetMapId() && spec->IsWithinDistInMap(duelist, 35.0f))
+                    if (duelist->GetMapId() == spec->GetMapId() &&
+                        spec->IsWithinDistInMap(duelist, 35.0f) &&
+                        !ai::PossibleTargetsValue::IsHiddenFrom(duelist, spec))
                     {
                         static uint32 const kCheerEmotes[] = { EMOTE_ONESHOT_CHEER, EMOTE_ONESHOT_APPLAUD, EMOTE_ONESHOT_ROAR };
                         spec->SetFacingToObject(duelist);

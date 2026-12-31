@@ -27,11 +27,21 @@ using namespace ai;
 
 void RpgHelper::BeforeExecute()
 {
-    bot->SetSelectionGuid(guidP());
+    GuidPosition gp = guidP();
+    if (gp.IsUnit())
+    {
+        if (Unit* u = gp.GetUnit(bot->GetInstanceId()))
+        {
+            if (PossibleTargetsValue::IsHiddenFrom(u, bot))
+                return;
+        }
+    }
 
-    setFacingTo(guidP());
+    bot->SetSelectionGuid(gp);
 
-    setFacing(guidP());
+    setFacingTo(gp);
+
+    setFacing(gp);
 }
 
 namespace
@@ -1422,7 +1432,7 @@ bool RpgDuelAction::Execute(Event& event)
 
     Player* player = guidP.GetPlayer();
 
-    if (!player || bot->duel || player->duel)
+    if (!player || bot->duel || player->duel || PossibleTargetsValue::IsHiddenFrom(player, bot))
         return false;
 
     if (IsDuelPairOnCooldown(bot->GetGUIDLow(), player->GetGUIDLow()))

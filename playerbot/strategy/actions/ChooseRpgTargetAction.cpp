@@ -3,6 +3,7 @@
 #include "ChooseRpgTargetAction.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/strategy/values/PossibleRpgTargetsValue.h"
+#include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/strategy/values/BudgetValues.h"
 #include "playerbot/strategy/values/GuildValues.h"
@@ -291,6 +292,9 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
 
             if (!ai->IsSafe(player))
                 SkipRpgTarget("Player is not safe.");
+
+            if (PossibleTargetsValue::IsHiddenFrom(player, bot))
+                SkipRpgTarget("Player is hidden.");
 
             if (player->GetPlayerbotAI())
             {

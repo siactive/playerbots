@@ -44,8 +44,15 @@ namespace ai
         virtual bool Execute(Event& event) override
         {
             Unit* target = GetTarget();
-            if (!target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId() || !ai->IsSafe(target))
+            if (!target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId() || !ai->IsSafe(target) ||
+                PossibleTargetsValue::IsHiddenFrom(target, bot))
             {
+                if (target && bot->GetMotionMaster() &&
+                    bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE &&
+                    sServerFacade.GetChaseTarget(bot) == target)
+                {
+                    ai->StopMoving();
+                }
                 ResetReachStall();
                 return false;
             }
@@ -115,7 +122,7 @@ namespace ai
             if (!ai->HasStrategy("stay", ai->GetState()))
             {
                 Unit* target = GetTarget();
-                if (target)
+                if (target && !PossibleTargetsValue::IsHiddenFrom(target, bot))
                 {
                     // Do not move while casting
                     if (!bot->IsNonMeleeSpellCasted(true, false, true))

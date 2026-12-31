@@ -150,10 +150,62 @@ bool PossibleTargetsValue::IsAttackable(Unit* target, Player* player)
 
 bool PossibleTargetsValue::IsHiddenFrom(Unit* target, Player* player)
 {
-    if (target->GetVisibility() == VISIBILITY_ON)
+    if (!target || !player)
+        return true;
+
+    if (target == player)
         return false;
 
-    return !target->IsVisibleForOrDetect(player, player->GetCamera().GetBody(), true);
+    UnitVisibility const vis = target->GetVisibility();
+    if (vis == VISIBILITY_ON)
+        return false;
+
+    WorldObject const* viewPoint = player->GetCamera().GetBody();
+    if (!viewPoint)
+        viewPoint = player;
+
+    if (!target->IsVisibleForOrDetect(player, viewPoint, true))
+        return true;
+
+    // Unit::IsVisibleForOrDetect short-circuits to true whenever !getAttackers().empty()
+    // and does not check Player::CanBeDetected() (Vanish 1s grace window). Because bots
+    // call bot->Attack(target) at up to 60y before landing a hit, that shortcut would keep
+    // a still-stealthed player permanently visible in 360 degrees through walls to every bot.
+    if (vis == VISIBILITY_GROUP_STEALTH)
+    {
+        bool const alwaysVisible =
+            target->GetMasterGuid() == player->GetObjectGuid() ||
+            player->IsGameMaster() ||
+            target->IsFogOfWarVisibleStealth(player) ||
+            (player->CanAttack(target) && target->HasAuraTypeWithCaster(SPELL_AURA_MOD_STALKED, player->GetObjectGuid()));
+
+        if (!alwaysVisible)
+        {
+            if (!target->CanBeDetected())
+                return true;
+
+            if (!target->getAttackers().empty())
+            {
+                if (!player->IsAlive() || player->IsStunned())
+                    return true;
+
+                if (!viewPoint->isInFrontInMap(target, MAX_PLAYER_STEALTH_DETECT_RANGE))
+                    return true;
+
+                float const visibleDistance = target->GetVisibilityData().GetStealthVisibilityDistance(
+                    player, target->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PLAYER_CONTROLLED));
+                if (visibleDistance <= 0.0f || target->GetDistance(viewPoint, true, DIST_CALC_NONE) > visibleDistance * visibleDistance)
+                    return true;
+
+                float ox, oy, oz;
+                viewPoint->GetPosition(ox, oy, oz);
+                if (!target->IsWithinLOS(ox, oy, oz))
+                    return true;
+            }
+        }
+    }
+
+    return false;
 }
 
 bool PossibleTargetsValue::IsValid(Unit* target, Player* player, bool ignoreLos)

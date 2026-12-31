@@ -6,6 +6,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/strategy/values/PossibleRpgTargetsValue.h"
+#include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
 #include "playerbot/TravelMgr.h"
 
@@ -21,6 +22,12 @@ bool MoveToRpgTargetAction::Execute(Event& event)
     WorldObject* wo;
     if (unit)
     {
+        if (PossibleTargetsValue::IsHiddenFrom(unit, bot))
+        {
+            RESET_AI_VALUE(GuidPosition, "rpg target");
+            ai->StopMoving();
+            return false;
+        }
         wo = unit;
     }
     else if(go)
@@ -262,6 +269,9 @@ bool MoveToRpgTargetAction::isUseful()
     Unit* unit = ai->GetUnit(guidP);
     GameObject* go = unit ? nullptr : ai->GetGameObject(guidP);
     if (!unit && !go)
+        return false;
+
+    if (unit && PossibleTargetsValue::IsHiddenFrom(unit, bot))
         return false;
 
     if(MEM_AI_VALUE(WorldPosition, "current position")->LastChangeDelay() < 60)

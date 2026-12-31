@@ -6,6 +6,7 @@
 #include "Social/SocialMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
+#include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/strategy/values/QuestValues.h"
 #include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/actions/TrainerAction.h"
@@ -19,6 +20,22 @@
 #include <shared_mutex>
 
 using namespace ai;
+
+bool NoRpgTargetTrigger::IsActive()
+{
+    GuidPosition guidP = AI_VALUE(GuidPosition, "rpg target");
+    if (!guidP || AI_VALUE2(float, "distance", "rpg target") > sPlayerbotAIConfig.reactDistance * 2)
+        return true;
+
+    if (guidP.IsPlayer())
+    {
+        Player* player = guidP.GetPlayer();
+        if (!player || !player->IsInWorld() || PossibleTargetsValue::IsHiddenFrom(player, bot))
+            return true;
+    }
+
+    return false;
+}
 
 bool RpgTrigger::IsActive() 
 { 

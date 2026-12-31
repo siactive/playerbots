@@ -9,6 +9,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/PositionValue.h"
+#include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/strategy/values/Stances.h"
 #include "MotionGenerators/TargetedMovementGenerator.h"
 #include "playerbot/TravelMgr.h"
@@ -3615,6 +3616,9 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
     if (target->GetTypeId() == TYPEID_PLAYER && static_cast<Player*>(target)->IsBeingTeleported())
         return false;
 
+    if (target->IsAlive() && bot->IsAlive() && !bot->IsInGroup(target) && PossibleTargetsValue::IsHiddenFrom(target, bot))
+        return false;
+
     if (!ai->IsSafe(target))
         return MoveTo2(target);
 
@@ -3876,6 +3880,17 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
 
     if (!ai->IsSafe(obj))
         return false;
+
+    if (obj->IsUnit() && PossibleTargetsValue::IsHiddenFrom(static_cast<Unit*>(obj), bot))
+    {
+        if (bot->GetMotionMaster() &&
+            bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE &&
+            sServerFacade.GetChaseTarget(bot) == obj)
+        {
+            ai->StopMoving();
+        }
+        return false;
+    }
 
 #ifdef MANGOSBOT_TWO
     TransportInfo* transportInfo = bot->GetTransportInfo();
@@ -4396,7 +4411,7 @@ bool MovementAction::Flee(Unit *target)
         {
             AI_VALUE(LastMovement&, "last movement").lastFlee = time(0);
 
-            if (ai->HasRealPlayerMaster() || ai->IsRealPlayer(target))
+            if (ai->HasRealPlayerMaster() || ai->IsRealPlayer(target) || PossibleTargetsValue::IsHiddenFrom(target, bot))
                 return false;
 
             float distance = fullDistance ? (ai->GetRange("flee") * 2) : ai->GetRange("flee");
@@ -4674,7 +4689,7 @@ bool MoveToLootAction::Execute(Event& event)
 bool MoveOutOfEnemyContactAction::Execute(Event& event)
 {
     Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
-    if (!target)
+    if (!target || PossibleTargetsValue::IsHiddenFrom(target, bot))
         return false;
 
     return MoveTo(target, sPlayerbotAIConfig.contactDistance);
@@ -4686,7 +4701,7 @@ bool MoveOutOfEnemyContactAction::isUseful()
         return false;
 
     Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
-    if (!target)
+    if (!target || PossibleTargetsValue::IsHiddenFrom(target, bot))
         return false;
 
     return AI_VALUE2(bool, "inside target", "current target");
@@ -4695,7 +4710,7 @@ bool MoveOutOfEnemyContactAction::isUseful()
 bool SetFacingTargetAction::Execute(Event& event)
 {
     Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
-    if (!target)
+    if (!target || PossibleTargetsValue::IsHiddenFrom(target, bot))
         return false;
 
     if (bot->IsTaxiFlying())
@@ -4709,7 +4724,7 @@ bool SetFacingTargetAction::Execute(Event& event)
 bool SetFacingTargetAction::isUseful()
 {
     Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
-    if (!target || target == bot)
+    if (!target || target == bot || PossibleTargetsValue::IsHiddenFrom(target, bot))
         return false;
 
     return !AI_VALUE2(bool, "facing", "current target");
@@ -4731,7 +4746,7 @@ bool SetFacingTargetAction::isPossible()
 bool SetBehindTargetAction::Execute(Event& event)
 {
     Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
-    if (!target)
+    if (!target || PossibleTargetsValue::IsHiddenFrom(target, bot))
         return false;
 
     float angle = GetFollowAngle() / 3 + target->GetOrientation() + M_PI / 2.0f;
@@ -4772,7 +4787,7 @@ bool SetBehindTargetAction::isUseful()
         return false;
 
     Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
-    if (target && !bot->IsFacingTargetsBack(target))
+    if (target && !PossibleTargetsValue::IsHiddenFrom(target, bot) && !bot->IsFacingTargetsBack(target))
     {
         // Don't move behind if the target is too far away
         const float distance = bot->GetDistance(target, false);

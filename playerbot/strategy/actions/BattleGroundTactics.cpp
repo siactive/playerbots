@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "playerbot/strategy/values/PositionValue.h"
+#include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "MovementActions.h"
 #include "BattleGround/BattleGround.h"
 #include "BattleGround/BattleGroundMgr.h"
@@ -3498,7 +3499,8 @@ bool BGTactics::selectObjective(bool reset)
                         for (auto const& ref : bg->GetBgMap()->GetPlayers())
                         {
                             Player* ally = ref.getSource();
-                            if (!ally || ally == bot || ally->GetTeam() != myTeam || !sServerFacade.IsAlive(ally))
+                            if (!ally || ally == bot || ally->GetTeam() != myTeam || !sServerFacade.IsAlive(ally) ||
+                                ally->HasStealthAura() || PossibleTargetsValue::IsHiddenFrom(ally, bot))
                                 continue;
                             if (sPlayerbotAIConfig.pvpTacticsOverhaul)
                             {
@@ -3752,7 +3754,8 @@ bool BGTactics::selectObjective(bool reset)
                 for (auto const& ref : bg->GetBgMap()->GetPlayers())
                 {
                     Player* plr = ref.getSource();
-                    if (!plr || plr->GetTeam() == myTeam || !sServerFacade.IsAlive(plr))
+                    if (!plr || plr->GetTeam() == myTeam || !sServerFacade.IsAlive(plr) ||
+                        PossibleTargetsValue::IsHiddenFrom(plr, bot))
                         continue;
                     if (sServerFacade.GetDistance2d(plr, info.go) <= 40.0f)
                         ++enemiesNearNode;
@@ -5624,7 +5627,8 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
                         for (auto const& ref : bg->GetBgMap()->GetPlayers())
                         {
                             Player* plr = ref.getSource();
-                            if (!plr || plr->GetTeam() == bot->GetTeam() || !sServerFacade.IsAlive(plr))
+                            if (!plr || plr->GetTeam() == bot->GetTeam() || !sServerFacade.IsAlive(plr) ||
+                                PossibleTargetsValue::IsHiddenFrom(plr, bot))
                                 continue;
                             if (sServerFacade.GetDistance2d(bot, plr) <= 25.0f || sServerFacade.GetDistance2d(plr, go) <= 25.0f)
                             {
@@ -5690,7 +5694,7 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
                             continue;
                         if (plr->GetTeam() != bot->GetTeam())
                         {
-                            if (sServerFacade.GetDistance2d(plr, go) <= 15.0f)
+                            if (!PossibleTargetsValue::IsHiddenFrom(plr, bot) && sServerFacade.GetDistance2d(plr, go) <= 15.0f)
                                 enemyNearFlag = true;
                         }
                         else if (getFcTier(plr) > myTier && getFcTier(plr) >= 2 &&
@@ -5853,7 +5857,8 @@ bool BGTactics::canWsgPusherCombatAdvance()
     for (auto const& ref : bg->GetBgMap()->GetPlayers())
     {
         Player* enemy = ref.getSource();
-        if (!enemy || enemy->GetTeam() == bot->GetTeam() || !sServerFacade.IsAlive(enemy))
+        if (!enemy || enemy->GetTeam() == bot->GetTeam() || !sServerFacade.IsAlive(enemy) ||
+            PossibleTargetsValue::IsHiddenFrom(enemy, bot))
             continue;
         if (sServerFacade.GetDistance2d(bot, enemy) <= 12.0f)
             return false;
