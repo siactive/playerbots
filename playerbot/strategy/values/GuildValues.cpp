@@ -1304,12 +1304,15 @@ std::vector<uint32> NeedsProfessionReagentsValue::GetNeededSecondarySkillBooks(P
     };
 
     uint8 const cookingMinLevel = (bot->GetTeam() == ALLIANCE) ? 25u : 30u;
+    // Alliance's Deneb Walker stands inside lvl 37-40 Elite Stromgarde Keep; Horde's Balai Lok'Wein is in friendly Brackenwall Village.
+    uint8 const firstAidBookMinLevel = (bot->GetTeam() == ALLIANCE) ? 34u : 26u;
+    uint8 const heavySilkMinLevel = (bot->GetTeam() == ALLIANCE) ? 34u : 28u;
     const SecondaryBookEntry books[] = {
         { 16083, SKILL_FISHING,   7732,  140, true,  23 },
         { 16072, SKILL_COOKING,   3413,  140, true,  cookingMinLevel },
-        { 16084, SKILL_FIRST_AID, 7924,  140, true,  26 },
-        { 16112, SKILL_FIRST_AID, 7929,  180, false, 28 },
-        { 16113, SKILL_FIRST_AID, 10840, 210, false, 33 },
+        { 16084, SKILL_FIRST_AID, 7924,  140, true,  firstAidBookMinLevel },
+        { 16112, SKILL_FIRST_AID, 7929,  180, false, heavySilkMinLevel },
+        { 16113, SKILL_FIRST_AID, 10840, 210, false, 34 },
     };
 
     for (SecondaryBookEntry const& b : books)

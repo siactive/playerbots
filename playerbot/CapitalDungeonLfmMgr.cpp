@@ -1473,9 +1473,34 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
     if (!needAlliance && !needHorde)
         return;
 
+    struct PoolBotSummary
+    {
+        uint32 guidLow;
+        uint32 groupId;
+        uint8 level;
+        bool isSoloRecruitable;
+        bool strictTank;
+        bool flexTank;
+        bool isHealer;
+    };
+
     std::vector<Player*> allianceLeaders;
     std::vector<Player*> hordeLeaders;
+    std::vector<PoolBotSummary> alliancePool;
+    std::vector<PoolBotSummary> hordePool;
+    std::vector<uint8> onlineHumanAllianceLvls;
+    std::vector<uint8> onlineHumanHordeLvls;
     std::unordered_set<uint32> capitalLeaderGuids;
+
+    for (auto const& [hGuidLow, human] : sRandomPlayerbotMgr.GetPlayers())
+    {
+        if (!human || !human->IsInWorld() || human->InBattleGround())
+            continue;
+        if (human->GetTeam() == ALLIANCE)
+            onlineHumanAllianceLvls.push_back(static_cast<uint8>(human->GetLevel()));
+        else if (human->GetTeam() == HORDE)
+            onlineHumanHordeLvls.push_back(static_cast<uint8>(human->GetLevel()));
+    }
 
     sRandomPlayerbotMgr.ForEachPlayerbot([&](Player* bot)
     {
@@ -1487,6 +1512,32 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
             return;
 
         Team team = bot->GetTeam();
+        PlayerbotAI* ai = bot->GetPlayerbotAI();
+        if (!ai)
+            return;
+
+        Group* existingGrp = bot->GetGroup();
+        if (!existingGrp || !existingGrp->IsRaidGroup())
+        {
+            bool const isSolo = (!existingGrp && !bot->GetGroupInvite() &&
+                ai->GetGrouperType() != GrouperType::SOLO &&
+                !busyLeaderGuids.count(bot->GetGUIDLow()) &&
+                !HasActiveDungeonCommitment(bot));
+            PoolBotSummary summary{
+                bot->GetGUIDLow(),
+                existingGrp ? existingGrp->GetId() : 0u,
+                static_cast<uint8>(bot->GetLevel()),
+                isSolo,
+                PlayerbotAI::IsTank(bot, false),
+                CanActAsDungeonTank(bot, true),
+                PlayerbotAI::IsHeal(bot, false)
+            };
+            if (team == ALLIANCE)
+                alliancePool.push_back(summary);
+            else if (team == HORDE)
+                hordePool.push_back(summary);
+        }
+
         if (team == ALLIANCE && !needAlliance)
             return;
         if (team == HORDE && !needHorde)
@@ -1495,13 +1546,11 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
         if (busyLeaderGuids.count(bot->GetGUIDLow()))
             return;
 
-        PlayerbotAI* ai = bot->GetPlayerbotAI();
-        Group* existingGrp = bot->GetGroup();
         bool const leadingSmallGroup = (existingGrp && !existingGrp->IsRaidGroup() &&
             existingGrp->GetMembersCount() < 5 && existingGrp->IsLeader(bot->GetObjectGuid()));
-        if (!ai || (leadingSmallGroup
+        if (leadingSmallGroup
             ? (ai->GetGrouperType() == GrouperType::SOLO)
-            : (ai->GetGrouperType() < GrouperType::LEADER_2)))
+            : (ai->GetGrouperType() < GrouperType::LEADER_2))
             return;
 
         if (Group* grp = bot->GetGroup())
@@ -1610,6 +1659,46 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
                 uint32 curForDungeon = activeByDungeon[{ team, spec.mapId, spec.wingId }];
                 if (curForDungeon >= maxPerDungeon)
                     continue;
+
+                // Ensure the realm actually has enough eligible bots (with Tank + Healer) or an online human
+                // in [spec.minLevel, spec.maxLevel] before seeding, so pioneer vanguard bots at a newly
+                // reached level bracket aren't trapped in perpetual unfillable LFM campaigns.
+                auto const& humanLvls = (team == ALLIANCE) ? onlineHumanAllianceLvls : onlineHumanHordeLvls;
+                bool hasEligibleHuman = false;
+                for (uint8 hLvl : humanLvls)
+                {
+                    if (hLvl >= spec.minLevel && hLvl <= spec.maxLevel)
+                    {
+                        hasEligibleHuman = true;
+                        break;
+                    }
+                }
+                if (!hasEligibleHuman)
+                {
+                    auto const& teamPool = (team == ALLIANCE) ? alliancePool : hordePool;
+                    uint32 const leaderGrpId = leader->GetGroup() ? leader->GetGroup()->GetId() : 0u;
+                    uint32 const leaderGuidLow = leader->GetGUIDLow();
+                    bool const allowFlex = (spec.minLevel < 50);
+                    uint32 viablePeers = 0;
+                    bool hasViableTank = false;
+                    bool hasViableHealer = false;
+                    for (PoolBotSummary const& entry : teamPool)
+                    {
+                        bool const inLeaderParty = (entry.guidLow == leaderGuidLow) ||
+                            (leaderGrpId != 0 && entry.groupId == leaderGrpId);
+                        if (!inLeaderParty && !entry.isSoloRecruitable)
+                            continue;
+                        if (entry.level < spec.minLevel || entry.level > spec.maxLevel)
+                            continue;
+                        ++viablePeers;
+                        if (allowFlex ? entry.flexTank : entry.strictTank)
+                            hasViableTank = true;
+                        if (entry.isHealer)
+                            hasViableHealer = true;
+                    }
+                    if (viablePeers < 4u || !hasViableTank || !hasViableHealer)
+                        continue;
+                }
 
                 bool const sameContinent = (spec.preferredMapId == UINT32_MAX || spec.preferredMapId == leaderMap);
                 bool const hasQuest = BotHasIncompleteDungeonQuest(leader, spec.mapId);
@@ -2222,6 +2311,7 @@ void CapitalDungeonLfmMgr::DispatchReadySquads(time_t now)
 
     std::vector<ObjectGuid> membersToDequeueBg;
     std::vector<DispatchedSquadInfo> dispatchedSquads;
+    std::vector<ObjectGuid> timedOutPartialLeaders;
 
     {
         std::lock_guard<std::mutex> guard(m_mutex);
@@ -2284,14 +2374,71 @@ void CapitalDungeonLfmMgr::DispatchReadySquads(time_t now)
                 continue;
             }
 
-            // Timed out without reaching a viable 4-5 man squad -> close campaign cleanly.
+            // Timed out without reaching a viable 4-5 man squad -> cooldown leader/group and clean up partial party.
             if (now >= camp.expiresAt)
             {
+                m_leaderDispatchCooldownUntil[camp.leaderGuid.GetCounter()] = now + 900;
+                if (camp.groupId)
+                    m_groupDispatchCooldownUntil[camp.groupId] = now + 900;
+                if (group && !counts.hasHuman && counts.members < 4)
+                    timedOutPartialLeaders.push_back(camp.leaderGuid);
+
                 it = m_campaigns.erase(it);
                 continue;
             }
 
             ++it;
+        }
+    }
+
+    for (ObjectGuid const& leaderGuid : timedOutPartialLeaders)
+    {
+        Player* timedOutLeader = sObjectMgr.GetPlayer(leaderGuid);
+        if (!timedOutLeader || !timedOutLeader->IsInWorld())
+            continue;
+
+        Group* grp = timedOutLeader->GetGroup();
+        if (!grp || grp->IsRaidGroup() || grp->GetMembersCount() >= 4 || !grp->IsLeader(leaderGuid))
+            continue;
+
+        bool safeToDisband = true;
+        std::vector<Player*> formerMembers;
+        for (auto const& slot : grp->GetMemberSlots())
+        {
+            Player* m = sObjectMgr.GetPlayer(slot.guid);
+            if (!m)
+                continue;
+            if (m->isRealPlayer() || m->InBattleGround() || (m->GetMap() && m->GetMap()->IsDungeon()))
+            {
+                safeToDisband = false;
+                break;
+            }
+            if (PlayerbotAI* mAi = m->GetPlayerbotAI())
+            {
+                if (mAi->HasRealPlayerMaster())
+                {
+                    safeToDisband = false;
+                    break;
+                }
+            }
+            formerMembers.push_back(m);
+        }
+
+        if (!safeToDisband)
+            continue;
+
+        grp->Disband(true);
+        sObjectMgr.RemoveGroup(grp);
+        delete grp;
+
+        for (Player* m : formerMembers)
+        {
+            if (PlayerbotAI* mAi = m->GetPlayerbotAI())
+            {
+                mAi->SetMaster(nullptr);
+                mAi->ResetStrategies();
+                mAi->Reset();
+            }
         }
     }
 

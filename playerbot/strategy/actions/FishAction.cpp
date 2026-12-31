@@ -166,7 +166,19 @@ bool FishAction::Execute(Event& event)
     if (slot != EQUIPMENT_SLOT_MAINHAND)
         EquipAction::EquipItem(ai, GetMaster(), pole);
 
-    Event fishCastEvent = Event("fish", "7731 " + chat->formatWorldobject(bot));
+    uint32 fishSpellId = 0;
+    for (uint32 candidateId : { 18248u, 7732u, 7731u, 7620u })
+    {
+        if (bot->HasSpell(candidateId))
+        {
+            fishSpellId = candidateId;
+            break;
+        }
+    }
+    if (!fishSpellId)
+        return false;
+
+    Event fishCastEvent = Event("fish", std::to_string(fishSpellId) + " " + chat->formatWorldobject(bot));
     bool didCast = CastCustomSpellAction::Execute(fishCastEvent);
 
     SetDuration(sPlayerbotAIConfig.globalCoolDown);

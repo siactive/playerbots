@@ -162,7 +162,10 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
     bool const wantsRepair = AI_VALUE(bool, "can repair") && AI_VALUE(bool, "should repair");
     bool const wantsUrgentRepair = wantsRepair && livingEco && !AI_VALUE(bool, "can fight equal");
     bool const wantsMail = livingEco && AI_VALUE(bool, "can get mail");
-    bool const wantsAh = livingEco && (AI_VALUE(bool, "can ah sell") || AI_VALUE(bool, "can ah buy"));
+    time_t const lastAhShop = AI_VALUE2_EXISTS(time_t, "manual time", "last capital ah shop", 0);
+    bool const canShopAhNow = AI_VALUE(bool, "can ah buy") &&
+        (!livingEco || ai->HasRealPlayerMaster() || !lastAhShop || (time(nullptr) - lastAhShop) >= 300);
+    bool const wantsAh = livingEco && (AI_VALUE(bool, "can ah sell") || canShopAhNow);
     bool const wantsBank = livingEco && (AI_VALUE(bool, "should bank deposit") || AI_VALUE(bool, "should bank withdraw"));
     bool const wantsTradeTrain = livingEco && AI_VALUE2(bool, "should travel named", "trainer trade");
     bool const wantsBgMarkTurnin = livingEco && AI_VALUE2(bool, "should travel named", "bg mark turnin");

@@ -3258,12 +3258,15 @@ bool BGTactics::selectObjective(bool reset)
         Team const otherTeam = BattleGround::GetOtherTeam(myTeam);
         PvpTeamIndex const myTeamIdx = GetTeamIndexByTeamId(myTeam);
         PvpTeamIndex const otherTeamIdx = GetTeamIndexByTeamId(otherTeam);
+        // After 25m of active play (27m incl. 2m gate delay), break double-FC roof turtles naturally.
+        bool const wsgOvertime = sPlayerbotAIConfig.pvpTacticsOverhaul &&
+            wsBg->GetStartTime() >= (27 * MINUTE * IN_MILLISECONDS);
 
         if (bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG))
         {
             if (myTeam == ALLIANCE)
             {
-                if (teamFlagTaken())
+                if (teamFlagTaken() && !wsgOvertime)
                 {
                     Position hidePos = WS_FLAG_HIDE_ALLIANCE[urand(0, 4)];
                     pos.Set(hidePos.x, hidePos.y, hidePos.z, bot->GetMapId());
@@ -3275,7 +3278,7 @@ bool BGTactics::selectObjective(bool reset)
             }
             else
             {
-                if (teamFlagTaken())
+                if (teamFlagTaken() && !wsgOvertime)
                 {
                     Position hidePos = WS_FLAG_HIDE_HORDE[urand(0, 4)];
                     pos.Set(hidePos.x, hidePos.y, hidePos.z, bot->GetMapId());
@@ -3431,9 +3434,9 @@ bool BGTactics::selectObjective(bool reset)
                 }
                 else if (teamFC && enemyFC)
                 {
-                    // Both flags held: wave regrouping before pushing enemy FC
+                    // Both flags held: wave regrouping before pushing enemy FC (bypassed in 25m+ overtime)
                     float const distToEfc = sServerFacade.GetDistance2d(bot, enemyFC);
-                    if (distToEfc > 60.0f)
+                    if (!wsgOvertime && distToEfc > 60.0f)
                     {
                         uint32 alliesNearMe = 0;
                         uint32 alliesNearEfc = 0;
@@ -4900,9 +4903,17 @@ bool BGTactics::moveToObjective()
         //ostringstream out; out << "Moving to objective " << pos.x << ", " << pos.y << ", Distance: " << sServerFacade.GetDistance2d(bot, pos.x, pos.y);
         //bot->Say(out.str(), LANG_UNIVERSAL);
 
-        // more precise position for wsg
+        // more precise position for wsg (route via jumps/waypoints when target is on another Z floor)
         if (bgType == BATTLEGROUND_WS)
+        {
+            if (wsgRoofJump())
+                return true;
+            if (std::fabs(bot->GetPositionZ() - pos.z) > 7.5f &&
+                sServerFacade.GetDistance2d(bot, pos.x, pos.y) > 8.0f &&
+                selectObjectiveWp(vPaths_WS))
+                return true;
             return MoveTo(bot->GetMapId(), pos.x, pos.y, pos.z);
+        }
         else
         {
             if (sPlayerbotAIConfig.avEpicTactics && bgType == BATTLEGROUND_AV &&
@@ -4988,6 +4999,8 @@ bool BGTactics::selectObjectiveWp(std::vector<BattleBotPath*> const& vPaths)
                 for (uint32 i = 0; i < pPath->size(); i++)
                 {
                     BattleBotWaypoint& waypoint = ((*pPath)[i]);
+                    if (bgType == BATTLEGROUND_WS && std::fabs(bot->GetPositionZ() - waypoint.z) > 8.0f)
+                        continue;
                     float const distanceFromMeToPoint = sqrt(bot->GetDistance(waypoint.x, waypoint.y, waypoint.z, DIST_CALC_NONE));
                     if (distanceFromMeToPoint < maxDistanceToPoint && closestDistanceFromMeToPoint > distanceFromMeToPoint)
                     {
@@ -5026,6 +5039,8 @@ bool BGTactics::selectObjectiveWp(std::vector<BattleBotPath*> const& vPaths)
                 for (uint32 i = 0; i < pPath->size(); i++)
                 {
                     BattleBotWaypoint& waypoint = ((*pPath)[i]);
+                    if (bgType == BATTLEGROUND_WS && std::fabs(bot->GetPositionZ() - waypoint.z) > 8.0f)
+                        continue;
                     float const distanceFromMeToPoint = sqrt(bot->GetDistance(waypoint.x, waypoint.y, waypoint.z, DIST_CALC_NONE));
                     if (distanceFromMeToPoint < maxDistanceToPoint && closestDistanceFromMeToPoint > distanceFromMeToPoint)
                     {
@@ -5061,11 +5076,7 @@ bool BGTactics::selectObjectiveWp(std::vector<BattleBotPath*> const& vPaths)
     }
 
     BattleBotPath* currentPath = pClosestPath;
-    uint32 currentPoint = reverse ? closestPoint + 1 : closestPoint - 1;
-
-    return moveToObjectiveWp(currentPath, currentPoint, reverse);
-
-    return false;
+    return moveToObjectiveWp(currentPath, closestPoint, reverse);
 }
 
 bool BGTactics::resetObjective()
@@ -5086,7 +5097,9 @@ bool BGTactics::resetObjective()
     ai::PositionMap& posMap = context->GetValue<ai::PositionMap&>("position")->Get();
     ai::PositionEntry pos = context->GetValue<ai::PositionMap&>("position")->Get()["bg objective"];
     // do not switch hiding spots - disabled for now until hiding spots reimplemented since it causes bots to stop moving
-    if (teamFlagTaken() && (bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG)))
+    bool const wsgOvertime = sPlayerbotAIConfig.pvpTacticsOverhaul && resetBgType == BATTLEGROUND_WS &&
+        bg->GetStartTime() >= (27 * MINUTE * IN_MILLISECONDS);
+    if (!wsgOvertime && teamFlagTaken() && (bot->HasAura(BG_WS_SPELL_WARSONG_FLAG) || bot->HasAura(BG_WS_SPELL_SILVERWING_FLAG)))
     {
         if (pos.x != WS_FLAG_POS_HORDE.x && pos.x != WS_FLAG_POS_ALLIANCE.x && pos.y != WS_FLAG_POS_HORDE.y && pos.y != WS_FLAG_POS_ALLIANCE.y)
             return false;
@@ -5118,17 +5131,11 @@ bool BGTactics::moveToObjectiveWp(BattleBotPath* const& currentPath, uint32 curr
         return false;
     }
 
-    uint32 currPoint = currentPoint;
-
-    if (reverse)
-        currPoint--;
-    else
-        currPoint++;
-
     uint32 const maxStep = (bot->GetBattleGroundTypeId() == BATTLEGROUND_WS) ? 2u : 5u;
-    uint32 nPoint = reverse ? std::max((int)(currPoint - urand(1, maxStep)), 0) : std::min((uint32)(currPoint + urand(1, maxStep)), lastPointInPath);
-    if (reverse && nPoint < 0)
-        nPoint = 0;
+    uint32 const step = urand(1, maxStep);
+    uint32 const nPoint = reverse
+        ? (currentPoint > step ? (currentPoint - step) : 0u)
+        : std::min<uint32>(currentPoint + step, lastPointInPath);
 
     BattleBotWaypoint& nextPoint = currentPath->at(nPoint);
 
@@ -5225,9 +5232,16 @@ bool BGTactics::startNewPathFree(std::vector<BattleBotPath*> const& vPaths)
         return false;
 #endif
 
+    if (bgType == BATTLEGROUND_WS)
+    {
+        if (wsgRoofJump())
+            return true;
+    }
+
     BattleBotPath* pClosestPath = nullptr;
     uint32 closestPoint = 0;
     float closestDistance = FLT_MAX;
+    float const maxFreeDist = (bgType == BATTLEGROUND_WS) ? 85.0f : FLT_MAX;
 
     for (const auto& pPath : vPaths)
     {
@@ -5242,11 +5256,16 @@ bool BGTactics::startNewPathFree(std::vector<BattleBotPath*> const& vPaths)
                 continue;
         }
 
-        for (uint32 i = 0; i < pPath->size(); i++)
+        if (pPath->size() < 2)
+            continue;
+
+        for (uint32 i = 0; i + 1 < pPath->size(); i++)
         {
             BattleBotWaypoint& waypoint = ((*pPath)[i]);
+            if (bgType == BATTLEGROUND_WS && std::fabs(bot->GetPositionZ() - waypoint.z) > 8.0f)
+                continue;
             float const distanceToPoint = sqrt(bot->GetDistance(waypoint.x, waypoint.y, waypoint.z, DIST_CALC_NONE));
-            if (distanceToPoint < closestDistance)
+            if (distanceToPoint < maxFreeDist && distanceToPoint < closestDistance)
             {
                 pClosestPath = pPath;
                 closestPoint = i;
@@ -5264,9 +5283,7 @@ bool BGTactics::startNewPathFree(std::vector<BattleBotPath*> const& vPaths)
 
     BattleBotPath* currentPath = pClosestPath;
     bool reverse = false;
-    uint32 currentPoint = closestPoint - 1;
-
-    return moveToObjectiveWp(currentPath, currentPoint, reverse);
+    return moveToObjectiveWp(currentPath, closestPoint, reverse);
 }
 
 bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<uint32> const& vFlagIds)
