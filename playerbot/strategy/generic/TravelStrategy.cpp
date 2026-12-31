@@ -377,7 +377,7 @@ void TravelStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         {"",TravelDestinationPurpose::GatherMining, (sPlayerbotAIConfig.livingEconomyOverhaul && sPlayerbotAIConfig.safeTravelAndGraduation) ? 6.58f : 6.5f},                                                     // 90%/40% in group
         {"",TravelDestinationPurpose::GatherSkinning, 6.5f},                                                   // 90%/40% in group
         {"",TravelDestinationPurpose::GatherHerbalism, (sPlayerbotAIConfig.livingEconomyOverhaul && sPlayerbotAIConfig.safeTravelAndGraduation) ? 6.58f : 6.5f},                                                  // 90%/40% in group
-        {"",TravelDestinationPurpose::GatherFishing, 6.5f},                                                    // 90%/40% in group
+        {"",TravelDestinationPurpose::GatherFishing, (sPlayerbotAIConfig.livingEconomyOverhaul && sPlayerbotAIConfig.safeTravelAndGraduation) ? 6.57f : 6.5f},                                                    // 90%/40% in group
         {"",TravelDestinationPurpose::Boss, 6.4f},                                                             // 50%
         {"",TravelDestinationPurpose::Explore, 6.29f},                                                         // 10%
         {"",TravelDestinationPurpose::GenericRpg, 6.28f},                                                      // 50%

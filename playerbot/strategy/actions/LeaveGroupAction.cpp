@@ -123,7 +123,8 @@ namespace ai
             }
         }
 
-        if (abs(int32(groupMaster->GetLevel()) - int32(bot->GetLevel())) > 6)
+        int32 const maxLevelSpread = (sPlayerbotAIConfig.safeTravelAndGraduation && !inDungeonOrRun && !ai->HasRealPlayerMaster()) ? 4 : 6;
+        if (abs(int32(groupMaster->GetLevel()) - int32(bot->GetLevel())) > maxLevelSpread)
             return true;
 
         if (sPlayerbotAIConfig.safeTravelAndGraduation && !ai->HasRealPlayerMaster() && !ai->IsGroupLeader())

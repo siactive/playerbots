@@ -3496,6 +3496,16 @@ bool BGTactics::selectObjective(bool reset)
                             Player* ally = ref.getSource();
                             if (!ally || ally == bot || ally->GetTeam() != myTeam || !sServerFacade.IsAlive(ally))
                                 continue;
+                            if (sPlayerbotAIConfig.pvpTacticsOverhaul)
+                            {
+                                // Only escort an FC candidate who has already pushed out past own base/graveyard;
+                                // otherwise push directly toward enemy flag to prevent spawn/GY mutual-escort deadlocks.
+                                bool const pushedOut = (myTeam == ALLIANCE)
+                                    ? (ally->GetPositionX() < 1360.0f)
+                                    : (ally->GetPositionX() > 1080.0f);
+                                if (!pushedOut)
+                                    continue;
+                            }
                             uint8 const t = getFcTier(ally);
                             if (t > bestTier)
                             {
@@ -4976,6 +4986,89 @@ bool BGTactics::selectObjectiveWp(std::vector<BattleBotPath*> const& vPaths)
         maxDistanceToPoint = 80.0f;
 #endif
 
+    if (sPlayerbotAIConfig.pvpTacticsOverhaul && bgType == BATTLEGROUND_WS)
+    {
+        // WSG Overhaul: search local same-floor waypoints (<= 30y) before wide (<= 85y) fallback,
+        // tie-break equal/near-equal endpoint distances by proximity to the bot, and exclude dead-end
+        // endpoints inside the loop so bots inside the Horde/Alliance tunnels never snap through solid
+        // tunnel walls/ceilings onto outdoor ramp paths that share the same tunnel-exit endpoint.
+        float closestDistToMe = FLT_MAX;
+        for (float const searchMaxDist : { 30.0f, 85.0f })
+        {
+            for (const auto& pPath : vPaths)
+            {
+                if (!pPath || pPath->size() < 2)
+                    continue;
+
+                // Forward traversal (cannot start at the final waypoint)
+                {
+                    BattleBotWaypoint const& lastPoint = pPath->back();
+                    float const dt = sqrt(Position(pos.x, pos.y, pos.z, 0.f).GetDistance(Position(lastPoint.x, lastPoint.y, lastPoint.z, 0.f)));
+                    float candDm = FLT_MAX;
+                    uint32 candI = UINT32_MAX;
+                    for (uint32 i = 0; i + 1 < pPath->size(); ++i)
+                    {
+                        BattleBotWaypoint const& waypoint = (*pPath)[i];
+                        if (std::fabs(bot->GetPositionZ() - waypoint.z) > 8.0f)
+                            continue;
+                        float const dm = sqrt(bot->GetDistance(waypoint.x, waypoint.y, waypoint.z, DIST_CALC_NONE));
+                        if (dm < searchMaxDist && dm < candDm)
+                        {
+                            candDm = dm;
+                            candI = i;
+                        }
+                    }
+                    if (candI != UINT32_MAX &&
+                        (!pClosestPath || dt + 5.0f < closestDistanceToTarget ||
+                         (std::fabs(dt - closestDistanceToTarget) <= 5.0f && candDm < closestDistToMe)))
+                    {
+                        reverse = false;
+                        pClosestPath = pPath;
+                        closestPoint = candI;
+                        closestDistanceToTarget = dt;
+                        closestDistToMe = candDm;
+                    }
+                }
+
+                if (std::find(vPaths_NoReverseAllowed.begin(), vPaths_NoReverseAllowed.end(), pPath) != vPaths_NoReverseAllowed.end())
+                    continue;
+
+                // Reverse traversal (cannot start at waypoint 0)
+                {
+                    BattleBotWaypoint const& firstPoint = pPath->front();
+                    float const dt = sqrt(Position(pos.x, pos.y, pos.z, 0.f).GetDistance(Position(firstPoint.x, firstPoint.y, firstPoint.z, 0.f)));
+                    float candDm = FLT_MAX;
+                    uint32 candI = UINT32_MAX;
+                    for (uint32 i = 1; i < pPath->size(); ++i)
+                    {
+                        BattleBotWaypoint const& waypoint = (*pPath)[i];
+                        if (std::fabs(bot->GetPositionZ() - waypoint.z) > 8.0f)
+                            continue;
+                        float const dm = sqrt(bot->GetDistance(waypoint.x, waypoint.y, waypoint.z, DIST_CALC_NONE));
+                        if (dm < searchMaxDist && dm < candDm)
+                        {
+                            candDm = dm;
+                            candI = i;
+                        }
+                    }
+                    if (candI != UINT32_MAX &&
+                        (!pClosestPath || dt + 5.0f < closestDistanceToTarget ||
+                         (std::fabs(dt - closestDistanceToTarget) <= 5.0f && candDm < closestDistToMe)))
+                    {
+                        reverse = true;
+                        pClosestPath = pPath;
+                        closestPoint = candI;
+                        closestDistanceToTarget = dt;
+                        closestDistToMe = candDm;
+                    }
+                }
+            }
+
+            if (pClosestPath)
+                break;
+        }
+    }
+    else
     for (const auto& pPath : vPaths)
     {
         // skip mine paths of own faction (legacy upstream behavior; enabled in Epic AV tactics so bots capture & harvest own mine)
@@ -5240,8 +5333,12 @@ bool BGTactics::startNewPathFree(std::vector<BattleBotPath*> const& vPaths)
 
     BattleBotPath* pClosestPath = nullptr;
     uint32 closestPoint = 0;
-    float closestDistance = FLT_MAX;
+    bool bestReverse = false;
+    float bestScore = FLT_MAX;
     float const maxFreeDist = (bgType == BATTLEGROUND_WS) ? 85.0f : FLT_MAX;
+
+    ai::PositionEntry objPos = context->GetValue<ai::PositionMap&>("position")->Get()["bg objective"];
+    bool const orientToObjective = sPlayerbotAIConfig.pvpTacticsOverhaul && objPos.isSet();
 
     for (const auto& pPath : vPaths)
     {
@@ -5259,17 +5356,50 @@ bool BGTactics::startNewPathFree(std::vector<BattleBotPath*> const& vPaths)
         if (pPath->size() < 2)
             continue;
 
-        for (uint32 i = 0; i + 1 < pPath->size(); i++)
+        bool const canReverse = orientToObjective &&
+            (std::find(vPaths_NoReverseAllowed.begin(), vPaths_NoReverseAllowed.end(), pPath) == vPaths_NoReverseAllowed.end());
+        float const frontObjDist = orientToObjective
+            ? std::hypot(pPath->front().x - objPos.x, pPath->front().y - objPos.y)
+            : 0.0f;
+        float const backObjDist = orientToObjective
+            ? std::hypot(pPath->back().x - objPos.x, pPath->back().y - objPos.y)
+            : 0.0f;
+
+        uint32 const loopEnd = canReverse ? static_cast<uint32>(pPath->size()) : static_cast<uint32>(pPath->size() - 1);
+        for (uint32 i = 0; i < loopEnd; i++)
         {
             BattleBotWaypoint& waypoint = ((*pPath)[i]);
             if (bgType == BATTLEGROUND_WS && std::fabs(bot->GetPositionZ() - waypoint.z) > 8.0f)
                 continue;
             float const distanceToPoint = sqrt(bot->GetDistance(waypoint.x, waypoint.y, waypoint.z, DIST_CALC_NONE));
-            if (distanceToPoint < maxFreeDist && distanceToPoint < closestDistance)
+            if (distanceToPoint >= maxFreeDist)
+                continue;
+
+            bool candReverse = false;
+            float score = distanceToPoint;
+
+            if (orientToObjective)
+            {
+                bool const allowFwd = (i + 1 < pPath->size());
+                bool const allowRev = (canReverse && i > 0);
+                if (!allowFwd && !allowRev)
+                    continue;
+
+                if (allowFwd && allowRev)
+                    candReverse = (frontObjDist + 10.0f < backObjDist);
+                else
+                    candReverse = allowRev;
+
+                float const endObjDist = candReverse ? frontObjDist : backObjDist;
+                score = distanceToPoint * 4.0f + endObjDist;
+            }
+
+            if (score < bestScore)
             {
                 pClosestPath = pPath;
                 closestPoint = i;
-                closestDistance = distanceToPoint;
+                bestReverse = candReverse;
+                bestScore = score;
             }
         }
     }
@@ -5282,8 +5412,7 @@ bool BGTactics::startNewPathFree(std::vector<BattleBotPath*> const& vPaths)
     }
 
     BattleBotPath* currentPath = pClosestPath;
-    bool reverse = false;
-    return moveToObjectiveWp(currentPath, closestPoint, reverse);
+    return moveToObjectiveWp(currentPath, closestPoint, bestReverse);
 }
 
 bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<uint32> const& vFlagIds)

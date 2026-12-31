@@ -385,13 +385,14 @@ bool NeedTravelPurposeValue::Calculate()
     };
 
     const bool inDungeon = bot->IsInWorld() && bot->GetMap() && bot->GetMap()->IsDungeon();
-    const bool groupedCapitalLeader = sPlayerbotAIConfig.safeTravelAndGraduation &&
-        bot->GetGroup() && ai->IsGroupLeader() &&
+    const bool capitalSoloOrLeader = sPlayerbotAIConfig.safeTravelAndGraduation &&
+        !ai->HasRealPlayerMaster() &&
+        (!bot->GetGroup() || ai->IsGroupLeader()) &&
         WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
 
     auto isGroupCapitalErrandOnCooldown = [&](TravelDestinationPurpose errandPurpose, char const* cooldownKey) -> bool
     {
-        if (!groupedCapitalLeader)
+        if (!capitalSoloOrLeader)
             return false;
 
         if (TravelTarget* curTarget = AI_VALUE(TravelTarget*, "travel target"))
@@ -447,7 +448,7 @@ bool NeedTravelPurposeValue::Calculate()
             (!bot->GetGroup() || ai->IsGroupLeader()) &&
             WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&
             AI_VALUE(bool, "can ah buy") &&
-            bot->GetMoney() >= 500)
+            bot->GetMoney() >= (bot->GetLevel() >= 30 ? 20000u : 2000u)) // 2g at lvl 30+, 20s below
         {
             time_t lastShop = AI_VALUE2_EXISTS(time_t, "manual time", "last capital ah shop", 0);
             if (!lastShop || (time(nullptr) - lastShop) >= 1800)
@@ -472,7 +473,8 @@ bool NeedTravelPurposeValue::Calculate()
     case TravelDestinationPurpose::GatherHerbalism:
         if (inDungeon)
             return false;
-        if (purpose == TravelDestinationPurpose::GatherFishing && !bot->HasItemCount(6256, 1))
+        if (purpose == TravelDestinationPurpose::GatherFishing &&
+            !(sPlayerbotAIConfig.livingEconomyOverhaul ? AI_VALUE(bool, "can fish") : bot->HasItemCount(6256, 1)))
             return false;
         if (purpose == TravelDestinationPurpose::GatherMining && !bot->HasItemCount(2901, 1))
             return false;

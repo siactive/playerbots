@@ -3673,8 +3673,11 @@ void PlayerbotAI::RunPostDoNextActionCleanup(bool minimal)
         ResetStrategies();
     }
 
-    //Remove bot masters not in our group.
-    if (master && master != bot && !HasActivePlayerMaster() && (!group || group->GetLeaderGuid() != master->GetObjectGuid()))
+    bool const inBattleGroup = bot->InBattleGround() || (group && group->IsBattleGroup());
+
+    //Remove bot masters not in our group (and never follow a bot master inside a Battleground / BattleGroup).
+    if (master && master != bot && !HasActivePlayerMaster() &&
+        (!group || group->GetLeaderGuid() != master->GetObjectGuid() || (sPlayerbotAIConfig.pvpTacticsOverhaul && inBattleGroup)))
     {
         master = IsRealPlayer() ? bot : nullptr;
         SetMaster(master);
@@ -3688,7 +3691,8 @@ void PlayerbotAI::RunPostDoNextActionCleanup(bool minimal)
     }
 
     // test BG master set
-    if ((!master || !HasActivePlayerMaster()) && group && !IsRealPlayer())
+    if ((!master || !HasActivePlayerMaster()) && group && !IsRealPlayer() &&
+        !(sPlayerbotAIConfig.pvpTacticsOverhaul && inBattleGroup))
     {
         //Ideally we want to have the leader as master.
         Player* newMaster = GetGroupMaster();
@@ -3806,7 +3810,11 @@ void PlayerbotAI::RunPostDoNextActionCleanup(bool minimal)
 
     // fix bots in BG not having proper strategies
 #ifdef MANGOSBOT_ZERO
-    if (bot->InBattleGround() && !HasStrategy("battleground", BotState::BOT_STATE_NON_COMBAT) && time(NULL) - lastTickResetStrategies >= 2)
+    bool const needsBgReset = bot->InBattleGround() &&
+        (!HasStrategy("battleground", BotState::BOT_STATE_NON_COMBAT) ||
+         (sPlayerbotAIConfig.pvpTacticsOverhaul && !HasActivePlayerMaster() &&
+          (HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) || HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT))));
+    if (needsBgReset && time(NULL) - lastTickResetStrategies >= 2)
     {
         lastTickResetStrategies = time(NULL);
         ResetStrategies();
@@ -4179,7 +4187,8 @@ void PlayerbotAI::ResetStrategies(bool autoLoad)
             stanceValue->Load("near");
     }
 
-    if (autoLoad && HasPlayerRelation()) sPlayerbotDbStore.Load(this);
+    if (autoLoad && HasPlayerRelation() && !(sPlayerbotAIConfig.pvpTacticsOverhaul && bot->InBattleGround()))
+        sPlayerbotDbStore.Load(this);
 
 #ifdef GenerateBotTests
     for (auto& [state, strats] : testStrategies)

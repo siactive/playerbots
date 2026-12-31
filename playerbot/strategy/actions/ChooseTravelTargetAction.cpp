@@ -222,10 +222,11 @@ void ChooseTravelTargetAction::setNewTarget(Player* requester, TravelTarget* new
         context->GetValue<std::set<ObjectGuid>&>("ignore rpg target")->Set(ignoreList);
     }
 
-    // Record completed/replaced grouped capital Repair/Vendor/AH stops so NeedTravelPurposeValue
-    // does not immediately ping-pong across multi-NPC capital rings (e.g. Undercity's 8 Auctioneers).
+    // Record completed/replaced capital Repair/Vendor/AH stops for solo bots and group leaders so
+    // NeedTravelPurposeValue does not immediately ping-pong across multi-NPC capital rings (e.g. SW/UC Auctioneers).
     if (sPlayerbotAIConfig.safeTravelAndGraduation &&
-        ai->IsGroupLeader() &&
+        !ai->HasRealPlayerMaster() &&
+        (!bot->GetGroup() || ai->IsGroupLeader()) &&
         oldTarget && oldTarget != newTarget &&
         oldTarget->GetDestination() &&
         oldTarget->GetPosition() &&

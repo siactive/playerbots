@@ -8,6 +8,22 @@
 
 using namespace ai;
 
+namespace
+{
+    bool IsAtFishSpot(Player* bot, WorldPosition const& fishSpot)
+    {
+        if (!bot || !fishSpot || fishSpot.getMapId() != bot->GetMapId())
+            return false;
+
+        if (!sPlayerbotAIConfig.livingEconomyOverhaul)
+            return fishSpot.distance(bot) <= 1.0f;
+
+        // Sloped riverbanks/coastlines often settle 1.1-1.8y off stored FISH_LOCATION Z after UpdateAllowedPositionZ.
+        return fishSpot.sqDistance2d(bot) <= (2.2f * 2.2f) &&
+               std::fabs(fishSpot.getZ() - bot->GetPositionZ()) <= 3.5f;
+    }
+}
+
 bool MoveToFishAction::isUseful()
 {
     if (qualifier == "travel")
@@ -29,6 +45,29 @@ bool MoveToFishAction::Execute(Event& event)
     WorldPosition fishSpot;
 
     fishSpot = AI_VALUE2(WorldPosition, "custom position", "fish spot");
+
+    if (fishSpot && sPlayerbotAIConfig.livingEconomyOverhaul)
+    {
+        bool staleSpot = (fishSpot.getMapId() != bot->GetMapId());
+        if (!staleSpot && qualifier == "travel")
+        {
+            if (TravelTarget* target = AI_VALUE(TravelTarget*, "leader travel target"))
+            {
+                if (WorldPosition* targetPos = target->GetPosition())
+                {
+                    if (fishSpot.getMapId() != targetPos->getMapId() ||
+                        fishSpot.sqDistance2d(*targetPos) > (60.0f * 60.0f))
+                        staleSpot = true;
+                }
+            }
+        }
+
+        if (staleSpot)
+        {
+            RESET_AI_VALUE2(WorldPosition, "custom position", "fish spot");
+            fishSpot = WorldPosition();
+        }
+    }
 
     if (!fishSpot && qualifier == "travel") //Get travel fish spot if available.
     {
@@ -54,7 +93,7 @@ bool MoveToFishAction::Execute(Event& event)
     
     SET_AI_VALUE2(WorldPosition, "custom position", "fish spot", fishSpot);
    
-    if (fishSpot.distance(bot) < 1.0f)
+    if (IsAtFishSpot(bot, fishSpot))
         return false;
 
     return MoveTo(fishSpot);
@@ -80,7 +119,7 @@ bool FishAction::isUseful()
         return false;
 
     WorldPosition fishSpot = AI_VALUE2(WorldPosition, "custom position", "fish spot");
-    if (fishSpot && fishSpot.distance(bot) <= 1.0f)
+    if (IsAtFishSpot(bot, fishSpot))
         return true;
 
     if (sPlayerbotAIConfig.worldEventsEnabled && sGameEventMgr.IsActiveEvent(15))

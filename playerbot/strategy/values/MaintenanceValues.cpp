@@ -72,6 +72,13 @@ bool ShouldAHSellValue::Calculate()
 
     if (sPlayerbotAIConfig.livingEconomyOverhaul)
     {
+        if (!ai->HasRealPlayerMaster())
+        {
+            time_t const lastEmpty = AI_VALUE2_EXISTS(time_t, "manual time", "last ah sell empty", 0);
+            if (lastEmpty && (time(nullptr) - lastEmpty) < 300)
+                return false;
+        }
+
         bool const inCapital = WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
         if (inCapital && bagsFull)
             return true;

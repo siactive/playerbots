@@ -1638,7 +1638,9 @@ bool GatherTravelDestination::IsPossible(const PlayerTravelInfo& info) const
         if (!fishBaseSkill) //no fishable zone or area should be 0
             return false;
 
-        reqSkillValue = fishBaseSkill > 5 ? uint32(fishBaseSkill - 5) : 0; //Give chance to levelup.
+        reqSkillValue = sPlayerbotAIConfig.livingEconomyOverhaul
+            ? (fishBaseSkill > 0 ? uint32(fishBaseSkill) : 0u)
+            : (fishBaseSkill > 5 ? uint32(fishBaseSkill - 5) : 0u); //Give chance to levelup.
     }
     else if (GetEntry() > 0)
     {
@@ -4176,6 +4178,25 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
     // per-boss MaxLevel deltas in BossTravelDestination::IsPossible still gate higher wings (Armory/Cathedral).
     if (position.getMapId() == 189 && areaLevel > 30)
         areaLevel = 30;
+
+    // Stranglethorn Vale (zone 33) averages Lvl 40-47 Southern Cape mobs into parent area_level = 39,
+    // blocking Lvl 30-35 EK graduation into Northern STV (Rebel Camp, Kurzen's, Nesingwary's, Lake Nazferiti).
+    // Split parent/high-stamped STV points by Eastern Kingdoms North-South X-coordinate while preserving
+    // explicit lower sub-area levels (e.g. Rebel Camp = 30, Nesingwary's = 31).
+    if (sPlayerbotAIConfig.safeTravelAndGraduation && position.getMapId() == 0 && areaLevel >= 38)
+    {
+        if (AreaTableEntry const* area = position.GetArea())
+        {
+            if (area->ID == 33 || area->zone == 33)
+            {
+                float const x = position.getX();
+                if (x >= -12300.0f)
+                    areaLevel = std::min(areaLevel, 32);
+                else if (x >= -12800.0f)
+                    areaLevel = std::min(areaLevel, 36);
+            }
+        }
+    }
 
     if (!position.isOverworld() && !info.HasRealPlayer())
     {

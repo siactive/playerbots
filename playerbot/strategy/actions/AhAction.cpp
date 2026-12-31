@@ -225,8 +225,20 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
                 break;
         }
 
-        if (postedItem && sPlayerbotAIConfig.livingEconomyOverhaul)
-            SET_AI_VALUE2(time_t, "manual time", "last openworld rawmat ah trip", ::time(nullptr));
+        if (sPlayerbotAIConfig.livingEconomyOverhaul)
+        {
+            if (postedItem)
+            {
+                SET_AI_VALUE2(time_t, "manual time", "last openworld rawmat ah trip", ::time(nullptr));
+                SET_AI_VALUE2(time_t, "manual time", "last ah sell empty", 0);
+            }
+            else if (!items.empty())
+            {
+                // All candidate AH items failed deposit/profitability/tradability checks: back off 5m
+                // so the bot exits the AH ring instead of looping across adjacent Auctioneers.
+                SET_AI_VALUE2(time_t, "manual time", "last ah sell empty", ::time(nullptr));
+            }
+        }
 
         return postedItem;
     }
