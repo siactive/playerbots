@@ -2277,101 +2277,113 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
     
     bool isWalking = false;
 
-    bool asyncPending = false;
-    TravelPath movePath = ResolveMovePath(startPos, endPos, mover, lastMove, &asyncPending);
-    if (asyncPending)
+    TravelPath movePath;
+    if (noPath && !bot->GetTransport() && startPos.getMapId() == endPos.getMapId())
     {
-        ai->SetActionDuration(100);
-        return true;
-    }
-
-    SetMovePath(ai, lastMove, movePath, "move_to2");
-
-    if (movePath.empty())
-        return false;
-
-     
-    if (!bot->GetTransport())
-        movePath.makeShortCut(startPos, sPlayerbotAIConfig.reactDistance, bot);
-
-    if (movePath.empty())
-    {
-        lastMove.setPath(movePath);
-        return true; // Path collapsed — will rebuild next tick.
-    }
-
-
-    TravelNodePathType pathType = TravelNodePathType::none;
-    uint32 entry = 0;
-    WorldPosition telePosition;
-    bool specialMovement = movePath.UpcommingSpecialMovement(startPos, sPlayerbotAIConfig.reactDistance,bot->GetTransport(), ai);
-
-    if (specialMovement)
-    {
-        if (sPlayerbotAIConfig.intentLeaseAndMacroRoute && !bot->GetTransport() && movePath.getPath().size() >= 2)
-            lastMove.setMacroPath(movePath, endPos, WorldTimer::getMSTime());
-        return HandleSpecialMovement(movePath);
-    }
-    
-    if (bot->GetTransport()) //Transports needed to be handled before now.
-        return false;
-
-    if (!movePath.empty())
-    {
-        // Progressively trim already-passed walkable prefix points before caching lastPath so tight
-        // switchbacks/hairpins (e.g. Moonbrook Barn loft spiral into Deadmines) never snap backwards,
-        // while never cutting past the walkable anchor preceding any special movement node.
-        size_t firstSpecialIdx = movePath.getPath().size();
-        for (size_t ti = 0; ti < movePath.getPath().size(); ++ti)
-        {
-            if (!movePath.getPath()[ti].isWalkable())
-            {
-                firstSpecialIdx = ti;
-                break;
-            }
-        }
-
-        auto nextIt = movePath.getNextPoint(startPos, 0.0f, false);
-        if (nextIt != movePath.getPath().end())
-        {
-            const auto& pts = movePath.getPath();
-            size_t const cutIdx = static_cast<size_t>(nextIt - pts.begin());
-
-            if (cutIdx < firstSpecialIdx)
-            {
-                if (cutIdx > 0)
-                    movePath.cutTo(cutIdx, false);
-            }
-            else if (firstSpecialIdx > 1)
-            {
-                size_t const anchorIdx = firstSpecialIdx - 1;
-                if (pts[anchorIdx].point.getMapId() == startPos.getMapId() &&
-                    pts[anchorIdx].point.sqDistance(startPos) <= sPlayerbotAIConfig.sightDistance * sPlayerbotAIConfig.sightDistance)
-                {
-                    movePath.cutTo(anchorIdx, false);
-                }
-            }
-        }
-
-        lastMove.moveEvent = ai->GetLastEvent();
-        lastMove.setPath(movePath);
+        // Direct straight-line movement requested (e.g. WSG roof/floor ledge drops and raid jump/direct points).
+        // Skip ResolveMovePath/makeShortCut/ClipPath so Detour navmesh does not clamp endPos back onto the ledge.
+        lastMove.lastPath.clear();
         if (sPlayerbotAIConfig.intentLeaseAndMacroRoute)
+            lastMove.clearMacroPath();
+        movePath.addPoint(startPos);
+        movePath.addPoint(endPos);
+    }
+    else
+    {
+        bool asyncPending = false;
+        movePath = ResolveMovePath(startPos, endPos, mover, lastMove, &asyncPending);
+        if (asyncPending)
         {
-            bool hasSpecialRemaining = false;
-            for (auto const& remPt : movePath.getPath())
+            ai->SetActionDuration(100);
+            return true;
+        }
+
+        SetMovePath(ai, lastMove, movePath, "move_to2");
+
+        if (movePath.empty())
+            return false;
+
+        if (!bot->GetTransport())
+            movePath.makeShortCut(startPos, sPlayerbotAIConfig.reactDistance, bot);
+
+        if (movePath.empty())
+        {
+            lastMove.setPath(movePath);
+            return true; // Path collapsed — will rebuild next tick.
+        }
+
+        TravelNodePathType pathType = TravelNodePathType::none;
+        uint32 entry = 0;
+        WorldPosition telePosition;
+        bool specialMovement = movePath.UpcommingSpecialMovement(startPos, sPlayerbotAIConfig.reactDistance, bot->GetTransport(), ai);
+
+        if (specialMovement)
+        {
+            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute && !bot->GetTransport() && movePath.getPath().size() >= 2)
+                lastMove.setMacroPath(movePath, endPos, WorldTimer::getMSTime());
+            return HandleSpecialMovement(movePath);
+        }
+
+        if (bot->GetTransport()) //Transports needed to be handled before now.
+            return false;
+
+        if (!movePath.empty())
+        {
+            // Progressively trim already-passed walkable prefix points before caching lastPath so tight
+            // switchbacks/hairpins (e.g. Moonbrook Barn loft spiral into Deadmines) never snap backwards,
+            // while never cutting past the walkable anchor preceding any special movement node.
+            size_t firstSpecialIdx = movePath.getPath().size();
+            for (size_t ti = 0; ti < movePath.getPath().size(); ++ti)
             {
-                if (!remPt.isWalkable())
+                if (!movePath.getPath()[ti].isWalkable())
                 {
-                    hasSpecialRemaining = true;
+                    firstSpecialIdx = ti;
                     break;
                 }
             }
-            if (movePath.getPath().size() >= 3 || hasSpecialRemaining)
-                lastMove.setMacroPath(movePath, endPos, WorldTimer::getMSTime());
-        }
-    }
 
-    movePath.ClipPath(ai, mover, ignoreEnemyTargets);
+            auto nextIt = movePath.getNextPoint(startPos, 0.0f, false);
+            if (nextIt != movePath.getPath().end())
+            {
+                const auto& pts = movePath.getPath();
+                size_t const cutIdx = static_cast<size_t>(nextIt - pts.begin());
+
+                if (cutIdx < firstSpecialIdx)
+                {
+                    if (cutIdx > 0)
+                        movePath.cutTo(cutIdx, false);
+                }
+                else if (firstSpecialIdx > 1)
+                {
+                    size_t const anchorIdx = firstSpecialIdx - 1;
+                    if (pts[anchorIdx].point.getMapId() == startPos.getMapId() &&
+                        pts[anchorIdx].point.sqDistance(startPos) <= sPlayerbotAIConfig.sightDistance * sPlayerbotAIConfig.sightDistance)
+                    {
+                        movePath.cutTo(anchorIdx, false);
+                    }
+                }
+            }
+
+            lastMove.moveEvent = ai->GetLastEvent();
+            lastMove.setPath(movePath);
+            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute)
+            {
+                bool hasSpecialRemaining = false;
+                for (auto const& remPt : movePath.getPath())
+                {
+                    if (!remPt.isWalkable())
+                    {
+                        hasSpecialRemaining = true;
+                        break;
+                    }
+                }
+                if (movePath.getPath().size() >= 3 || hasSpecialRemaining)
+                    lastMove.setMacroPath(movePath, endPos, WorldTimer::getMSTime());
+            }
+        }
+
+        movePath.ClipPath(ai, mover, ignoreEnemyTargets);
+    }
 
     if(ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
     {

@@ -1447,13 +1447,22 @@ public:
             (actionName == "attack anything") ||
             (actionName == "choose rpg target") ||
             (actionName == "move to rpg target") ||
+            (actionName == "clear rpg target") ||
             (actionName == "move to travel target") ||
             (actionName == "choose travel target") ||
+            (actionName == "choose group travel target") ||
+            (actionName == "refresh travel target") ||
             (actionName == "reset travel target") ||
-            (actionName == "bg move to start") ||
-            (actionName == "bg move to objective") ||
-            (actionName == "bg check objective") ||
-            (actionName == "bg check flag") ||
+            (actionName == "bg tactics") ||
+            (actionName == "move to start") ||
+            (actionName == "move to objective") ||
+            (actionName == "select objective") ||
+            (actionName == "check objective") ||
+            (actionName == "check flag") ||
+            (actionName == "attack fc") ||
+            (actionName == "protect fc") ||
+            (actionName == "use buff") ||
+            (actionName == "bg banner") ||
             (actionName == "attack enemy flag carrier") ||
             (actionName == "travel") ||
             (actionName == "move to suppression device") ||

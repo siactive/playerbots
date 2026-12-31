@@ -5585,12 +5585,18 @@ bool BGTactics::atFlag(std::vector<BattleBotPath*> const& vPaths, std::vector<ui
         if (!sServerFacade.isSpawned(go) || go->IsInUse() || go->GetGoState() != GO_STATE_READY)
             continue;
 
+        if (bgType == BATTLEGROUND_WS && (go->GetLootState() != GO_READY || go->GetMap()->IsInRemoveList(go)))
+            continue;
+
         if (!bot->CanInteract(go) && bgType != BATTLEGROUND_WS)
             continue;
         
         if (flagRange)
             if (!bot->IsWithinDistInMap(go, flagRange))
                 continue;
+
+        if (bgType == BATTLEGROUND_WS && std::fabs(bot->GetPositionZ() - go->GetPositionZ()) > 8.0f)
+            continue;
 
         bool atBase = go->GetEntry() == vFlagsWS[GetTeamIndexByTeamId(bot->GetTeam())];
 #ifndef MANGOSBOT_ZERO

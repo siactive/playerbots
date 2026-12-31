@@ -1633,7 +1633,11 @@ public:
 
     float GetValue(Action* action) override
     {
-        // Only allow stealth actions
+        // Once prowl breaks, immediately unblock the normal combat rotation without waiting for check stealth
+        if (!ai->HasAura("prowl", bot))
+            return 1.0f;
+
+        // Only allow stealth, movement, objective, and travel actions while actively prowled
         const std::string& actionName = action->getName();
         if ((actionName == "unstealth") ||
             (actionName == "check stealth") ||
@@ -1655,7 +1659,34 @@ public:
             (actionName == "set dead state") ||
             (actionName == "update pvp strats") ||
             (actionName == "update pve strats") ||
-            (actionName == "update raid strats"))
+            (actionName == "update raid strats") ||
+            (actionName == "accept invitation") ||
+            (actionName == "bg status") ||
+            (actionName == "bg leave") ||
+            (actionName == "check mount state") ||
+            (actionName == "loot roll") ||
+            (actionName == "auto loot roll") ||
+            (actionName == "attack anything") ||
+            (actionName == "choose rpg target") ||
+            (actionName == "move to rpg target") ||
+            (actionName == "clear rpg target") ||
+            (actionName == "move to travel target") ||
+            (actionName == "choose travel target") ||
+            (actionName == "choose group travel target") ||
+            (actionName == "refresh travel target") ||
+            (actionName == "reset travel target") ||
+            (actionName == "travel") ||
+            (actionName == "bg tactics") ||
+            (actionName == "move to start") ||
+            (actionName == "move to objective") ||
+            (actionName == "select objective") ||
+            (actionName == "check objective") ||
+            (actionName == "check flag") ||
+            (actionName == "attack fc") ||
+            (actionName == "protect fc") ||
+            (actionName == "use buff") ||
+            (actionName == "bg banner") ||
+            (actionName == "attack enemy flag carrier"))
         {
             return 1.0f;
         }
