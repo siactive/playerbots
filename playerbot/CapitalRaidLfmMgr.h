@@ -3,6 +3,7 @@
 #include "Common.h"
 #include "Entities/ObjectGuid.h"
 #include "Globals/SharedDefines.h"
+#include "CapitalDungeonLfmMgr.h"
 
 #include <ctime>
 #include <map>
@@ -98,6 +99,9 @@ namespace ai
 
         // Thread-safe queries (safe from MapThreads, SenseThreads, and WorldThread).
         bool GetActiveRaidOrder(uint32 botGuidLow, uint32& outMapId, std::string& outRaidName) const;
+        bool GetActiveRaidRallyState(uint32 botGuidLow, ExteriorRallyState& outState) const;
+        void MarkRaidRallyStarted(uint32 groupId, time_t now);
+        void MarkRaidRallyComplete(uint32 groupId, char const* reason = nullptr);
         bool HasActiveRaidCommitment(Player const* bot) const;
         bool IsWithinStagingGrace(Player const* bot) const;
         uint32 GetMinZoneInForMap(uint32 mapId) const;
@@ -152,6 +156,7 @@ namespace ai
         std::unordered_map<uint32, time_t> m_groupDispatchCooldownUntil;        // groupId -> unix ts
         std::unordered_map<uint32, time_t> m_leaderDispatchCooldownUntil;       // leaderGuidLow -> unix ts
         std::unordered_map<uint32, CapitalRaidOrder> m_raidOrders;              // botGuidLow -> order
+        std::unordered_map<uint32, ExteriorRallyState> m_groupRallyStates;      // groupId -> exterior rally state
         std::map<Team, time_t> m_lastFactionBroadcast;
         time_t m_lastUpdateAt = 0;
         time_t m_lastFastReconcileAt = 0;

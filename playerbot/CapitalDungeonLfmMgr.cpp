@@ -989,14 +989,263 @@ void CapitalDungeonLfmMgr::RemoveOrderLocked(uint32 botGuidLow)
 
 void CapitalDungeonLfmMgr::ClearGroupOrdersLocked(Group* group, ObjectGuid fallbackBotGuid)
 {
-    if (!fallbackBotGuid.IsEmpty())
-        m_dungeonOrders.erase(fallbackBotGuid.GetCounter());
+    uint32 groupId = group ? group->GetId() : 0;
 
-    if (!group)
+    if (!fallbackBotGuid.IsEmpty())
+    {
+        auto it = m_dungeonOrders.find(fallbackBotGuid.GetCounter());
+        if (it != m_dungeonOrders.end())
+        {
+            if (groupId == 0)
+                groupId = it->second.groupId;
+            m_dungeonOrders.erase(it);
+        }
+    }
+
+    if (group)
+    {
+        for (auto const& slot : group->GetMemberSlots())
+            m_dungeonOrders.erase(slot.guid.GetCounter());
+    }
+
+    if (groupId != 0)
+        m_groupRallyStates.erase(groupId);
+}
+
+WorldPosition CapitalDungeonLfmMgr::SelectExteriorRallyPoint(uint32 targetMapId, Team team, uint32 groupId, uint8* outSpotIdx)
+{
+    struct RallySpotCoord
+    {
+        uint32 mapId;
+        float x;
+        float y;
+        float z;
+    };
+
+    struct RallySpotEntry
+    {
+        uint32 targetMapId;
+        std::vector<RallySpotCoord> allianceSpots;
+        std::vector<RallySpotCoord> hordeSpots;
+    };
+
+    static std::vector<RallySpotEntry> const kCatalog = {
+        // Low & Mid-Level Classic 5-Man Dungeons (verified dry-land TravelNode ground points, >= 45y from elites, >= 35y from hostiles)
+        { 389, // Ragefire Chasm (Orgrimmar Cleft - Horde-only)
+            {},
+            { { 1, 1836.4f, -4247.4f, 43.1f }, { 1, 1944.0f, -4402.2f, 23.4f }, { 1, 1859.0f, -4547.9f, 27.5f } } },
+        { 34,  // The Stockade (Stormwind Canals - Alliance-only)
+            { { 0, -8772.1f, 669.2f, 104.0f }, { 0, -8928.8f, 779.5f, 88.0f }, { 0, -8633.9f, 748.3f, 98.5f } },
+            {} },
+        { 36,  // The Deadmines (Moonbrook exterior approaches)
+            { { 0, -10961.2f, 1512.4f, 44.0f }, { 0, -11120.0f, 1362.7f, 58.6f }, { 0, -11147.9f, 1812.2f, 39.3f } },
+            { { 0, -11147.9f, 1812.2f, 39.3f }, { 0, -11092.6f, 1298.0f, 57.4f } } },
+        { 43,  // Wailing Caverns (Alliance east Ratchet/Shrine vs Horde west Crossroads)
+            { { 1, -747.9f, -2477.3f, 92.3f }, { 1, -822.0f, -2178.9f, 118.1f } },
+            { { 1, -1182.9f, -2501.4f, 95.5f }, { 1, -1245.4f, -2495.0f, 92.7f }, { 1, -1047.1f, -2569.4f, 99.3f } } },
+        { 33,  // Shadowfang Keep (Alliance south Hillsbrad/Pyrewood vs Horde north Sepulcher)
+            { { 0, -371.8f, 1200.2f, 66.2f }, { 0, -416.8f, 1161.0f, 73.6f }, { 0, -611.5f, 1320.6f, 55.8f } },
+            { { 0, 196.6f, 1363.0f, 94.7f }, { 0, 241.3f, 1296.9f, 76.1f }, { 0, -216.6f, 1473.8f, 67.3f } } },
+        { 48,  // Blackfathom Deeps (Alliance north Darkshore beach vs Horde south Zoram'gar/Falathim)
+            { { 1, 4092.4f, 899.8f, 7.4f }, { 1, 4140.1f, 865.3f, 5.1f } },
+            { { 1, 3930.9f, 758.3f, 8.8f }, { 1, 3961.7f, 810.5f, 9.6f }, { 1, 3652.6f, 710.7f, 8.6f } } },
+        { 90,  // Gnomeregan (Alliance west Brewnall road vs Horde east Iceflow Lake)
+            { { 0, -5348.4f, 338.9f, 396.6f }, { 0, -5399.8f, 316.8f, 397.2f }, { 0, -5458.4f, 293.7f, 397.9f } },
+            { { 0, -5133.3f, 392.5f, 397.1f }, { 0, -5141.5f, 106.4f, 386.7f } } },
+        { 47,  // Razorfen Kraul (Alliance NE Bael Modan vs Horde south Great Lift)
+            { { 1, -4371.2f, -1888.5f, 89.0f }, { 1, -4343.6f, -1870.4f, 92.8f }, { 1, -4282.9f, -1883.3f, 92.6f } },
+            { { 1, -4666.2f, -1851.3f, 85.7f }, { 1, -4536.2f, -1857.3f, 86.7f } } },
+        { 189, // Scarlet Monastery - all 4 wings (Alliance east Scarlet Watch ridge vs Horde west Faol's Rest)
+            { { 0, 2906.2f, -682.4f, 140.1f }, { 0, 2795.7f, -573.9f, 158.3f } },
+            { { 0, 2645.3f, -568.8f, 100.3f }, { 0, 2626.2f, -597.0f, 104.2f }, { 0, 2642.2f, -683.6f, 106.2f } } },
+        { 129, // Razorfen Downs (Alliance NE Bael Modan vs Horde SW Darkcloud ridge)
+            { { 1, -4379.0f, -1886.6f, 88.3f }, { 1, -4311.8f, -1874.4f, 92.6f }, { 1, -4275.4f, -1916.5f, 99.9f } },
+            { { 1, -4744.1f, -2362.5f, 92.2f }, { 1, -4736.0f, -2393.6f, 105.0f }, { 1, -4850.6f, -2132.1f, 77.9f } } },
+        { 70,  // Uldaman (Alliance NE Loch Modan pass vs Horde SW Badlands Dustbowl)
+            { { 0, -5891.1f, -3272.4f, 291.9f }, { 0, -5945.8f, -3299.4f, 278.8f }, { 0, -5786.2f, -3210.0f, 311.9f } },
+            { { 0, -6403.3f, -3283.6f, 242.4f }, { 0, -6535.9f, -3017.8f, 266.4f }, { 0, -6226.2f, -3475.1f, 257.5f } } },
+        { 209, // Zul'Farrak (Alliance SW Sandsorrow Watch vs Horde SE Gadgetzan road)
+            { { 1, -7051.2f, -2917.8f, 10.1f }, { 1, -7092.8f, -2954.1f, 12.9f } },
+            { { 1, -6976.1f, -3087.1f, 12.0f }, { 1, -7147.6f, -3199.1f, 12.2f }, { 1, -7079.1f, -3279.2f, 11.3f } } },
+        { 349, // Maraudon - all wings (Alliance east Ethel Rethor vs Horde west Shadowprey)
+            { { 1, -1326.5f, 2416.4f, 108.2f }, { 1, -1208.4f, 2410.0f, 93.5f } },
+            { { 1, -1735.6f, 2725.2f, 98.6f }, { 1, -1691.4f, 2675.6f, 145.8f }, { 1, -1633.3f, 2544.9f, 160.7f } } },
+        { 109, // Sunken Temple (Alliance SE Misty Reed road vs Horde west Stonard/Stagalbog)
+            { { 0, -10695.2f, -4221.8f, 23.3f }, { 0, -10790.6f, -4180.5f, 23.9f } },
+            { { 0, -10745.9f, -3712.4f, 25.6f }, { 0, -10777.8f, -3808.4f, 23.7f }, { 0, -10575.1f, -3442.7f, 28.5f } } },
+
+        // Endgame Classic 5-Mans & Raids (BRM shared across BRD 230 / BRS 229 / MC 409 / BWL 469)
+        { 230, // Blackrock Depths (Alliance north Searing Gorge vs Horde south Burning Steppes)
+            { { 0, -7317.3f, -1093.9f, 278.0f }, { 0, -7332.8f, -992.5f, 279.3f } },
+            { { 0, -7661.6f, -1024.3f, 229.4f }, { 0, -7689.6f, -1073.0f, 219.3f }, { 0, -7696.2f, -1129.8f, 216.0f } } },
+        { 229, // Blackrock Spire - LBRS / UBRS
+            { { 0, -7317.3f, -1093.9f, 278.0f }, { 0, -7332.8f, -992.5f, 279.3f } },
+            { { 0, -7661.6f, -1024.3f, 229.4f }, { 0, -7689.6f, -1073.0f, 219.3f }, { 0, -7696.2f, -1129.8f, 216.0f } } },
+        { 409, // Molten Core
+            { { 0, -7317.3f, -1093.9f, 278.0f }, { 0, -7332.8f, -992.5f, 279.3f } },
+            { { 0, -7661.6f, -1024.3f, 229.4f }, { 0, -7689.6f, -1073.0f, 219.3f }, { 0, -7696.2f, -1129.8f, 216.0f } } },
+        { 469, // Blackwing Lair
+            { { 0, -7317.3f, -1093.9f, 278.0f }, { 0, -7332.8f, -992.5f, 279.3f } },
+            { { 0, -7661.6f, -1024.3f, 229.4f }, { 0, -7689.6f, -1073.0f, 219.3f }, { 0, -7696.2f, -1129.8f, 216.0f } } },
+        { 429, // Dire Maul - E/W/N (Alliance west Feathermoon road vs Horde east Camp Mojache road)
+            { { 1, -4313.3f, 1321.2f, 160.1f }, { 1, -4262.7f, 1344.3f, 161.8f }, { 1, -4212.0f, 1312.2f, 161.8f } },
+            { { 1, -4038.7f, 888.9f, 160.5f }, { 1, -3984.1f, 873.8f, 161.7f } } },
+        { 289, // Scholomance (Alliance north Caer Darrow shore vs Horde south island road)
+            { { 0, 1147.4f, -2401.3f, 61.5f }, { 0, 1211.3f, -2403.0f, 61.6f } },
+            { { 0, 1149.8f, -2597.6f, 65.7f }, { 0, 1211.3f, -2597.4f, 84.1f }, { 0, 1026.4f, -2521.3f, 60.5f } } },
+        { 329, // Stratholme - Live/UD (Alliance NW Terrordale road vs Horde SE Eastwall Gate road)
+            { { 0, 3349.5f, -3232.0f, 145.9f }, { 0, 3366.0f, -3297.5f, 149.2f }, { 0, 3392.6f, -3361.8f, 138.8f } },
+            { { 0, 3370.8f, -3528.2f, 156.3f }, { 0, 3382.9f, -3465.9f, 153.0f } } },
+        { 249, // Onyxia's Lair (Alliance east Tidefury/Theramore vs Horde west Dragonmurk/Brackenwall)
+            { { 1, -4420.5f, -3751.7f, 43.6f }, { 1, -4321.1f, -3805.8f, 28.2f } },
+            { { 1, -4655.5f, -3591.6f, 30.9f }, { 1, -4313.2f, -3645.2f, 46.4f } } },
+        { 309, // Zul'Gurub (Alliance NW Kurzen/Stockpile vs Horde SW Mosh'Ogg/Grom'gol)
+            { { 0, -11786.5f, -877.0f, 32.7f }, { 0, -11776.5f, -817.2f, 30.1f }, { 0, -11730.9f, -777.0f, 35.7f } },
+            { { 0, -12096.4f, -1046.5f, 64.4f }, { 0, -11921.8f, -784.6f, 32.9f } } },
+        { 509, // Ruins of Ahn'Qiraj - AQ20 (Alliance west terrace vs Horde south gate road)
+            { { 1, -8298.3f, 1701.8f, 25.8f }, { 1, -8322.2f, 1760.7f, 38.2f }, { 1, -8353.3f, 1806.4f, 64.6f } },
+            { { 1, -8357.2f, 1494.5f, 8.9f }, { 1, -8412.3f, 1501.4f, 30.3f } } },
+        { 531, // Temple of Ahn'Qiraj - AQ40
+            { { 1, -8298.3f, 1701.8f, 25.8f }, { 1, -8322.2f, 1760.7f, 38.2f }, { 1, -8353.3f, 1806.4f, 64.6f } },
+            { { 1, -8357.2f, 1494.5f, 8.9f }, { 1, -8412.3f, 1501.4f, 30.3f } } },
+        { 533, // Naxxramas (Alliance west Terrordale/Blackwood vs Horde east/NE Eastwall road)
+            { { 0, 3039.0f, -3683.3f, 131.6f }, { 0, 3066.3f, -3738.6f, 122.9f } },
+            { { 0, 3163.3f, -4020.0f, 109.1f }, { 0, 3217.1f, -4040.4f, 109.3f }, { 0, 3359.3f, -3541.7f, 152.9f } } }
+    };
+
+    for (auto const& entry : kCatalog)
+    {
+        if (entry.targetMapId != targetMapId)
+            continue;
+
+        std::vector<RallySpotCoord> const* pool = nullptr;
+        if (team == ALLIANCE)
+            pool = !entry.allianceSpots.empty() ? &entry.allianceSpots : &entry.hordeSpots;
+        else
+            pool = !entry.hordeSpots.empty() ? &entry.hordeSpots : &entry.allianceSpots;
+
+        if (!pool || pool->empty())
+            return WorldPosition();
+
+        uint32 const hash = (groupId * 2654435761u) ^ (targetMapId * 40503u);
+        uint8 const idx = static_cast<uint8>(hash % pool->size());
+        if (outSpotIdx)
+            *outSpotIdx = idx;
+
+        RallySpotCoord const& spot = (*pool)[idx];
+        return WorldPosition(spot.mapId, spot.x, spot.y, spot.z, 0.0f);
+    }
+
+    return WorldPosition();
+}
+
+bool CapitalDungeonLfmMgr::GetActiveExteriorRallyState(Player const* bot, ExteriorRallyState& outState, bool& outIsRaid)
+{
+    if (!bot)
+        return false;
+
+    uint32 const guidLow = bot->GetGUIDLow();
+    if (sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().GetActiveDungeonRallyState(guidLow, outState))
+    {
+        outIsRaid = false;
+        return true;
+    }
+
+    if (sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().GetActiveRaidRallyState(guidLow, outState))
+    {
+        outIsRaid = true;
+        return true;
+    }
+
+    if (Group const* grp = bot->GetGroup())
+    {
+        uint32 const leaderLow = grp->GetLeaderGuid().GetCounter();
+        if (leaderLow != 0 && leaderLow != guidLow)
+        {
+            if (sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().GetActiveDungeonRallyState(leaderLow, outState))
+            {
+                outIsRaid = false;
+                return true;
+            }
+            if (sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().GetActiveRaidRallyState(leaderLow, outState))
+            {
+                outIsRaid = true;
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+bool CapitalDungeonLfmMgr::GetActiveDungeonRallyState(uint32 botGuidLow, ExteriorRallyState& outState) const
+{
+    std::lock_guard<std::mutex> guard(m_mutex);
+    auto ordIt = m_dungeonOrders.find(botGuidLow);
+    if (ordIt == m_dungeonOrders.end() || ordIt->second.expiresAt <= time(nullptr) || ordIt->second.groupId == 0)
+        return false;
+
+    auto rIt = m_groupRallyStates.find(ordIt->second.groupId);
+    if (rIt == m_groupRallyStates.end() || !rIt->second.rallyPos)
+        return false;
+
+    outState = rIt->second;
+    return true;
+}
+
+void CapitalDungeonLfmMgr::MarkDungeonRallyStarted(uint32 groupId, time_t now)
+{
+    if (groupId == 0)
         return;
 
-    for (auto const& slot : group->GetMemberSlots())
-        m_dungeonOrders.erase(slot.guid.GetCounter());
+    ExteriorRallyState logged;
+    bool didStart = false;
+    {
+        std::lock_guard<std::mutex> guard(m_mutex);
+        auto it = m_groupRallyStates.find(groupId);
+        if (it != m_groupRallyStates.end() && !it->second.rallyComplete && it->second.rallyStartedAt == 0)
+        {
+            it->second.rallyStartedAt = now;
+            logged = it->second;
+            didStart = true;
+        }
+    }
+
+    if (didStart)
+    {
+        sLog.outDetail("CapitalDungeonLfm: Exterior rally started for grp %u (map %u, spot #%u at %.1f, %.1f, %.1f)",
+            groupId, logged.targetMapId, uint32(logged.spotIdx),
+            logged.rallyPos.getX(), logged.rallyPos.getY(), logged.rallyPos.getZ());
+    }
+}
+
+void CapitalDungeonLfmMgr::MarkDungeonRallyComplete(uint32 groupId, char const* reason)
+{
+    if (groupId == 0)
+        return;
+
+    ExteriorRallyState logged;
+    time_t elapsed = 0;
+    bool didComplete = false;
+    {
+        std::lock_guard<std::mutex> guard(m_mutex);
+        auto it = m_groupRallyStates.find(groupId);
+        if (it != m_groupRallyStates.end() && !it->second.rallyComplete)
+        {
+            it->second.rallyComplete = true;
+            logged = it->second;
+            if (logged.rallyStartedAt > 0)
+                elapsed = std::max<time_t>(0, time(nullptr) - logged.rallyStartedAt);
+            didComplete = true;
+        }
+    }
+
+    if (didComplete)
+    {
+        sLog.outDetail("CapitalDungeonLfm: Exterior rally complete for grp %u (map %u, spot #%u, %s, waited %us) - pushing to portal",
+            groupId, logged.targetMapId, uint32(logged.spotIdx),
+            reason ? reason : "ready", uint32(elapsed));
+    }
 }
 
 bool CapitalDungeonLfmMgr::GetActiveDungeonOrder(uint32 botGuidLow, uint32& outMapId, std::string& outDungeonName, uint8* outWingId) const
@@ -1315,6 +1564,12 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
                 {
                     camp.enteredDungeon = true;
                     camp.enteredDungeonAt = now;
+                    if (camp.groupId)
+                    {
+                        auto rIt = m_groupRallyStates.find(camp.groupId);
+                        if (rIt != m_groupRallyStates.end())
+                            rIt->second.rallyComplete = true;
+                    }
 
                     // Grant the full configured dungeon run duration from actual instance entry
                     // rather than burning it during overworld travel and portal rallying.
@@ -1352,6 +1607,17 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
                             effectiveEntryTimeoutSec += 600u;
                         }
                     }
+
+                    // Grant staging grace while the squad is actively rallying outside the entrance.
+                    if (camp.groupId)
+                    {
+                        auto rIt = m_groupRallyStates.find(camp.groupId);
+                        if (rIt != m_groupRallyStates.end() &&
+                            rIt->second.rallyStartedAt > 0 && !rIt->second.rallyComplete)
+                        {
+                            effectiveEntryTimeoutSec += 360u;
+                        }
+                    }
                 }
                 if (effectiveEntryTimeoutSec > 0 && !camp.enteredDungeon && inTargetDungeonCount == 0 && !anyTeleporting &&
                     (now - dispatchBase) >= static_cast<time_t>(effectiveEntryTimeoutSec))
@@ -1379,6 +1645,24 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
 
         for (uint32 id : toErase)
             m_campaigns.erase(id);
+
+        // Prune orphaned exterior rally states whose group no longer has any active order.
+        if (!m_groupRallyStates.empty())
+        {
+            std::unordered_set<uint32> activeOrderGroups;
+            for (auto const& [guidLow, order] : m_dungeonOrders)
+            {
+                if (order.groupId != 0)
+                    activeOrderGroups.insert(order.groupId);
+            }
+            for (auto rIt = m_groupRallyStates.begin(); rIt != m_groupRallyStates.end();)
+            {
+                if (!activeOrderGroups.count(rIt->first))
+                    rIt = m_groupRallyStates.erase(rIt);
+                else
+                    ++rIt;
+            }
+        }
     }
 
     // Execute leadership handoffs on WorldThread outside m_mutex.
@@ -2381,16 +2665,25 @@ void CapitalDungeonLfmMgr::DispatchReadySquads(time_t now)
                     membersToDequeueBg.push_back(slot.guid);
                 }
 
+                uint8 rallySpotIdx = 0;
+                WorldPosition rallyPos = SelectExteriorRallyPoint(camp.mapId, camp.team, group->GetId(), &rallySpotIdx);
+                if (rallyPos)
+                {
+                    m_groupRallyStates[group->GetId()] = ExteriorRallyState{ camp.mapId, group->GetId(), rallySpotIdx, rallyPos, 0, false };
+                }
+
                 camp.groupId = group->GetId();
                 camp.state = CapitalLfmState::Dispatched;
                 camp.dispatchedAt = now;
                 camp.expiresAt = orderExpire;
                 dispatchedSquads.push_back({ camp.id, camp.leaderGuid, camp.minLevel, camp.displayName });
 
-                sLog.outDetail("CapitalDungeonLfm: Dispatched bot squad #%u <%s> (%u/5, T:%u H:%u) to %s (map %u)",
+                sLog.outDetail("CapitalDungeonLfm: Dispatched bot squad #%u <%s> (%u/5, T:%u H:%u, %s) to %s (map %u, rally #%u at %.1f, %.1f, %.1f)",
                     camp.id, leader->GetName(), counts.members,
                     counts.hasTank ? 1u : 0u, counts.hasHealer ? 1u : 0u,
-                    camp.displayName.c_str(), camp.mapId);
+                    camp.team == ALLIANCE ? "A" : "H",
+                    camp.displayName.c_str(), camp.mapId, uint32(rallySpotIdx),
+                    rallyPos.getX(), rallyPos.getY(), rallyPos.getZ());
                 ++it;
                 continue;
             }
@@ -2833,12 +3126,17 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
             for (auto const& slot : grp->GetMemberSlots())
                 memberGuids.push_back(slot.guid);
 
+            uint8 rallySpotIdx = 0;
+            WorldPosition rallyPos = SelectExteriorRallyPoint(chosen->mapId, team, grp->GetId(), &rallySpotIdx);
+
             {
                 std::lock_guard<std::mutex> guard(m_mutex);
                 camp.id = m_nextCampaignId++;
                 m_campaigns[camp.id] = camp;
                 for (ObjectGuid const& mGuid : memberGuids)
                     m_dungeonOrders[mGuid.GetCounter()] = order;
+                if (rallyPos)
+                    m_groupRallyStates[grp->GetId()] = ExteriorRallyState{ chosen->mapId, grp->GetId(), rallySpotIdx, rallyPos, 0, false };
                 m_lastPreformedDispatch[team] = now;
             }
 
@@ -2848,10 +3146,11 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
                     LeaveBattlegroundQueueIfQueued(m);
             }
 
-            sLog.outDetail("CapitalDungeonLfm: Dispatched pre-formed 5/5 squad #%u (%s) <%s> (lvl %u, grp %u, %s zone %u) to %s (map %u)",
+            sLog.outDetail("CapitalDungeonLfm: Dispatched pre-formed 5/5 squad #%u (%s) <%s> (lvl %u, grp %u, %s zone %u) to %s (map %u, rally #%u at %.1f, %.1f, %.1f)",
                 camp.id, team == ALLIANCE ? "A" : "H", leader->GetName(), leaderLvl, grp->GetId(),
                 leaderInCapital ? "capital" : "overworld", leaderZone,
-                camp.displayName.c_str(), camp.mapId);
+                camp.displayName.c_str(), camp.mapId, uint32(rallySpotIdx),
+                rallyPos.getX(), rallyPos.getY(), rallyPos.getZ());
             return;
         }
     };

@@ -653,14 +653,97 @@ void CapitalRaidLfmMgr::RemoveOrderLocked(uint32 botGuidLow)
 
 void CapitalRaidLfmMgr::ClearGroupOrdersLocked(Group* group, ObjectGuid fallbackBotGuid)
 {
-    if (!fallbackBotGuid.IsEmpty())
-        m_raidOrders.erase(fallbackBotGuid.GetCounter());
+    uint32 groupId = group ? group->GetId() : 0;
 
-    if (!group)
+    if (!fallbackBotGuid.IsEmpty())
+    {
+        auto it = m_raidOrders.find(fallbackBotGuid.GetCounter());
+        if (it != m_raidOrders.end())
+        {
+            if (groupId == 0)
+                groupId = it->second.groupId;
+            m_raidOrders.erase(it);
+        }
+    }
+
+    if (group)
+    {
+        for (auto const& slot : group->GetMemberSlots())
+            m_raidOrders.erase(slot.guid.GetCounter());
+    }
+
+    if (groupId != 0)
+        m_groupRallyStates.erase(groupId);
+}
+
+bool CapitalRaidLfmMgr::GetActiveRaidRallyState(uint32 botGuidLow, ExteriorRallyState& outState) const
+{
+    std::shared_lock<std::shared_mutex> guard(m_mutex);
+    auto ordIt = m_raidOrders.find(botGuidLow);
+    if (ordIt == m_raidOrders.end() || ordIt->second.expiresAt <= time(nullptr) || ordIt->second.groupId == 0)
+        return false;
+
+    auto rIt = m_groupRallyStates.find(ordIt->second.groupId);
+    if (rIt == m_groupRallyStates.end() || !rIt->second.rallyPos)
+        return false;
+
+    outState = rIt->second;
+    return true;
+}
+
+void CapitalRaidLfmMgr::MarkRaidRallyStarted(uint32 groupId, time_t now)
+{
+    if (groupId == 0)
         return;
 
-    for (auto const& slot : group->GetMemberSlots())
-        m_raidOrders.erase(slot.guid.GetCounter());
+    ExteriorRallyState logged;
+    bool didStart = false;
+    {
+        std::unique_lock<std::shared_mutex> guard(m_mutex);
+        auto it = m_groupRallyStates.find(groupId);
+        if (it != m_groupRallyStates.end() && !it->second.rallyComplete && it->second.rallyStartedAt == 0)
+        {
+            it->second.rallyStartedAt = now;
+            logged = it->second;
+            didStart = true;
+        }
+    }
+
+    if (didStart)
+    {
+        sLog.outDetail("CapitalRaidLfm: Exterior rally started for raid grp %u (map %u, spot #%u at %.1f, %.1f, %.1f)",
+            groupId, logged.targetMapId, uint32(logged.spotIdx),
+            logged.rallyPos.getX(), logged.rallyPos.getY(), logged.rallyPos.getZ());
+    }
+}
+
+void CapitalRaidLfmMgr::MarkRaidRallyComplete(uint32 groupId, char const* reason)
+{
+    if (groupId == 0)
+        return;
+
+    ExteriorRallyState logged;
+    time_t elapsed = 0;
+    bool didComplete = false;
+    {
+        std::unique_lock<std::shared_mutex> guard(m_mutex);
+        auto it = m_groupRallyStates.find(groupId);
+        if (it != m_groupRallyStates.end() && !it->second.rallyComplete)
+        {
+            it->second.rallyComplete = true;
+            logged = it->second;
+            if (logged.rallyStartedAt > 0)
+                elapsed = std::max<time_t>(0, time(nullptr) - logged.rallyStartedAt);
+            didComplete = true;
+        }
+    }
+
+    if (didComplete)
+    {
+        sLog.outDetail("CapitalRaidLfm: Exterior rally complete for raid grp %u (map %u, spot #%u, %s, waited %us) - pushing to portal",
+            groupId, logged.targetMapId, uint32(logged.spotIdx),
+            reason ? reason : "ready", uint32(elapsed));
+    }
 }
 
 bool CapitalRaidLfmMgr::GetActiveRaidOrder(uint32 botGuidLow, uint32& outMapId, std::string& outRaidName) const
@@ -1043,6 +1126,12 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
                 {
                     camp.enteredRaid = true;
                     camp.enteredRaidAt = now;
+                    if (camp.groupId)
+                    {
+                        auto rIt = m_groupRallyStates.find(camp.groupId);
+                        if (rIt != m_groupRallyStates.end())
+                            rIt->second.rallyComplete = true;
+                    }
 
                     // Grant the full configured raid run duration from actual instance entry
                     // rather than burning it during overworld travel and staging.
@@ -1067,9 +1156,19 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
                 }
 
                 uint32 const entryTimeoutSec = sPlayerbotAIConfig.capitalRaidLfmEntryTimeoutSec;
+                uint32 effectiveEntryTimeoutSec = entryTimeoutSec;
+                if (effectiveEntryTimeoutSec > 0 && !camp.enteredRaid && camp.groupId)
+                {
+                    auto rIt = m_groupRallyStates.find(camp.groupId);
+                    if (rIt != m_groupRallyStates.end() &&
+                        rIt->second.rallyStartedAt > 0 && !rIt->second.rallyComplete)
+                    {
+                        effectiveEntryTimeoutSec += 480u;
+                    }
+                }
                 time_t const dispatchBase = camp.dispatchedAt ? camp.dispatchedAt : camp.createdAt;
-                if (entryTimeoutSec > 0 && !camp.enteredRaid && inTargetRaidCount == 0 && !anyTeleporting &&
-                    (now - dispatchBase) >= static_cast<time_t>(entryTimeoutSec))
+                if (effectiveEntryTimeoutSec > 0 && !camp.enteredRaid && inTargetRaidCount == 0 && !anyTeleporting &&
+                    (now - dispatchBase) >= static_cast<time_t>(effectiveEntryTimeoutSec))
                 {
                     time_t const cdUntil = now + static_cast<time_t>(entryTimeoutSec);
                     if (camp.groupId)
@@ -1094,6 +1193,24 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
 
         for (uint32 id : toErase)
             m_campaigns.erase(id);
+
+        // Prune orphaned raid exterior rally states.
+        if (!m_groupRallyStates.empty())
+        {
+            std::unordered_set<uint32> activeOrderGroups;
+            for (auto const& [guidLow, order] : m_raidOrders)
+            {
+                if (order.groupId != 0)
+                    activeOrderGroups.insert(order.groupId);
+            }
+            for (auto rIt = m_groupRallyStates.begin(); rIt != m_groupRallyStates.end();)
+            {
+                if (!activeOrderGroups.count(rIt->first))
+                    rIt = m_groupRallyStates.erase(rIt);
+                else
+                    ++rIt;
+            }
+        }
     }
 
     for (Group* grp : convertToRaidGroups)
@@ -1836,6 +1953,16 @@ void CapitalRaidLfmMgr::FinalizeDispatchToRaid(CapitalRaidLfmCampaign& camp, Gro
     m_raidOrders[camp.leaderGuid.GetCounter()] = order;
     for (auto const& slot : group->GetMemberSlots())
         m_raidOrders[slot.guid.GetCounter()] = order;
+
+    uint8 rallySpotIdx = 0;
+    WorldPosition rallyPos = CapitalDungeonLfmMgr::SelectExteriorRallyPoint(camp.mapId, camp.team, group->GetId(), &rallySpotIdx);
+    if (rallyPos)
+    {
+        m_groupRallyStates[group->GetId()] = ExteriorRallyState{ camp.mapId, group->GetId(), rallySpotIdx, rallyPos, 0, false };
+        sLog.outDetail("CapitalRaidLfm: Assigned exterior rally #%u (%s) for raid grp %u -> %s (map %u at %.1f, %.1f, %.1f)",
+            uint32(rallySpotIdx), camp.team == ALLIANCE ? "A" : "H", group->GetId(),
+            camp.displayName.c_str(), camp.mapId, rallyPos.getX(), rallyPos.getY(), rallyPos.getZ());
+    }
 
     camp.groupId = group->GetId();
     camp.state = CapitalRaidLfmState::Dispatched;

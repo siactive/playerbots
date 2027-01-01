@@ -3,6 +3,7 @@
 #include "Common.h"
 #include "Entities/ObjectGuid.h"
 #include "Globals/SharedDefines.h"
+#include "WorldPosition.h"
 
 #include <ctime>
 #include <map>
@@ -80,6 +81,16 @@ namespace ai
         time_t expiresAt = 0;
     };
 
+    struct ExteriorRallyState
+    {
+        uint32 targetMapId = 0;
+        uint32 groupId = 0;
+        uint8 spotIdx = 0;
+        WorldPosition rallyPos;
+        time_t rallyStartedAt = 0;
+        bool rallyComplete = false;
+    };
+
     class CapitalDungeonLfmMgr
     {
     public:
@@ -90,6 +101,13 @@ namespace ai
 
         // Thread-safe query for TravelValues / ChooseTravelTargetAction (safe from MapThreads & SenseThreads).
         bool GetActiveDungeonOrder(uint32 botGuidLow, uint32& outMapId, std::string& outDungeonName, uint8* outWingId = nullptr) const;
+
+        // Safe exterior rally system (shared catalog + thread-safe per-group staging state).
+        static WorldPosition SelectExteriorRallyPoint(uint32 targetMapId, Team team, uint32 groupId, uint8* outSpotIdx = nullptr);
+        static bool GetActiveExteriorRallyState(Player const* bot, ExteriorRallyState& outState, bool& outIsRaid);
+        bool GetActiveDungeonRallyState(uint32 botGuidLow, ExteriorRallyState& outState) const;
+        void MarkDungeonRallyStarted(uint32 groupId, time_t now);
+        void MarkDungeonRallyComplete(uint32 groupId, char const* reason = nullptr);
 
         // Shared multi-wing helpers for SM (189), Maraudon (349), BRS (229), Dire Maul (429), and Stratholme (329).
         static bool IsUbrsBoss(int32 entry);
@@ -147,6 +165,7 @@ namespace ai
         std::unordered_map<uint32, time_t> m_groupDispatchCooldownUntil;       // groupId -> unix ts
         std::unordered_map<uint32, time_t> m_leaderDispatchCooldownUntil;      // leaderGuidLow -> unix ts
         std::unordered_map<uint32, CapitalDungeonOrder> m_dungeonOrders;       // botGuidLow -> order
+        std::unordered_map<uint32, ExteriorRallyState> m_groupRallyStates;     // groupId -> exterior rally state
         std::map<Team, time_t> m_lastFactionBroadcast;
         std::map<Team, time_t> m_lastPreformedDispatch;
         time_t m_lastUpdateAt = 0;

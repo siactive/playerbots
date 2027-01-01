@@ -13,6 +13,7 @@
 #include "playerbot/strategy/values/Stances.h"
 #include "MotionGenerators/TargetedMovementGenerator.h"
 #include "playerbot/TravelMgr.h"
+#include "playerbot/CapitalDungeonLfmMgr.h"
 #include "Entities/Transports.h"
 #include "playerbot/TransportTrace.h"
 #ifdef MANGOSBOT_TWO
@@ -3665,6 +3666,55 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
 
     float tDist = botPos.fDist(tarPos);
 
+    // Safe Exterior Dungeon/Raid Rally System:
+    // Phase 1 (!rallyComplete): route followers directly to the squad's exterior rally point in parallel,
+    // holding there if they arrive before the leader.
+    // Phase 2 (rallyComplete, leader still outside): suppress "last long move" boss-inside-instance skips
+    // so stragglers always rejoin the leader's live position instead of diving solo through exterior elites.
+    ExteriorRallyState exteriorRally;
+    bool isRaidExteriorRally = false;
+    bool hasActiveExteriorRally = false;
+    if (target->GetObjectGuid().IsPlayer() && bot->IsInGroup(target))
+    {
+        Player* leaderPlayer = static_cast<Player*>(target);
+        if (CapitalDungeonLfmMgr::GetActiveExteriorRallyState(leaderPlayer, exteriorRally, isRaidExteriorRally) &&
+            exteriorRally.rallyPos &&
+            !(tarPos.isDungeon() && tarPos.getMapId() == exteriorRally.targetMapId) &&
+            !(botPos.isDungeon() && botPos.getMapId() == exteriorRally.targetMapId))
+        {
+            hasActiveExteriorRally = true;
+        }
+    }
+
+    if (hasActiveExteriorRally && !exteriorRally.rallyComplete)
+    {
+        bool const leaderNear = (!target->IsTaxiFlying() &&
+            target->GetMapId() == bot->GetMapId() &&
+            tDist <= 50.0f &&
+            std::fabs(botPos.getZ() - tarPos.getZ()) < 20.0f);
+        if (!leaderNear)
+        {
+            bool const atRally = (botPos.getMapId() == exteriorRally.rallyPos.getMapId() &&
+                std::fabs(botPos.getZ() - exteriorRally.rallyPos.getZ()) < 12.0f &&
+                botPos.sqDistance2d(exteriorRally.rallyPos) < (24.0f * 24.0f));
+            if (atRally)
+                return false;
+
+            float rx = exteriorRally.rallyPos.getX();
+            float ry = exteriorRally.rallyPos.getY();
+            float rz = exteriorRally.rallyPos.getZ();
+            if (botPos.getMapId() == exteriorRally.rallyPos.getMapId() &&
+                botPos.sqDistance2d(exteriorRally.rallyPos) < (40.0f * 40.0f))
+            {
+                float const scatterAngle = float(bot->GetGUIDLow() % 360) * (M_PI_F / 180.0f);
+                float const scatterDist = 3.5f + float((bot->GetGUIDLow() / 7) % 3);
+                if (MoveTo(exteriorRally.rallyPos.getMapId(), rx + std::cos(scatterAngle) * scatterDist, ry + std::sin(scatterAngle) * scatterDist, rz))
+                    return true;
+            }
+            return MoveTo(exteriorRally.rallyPos.getMapId(), rx, ry, rz);
+        }
+    }
+
     if (tDist > sPlayerbotAIConfig.sightDistance || (target->IsFlying() && !bot->IsFreeFlying()) || target->IsTaxiFlying())
     {
         if (target->GetObjectGuid().IsPlayer())
@@ -3677,7 +3727,8 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
                 {
                     WorldPosition longMove = PAI_VALUE(WorldPosition, "last long move");
 
-                    if (longMove)
+                    // Never skip ahead into an instance portal while the leader is still outside in the overworld/approach cave.
+                    if (longMove && !(longMove.isDungeon() && !tarPos.isDungeon()))
                     {
                         return MoveTo(longMove.getMapId(), longMove.getX(), longMove.getY(), longMove.getZ());
                     }

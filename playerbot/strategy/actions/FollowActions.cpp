@@ -6,7 +6,9 @@
 #include "playerbot/strategy/values/Formations.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
 #include "playerbot/TravelMgr.h"
+#include "playerbot/CapitalDungeonLfmMgr.h"
 #include "playerbot/LootObjectStack.h"
+#include <cmath>
 
 using namespace ai;
 
@@ -15,6 +17,45 @@ bool FollowAction::Execute(Event& event)
     bool moved = false;
     Unit* followTarget = ai->GetUnit(AI_VALUE(ObjectGuid, "follow target"));
     Formation* formation = AI_VALUE(Formation*, "formation");
+
+    // Phase 1 exterior rally fallback when the leader is mid-teleport, on a taxi, or on another map.
+    ExteriorRallyState rallyState;
+    bool isRaidRally = false;
+    bool const inDungeon = bot->GetMap() && bot->GetMap()->IsDungeon();
+    bool const hasPhase1Rally = !inDungeon && bot->IsAlive() &&
+        bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->GetObjectGuid()) &&
+        CapitalDungeonLfmMgr::GetActiveExteriorRallyState(bot, rallyState, isRaidRally) &&
+        !rallyState.rallyComplete && rallyState.rallyPos;
+
+    if (hasPhase1Rally)
+    {
+        bool const leaderUnavailable = !followTarget ||
+            followTarget->GetTypeId() != TYPEID_PLAYER ||
+            static_cast<Player*>(followTarget)->IsBeingTeleported() ||
+            followTarget->IsTaxiFlying();
+        if (leaderUnavailable)
+        {
+            WorldPosition const botPos(bot);
+            bool const atRally = (botPos.getMapId() == rallyState.rallyPos.getMapId() &&
+                std::fabs(botPos.getZ() - rallyState.rallyPos.getZ()) < 12.0f &&
+                botPos.sqDistance2d(rallyState.rallyPos) < (24.0f * 24.0f));
+            if (atRally)
+                return false;
+
+            float rx = rallyState.rallyPos.getX();
+            float ry = rallyState.rallyPos.getY();
+            float rz = rallyState.rallyPos.getZ();
+            if (botPos.getMapId() == rallyState.rallyPos.getMapId() &&
+                botPos.sqDistance2d(rallyState.rallyPos) < (40.0f * 40.0f))
+            {
+                float const scatterAngle = float(bot->GetGUIDLow() % 360) * (M_PI_F / 180.0f);
+                float const scatterDist = 3.5f + float((bot->GetGUIDLow() / 7) % 3);
+                if (MoveTo(rallyState.rallyPos.getMapId(), rx + std::cos(scatterAngle) * scatterDist, ry + std::sin(scatterAngle) * scatterDist, rz))
+                    return true;
+            }
+            return MoveTo(rallyState.rallyPos.getMapId(), rx, ry, rz);
+        }
+    }
 
     if (ai->IsSafe(followTarget))
     {
@@ -42,6 +83,36 @@ bool FollowAction::isUseful()
     Unit* followTarget = ai->GetUnit(AI_VALUE(ObjectGuid, "follow target"));
     Formation* formation = AI_VALUE(Formation*, "formation");
 
+    bool const inDungeon = bot->GetMap() && bot->GetMap()->IsDungeon();
+    ExteriorRallyState rallyState;
+    bool isRaidRally = false;
+    bool const hasPhase1Rally = !inDungeon && bot->IsAlive() && !bot->IsTaxiFlying() &&
+        bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->GetObjectGuid()) &&
+        CapitalDungeonLfmMgr::GetActiveExteriorRallyState(bot, rallyState, isRaidRally) &&
+        !rallyState.rallyComplete && rallyState.rallyPos;
+
+    if (hasPhase1Rally)
+    {
+        WorldPosition const botPos(bot);
+        bool const atRally = (botPos.getMapId() == rallyState.rallyPos.getMapId() &&
+            std::fabs(botPos.getZ() - rallyState.rallyPos.getZ()) < 12.0f &&
+            botPos.sqDistance2d(rallyState.rallyPos) < (24.0f * 24.0f));
+        bool const leaderNear = (followTarget && followTarget->IsInWorld() &&
+            !followTarget->IsTaxiFlying() &&
+            !(followTarget->GetTypeId() == TYPEID_PLAYER && static_cast<Player*>(followTarget)->IsBeingTeleported()) &&
+            followTarget->GetMapId() == bot->GetMapId() &&
+            std::fabs(bot->GetPositionZ() - followTarget->GetPositionZ()) < 20.0f &&
+            sServerFacade.GetDistance2d(bot, followTarget) <= 50.0f);
+
+        // Early arrivals stand guard at the rally point (allowing buffing/drinking/defending) until leader arrives.
+        if (atRally && !leaderNear)
+            return false;
+
+        // Travel in parallel toward rallyPos even while the leader is airborne on a taxi or mid-teleport.
+        if (!atRally && !leaderNear)
+            return true;
+    }
+
     if (followTarget && followTarget->IsPlayer() && followTarget->GetMapId() == bot->GetMapId())
     {
         if (AI_VALUE(GuidPosition, "rpg target") && CanFreeMoveValue::CanFreeMoveTo(ai, AI_VALUE(GuidPosition, "rpg target")))
@@ -52,13 +123,12 @@ bool FollowAction::isUseful()
 
     if (followTarget)
     {
-        if (followTarget->IsTaxiFlying() || !CanDeadFollow(followTarget) || followTarget->GetGUIDLow() == bot->GetGUIDLow())
+        if ((!hasPhase1Rally && followTarget->IsTaxiFlying()) || !CanDeadFollow(followTarget) || followTarget->GetGUIDLow() == bot->GetGUIDLow())
         {
             return false;
         }
     }
 
-    bool const inDungeon = bot->GetMap() && bot->GetMap()->IsDungeon();
     bool use3d = inDungeon;
 #ifndef MANGOSBOT_ZERO
     use3d = use3d || bot->IsFreeFlying() || bot->IsFlying() || bot->IsSwimming();

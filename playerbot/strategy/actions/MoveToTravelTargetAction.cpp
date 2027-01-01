@@ -30,6 +30,15 @@ bool MoveToTravelTargetAction::Execute(Event& event)
     WorldPosition botLocation(bot);
     WorldPosition location = *target->GetPosition();
 
+    ExteriorRallyState exteriorRally;
+    bool isRaidExteriorRally = false;
+    bool const hasActiveExteriorRally = (ai->IsGroupLeader() && !botLocation.isDungeon() &&
+        location && location.getMapEntry() && location.isDungeon() &&
+        CapitalDungeonLfmMgr::GetActiveExteriorRallyState(bot, exteriorRally, isRaidExteriorRally) &&
+        exteriorRally.targetMapId == location.getMapId() && exteriorRally.rallyPos);
+    bool const inPhase1ExteriorRally = hasActiveExteriorRally && !exteriorRally.rallyComplete;
+    bool const inPhase2ExteriorPush = hasActiveExteriorRally && exteriorRally.rallyComplete;
+
     if (botLocation.isDungeon() && ai->IsGroupLeader() && !bot->IsInCombat() && !AI_VALUE(bool, "group ready"))
     {
         uint32 const pauseMs = 2000;
@@ -39,7 +48,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
     }
 
     Group* group = bot->GetGroup();
-    if (botLocation.isDungeon() && ai->IsGroupLeader() && !bot->IsInCombat() && group)
+    if ((botLocation.isDungeon() || inPhase2ExteriorPush) && ai->IsGroupLeader() && !bot->IsInCombat() && group)
     {
         bool hasLaggingFollower = false;
         for (auto const& slot : group->GetMemberSlots())
@@ -56,7 +65,8 @@ bool MoveToTravelTargetAction::Execute(Event& event)
                   member->GetPlayerbotAI()->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT)))
                 continue;
 
-            if (botLocation.distance(WorldPosition(member)) > 25.0f)
+            float const memberDist = botLocation.distance(WorldPosition(member));
+            if (memberDist > 25.0f && (botLocation.isDungeon() || memberDist <= 120.0f))
             {
                 hasLaggingFollower = true;
                 break;
@@ -73,7 +83,8 @@ bool MoveToTravelTargetAction::Execute(Event& event)
                 SET_AI_VALUE2(time_t, "manual time", "dungeon regroup wait start", regroupStart);
             }
 
-            if ((now - regroupStart) < 45)
+            time_t const regroupCapSec = botLocation.isDungeon() ? 45 : 30;
+            if ((now - regroupStart) < regroupCapSec)
             {
                 uint32 const pauseMs = 2000;
                 target->SetExpireIn(target->GetTimeLeft() + pauseMs);
@@ -97,7 +108,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
         botLocation.HasAreaFlag(AREA_FLAG_CAPITAL) &&
         !location.HasAreaFlag(AREA_FLAG_CAPITAL);
     uint32 const waitRollMax = (isCapitalExit || sPlayerbotAIConfig.safeTravelAndGraduation) ? 4u : 1u;
-    if (ai->IsGroupLeader() && !bot->IsInCombat() && !urand(0, waitRollMax))
+    if (ai->IsGroupLeader() && !bot->IsInCombat() && !inPhase1ExteriorRally && !urand(0, waitRollMax))
     {
         float const maxWaitDist = isCapitalExit ? 200.0f
             : (sPlayerbotAIConfig.safeTravelAndGraduation ? 250.0f : (sPlayerbotAIConfig.reactDistance * 20.0f));
@@ -185,13 +196,22 @@ bool MoveToTravelTargetAction::Execute(Event& event)
     float x = location.getX();
     float y = location.getY();
     float z = location.getZ();
-    float mapId = location.getMapId();
+    uint32 mapId = location.getMapId();
 
-    if (botLocation.getMapId() == location.getMapId() && botLocation.sqDistance2d(location) < 10000.0f)
+    if (inPhase1ExteriorRally)
+    {
+        x = exteriorRally.rallyPos.getX();
+        y = exteriorRally.rallyPos.getY();
+        z = exteriorRally.rallyPos.getZ();
+        mapId = exteriorRally.rallyPos.getMapId();
+    }
+
+    if (botLocation.getMapId() == mapId &&
+        botLocation.sqDistance2d(WorldPosition(mapId, x, y, z, 0.0f)) < 10000.0f)
     {
         bool const isDungeonBossTarget = botLocation.isDungeon() &&
             dynamic_cast<BossTravelDestination*>(target->GetDestination()) != nullptr;
-        if (!isDungeonBossTarget)
+        if (!isDungeonBossTarget && !inPhase1ExteriorRally)
         {
             float maxDistance = target->GetDestination()->GetRadiusMin();
 
@@ -326,7 +346,156 @@ bool MoveToTravelTargetAction::isUseful()
             float distToPortal2d = FLT_MAX;
             bool const hasDirectPortal = sTravelMgr.FindNearestMapPortal(bot, travelPos.getMapId(), portalFrom, distToPortal2d);
             float const portalDeltaZ = hasDirectPortal ? std::fabs(bot->GetPositionZ() - portalFrom.getZ()) : FLT_MAX;
-            if (hasDirectPortal && distToPortal2d < 45.0f && portalDeltaZ < 12.0f)
+
+            // Phase 1: Safe exterior staging outside elite-packed dungeon/raid approaches.
+            ExteriorRallyState exteriorRally;
+            bool isRaidExteriorRally = false;
+            bool const hasExteriorRally =
+                CapitalDungeonLfmMgr::GetActiveExteriorRallyState(bot, exteriorRally, isRaidExteriorRally) &&
+                exteriorRally.targetMapId == travelPos.getMapId() && exteriorRally.rallyPos;
+
+            if (hasExteriorRally && !exteriorRally.rallyComplete)
+            {
+                auto markRallyComplete = [&](char const* reason)
+                {
+                    if (isRaidExteriorRally)
+                        sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().MarkRaidRallyComplete(exteriorRally.groupId, reason);
+                    else
+                        sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().MarkDungeonRallyComplete(exteriorRally.groupId, reason);
+                    exteriorRally.rallyComplete = true;
+                };
+
+                bool anyMemberInside = false;
+                uint32 aliveEligible = 0;
+                uint32 cohesiveNearLeader = 0;
+                uint32 ralliedAtSpot = 0;
+                WorldPosition const leaderPos(bot);
+                for (auto const& slot : group->GetMemberSlots())
+                {
+                    Player* m = sObjectMgr.GetPlayer(slot.guid);
+                    if (!m || !m->IsInWorld() || m->InBattleGround())
+                        continue;
+
+                    if (m->GetMapId() == exteriorRally.targetMapId)
+                    {
+                        anyMemberInside = true;
+                        break;
+                    }
+
+                    if (!m->IsAlive())
+                        continue;
+
+                    ++aliveEligible;
+                    if (m == bot)
+                    {
+                        ++cohesiveNearLeader;
+                        if (bot->GetMapId() == exteriorRally.rallyPos.getMapId() &&
+                            std::fabs(bot->GetPositionZ() - exteriorRally.rallyPos.getZ()) < 25.0f &&
+                            leaderPos.sqDistance2d(exteriorRally.rallyPos) < (55.0f * 55.0f))
+                        {
+                            ++ralliedAtSpot;
+                        }
+                        continue;
+                    }
+
+                    WorldPosition const mPos(m);
+                    bool const nearLeader = (m->GetMapId() == bot->GetMapId() &&
+                        std::fabs(m->GetPositionZ() - bot->GetPositionZ()) < 20.0f &&
+                        mPos.sqDistance2d(leaderPos) < (60.0f * 60.0f));
+                    if (nearLeader)
+                        ++cohesiveNearLeader;
+
+                    bool const nearRallyOrLeader = (m->GetMapId() == exteriorRally.rallyPos.getMapId() &&
+                        ((std::fabs(m->GetPositionZ() - exteriorRally.rallyPos.getZ()) < 25.0f &&
+                          mPos.sqDistance2d(exteriorRally.rallyPos) < (55.0f * 55.0f)) ||
+                         (m->GetMapId() == bot->GetMapId() &&
+                          std::fabs(m->GetPositionZ() - bot->GetPositionZ()) < 25.0f &&
+                          mPos.sqDistance2d(leaderPos) < (55.0f * 55.0f))));
+                    if (nearRallyOrLeader)
+                        ++ralliedAtSpot;
+                }
+
+                if (anyMemberInside)
+                {
+                    markRallyComplete("member already inside");
+                }
+                else if (hasDirectPortal && distToPortal2d < 65.0f && portalDeltaZ < 15.0f)
+                {
+                    markRallyComplete("already near portal");
+                }
+                else if (aliveEligible > 0 && cohesiveNearLeader >= aliveEligible &&
+                         hasDirectPortal && bot->GetMapId() == exteriorRally.rallyPos.getMapId())
+                {
+                    float const rdx = exteriorRally.rallyPos.getX() - portalFrom.getX();
+                    float const rdy = exteriorRally.rallyPos.getY() - portalFrom.getY();
+                    float const rallyToPortal2d = std::sqrt(rdx * rdx + rdy * rdy);
+                    if (distToPortal2d < rallyToPortal2d)
+                        markRallyComplete("cohesive closer than rally");
+                }
+
+                if (!exteriorRally.rallyComplete)
+                {
+                    bool const leaderAtRally = (bot->GetMapId() == exteriorRally.rallyPos.getMapId() &&
+                        std::fabs(bot->GetPositionZ() - exteriorRally.rallyPos.getZ()) < 15.0f &&
+                        leaderPos.sqDistance2d(exteriorRally.rallyPos) < (30.0f * 30.0f));
+
+                    if (leaderAtRally)
+                    {
+                        time_t rallyStart = exteriorRally.rallyStartedAt;
+                        if (rallyStart == 0)
+                        {
+                            rallyStart = now;
+                            if (isRaidExteriorRally)
+                                sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().MarkRaidRallyStarted(exteriorRally.groupId, now);
+                            else
+                                sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().MarkDungeonRallyStarted(exteriorRally.groupId, now);
+                        }
+
+                        if (aliveEligible > 0 && ralliedAtSpot >= aliveEligible)
+                        {
+                            markRallyComplete("full squad");
+                        }
+                        else
+                        {
+                            time_t const elapsed = now - rallyStart;
+                            if (group->IsRaidGroup())
+                            {
+                                uint32 const minZoneIn = sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().GetMinZoneInForMap(travelPos.getMapId());
+                                uint32 const targetRally = std::min<uint32>(aliveEligible, minZoneIn);
+                                if (elapsed >= 360 && ralliedAtSpot >= targetRally)
+                                {
+                                    markRallyComplete("raid timeout minZoneIn");
+                                }
+                                else
+                                {
+                                    travelTarget->SetExpireIn(std::max<uint32>(travelTarget->GetTimeLeft(), 60000u));
+                                    return false;
+                                }
+                            }
+                            else
+                            {
+                                if (elapsed >= 240 && ralliedAtSpot >= 4)
+                                {
+                                    markRallyComplete("party timeout 4/5");
+                                }
+                                else if (elapsed >= 360 && ralliedAtSpot >= 3)
+                                {
+                                    markRallyComplete("party hard cap >=3");
+                                }
+                                else
+                                {
+                                    travelTarget->SetExpireIn(std::max<uint32>(travelTarget->GetTimeLeft(), 60000u));
+                                    return false;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Secondary short pre-portal sync (<45y) once exterior staging is complete (or for non-LFM groups).
+            if ((!hasExteriorRally || exteriorRally.rallyComplete) &&
+                hasDirectPortal && distToPortal2d < 45.0f && portalDeltaZ < 12.0f)
             {
                 uint32 aliveEligible = 0;
                 uint32 rallied = 0;
@@ -362,23 +531,27 @@ bool MoveToTravelTargetAction::isUseful()
                         SET_AI_VALUE2(time_t, "manual time", "portal rally start", rallyStart);
                     }
 
-                    // Party: 180s for full party, 300s hard cap (4/5 rallied).
-                    // Raid: 300s for full raid, 420s hard cap (min(aliveEligible, minZoneIn) rallied).
+                    // If we already completed exterior staging, only do a brief portal sync (45/60s party, 90/120s raid).
+                    // Otherwise use the legacy portal rally caps (180/300s party, 300/420s raid).
                     time_t const elapsed = now - rallyStart;
                     if (group->IsRaidGroup())
                     {
                         uint32 const minZoneIn = sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().GetMinZoneInForMap(travelPos.getMapId());
                         uint32 const targetRally = std::min<uint32>(aliveEligible, minZoneIn);
-                        if (elapsed < 300)
+                        time_t const fullWait = hasExteriorRally ? 90 : 300;
+                        time_t const capWait = hasExteriorRally ? 120 : 420;
+                        if (elapsed < fullWait)
                             return false;
-                        if (elapsed < 420 && rallied < targetRally)
+                        if (elapsed < capWait && rallied < targetRally)
                             return false;
                     }
                     else
                     {
-                        if (elapsed < 180)
+                        time_t const fullWait = hasExteriorRally ? 45 : 180;
+                        time_t const capWait = hasExteriorRally ? 60 : 300;
+                        if (elapsed < fullWait)
                             return false;
-                        if (elapsed < 300 && rallied < 4)
+                        if (elapsed < capWait && rallied < 4)
                             return false;
                     }
                 }
