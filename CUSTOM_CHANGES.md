@@ -505,4 +505,14 @@ Paired with `siactive/mangos-classic@342e525da` (`0` DB migrations, `0` new `.co
 
 ---
 
+## 4x. Exterior Dungeon Drought, Scattered-Squad Cleanup & `MoveTo2` Empty-Path Backoff (`e25fd9e7`, `local-custom`)
+
+`PlayerBots`-only update (`0` core edits, `0` DB migrations, `0` new `.conf` keys, `SenseThreads = 8`-safe; pairs cleanly with `AiPlayerbot.CapitalDungeonLfm.MaxPerDungeon = 6`).
+
+- **Regional `< 30` Exterior Recruiting & Preformed Slot Priority (`CapitalDungeonLfmMgr.cpp`):** Capped `< 30` exterior bot campaigns (`DM`, `WC`, `SFK`, `BFD`, `Gnomeregan`) in `RecruitCapitalBots` to `LFM_WIDE_RADIUS` (`5,500y`) so `candInCapital`/`sameGuild` and late campaign age never pull across the continent (e.g., Westfall → Silverpine SFK `9.6k y` or Ironforge → Deadmines `6.7k y`, while keeping human-led and `30+` dungeons unrestricted); weighted `<= LFM_NEAR_RADIUS` candidates (`+45`) above distant capital bots (`+25`); and moved `DispatchPreformedCapitalSquads` ahead of `SeedNewCampaigns` in `CapitalDungeonLfmMgr::Update()` so ready cohesive `4–5/5` host-zone squads claim open `MaxPerDungeon` slots first.
+- **Realistic Multi-Zone Rally Window & Scattered-Squad Cleanup (`CapitalDungeonLfmMgr.{h,cpp}`, `MoveToTravelTargetAction.cpp`):** Raised the Phase-1 exterior `< 3` hard abort cap from `210s` → `360s` (`6 min`, preserving fast `120s >= 4` / `180s >= 3` pushes) and matched the active-rally `EntryTimeoutSec` grace (`180s → 360s`); queued aborted bot-only leader GUIDs (`m_pendingAbortDisbandLeaders`, `SenseThreads`-safe) plus `EntryTimeoutSec`-expired leaders into `ReconcileAndPassLeadership` to safely disband failed **scattered (`> 600y`)** bot-only parties on WorldThread, returning members to the solo pool while preserving cohesive parties and never touching humans, human-owned bots, battlegrounds, or active instances.
+- **`MoveTo2` Empty-Path Preservation & Action Backoff (`MovementActions.cpp`, `FollowActions.cpp`):** Moved `if (movePath.empty())` ahead of `SetMovePath(ai, lastMove, movePath, "move_to2")` in `MovementAction::MoveTo2` so a failing cached-failure action cannot wipe another active action's valid `lastMove.lastPath`, and applied OOC `ai->SetActionDuration(2000)` on empty long-path failures (plus fixed `FollowActions.cpp` Phase-1 rally failure backoff from ignored `SetDuration(3000)` before `return false` to `ai->SetActionDuration(3000)`).
+
+---
+
 </details>
