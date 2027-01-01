@@ -7,6 +7,7 @@
 #include "CapitalDungeonLfmMgr.h"
 #include "CapitalRaidLfmMgr.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/GoalLease.h"
 #include "WorldPosition.h"
 #include <map>
 #include <list>
@@ -209,6 +210,7 @@ public:
         bool HasLivingWorldOrder(uint32 botGuidLow) const;
         bool HasWorldEventOrder(uint32 botGuidLow) const;
         bool HasCapitalGateDuelOrder(uint32 botGuidLow) const;
+        static void OnGoalLeasePreempted(Player* bot, ai::GoalLease const& displaced, ai::GoalKind preemptor);
 
         // Capital-City Dungeon LFM & Group Finding coordinator.
         ai::CapitalDungeonLfmMgr& GetCapitalDungeonLfmMgr() { return capitalDungeonLfmMgr; }

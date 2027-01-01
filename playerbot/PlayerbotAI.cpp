@@ -246,6 +246,8 @@ PlayerbotAI::PlayerbotAI(Player* bot) :
 
 PlayerbotAI::~PlayerbotAI()
 {
+    ReleaseAllGoalLeases(ai::GoalKind::None);
+
     if (indexedMasterGuid && bot)
         sRandomPlayerbotMgr.UpdateBotMasterIndex(bot->GetGUIDLow(), indexedMasterGuid, 0);
 
@@ -289,14 +291,190 @@ void PlayerbotAI::EnsureMasterPacketHandlersInitialized()
 
 void PlayerbotAI::SetMaster(Player* master)
 {
+    bool const hadRealMaster = HasRealPlayerMaster();
     this->master = master;
-    if (HasRealPlayerMaster())
+    bool const hasRealMaster = HasRealPlayerMaster();
+    if (hasRealMaster)
+    {
         EnsureMasterPacketHandlersInitialized();
+        if (!hadRealMaster && !ai::IsInParallelBotSense())
+            ReleaseAllGoalLeases(ai::GoalKind::HumanMaster);
+    }
     uint32 newGuid = master ? master->GetGUIDLow() : 0;
     if (indexedMasterGuid != newGuid && bot)
     {
         sRandomPlayerbotMgr.UpdateBotMasterIndex(bot->GetGUIDLow(), indexedMasterGuid, newGuid);
         indexedMasterGuid = newGuid;
+    }
+}
+
+ai::GoalTier PlayerbotAI::GetActiveGoalTier() const
+{
+    if (HasRealPlayerMaster())
+        return ai::GoalTier::HumanMaster;
+
+    uint32 const nowSec = ai::NowGoalLeaseSec();
+    ai::GoalTier tier = m_goalLease.GetTier(nowSec);
+
+    if (bot && bot->InBattleGround() && tier < ai::GoalTier::DungeonOrRaid)
+        tier = ai::GoalTier::DungeonOrRaid;
+
+    if (tier < ai::GoalTier::TownErrand && m_townPlan.IsActive(nowSec))
+        tier = ai::GoalTier::TownErrand;
+
+    return tier;
+}
+
+bool PlayerbotAI::CanAcquireGoalLease(ai::GoalTier candidateTier, ai::GoalKind candidateKind) const
+{
+    uint32 const nowSec = ai::NowGoalLeaseSec();
+    ai::GoalTier const activeTier = GetActiveGoalTier();
+
+    if (HasRealPlayerMaster())
+        return candidateKind == ai::GoalKind::HumanMaster || candidateTier == ai::GoalTier::HumanMaster;
+
+    bool const sameKind = (candidateKind != ai::GoalKind::None &&
+                           m_goalLease.kind == candidateKind &&
+                           m_goalLease.IsActive(nowSec));
+    bool const sameTownPlan = (candidateKind == ai::GoalKind::TownErrandPlan &&
+                               m_townPlan.IsActive(nowSec));
+
+    if (sameKind || sameTownPlan)
+        return candidateTier >= activeTier || (sameKind && m_goalLease.tier >= activeTier);
+
+    if (activeTier == ai::GoalTier::IdleOrWander)
+        return true;
+
+    return candidateTier > activeTier;
+}
+
+uint64 PlayerbotAI::TryAcquireGoalLease(ai::GoalKind kind, ai::GoalTier tier, uint32 durationSec, uint32 mapId, int32 targetEntry, uint32 areaId)
+{
+    if (kind == ai::GoalKind::None || ai::IsInParallelBotSense())
+        return 0;
+
+    if (!CanAcquireGoalLease(tier, kind))
+        return 0;
+
+    uint32 const nowSec = ai::NowGoalLeaseSec();
+    if (!m_goalLease.IsEmpty())
+    {
+        ai::GoalLease const displaced = m_goalLease;
+        bool const wasDifferentOwner = (displaced.kind != kind);
+        m_goalLease.Clear();
+        if (wasDifferentOwner)
+        {
+            if (displaced.kind == ai::GoalKind::TownErrandPlan)
+                m_townPlan.Clear();
+            ai::NotifyGoalLeasePreempted(bot, displaced, kind);
+        }
+    }
+    else if (kind != ai::GoalKind::TownErrandPlan && !m_townPlan.IsEmpty())
+    {
+        m_townPlan.Clear();
+    }
+
+    m_goalLease.kind          = kind;
+    m_goalLease.tier          = tier;
+    m_goalLease.token         = ai::AllocateGoalLeaseToken();
+    m_goalLease.acquiredAtSec = nowSec;
+    m_goalLease.expiresAtSec  = (durationSec > 0) ? (nowSec + durationSec) : 0;
+    m_goalLease.mapId         = mapId;
+    m_goalLease.targetEntry   = targetEntry;
+    m_goalLease.areaId        = areaId;
+    return m_goalLease.token;
+}
+
+uint64 PlayerbotAI::PreemptGoalLease(ai::GoalKind kind, ai::GoalTier tier, uint32 durationSec, uint32 mapId, int32 targetEntry, uint32 areaId)
+{
+    if (kind == ai::GoalKind::None || ai::IsInParallelBotSense())
+        return 0;
+
+    if (HasRealPlayerMaster() && kind != ai::GoalKind::HumanMaster && tier != ai::GoalTier::HumanMaster)
+        return 0;
+
+    uint32 const nowSec = ai::NowGoalLeaseSec();
+    if (!m_goalLease.IsEmpty())
+    {
+        ai::GoalLease const displaced = m_goalLease;
+        bool const wasDifferentOwner = (displaced.kind != kind);
+        m_goalLease.Clear();
+        if (wasDifferentOwner)
+        {
+            if (displaced.kind == ai::GoalKind::TownErrandPlan)
+                m_townPlan.Clear();
+            ai::NotifyGoalLeasePreempted(bot, displaced, kind);
+        }
+    }
+    else if (kind != ai::GoalKind::TownErrandPlan && !m_townPlan.IsEmpty())
+    {
+        m_townPlan.Clear();
+    }
+
+    m_goalLease.kind          = kind;
+    m_goalLease.tier          = tier;
+    m_goalLease.token         = ai::AllocateGoalLeaseToken();
+    m_goalLease.acquiredAtSec = nowSec;
+    m_goalLease.expiresAtSec  = (durationSec > 0) ? (nowSec + durationSec) : 0;
+    m_goalLease.mapId         = mapId;
+    m_goalLease.targetEntry   = targetEntry;
+    m_goalLease.areaId        = areaId;
+    return m_goalLease.token;
+}
+
+bool PlayerbotAI::RenewGoalLease(uint64 token, uint32 durationSec)
+{
+    if (token == 0 || ai::IsInParallelBotSense())
+        return false;
+
+    if (m_goalLease.IsEmpty() || m_goalLease.token != token)
+        return false;
+
+    uint32 const nowSec = ai::NowGoalLeaseSec();
+    m_goalLease.expiresAtSec = (durationSec > 0) ? (nowSec + durationSec) : 0;
+    return true;
+}
+
+bool PlayerbotAI::ReleaseGoalLease(uint64 token)
+{
+    if (token == 0 || ai::IsInParallelBotSense())
+        return false;
+
+    if (m_goalLease.IsEmpty() || m_goalLease.token != token)
+        return false;
+
+    if (m_goalLease.kind == ai::GoalKind::TownErrandPlan)
+        m_townPlan.Clear();
+
+    m_goalLease.Clear();
+    return true;
+}
+
+void PlayerbotAI::ReleaseGoalLeaseByKind(ai::GoalKind kind)
+{
+    if (kind == ai::GoalKind::None || ai::IsInParallelBotSense())
+        return;
+
+    if (m_goalLease.kind == kind)
+    {
+        if (kind == ai::GoalKind::TownErrandPlan)
+            m_townPlan.Clear();
+        m_goalLease.Clear();
+    }
+}
+
+void PlayerbotAI::ReleaseAllGoalLeases(ai::GoalKind reason)
+{
+    if (ai::IsInParallelBotSense())
+        return;
+
+    m_townPlan.Clear();
+
+    if (!m_goalLease.IsEmpty())
+    {
+        ai::GoalLease const displaced = m_goalLease;
+        m_goalLease.Clear();
+        ai::NotifyGoalLeasePreempted(bot, displaced, reason);
     }
 }
 
@@ -452,6 +630,27 @@ void PlayerbotAI::RunPreEngineMaintenance(uint32 elapsed, bool minimal)
 
     if (NeedsVehicleDetach(bot))
         DetachFromVehicle(bot);
+
+    // Reap expired GoalLease / TownErrandPlan and stale Battleground lease outside Stage A.
+    if (!m_goalLease.IsEmpty() || !m_townPlan.IsEmpty())
+    {
+        uint32 const nowSec = ai::NowGoalLeaseSec();
+        if (m_goalLease.kind == ai::GoalKind::Battleground && bot && !bot->InBattleGround() && !bot->IsBeingTeleported())
+        {
+            ReleaseGoalLeaseByKind(ai::GoalKind::Battleground);
+        }
+        else if (m_goalLease.IsExpired(nowSec))
+        {
+            ai::GoalLease const expired = m_goalLease;
+            m_goalLease.Clear();
+            if (expired.kind == ai::GoalKind::TownErrandPlan)
+                m_townPlan.Clear();
+            ai::NotifyGoalLeasePreempted(bot, expired, ai::GoalKind::None);
+        }
+
+        if (!m_townPlan.IsEmpty() && m_townPlan.IsExpired(nowSec))
+            m_townPlan.Clear();
+    }
 
     {
         std::deque<WorldPacket> deferredPackets;

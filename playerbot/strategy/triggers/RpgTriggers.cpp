@@ -429,6 +429,39 @@ bool RpgTrainTrigger::IsActive()
     if (!IsTrainerOf(cInfo, bot))
         return false;
 
+    // Gate capital class/trade trainer RPG triggers behind ShouldTravelNamedValue's batching & 900s
+    // cooldowns (unless actively executing the matching TownErrandPlan step or explicit TravelTarget)
+    // to eliminate capital trainer-gravity loops (100% read-only, SenseThreads-safe).
+    if (sPlayerbotAIConfig.livingEconomyOverhaul && !ai->HasRealPlayerMaster() &&
+        (cInfo->TrainerType == TRAINER_TYPE_CLASS || cInfo->TrainerType == TRAINER_TYPE_TRADESKILLS) &&
+        WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL))
+    {
+        ai::TownErrandStep const expectedStep = (cInfo->TrainerType == TRAINER_TYPE_CLASS)
+            ? ai::TownErrandStep::ClassTrainer
+            : ai::TownErrandStep::TradeTrainer;
+        bool const activePlanStep = ai->GetTownErrandPlan().IsActive() &&
+            ai->GetTownErrandPlan().CurrentStep() == expectedStep;
+        TravelTarget* tt = AI_VALUE(TravelTarget*, "travel target");
+        bool const explicitTravelTrainer = tt && tt->IsActive() &&
+            tt->GetEntry() != 0 && tt->GetEntry() == static_cast<int32>(guidP.GetEntry());
+
+        if (!activePlanStep && !explicitTravelTrainer)
+        {
+            char const* cooldownKey = (cInfo->TrainerType == TRAINER_TYPE_CLASS)
+                ? "last capital class trainer"
+                : "last capital trade trainer";
+            time_t const lastCapTrain = AI_VALUE2_EXISTS(time_t, "manual time", cooldownKey, 0);
+            if (lastCapTrain != 0 && (time(nullptr) - lastCapTrain) < 900)
+                return false;
+
+            char const* namedQual = (cInfo->TrainerType == TRAINER_TYPE_CLASS)
+                ? "trainer class"
+                : "trainer trade";
+            if (!AI_VALUE2(bool, "should travel named", namedQual))
+                return false;
+        }
+    }
+
     // check present spell in trainer spell list
     TrainerSpellData const* cSpells = sObjectMgr.GetNpcTrainerSpells(guidP.GetEntry());
 

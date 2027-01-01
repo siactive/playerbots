@@ -242,7 +242,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
         }
     }
 
-    bool canMove = MoveTo(mapId, x, y, z, false, false);
+    bool canMove = MoveTo(mapId, x, y, z, false, false, false, false, MoveChannel::Macro);
 
     if (!canMove)
     {

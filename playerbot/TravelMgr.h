@@ -1,6 +1,7 @@
 #pragma once
 
 #include "strategy/AiObject.h"
+#include "playerbot/GoalLease.h"
 #include <boost/functional/hash.hpp>
 #include <memory>
 #include <shared_mutex>
@@ -460,7 +461,7 @@ namespace ai
 		
 		void AddCondition(std::string condition) { travelConditions.push_back(condition); }
 		void SetConditions(std::vector<std::string> conditions) { travelConditions = conditions; }
-		std::vector<std::string> GetConditions() { return travelConditions; }
+		std::vector<std::string> GetConditions() const { return travelConditions; }
 
 		void SetStatus(TravelStatus status);
 		void SetExpireIn(uint32 expireMs) { statusTime = GetExpiredTime() + expireMs; }
@@ -533,6 +534,11 @@ namespace ai
 		static bool IsLocationLevelValid(const WorldPosition& position, const PlayerTravelInfo& info);
 		static BotIntentTier GetActiveBotIntentTier(Player* bot);
 		static bool CanPreemptBotIntent(Player* bot, BotIntentTier candidateTier);
+		static bool IsTravelOwnedGoalKind(GoalKind kind);
+		static bool IsUrgentRepairNeeded(PlayerbotAI* ai);
+		static void ClassifyTravelConditionGoal(std::string const& cond, GoalKind& outKind, GoalTier& outTier);
+		static void ClassifyTravelTargetGoal(PlayerbotAI* ai, TravelTarget const* target, GoalKind& outKind, GoalTier& outTier);
+		static void ClassifyTravelRequestGoal(PlayerbotAI* ai, std::string const& actionName, std::string const& qualifier, GoalKind& outKind, GoalTier& outTier);
 		static bool IsLordKazzakAlive();
 		static bool IsWithinLordKazzakAvoidance(const WorldPosition& pos);
 		static void UpdateLordKazzakAliveState();

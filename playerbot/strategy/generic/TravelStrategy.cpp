@@ -267,37 +267,47 @@ float TravelActionMultiplier::GetValue(Action* action)
     bool hasTarget = AI_VALUE(bool, "travel target active");
     std::string name = action->getName();
 
-    if (hasTarget && name.find("request") == 0)
+    if (name.find("request") == 0)
     {
-        if (name == "request named travel target")
+        std::string qualifier;
+        if (Qualified* qualified = dynamic_cast<Qualified*>(action))
+            qualifier = qualified->getQualifier();
+
+        GoalKind candKind = GoalKind::None;
+        GoalTier candTier = GoalTier::IdleOrWander;
+        TravelMgr::ClassifyTravelRequestGoal(ai, name, qualifier, candKind, candTier);
+
+        if (hasTarget)
         {
-            if (Qualified* qualified = dynamic_cast<Qualified*>(action))
+            if (candTier < GoalTier::SkillBookOrMount)
+                return 0.0f;
+
+            if (TravelTarget* curTarget = AI_VALUE(TravelTarget*, "travel target"))
             {
-                std::string const qual = qualified->getQualifier();
-                if (qual == "guild meeting" ||
-                    qual == "pvp defense" ||
-                    qual == "reagent vendor" ||
-                    qual == "guild order" ||
-                    qual == "dungeon lfm" ||
-                    qual == "raid lfm")
-                    return 1.0f;
+                if (curTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_PREPARE)
+                    return 0.0f;
+
+                GoalKind curKind = GoalKind::None;
+                GoalTier curTier = GoalTier::IdleOrWander;
+                TravelMgr::ClassifyTravelTargetGoal(ai, curTarget, curKind, curTier);
+                if (curKind == candKind && curTier >= candTier)
+                    return 0.0f;
             }
+
+            if (!ai->CanAcquireGoalLease(candTier, candKind))
+                return 0.0f;
+
+            GoalTier const activeTier = ai->GetActiveGoalTier();
+            if (candTier > activeTier || ai->HasGoalLease(candKind))
+                return 1.0f;
+
+            return 0.0f;
         }
-
-        if (name.find("guild meeting") != std::string::npos)
-            return 1.0f;
-        if (name.find("pvp defense") != std::string::npos)
-            return 1.0f;
-        if (name.find("reagent vendor") != std::string::npos)
-            return 1.0f;
-        if (name.find("guild order") != std::string::npos)
-            return 1.0f;
-        if (name.find("dungeon lfm") != std::string::npos)
-            return 1.0f;
-        if (name.find("raid lfm") != std::string::npos)
-            return 1.0f;
-
-        return 0.0f;
+        else if (!ai->HasRealPlayerMaster())
+        {
+            if (!ai->CanAcquireGoalLease(candTier, candKind))
+                return 0.0f;
+        }
     }
 
     // Keep dungeon squads inside/in-place during active Classic progression events, escorts, and wave timers.

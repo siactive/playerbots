@@ -127,6 +127,12 @@ bool BGJoinAction::canJoinBg(Player* player, BattleGroundQueueTypeId queueTypeId
     if (IsBlockedByDungeonRun(player))
         return false;
 
+    if (PlayerbotAI* playerAi = player->GetPlayerbotAI())
+    {
+        if (!playerAi->CanAcquireGoalLease(ai::GoalTier::WorldEventOrPvp, ai::GoalKind::Battleground))
+            return false;
+    }
+
     if (sPlayerbotAIConfig.livingEconomyOverhaul && !player->isRealPlayer())
     {
         PlayerbotAI* playerAi = player->GetPlayerbotAI();
@@ -367,6 +373,10 @@ bool BGJoinAction::isUseful()
 
     // do not try if in dungeon or committed to an active CapitalDungeonLfm run
     if (IsBlockedByDungeonRun(bot))
+        return false;
+
+    // do not poach bots holding TownErrand / SkillBookOrMount / PvpDefenseOrGuild / DungeonOrRaid / UrgentRepair leases
+    if (!ai->CanAcquireGoalLease(ai::GoalTier::WorldEventOrPvp, ai::GoalKind::Battleground))
         return false;
 
     if (sPlayerbotAIConfig.livingEconomyOverhaul && !ai->HasRealPlayerMaster() && !AI_VALUE(bool, "can fight equal"))
@@ -689,6 +699,7 @@ bool BGLeaveAction::Execute(Event& event)
             ai->SetMaster(NULL);
 
         BGTactics::ClearBotObjective(bot->GetGUIDLow());
+        ai->ReleaseGoalLeaseByKind(ai::GoalKind::Battleground);
         ai->ResetStrategies();
         ai->GetAiObjectContext()->GetValue<uint32>("bg type")->Set(0);
         ai->GetAiObjectContext()->GetValue<uint32>("bg role")->Set(0);
@@ -717,6 +728,7 @@ bool BGLeaveAction::Execute(Event& event)
         ai->SetMaster(NULL);
 
     BGTactics::ClearBotObjective(bot->GetGUIDLow());
+    ai->ReleaseGoalLeaseByKind(ai::GoalKind::Battleground);
     ai->ResetStrategies();
     ai->GetAiObjectContext()->GetValue<uint32>("bg type")->Set(0);
     ai->GetAiObjectContext()->GetValue<uint32>("bg role")->Set(0);
@@ -853,6 +865,7 @@ bool BGStatusAction::Execute(Event& event)
         packet << uint32(bot->GetMapId());
         bot->GetSession()->HandleLeaveBattlefieldOpcode(packet);
         BGTactics::ClearBotObjective(bot->GetGUIDLow());
+        ai->ReleaseGoalLeaseByKind(ai::GoalKind::Battleground);
         ai->ResetStrategies();
         ai->GetAiObjectContext()->GetValue<uint32>("bg type")->Set(0);
         ai->GetAiObjectContext()->GetValue<uint32>("bg role")->Set(0);
@@ -878,7 +891,8 @@ bool BGStatusAction::Execute(Event& event)
             !ai->HasRealPlayerMaster() &&
             !bot->InBattleGround() &&
             CanRepairValue::HasBrokenEquippedWeapon(bot);
-        if (BGJoinAction::IsBlockedByDungeonRun(bot) || brokenWeaponInviteBlock)
+        bool const blockedByHigherLease = !ai->CanAcquireGoalLease(ai::GoalTier::DungeonOrRaid, ai::GoalKind::Battleground);
+        if (BGJoinAction::IsBlockedByDungeonRun(bot) || brokenWeaponInviteBlock || blockedByHigherLease)
         {
             sLog.outDetail("Bot #%u %s:%d <%s>: Declining BG invite for %s %s (active dungeon run/LFM commitment)",
                 bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(),
@@ -939,6 +953,7 @@ bool BGStatusAction::Execute(Event& event)
         }
 
         sLog.outDetail("Bot #%d <%s> (%u %s) joined BG (%s)", bot->GetGUIDLow(), bot->GetName(), bot->GetLevel(), bot->GetTeam() == ALLIANCE ? "A" : "H", _bgType.c_str());
+        ai->TryAcquireGoalLease(ai::GoalKind::Battleground, ai::GoalTier::DungeonOrRaid, 0, mapId);
         bot->GetSession()->HandleBattlefieldPortOpcode(packet);
 
         ai->ResetStrategies(false);

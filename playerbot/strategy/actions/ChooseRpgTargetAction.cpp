@@ -15,6 +15,7 @@
 #include "playerbot/strategy/values/FreeMoveValues.h"
 #include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/triggers/RpgTriggers.h"
+#include "Maps/BotSenseState.h"
 #include <iomanip>
 #include <limits>
 
@@ -579,9 +580,519 @@ float ChooseRpgTargetAction::getMaxRelevance(GuidPosition guidP)
     return floor((maxRelevance - 1.0) * 1000.0f);
 }
 
+bool ChooseRpgTargetAction::IsTownMaintenanceTravelTarget(PlayerbotAI* ai, TravelTarget const* target)
+{
+    if (!ai || !target || !target->GetDestination())
+        return false;
+
+    for (std::string const& cond : target->GetConditions())
+    {
+        if (cond == "should travel named::world event" ||
+            cond == "should travel named::duel gate" ||
+            cond == "should travel named::living crowd" ||
+            cond == "should travel named::dock crowd" ||
+            cond == "should travel named::pvp" ||
+            cond == "should travel named::pvp defense" ||
+            cond == "should travel named::guild meeting" ||
+            cond == "should travel named::guild order" ||
+            cond == "should travel named::dungeon lfm" ||
+            cond == "should travel named::raid lfm" ||
+            cond == "should travel named::city" ||
+            cond == "should travel named::reagent vendor" ||
+            cond == "should travel named::skill book vendor" ||
+            cond == "should travel named::mount" ||
+            cond == "should travel named::trainer mount" ||
+            cond == "should travel named::pvp vendor" ||
+            cond == "should travel named::bg mark turnin")
+            return false;
+
+        if (cond == "should travel named::trainer class" ||
+            cond == "should travel named::trainer trade" ||
+            cond == "should travel named::craft station")
+            return true;
+    }
+
+    switch (target->GetDestination()->GetPurpose())
+    {
+        case TravelDestinationPurpose::Repair:
+        case TravelDestinationPurpose::Vendor:
+        case TravelDestinationPurpose::AH:
+        case TravelDestinationPurpose::Mail:
+        case TravelDestinationPurpose::Bank:
+        case TravelDestinationPurpose::Trainer:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool ChooseRpgTargetAction::IsTownErrandStepSatisfied(PlayerbotAI* ai, TownErrandStep step)
+{
+    if (!ai)
+        return true;
+
+    Player* bot = ai->GetBot();
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (!bot || !context)
+        return true;
+
+    bool const inCapital = WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
+    time_t const now = time(nullptr);
+
+    switch (step)
+    {
+        case TownErrandStep::Repair:
+            return !AI_VALUE(bool, "can repair") ||
+                (AI_VALUE(uint8, "durability") >= 95 && AI_VALUE(bool, "can fight equal"));
+        case TownErrandStep::VendorSell:
+            return !AI_VALUE(bool, "can sell");
+        case TownErrandStep::Mail:
+            return !AI_VALUE(bool, "can get mail");
+        case TownErrandStep::AhSell:
+            return !AI_VALUE(bool, "can ah sell");
+        case TownErrandStep::AhBuy:
+        {
+            if (!AI_VALUE(bool, "can ah buy"))
+                return true;
+            if (sPlayerbotAIConfig.livingEconomyOverhaul && !ai->HasRealPlayerMaster())
+            {
+                time_t const lastAhShop = AI_VALUE2_EXISTS(time_t, "manual time", "last capital ah shop", 0);
+                if (lastAhShop != 0 && (now - lastAhShop) < 300)
+                    return true;
+            }
+            return false;
+        }
+        case TownErrandStep::Bank:
+            return !AI_VALUE(bool, "should bank deposit") && !AI_VALUE(bool, "should bank withdraw");
+        case TownErrandStep::VendorBuy:
+            return !AI_VALUE(bool, "can buy") || AI_VALUE(uint8, "bag space") >= 95;
+        case TownErrandStep::ClassTrainer:
+        {
+            if (inCapital)
+            {
+                time_t const lastTrain = AI_VALUE2_EXISTS(time_t, "manual time", "last capital class trainer", 0);
+                if (lastTrain != 0 && (now - lastTrain) < 900)
+                    return true;
+            }
+            return !AI_VALUE2(bool, "should travel named", "trainer class");
+        }
+        case TownErrandStep::TradeTrainer:
+        {
+            if (inCapital)
+            {
+                time_t const lastTrain = AI_VALUE2_EXISTS(time_t, "manual time", "last capital trade trainer", 0);
+                if (lastTrain != 0 && (now - lastTrain) < 900)
+                    return true;
+            }
+            return !AI_VALUE2(bool, "should travel named", "trainer trade");
+        }
+        case TownErrandStep::CraftStation:
+            return CraftSpellsValue::GetNeededSpellFocus(ai, inCapital) == 0;
+        default:
+            return true;
+    }
+}
+
+bool ChooseRpgTargetAction::DoesTargetMatchTownErrandStep(PlayerbotAI* ai, GuidPosition guidP, TownErrandStep step)
+{
+    if (!ai || !guidP)
+        return false;
+
+    Player* bot = ai->GetBot();
+    if (!bot)
+        return false;
+
+    switch (step)
+    {
+        case TownErrandStep::Repair:
+            return guidP.IsCreature() && guidP.HasNpcFlag(UNIT_NPC_FLAG_REPAIR);
+        case TownErrandStep::VendorSell:
+        case TownErrandStep::VendorBuy:
+            return guidP.IsCreature() && guidP.HasNpcFlag(UNIT_NPC_FLAG_VENDOR);
+        case TownErrandStep::Mail:
+            return guidP.IsGameObject() && guidP.GetGameObjectInfo() &&
+                guidP.GetGameObjectInfo()->type == GAMEOBJECT_TYPE_MAILBOX;
+        case TownErrandStep::AhSell:
+        case TownErrandStep::AhBuy:
+            return guidP.IsCreature() && guidP.HasNpcFlag(UNIT_NPC_FLAG_AUCTIONEER);
+        case TownErrandStep::Bank:
+            return guidP.IsCreature() && guidP.HasNpcFlag(UNIT_NPC_FLAG_BANKER);
+        case TownErrandStep::ClassTrainer:
+            return guidP.IsCreature() && guidP.HasNpcFlag(UNIT_NPC_FLAG_TRAINER) &&
+                guidP.GetCreatureTemplate() && guidP.GetCreatureTemplate()->TrainerType == TRAINER_TYPE_CLASS;
+        case TownErrandStep::TradeTrainer:
+            return guidP.IsCreature() && guidP.HasNpcFlag(UNIT_NPC_FLAG_TRAINER) &&
+                guidP.GetCreatureTemplate() && guidP.GetCreatureTemplate()->TrainerType == TRAINER_TYPE_TRADESKILLS;
+        case TownErrandStep::CraftStation:
+        {
+            if (!guidP.IsGameObject() || !guidP.GetGameObjectInfo())
+                return false;
+            GameObjectInfo const* goInfo = guidP.GetGameObjectInfo();
+            if (goInfo->type != GAMEOBJECT_TYPE_SPELL_FOCUS)
+                return false;
+            uint32 const neededFocus = CraftSpellsValue::GetNeededSpellFocus(ai, WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL));
+            return neededFocus != 0 && goInfo->spellFocus.focusId == neededFocus;
+        }
+        default:
+            return false;
+    }
+}
+
+void ChooseRpgTargetAction::CompleteTownErrandPlan(PlayerbotAI* ai, bool expireTravelTarget)
+{
+    if (!ai || ai::IsInParallelBotSense())
+        return;
+
+    Player* bot = ai->GetBot();
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (!bot || !context)
+        return;
+
+    ai->GetTownErrandPlan().Clear();
+
+    time_t const now = time(nullptr);
+    SET_AI_VALUE2(time_t, "manual time", "last town plan completed", now);
+
+    TravelTarget* tt = AI_VALUE(TravelTarget*, "travel target");
+
+    if (WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) &&
+        !ai->HasRealPlayerMaster() && (!bot->GetGroup() || ai->IsGroupLeader()))
+    {
+        if (sPlayerbotAIConfig.safeTravelAndGraduation)
+        {
+            if (!AI_VALUE(bool, "should repair") ||
+                (tt && tt->GetDestination() && tt->GetDestination()->GetPurpose() == TravelDestinationPurpose::Repair))
+                SET_AI_VALUE2(time_t, "manual time", "last group capital repair", now);
+
+            if (!AI_VALUE(bool, "should sell") ||
+                (tt && tt->GetDestination() && tt->GetDestination()->GetPurpose() == TravelDestinationPurpose::Vendor))
+                SET_AI_VALUE2(time_t, "manual time", "last group capital vendor", now);
+
+            if (!AI_VALUE(bool, "should ah sell") ||
+                (tt && tt->GetDestination() && tt->GetDestination()->GetPurpose() == TravelDestinationPurpose::AH))
+                SET_AI_VALUE2(time_t, "manual time", "last group capital ah", now);
+        }
+
+        if (sPlayerbotAIConfig.livingEconomyOverhaul)
+        {
+            if ((!AI_VALUE(bool, "should bank deposit") && !AI_VALUE(bool, "should bank withdraw")) ||
+                (tt && tt->GetDestination() && tt->GetDestination()->GetPurpose() == TravelDestinationPurpose::Bank))
+                SET_AI_VALUE2(time_t, "manual time", "last group capital bank", now);
+        }
+    }
+
+    if (ai->HasGoalLease(GoalKind::TownErrandPlan))
+        ai->ReleaseGoalLeaseByKind(GoalKind::TownErrandPlan);
+    if (ai->HasGoalLease(GoalKind::UrgentRepair) && !TravelMgr::IsUrgentRepairNeeded(ai))
+        ai->ReleaseGoalLeaseByKind(GoalKind::UrgentRepair);
+
+    RESET_AI_VALUE(GuidPosition, "rpg target");
+    SET_AI_VALUE(std::string, "next rpg action", "");
+    SET_AI_VALUE2(int32, "manual int", "rpg service chain count", 0);
+
+    if (expireTravelTarget && tt && IsTownMaintenanceTravelTarget(ai, tt) &&
+        (tt->GetStatus() == TravelStatus::TRAVEL_STATUS_WORK || tt->GetStatus() == TravelStatus::TRAVEL_STATUS_COOLDOWN))
+    {
+        tt->SetForced(false);
+        tt->SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
+        RESET_AI_VALUE(bool, "travel target active");
+        RESET_AI_VALUE(bool, "travel target working");
+        context->ClearValues("no active travel destinations");
+    }
+}
+
+bool ChooseRpgTargetAction::BuildOrRefreshTownErrandPlan(PlayerbotAI* ai, TravelTarget const* target)
+{
+    if (!ai || ai::IsInParallelBotSense())
+        return false;
+
+    Player* bot = ai->GetBot();
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (!bot || !context || ai->HasRealPlayerMaster() || bot->InBattleGround())
+        return false;
+
+    uint32 const nowSec = ai::NowGoalLeaseSec();
+    TownErrandPlan& plan = ai->GetTownErrandPlan();
+
+    if (!plan.IsEmpty())
+    {
+        if (!plan.IsActive(nowSec) || plan.mapId != bot->GetMapId())
+        {
+            CompleteTownErrandPlan(ai, true);
+            return false;
+        }
+
+        static constexpr uint32 kTownErrandStepTimeoutSec = 45u;
+        if (plan.stepStartedAtSec != 0 && nowSec >= plan.stepStartedAtSec + kTownErrandStepTimeoutSec)
+            plan.SkipStep(nowSec);
+
+        while (plan.IsActive(nowSec) && IsTownErrandStepSatisfied(ai, plan.CurrentStep()))
+            plan.AdvanceStep(nowSec);
+
+        if (!plan.IsActive(nowSec))
+        {
+            CompleteTownErrandPlan(ai, true);
+            return false;
+        }
+
+        return true;
+    }
+
+    if (!target || target->GetStatus() != TravelStatus::TRAVEL_STATUS_WORK || !IsTownMaintenanceTravelTarget(ai, target))
+        return false;
+
+    bool const isUrgent = ai->HasGoalLease(GoalKind::UrgentRepair) ||
+        (AI_VALUE(bool, "can repair") && TravelMgr::IsUrgentRepairNeeded(ai));
+
+    time_t const now = time(nullptr);
+    time_t const lastPlanDone = AI_VALUE2_EXISTS(time_t, "manual time", "last town plan completed", 0);
+    if (!isUrgent && lastPlanDone != 0 && (now - lastPlanDone) < 60)
+    {
+        CompleteTownErrandPlan(ai, true);
+        return false;
+    }
+
+    if (!isUrgent && !ai->CanAcquireGoalLease(GoalTier::TownErrand, GoalKind::TownErrandPlan))
+        return false;
+
+    bool const inCapital = WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
+    TravelDestinationPurpose const triggerPurpose = target->GetDestination()
+        ? target->GetDestination()->GetPurpose()
+        : TravelDestinationPurpose::None;
+
+    std::vector<TownErrandStep> steps;
+    steps.reserve(10);
+
+    if (AI_VALUE(bool, "can repair") &&
+        (isUrgent || triggerPurpose == TravelDestinationPurpose::Repair ||
+         AI_VALUE(bool, "should repair") || AI_VALUE(uint8, "durability") < 80))
+    {
+        steps.push_back(TownErrandStep::Repair);
+    }
+
+    if (AI_VALUE(bool, "can sell") &&
+        (triggerPurpose == TravelDestinationPurpose::Vendor ||
+         AI_VALUE(bool, "should sell") || AI_VALUE(uint8, "bag space") >= 65))
+    {
+        steps.push_back(TownErrandStep::VendorSell);
+    }
+
+    if (AI_VALUE(bool, "can get mail") &&
+        (triggerPurpose == TravelDestinationPurpose::Mail ||
+         AI_VALUE(bool, "should get mail") || AI_VALUE(bool, "should get money")))
+    {
+        steps.push_back(TownErrandStep::Mail);
+    }
+
+    if (AI_VALUE(bool, "can ah sell") &&
+        (triggerPurpose == TravelDestinationPurpose::AH || AI_VALUE(bool, "should ah sell")))
+    {
+        steps.push_back(TownErrandStep::AhSell);
+    }
+
+    if (!IsTownErrandStepSatisfied(ai, TownErrandStep::AhBuy))
+    {
+        steps.push_back(TownErrandStep::AhBuy);
+    }
+
+    if ((sPlayerbotAIConfig.livingEconomyOverhaul || triggerPurpose == TravelDestinationPurpose::Bank) &&
+        (AI_VALUE(bool, "should bank deposit") || AI_VALUE(bool, "should bank withdraw")))
+    {
+        steps.push_back(TownErrandStep::Bank);
+    }
+
+    if (AI_VALUE(bool, "can buy") && AI_VALUE(uint8, "bag space") < 90)
+    {
+        steps.push_back(TownErrandStep::VendorBuy);
+    }
+
+    if (!IsTownErrandStepSatisfied(ai, TownErrandStep::ClassTrainer))
+    {
+        steps.push_back(TownErrandStep::ClassTrainer);
+    }
+
+    if (!IsTownErrandStepSatisfied(ai, TownErrandStep::TradeTrainer))
+    {
+        steps.push_back(TownErrandStep::TradeTrainer);
+    }
+
+    if ((sPlayerbotAIConfig.livingEconomyOverhaul || sPlayerbotAIConfig.endgameEconomyAndResistance) &&
+        CraftSpellsValue::GetNeededSpellFocus(ai, inCapital) != 0)
+    {
+        steps.push_back(TownErrandStep::CraftStation);
+    }
+
+    if (steps.empty())
+    {
+        CompleteTownErrandPlan(ai, true);
+        return false;
+    }
+
+    static constexpr uint32 kTownErrandPlanTtlSec = 180u;
+    uint32 const hubAreaId = bot->GetZoneId() ? bot->GetZoneId() : bot->GetAreaId();
+
+    // Acquire/renew GoalLease BEFORE populating plan so TryAcquireGoalLease(UrgentRepair)
+    // does not clear a newly built m_townPlan when replacing None/TownErrandPlan.
+    uint64 const token = isUrgent
+        ? ai->TryAcquireGoalLease(GoalKind::UrgentRepair, GoalTier::UrgentRepair, kTownErrandPlanTtlSec, bot->GetMapId(), target->GetEntry(), hubAreaId)
+        : ai->TryAcquireGoalLease(GoalKind::TownErrandPlan, GoalTier::TownErrand, kTownErrandPlanTtlSec, bot->GetMapId(), target->GetEntry(), hubAreaId);
+
+    if (!token)
+        return false;
+
+    plan.Clear();
+    plan.steps = std::move(steps);
+    plan.currentIndex = 0;
+    plan.hubAreaId = hubAreaId;
+    plan.mapId = bot->GetMapId();
+    plan.currentTargetGuid.Clear();
+    plan.startedAtSec = nowSec;
+    plan.stepStartedAtSec = nowSec;
+    plan.expiresAtSec = nowSec + kTownErrandPlanTtlSec;
+
+    return true;
+}
+
 bool ChooseRpgTargetAction::Execute(Event& event)
 {
     Player* requester = event.getOwner() ? event.getOwner() : GetMaster();
+    TravelTarget* activeTravelTarget = AI_VALUE(TravelTarget*, "travel target");
+
+    // Bounded TownErrandPlan execution for autonomous solo bots and group leaders during town maintenance stops.
+    if (!ai->HasRealPlayerMaster() && (!bot->GetGroup() || ai->IsGroupLeader()) &&
+        !bot->InBattleGround() && WorldPosition(bot).isOverworld())
+    {
+        if (!ai->GetTownErrandPlan().IsEmpty() ||
+            (activeTravelTarget && activeTravelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_WORK &&
+             IsTownMaintenanceTravelTarget(ai, activeTravelTarget)))
+        {
+            if (!BuildOrRefreshTownErrandPlan(ai, activeTravelTarget))
+                return false;
+
+            TownErrandPlan& plan = ai->GetTownErrandPlan();
+            std::set<ObjectGuid>& ignoreList = AI_VALUE(std::set<ObjectGuid>&, "ignore rpg target");
+            int32 const activeWorkEntry = (activeTravelTarget && activeTravelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_WORK)
+                ? activeTravelTarget->GetEntry() : 0;
+            PruneIgnoreList(ignoreList, activeWorkEntry, false);
+
+            std::list<ObjectGuid> const possibleTargets = AI_VALUE(std::list<ObjectGuid>, "possible rpg targets");
+            std::list<ObjectGuid> const possibleObjects = bot->GetMap()->IsDungeon()
+                ? AI_VALUE(std::list<ObjectGuid>, "nearest game objects")
+                : AI_VALUE(std::list<ObjectGuid>, "nearest game objects no los");
+
+            GuidPosition const savedRpgTarget = AI_VALUE(GuidPosition, "rpg target");
+            SET_AI_VALUE(std::string, "next rpg action", this->getName());
+
+            auto checkTrigger = [this](const char* trigName) -> bool
+            {
+                Trigger* trigger = context->GetTrigger(trigName);
+                return trigger && trigger->IsActive();
+            };
+
+            auto isStepTriggerActive = [&checkTrigger](TownErrandStep step) -> bool
+            {
+                switch (step)
+                {
+                    case TownErrandStep::Repair:       return checkTrigger("rpg repair");
+                    case TownErrandStep::VendorSell:   return checkTrigger("rpg sell");
+                    case TownErrandStep::Mail:         return checkTrigger("rpg get mail");
+                    case TownErrandStep::AhSell:       return checkTrigger("rpg ah sell");
+                    case TownErrandStep::AhBuy:        return checkTrigger("rpg ah buy");
+                    case TownErrandStep::Bank:
+                        return checkTrigger("rpg bank deposit") || checkTrigger("rpg bank withdraw");
+                    case TownErrandStep::VendorBuy:    return checkTrigger("rpg buy");
+                    case TownErrandStep::ClassTrainer: return checkTrigger("rpg train");
+                    case TownErrandStep::TradeTrainer: return checkTrigger("rpg train");
+                    case TownErrandStep::CraftStation: return checkTrigger("rpg craft");
+                    default:                           return false;
+                }
+            };
+
+            uint32 const nowSec = ai::NowGoalLeaseSec();
+            while (plan.IsActive(nowSec))
+            {
+                TownErrandStep const step = plan.CurrentStep();
+                if (IsTownErrandStepSatisfied(ai, step))
+                {
+                    plan.AdvanceStep(nowSec);
+                    continue;
+                }
+
+                bool const isGoStep = (step == TownErrandStep::Mail || step == TownErrandStep::CraftStation);
+                std::list<ObjectGuid> const& pool = isGoStep ? possibleObjects : possibleTargets;
+
+                GuidPosition bestGuidP;
+                float bestScoreDist = std::numeric_limits<float>::max();
+
+                for (ObjectGuid const& candGuid : pool)
+                {
+                    if (ignoreList.find(candGuid) != ignoreList.end())
+                        continue;
+
+                    GuidPosition candGuidP(candGuid, bot->GetMapId(), bot->GetInstanceId());
+                    if (!DoesTargetMatchTownErrandStep(ai, candGuidP, step))
+                        continue;
+
+                    WorldObject* wo = candGuidP.GetWorldObject(bot->GetInstanceId());
+                    if (!wo)
+                        continue;
+
+                    if (isGoStep)
+                    {
+                        GameObject* go = candGuidP.GetGameObject(bot->GetInstanceId());
+                        if (!go || !sServerFacade.isSpawned(go) || go->IsInUse() || go->GetGoState() != GO_STATE_READY)
+                            continue;
+                    }
+                    else
+                    {
+                        Unit* unit = candGuidP.GetUnit(bot->GetInstanceId());
+                        if (!unit || !unit->IsAlive() || sServerFacade.IsHostileTo(unit, bot))
+                            continue;
+                    }
+
+                    if (!CanFreeMoveValue::CanFreeMoveTo(ai, wo))
+                        continue;
+
+                    float const dist = bot->GetDistance(wo);
+                    if (dist > sPlayerbotAIConfig.rpgDistance)
+                        continue;
+
+                    int32 const candEntry = candGuidP.IsGameObject()
+                        ? -static_cast<int32>(candGuidP.GetEntry())
+                        : static_cast<int32>(candGuidP.GetEntry());
+                    float const scoreDist = (activeWorkEntry != 0 && candEntry == activeWorkEntry && dist <= 45.0f)
+                        ? (dist * 0.25f)
+                        : dist;
+                    if (scoreDist >= bestScoreDist)
+                        continue;
+
+                    SET_AI_VALUE(GuidPosition, "rpg target", candGuidP);
+                    if (!isStepTriggerActive(step))
+                        continue;
+
+                    bestScoreDist = scoreDist;
+                    bestGuidP = candGuidP;
+                }
+
+                if (bestGuidP)
+                {
+                    SET_AI_VALUE(std::string, "next rpg action", "");
+                    SET_AI_VALUE(GuidPosition, "rpg target", bestGuidP);
+                    plan.currentTargetGuid = (ObjectGuid)bestGuidP;
+                    return true;
+                }
+
+                // No valid matching NPC/GO in range for this step: fast-skip cleanly.
+                plan.SkipStep(nowSec);
+            }
+
+            SET_AI_VALUE(GuidPosition, "rpg target", savedRpgTarget);
+            SET_AI_VALUE(std::string, "next rpg action", "");
+            CompleteTownErrandPlan(ai, true);
+            return false;
+        }
+    }
+
     std::unordered_map<ObjectGuid, float> targets = GetTargets(requester);
 
     if (targets.empty())
@@ -768,47 +1279,54 @@ bool ChooseRpgTargetAction::isUseful()
         }
     }
 
-    if (!hasNearbyUrgentArmorer && AI_VALUE(bool, "travel target traveling"))
-        return false;
-
-    if (bot->GetGroup() && !ai->IsGroupLeader())
+    if (!hasNearbyUrgentArmorer)
     {
-        Player* leader = ai->GetGroupMaster();
-        if (leader && leader != bot && leader->GetMapId() != bot->GetMapId())
+        if (AI_VALUE(bool, "travel target traveling") || AI_VALUE(bool, "travel target ready"))
             return false;
 
-        if (sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
-            bot->GetMap() && !bot->GetMap()->IsDungeon() &&
-            sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot))
+        if (!ai->HasRealPlayerMaster() && (!bot->GetMap() || !bot->GetMap()->IsDungeon()) &&
+            ai->GetActiveGoalTier() == ai::GoalTier::DungeonOrRaid)
             return false;
 
-        if (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
-            bot->GetMap() && !bot->GetMap()->IsDungeon() &&
-            sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot))
-            return false;
-    }
-
-    if (sPlayerbotAIConfig.safeTravelAndGraduation && !hasNearbyUrgentArmorer)
-    {
         if (!bot->GetGroup() || ai->IsGroupLeader())
         {
-            if (AI_VALUE(bool, "travel target ready"))
-                return false;
-
             if (TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target"))
-                if (travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_READY || travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL)
+            {
+                TravelStatus const st = travelTarget->GetStatus();
+                if (st == TravelStatus::TRAVEL_STATUS_PREPARE ||
+                    st == TravelStatus::TRAVEL_STATUS_READY ||
+                    st == TravelStatus::TRAVEL_STATUS_TRAVEL)
                     return false;
+            }
         }
         else
         {
             Player* leader = ai->GetGroupMaster();
+            if (leader && leader != bot && leader->GetMapId() != bot->GetMapId())
+                return false;
+
+            if (sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
+                bot->GetMap() && !bot->GetMap()->IsDungeon() &&
+                sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot))
+                return false;
+
+            if (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
+                bot->GetMap() && !bot->GetMap()->IsDungeon() &&
+                sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot))
+                return false;
+
             if (leader && leader != bot && ai->IsSafe(leader) && leader->GetPlayerbotAI() && leader->GetPlayerbotAI()->GetAiObjectContext())
             {
                 if (auto* leaderTargetVal = leader->GetPlayerbotAI()->GetAiObjectContext()->GetValue<TravelTarget*>("travel target"))
                 {
-                    TravelTarget* leaderTarget = leaderTargetVal->Get();
-                    if (leaderTarget && (leaderTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_READY || leaderTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL))
-                        return false;
+                    if (TravelTarget* leaderTarget = leaderTargetVal->Get())
+                    {
+                        TravelStatus const st = leaderTarget->GetStatus();
+                        if (st == TravelStatus::TRAVEL_STATUS_PREPARE ||
+                            st == TravelStatus::TRAVEL_STATUS_READY ||
+                            st == TravelStatus::TRAVEL_STATUS_TRAVEL)
+                            return false;
+                    }
                 }
             }
         }

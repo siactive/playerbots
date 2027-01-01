@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "RpgSubActions.h"
 #include "ChooseRpgTargetAction.h"
+#include "playerbot/strategy/Trigger.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/values/QuestValues.h"
@@ -56,13 +57,16 @@ namespace
             "rpg ah sell", "rpg ah buy", "rpg get mail",
             "rpg train", "rpg start quest", "rpg end quest",
             "rpg home bind", "rpg bank deposit", "rpg bank withdraw",
-            "rpg discover"
+            "rpg craft", "rpg discover"
         };
 
         for (const char* trigName : kPendingServiceTriggers)
         {
-            if (AI_VALUE2(bool, "trigger active", trigName))
-                return true;
+            if (Trigger* trigger = context->GetTrigger(trigName))
+            {
+                if (trigger->IsActive())
+                    return true;
+            }
         }
 
         return false;
@@ -75,7 +79,9 @@ void RpgHelper::AfterExecute(bool doDelay, bool waitForGroup, std::string nextAc
     if (ai->HasRealPlayerMaster() || bot->GetGroup())
         goToDifferentTargetChance = 30;
 
-    if (sPlayerbotAIConfig.livingEconomyOverhaul && (nextAction == "rpg" || nextAction.empty()))
+    bool const hasActiveTownPlan = ai->GetTownErrandPlan().IsActive();
+
+    if ((sPlayerbotAIConfig.livingEconomyOverhaul || hasActiveTownPlan) && (nextAction == "rpg" || nextAction.empty()))
     {
         if (waitForGroup)
         {
@@ -96,6 +102,8 @@ void RpgHelper::AfterExecute(bool doDelay, bool waitForGroup, std::string nextAc
             RESET_AI_VALUE(bool, "should get mail");
             RESET_AI_VALUE(bool, "should bank deposit");
             RESET_AI_VALUE(bool, "should bank withdraw");
+            RESET_AI_VALUE2(bool, "should travel named", "trainer class");
+            RESET_AI_VALUE2(bool, "should travel named", "trainer trade");
 
             GuidPosition const curTarget = guidP();
             std::string const curTargetKey = std::to_string(curTarget.GetRawValue());
@@ -104,7 +112,62 @@ void RpgHelper::AfterExecute(bool doDelay, bool waitForGroup, std::string nextAc
                 ? AI_VALUE2(int32, "manual int", "rpg service chain count")
                 : 0;
 
-            if (!doDelay)
+            if (hasActiveTownPlan)
+            {
+                TownErrandPlan& plan = ai->GetTownErrandPlan();
+                uint32 const nowSec = ai::NowGoalLeaseSec();
+                while (plan.IsActive(nowSec) && ChooseRpgTargetAction::IsTownErrandStepSatisfied(ai, plan.CurrentStep()))
+                    plan.AdvanceStep(nowSec);
+
+                if (!plan.IsActive(nowSec))
+                {
+                    ChooseRpgTargetAction::CompleteTownErrandPlan(ai, true);
+                    if (doDelay)
+                        setDelay(waitForGroup);
+                    return;
+                }
+
+                if (!doDelay)
+                {
+                    SET_AI_VALUE2(int32, "manual int", "rpg service chain count", 0);
+                    plan.SkipStep(nowSec);
+                    if (!plan.IsActive(nowSec))
+                    {
+                        ChooseRpgTargetAction::CompleteTownErrandPlan(ai, true);
+                        return;
+                    }
+                    nextAction = "rpg cancel";
+                }
+                else
+                {
+                    ++chainCount;
+                    SET_AI_VALUE2(std::string, "manual string", "rpg service chain target", curTargetKey);
+                    SET_AI_VALUE2(int32, "manual int", "rpg service chain count", chainCount);
+
+                    if (chainCount < 4 &&
+                        ChooseRpgTargetAction::DoesTargetMatchTownErrandStep(ai, curTarget, plan.CurrentStep()) &&
+                        HasPendingRpgServiceTrigger(ai))
+                    {
+                        nextAction.clear();
+                    }
+                    else
+                    {
+                        SET_AI_VALUE2(int32, "manual int", "rpg service chain count", 0);
+                        if (chainCount >= 4)
+                        {
+                            plan.SkipStep(nowSec);
+                            if (!plan.IsActive(nowSec))
+                            {
+                                ChooseRpgTargetAction::CompleteTownErrandPlan(ai, true);
+                                setDelay(waitForGroup);
+                                return;
+                            }
+                        }
+                        nextAction = "rpg cancel";
+                    }
+                }
+            }
+            else if (!doDelay)
             {
                 // Service action returned false (no progress made): cancel cleanly so it cannot loop.
                 SET_AI_VALUE2(int32, "manual int", "rpg service chain count", 0);
@@ -138,7 +201,7 @@ void RpgHelper::AfterExecute(bool doDelay, bool waitForGroup, std::string nextAc
         }
         else if (nextAction == "rpg")
         {
-            nextAction = (urand(0, 100) < goToDifferentTargetChance) ? "rpg cancel" : "";
+            nextAction = (hasActiveTownPlan || urand(0, 100) < goToDifferentTargetChance) ? "rpg cancel" : "";
         }
     }
     else if (nextAction == "rpg" && urand(0, 100) < goToDifferentTargetChance)
@@ -255,17 +318,75 @@ bool RpgCancelAction::Execute(Event& event)
 {
     rpg->OnCancel();  
 
+    GuidPosition const cancelledTarget = AI_VALUE(GuidPosition, "rpg target");
+    bool const hasActiveTownPlan = ai->GetTownErrandPlan().IsActive();
     bool const completedAllServices = sPlayerbotAIConfig.livingEconomyOverhaul && !HasPendingRpgServiceTrigger(ai);
-    if (completedAllServices || !urand(0,3) || AI_VALUE(GuidPosition, "rpg target").GetEntry() != AI_VALUE(TravelTarget*, "travel target")->GetEntry() || AI_VALUE(TravelTarget*, "travel target")->GetStatus() != TravelStatus::TRAVEL_STATUS_WORK) //1 out of 4 to ignore current travel target after cancel unless all service actions are finished.
-        AI_VALUE(std::set<ObjectGuid>&, "ignore rpg target").insert(AI_VALUE(GuidPosition, "rpg target")); 
 
     SET_AI_VALUE2(int32, "manual int", "rpg service chain count", 0);
-    RESET_AI_VALUE(GuidPosition, "rpg target"); rpg->AfterExecute(false, false, ""); DoDelay(); 
+    RESET_AI_VALUE(GuidPosition, "rpg target");
     RESET_AI_VALUE2(int32, "manual int", "rpg ai chat line");
     RESET_AI_VALUE2(std::string, "manual string", "llmcontext rpg");
+
+    if (hasActiveTownPlan)
+    {
+        TownErrandPlan& plan = ai->GetTownErrandPlan();
+        uint32 const nowSec = ai::NowGoalLeaseSec();
+        if (plan.currentTargetGuid == (ObjectGuid)cancelledTarget)
+            plan.currentTargetGuid.Clear();
+        while (plan.IsActive(nowSec) && ChooseRpgTargetAction::IsTownErrandStepSatisfied(ai, plan.CurrentStep()))
+            plan.AdvanceStep(nowSec);
+
+        // Only ignore cancelledTarget if the plan is done or this NPC still matches the active step
+        // (failed/stalled), so a small-town blacksmith left for Mail stays eligible for VendorBuy later.
+        if (cancelledTarget && (!plan.IsActive(nowSec) || ChooseRpgTargetAction::DoesTargetMatchTownErrandStep(ai, cancelledTarget, plan.CurrentStep())))
+            AI_VALUE(std::set<ObjectGuid>&, "ignore rpg target").insert(cancelledTarget);
+
+        if (!plan.IsActive(nowSec))
+        {
+            ChooseRpgTargetAction::CompleteTownErrandPlan(ai, true);
+            DoDelay();
+            return true;
+        }
+    }
+    else if (cancelledTarget && (completedAllServices || !urand(0,3) || cancelledTarget.GetEntry() != AI_VALUE(TravelTarget*, "travel target")->GetEntry() || AI_VALUE(TravelTarget*, "travel target")->GetStatus() != TravelStatus::TRAVEL_STATUS_WORK)) //1 out of 4 to ignore current travel target after cancel unless all service actions are finished.
+    {
+        AI_VALUE(std::set<ObjectGuid>&, "ignore rpg target").insert(cancelledTarget);
+    }
+
+    rpg->AfterExecute(false, false, "");
+    DoDelay();
     
     return true;
 };
+
+bool RpgTrainAction::Execute(Event& event)
+{
+    rpg->BeforeExecute();
+    CreatureInfo const* cInfo = rpg->guidP().GetCreatureTemplate();
+    bool const doAction = ai->DoSpecificAction(ActionName(), ActionEvent(event), true);
+
+    if (cInfo)
+    {
+        if (cInfo->TrainerType == TRAINER_TYPE_CLASS)
+        {
+            if (WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL))
+                SET_AI_VALUE2(time_t, "manual time", "last capital class trainer", time(nullptr));
+            RESET_AI_VALUE2(bool, "should travel named", "trainer class");
+            RESET_AI_VALUE2(uint32, "train cost", TRAINER_TYPE_CLASS);
+        }
+        else if (cInfo->TrainerType == TRAINER_TYPE_TRADESKILLS)
+        {
+            if (WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL))
+                SET_AI_VALUE2(time_t, "manual time", "last capital trade trainer", time(nullptr));
+            RESET_AI_VALUE2(bool, "should travel named", "trainer trade");
+            RESET_AI_VALUE2(uint32, "train cost", TRAINER_TYPE_TRADESKILLS);
+        }
+    }
+
+    rpg->AfterExecute(doAction, true);
+    DoDelay();
+    return doAction;
+}
 
 bool RpgTaxiAction::IsSafeTaxiDestination(TaxiNodesEntry const* nodeTo, Player const* bot)
 {

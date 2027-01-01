@@ -217,6 +217,8 @@ RandomPlayerbotMgr::RandomPlayerbotMgr()
 , processTicks(0)
 , loginProgressBar(NULL)
 {
+    ai::RegisterGoalLeasePreemptCallback(&RandomPlayerbotMgr::OnGoalLeasePreempted);
+
     if (sPlayerbotAIConfig.enabled && sPlayerbotAIConfig.randomBotAutologin)
     {
         sPlayerbotCommandServer.Start();
@@ -1648,6 +1650,8 @@ namespace
         return true;
     }
 
+    constexpr uint32 kWorldEventFishContestTag = 3u;
+
     void ClearTemporaryTravelIfTagged(Player* bot, std::string const& condTag)
     {
         if (!bot || !bot->GetPlayerbotAI() || !bot->GetPlayerbotAI()->GetAiObjectContext())
@@ -1708,6 +1712,99 @@ bool RandomPlayerbotMgr::HasCapitalGateDuelOrder(uint32 botGuidLow) const
     return capitalGateDuelOrderGuids.find(botGuidLow) != capitalGateDuelOrderGuids.end();
 }
 
+void RandomPlayerbotMgr::OnGoalLeasePreempted(Player* bot, ai::GoalLease const& displaced, ai::GoalKind preemptor)
+{
+    if (!bot)
+        return;
+
+    uint32 const guidLow = bot->GetGUIDLow();
+    RandomPlayerbotMgr& mgr = sRandomPlayerbotMgr;
+    bool const canTouchAi = (preemptor != ai::GoalKind::None) &&
+        bot->IsInWorld() &&
+        (bot->GetPlayerbotAI() != nullptr) &&
+        !ai::IsInParallelBotSense();
+
+    switch (displaced.kind)
+    {
+        case ai::GoalKind::WorldEvent:
+        {
+            bool hadAssign = false;
+            bool addedStrategy = false;
+            uint32 tag = 0;
+            {
+                std::unique_lock<std::shared_mutex> lock(mgr.worldEventsMutex);
+                auto it = mgr.worldEventAssignments.find(guidLow);
+                if (it != mgr.worldEventAssignments.end())
+                {
+                    hadAssign = true;
+                    addedStrategy = it->second.addedStrategy;
+                    tag = it->second.tag;
+                    mgr.worldEventAssignments.erase(it);
+                }
+                mgr.worldEventOrderGuids.erase(guidLow);
+            }
+            if (canTouchAi)
+            {
+                if (hadAssign && addedStrategy && tag == kWorldEventFishContestTag)
+                    bot->GetPlayerbotAI()->ChangeStrategy("-fish", BotState::BOT_STATE_NON_COMBAT);
+                ClearTemporaryTravelIfTagged(bot, "should travel named::world event");
+            }
+            break;
+        }
+        case ai::GoalKind::DuelGate:
+        {
+            bool hadAssign = false;
+            bool addedStrategy = false;
+            {
+                std::unique_lock<std::shared_mutex> lock(mgr.capitalGateDuelsMutex);
+                auto it = mgr.capitalGateDuelAssignments.find(guidLow);
+                if (it != mgr.capitalGateDuelAssignments.end())
+                {
+                    hadAssign = true;
+                    addedStrategy = it->second.addedStrategy;
+                    mgr.capitalGateDuelAssignments.erase(it);
+                }
+                mgr.capitalGateDuelOrderGuids.erase(guidLow);
+            }
+            if (canTouchAi)
+            {
+                if (hadAssign && addedStrategy)
+                    bot->GetPlayerbotAI()->ChangeStrategy("-start duel", BotState::BOT_STATE_NON_COMBAT);
+                ClearTemporaryTravelIfTagged(bot, "should travel named::duel gate");
+            }
+            break;
+        }
+        case ai::GoalKind::AmbientCrowd:
+        {
+            {
+                std::unique_lock<std::shared_mutex> lock(mgr.livingWorldMutex);
+                mgr.livingWorldAssignments.erase(guidLow);
+                mgr.livingWorldOrderGuids.erase(guidLow);
+            }
+            if (canTouchAi)
+            {
+                if (bot->getStandState() == UNIT_STAND_STATE_SIT)
+                    bot->SetStandState(UNIT_STAND_STATE_STAND);
+                ClearTemporaryTravelIfTagged(bot, "should travel named::living crowd");
+                ClearTemporaryTravelIfTagged(bot, "should travel named::dock crowd");
+            }
+            break;
+        }
+        case ai::GoalKind::WorldPvpDefense:
+        {
+            {
+                std::lock_guard<std::mutex> guard(mgr.worldPvpMutex);
+                mgr.worldPvpDefenseOrders.erase(guidLow);
+            }
+            if (canTouchAi)
+                ClearTemporaryTravelIfTagged(bot, "should travel named::pvp defense");
+            break;
+        }
+        default:
+            break;
+    }
+}
+
 void RandomPlayerbotMgr::ProcessWorldEvents()
 {
     time_t const now = time(nullptr);
@@ -1729,7 +1826,7 @@ void RandomPlayerbotMgr::ProcessWorldEvents()
     {
         EV_DMF_ELWYNN = 1,
         EV_DMF_MULGORE = 2,
-        EV_FISH_CONTEST = 3,
+        EV_FISH_CONTEST = kWorldEventFishContestTag,
         EV_FISH_BOOTYBAY = 4,
         EV_GURUBASHI = 5,
         EV_WINTER_IF = 6,
@@ -1751,44 +1848,62 @@ void RandomPlayerbotMgr::ProcessWorldEvents()
         }
     };
 
-    // Expire finished / invalid world-event assignments and count active slots per event tag.
-    std::map<uint32, uint32> activeCountByTag;
-    for (auto it = worldEventAssignments.begin(); it != worldEventAssignments.end(); )
+    // Snapshot under shared lock, inspect & cleanup outside lock to avoid lock-order inversion with GoalLease/AI.
+    std::vector<std::pair<uint32, TimedBotAssignment>> snapshot;
     {
-        Player* bot = GetPlayerBot(it->first);
-        bool const invalid = !bot || !bot->IsInWorld() || bot->GetGroup() || bot->InBattleGround() ||
-            (bot->GetPlayerbotAI() && bot->GetPlayerbotAI()->HasRealPlayerMaster()) ||
-            now >= it->second.expireAt || !isEventStillRunning(it->second.tag);
+        std::shared_lock<std::shared_mutex> lock(worldEventsMutex);
+        snapshot.assign(worldEventAssignments.begin(), worldEventAssignments.end());
+    }
+
+    std::map<uint32, uint32> activeCountByTag;
+    std::vector<std::pair<uint32, TimedBotAssignment>> toRemove;
+    for (auto const& [guidLow, assign] : snapshot)
+    {
+        Player* bot = GetPlayerBot(guidLow);
+        PlayerbotAI* botAi = bot ? bot->GetPlayerbotAI() : nullptr;
+        bool const invalid = !bot || !bot->IsInWorld() || !botAi || bot->GetGroup() || bot->InBattleGround() ||
+            botAi->HasRealPlayerMaster() || !botAi->HasGoalLease(ai::GoalKind::WorldEvent) ||
+            now >= assign.expireAt || !isEventStillRunning(assign.tag);
 
         if (invalid)
         {
-            if (bot && bot->IsInWorld() && bot->GetPlayerbotAI())
-            {
-                if (it->second.addedStrategy && it->second.tag == EV_FISH_CONTEST)
-                    bot->GetPlayerbotAI()->ChangeStrategy("-fish", BotState::BOT_STATE_NON_COMBAT);
-                ClearTemporaryTravelIfTagged(bot, "should travel named::world event");
-            }
-            it = worldEventAssignments.erase(it);
+            toRemove.emplace_back(guidLow, assign);
         }
         else
         {
-            activeCountByTag[it->second.tag]++;
+            activeCountByTag[assign.tag]++;
             // Winter Veil festive emotes when hanging out near Greatfather Winter
-            if ((it->second.tag == EV_WINTER_IF || it->second.tag == EV_WINTER_ORG) &&
+            if ((assign.tag == EV_WINTER_IF || assign.tag == EV_WINTER_ORG) &&
                 bot->IsAlive() && !bot->IsInCombat() && !bot->IsMoving() && urand(1, 100) <= 35)
             {
                 static uint32 const kFestiveEmotes[] = { EMOTE_ONESHOT_CHEER, EMOTE_ONESHOT_APPLAUD, EMOTE_ONESHOT_DANCE };
                 bot->HandleEmoteCommand(kFestiveEmotes[urand(0, 2)]);
             }
-            ++it;
         }
     }
 
+    if (!toRemove.empty())
     {
-        std::unique_lock<std::shared_mutex> lock(worldEventsMutex);
-        worldEventOrderGuids.clear();
-        for (auto const& [guidLow, assign] : worldEventAssignments)
-            worldEventOrderGuids.insert(guidLow);
+        {
+            std::unique_lock<std::shared_mutex> lock(worldEventsMutex);
+            for (auto const& [guidLow, assign] : toRemove)
+            {
+                worldEventAssignments.erase(guidLow);
+                worldEventOrderGuids.erase(guidLow);
+            }
+        }
+
+        for (auto const& [guidLow, assign] : toRemove)
+        {
+            Player* bot = GetPlayerBot(guidLow);
+            if (bot && bot->IsInWorld() && bot->GetPlayerbotAI())
+            {
+                if (assign.addedStrategy && assign.tag == EV_FISH_CONTEST)
+                    bot->GetPlayerbotAI()->ChangeStrategy("-fish", BotState::BOT_STATE_NON_COMBAT);
+                ClearTemporaryTravelIfTagged(bot, "should travel named::world event");
+                bot->GetPlayerbotAI()->ReleaseGoalLeaseByKind(ai::GoalKind::WorldEvent);
+            }
+        }
     }
 
     if (!dmfElwynn && !dmfMulgore && !fishContest && !fishAnnounceOrTurnin && !gurubashiActive && !winterVeilActive)
@@ -1801,7 +1916,7 @@ void RandomPlayerbotMgr::ProcessWorldEvents()
             bot->GetTrader() || bot->duel || bot->GetTransport())
             return false;
         uint32 const guidLow = bot->GetGUIDLow();
-        if (worldEventAssignments.count(guidLow) || capitalGateDuelAssignments.count(guidLow) || livingWorldAssignments.count(guidLow))
+        if (HasWorldEventOrder(guidLow) || HasCapitalGateDuelOrder(guidLow) || HasLivingWorldOrder(guidLow))
             return false;
         PlayerbotAI* ai = bot->GetPlayerbotAI();
         if (!ai || ai->HasRealPlayerMaster() || !ai->AllowActivity(TRAVEL_ACTIVITY) ||
@@ -1810,8 +1925,7 @@ void RandomPlayerbotMgr::ProcessWorldEvents()
         if (capitalDungeonLfmMgr.HasActiveDungeonCommitment(bot) ||
             capitalRaidLfmMgr.HasActiveRaidCommitment(bot))
             return false;
-        if (sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
-            !TravelMgr::CanPreemptBotIntent(bot, BotIntentTier::WORLD_EVENT_OR_GUILD_OR_PVP))
+        if (!ai->CanAcquireGoalLease(ai::GoalTier::WorldEventOrPvp, ai::GoalKind::WorldEvent))
             return false;
         if (HasLowDurabilityOrBrokenWeapon(bot))
             return false;
@@ -1845,19 +1959,34 @@ void RandomPlayerbotMgr::ProcessWorldEvents()
             if (dispatched >= needed)
                 break;
 
-            uint32 const dur = urand(durationMin, durationMax);
-            WorldPosition spot = spotPicker(bot);
-            if (!DispatchTemporaryTravelSpot(bot, spot, dur, "should travel named::world event"))
+            PlayerbotAI* botAi = bot->GetPlayerbotAI();
+            if (!botAi)
                 continue;
 
-            bool added = false;
-            if (addFishStrat && !bot->GetPlayerbotAI()->HasStrategy("fish", BotState::BOT_STATE_NON_COMBAT))
+            uint32 const dur = urand(durationMin, durationMax);
+            WorldPosition spot = spotPicker(bot);
+            uint64 const leaseToken = botAi->TryAcquireGoalLease(ai::GoalKind::WorldEvent, ai::GoalTier::WorldEventOrPvp, dur, spot.getMapId(), 0, 0);
+            if (!leaseToken)
+                continue;
+
+            if (!DispatchTemporaryTravelSpot(bot, spot, dur, "should travel named::world event"))
             {
-                bot->GetPlayerbotAI()->ChangeStrategy("+fish", BotState::BOT_STATE_NON_COMBAT);
+                botAi->ReleaseGoalLease(leaseToken);
+                continue;
+            }
+
+            bool added = false;
+            if (addFishStrat && !botAi->HasStrategy("fish", BotState::BOT_STATE_NON_COMBAT))
+            {
+                botAi->ChangeStrategy("+fish", BotState::BOT_STATE_NON_COMBAT);
                 added = true;
             }
 
-            worldEventAssignments[bot->GetGUIDLow()] = { now + static_cast<time_t>(dur), tag, added };
+            {
+                std::unique_lock<std::shared_mutex> lock(worldEventsMutex);
+                worldEventAssignments[bot->GetGUIDLow()] = { now + static_cast<time_t>(dur), tag, added };
+                worldEventOrderGuids.insert(bot->GetGUIDLow());
+            }
             activeCountByTag[tag]++;
             ++dispatched;
         }
@@ -1921,11 +2050,6 @@ void RandomPlayerbotMgr::ProcessWorldEvents()
             [](Player* b) { return b->GetTeam() == HORDE && b->GetZoneId() == 1637; },
             [](Player*) { return WorldPosition(1, 1626.7f + frand(-8.0f, 8.0f), -4416.8f + frand(-8.0f, 8.0f), 15.6f, 0.0f); });
     }
-
-    std::unique_lock<std::shared_mutex> lock(worldEventsMutex);
-    worldEventOrderGuids.clear();
-    for (auto const& [guidLow, assign] : worldEventAssignments)
-        worldEventOrderGuids.insert(guidLow);
 }
 
 void RandomPlayerbotMgr::ProcessCapitalGateDuels()
@@ -1952,8 +2076,16 @@ void RandomPlayerbotMgr::ProcessCapitalGateDuels()
 
         if (!activeDuelists.empty())
         {
+            std::vector<uint32> duelGuids;
+            {
+                std::shared_lock<std::shared_mutex> lock(capitalGateDuelsMutex);
+                duelGuids.reserve(capitalGateDuelAssignments.size());
+                for (auto const& [guidLow, assign] : capitalGateDuelAssignments)
+                    duelGuids.push_back(guidLow);
+            }
+
             uint32 emoted = 0;
-            for (auto const& [guidLow, assign] : capitalGateDuelAssignments)
+            for (uint32 guidLow : duelGuids)
             {
                 if (emoted >= 2)
                     break;
@@ -1981,39 +2113,56 @@ void RandomPlayerbotMgr::ProcessCapitalGateDuels()
         return;
     capitalGateDuelsNextCheck = now + 45;
 
-    // Reap expired / invalid assignments (never strip mid-duel).
-    uint32 activePerSpot[3] = { 0, 0, 0 };
-    for (auto it = capitalGateDuelAssignments.begin(); it != capitalGateDuelAssignments.end(); )
+    // Reap expired / invalid assignments (never strip mid-duel). Snapshot under lock; touch AI outside lock.
+    std::vector<std::pair<uint32, TimedBotAssignment>> snapshot;
     {
-        Player* bot = GetPlayerBot(it->first);
+        std::shared_lock<std::shared_mutex> lock(capitalGateDuelsMutex);
+        snapshot.assign(capitalGateDuelAssignments.begin(), capitalGateDuelAssignments.end());
+    }
+
+    uint32 activePerSpot[3] = { 0, 0, 0 };
+    std::vector<std::pair<uint32, TimedBotAssignment>> toRemove;
+    for (auto const& [guidLow, assign] : snapshot)
+    {
+        Player* bot = GetPlayerBot(guidLow);
+        PlayerbotAI* botAi = bot ? bot->GetPlayerbotAI() : nullptr;
         bool const inActiveDuel = (bot && bot->IsInWorld() && bot->duel != nullptr);
-        bool const invalid = !bot || !bot->IsInWorld() || bot->GetGroup() || bot->InBattleGround() ||
-            (bot->GetPlayerbotAI() && bot->GetPlayerbotAI()->HasRealPlayerMaster()) ||
-            (!inActiveDuel && now >= it->second.expireAt);
+        bool const invalid = !bot || !bot->IsInWorld() || !botAi || bot->GetGroup() || bot->InBattleGround() ||
+            botAi->HasRealPlayerMaster() ||
+            (!inActiveDuel && (now >= assign.expireAt || !botAi->HasGoalLease(ai::GoalKind::DuelGate)));
 
         if (invalid)
         {
-            if (bot && bot->IsInWorld() && bot->GetPlayerbotAI())
-            {
-                if (it->second.addedStrategy)
-                    bot->GetPlayerbotAI()->ChangeStrategy("-start duel", BotState::BOT_STATE_NON_COMBAT);
-                ClearTemporaryTravelIfTagged(bot, "should travel named::duel gate");
-            }
-            it = capitalGateDuelAssignments.erase(it);
+            toRemove.emplace_back(guidLow, assign);
         }
-        else
+        else if (assign.tag < 3)
         {
-            if (it->second.tag < 3)
-                activePerSpot[it->second.tag]++;
-            ++it;
+            activePerSpot[assign.tag]++;
         }
     }
 
+    if (!toRemove.empty())
     {
-        std::unique_lock<std::shared_mutex> lock(capitalGateDuelsMutex);
-        capitalGateDuelOrderGuids.clear();
-        for (auto const& [guidLow, assign] : capitalGateDuelAssignments)
-            capitalGateDuelOrderGuids.insert(guidLow);
+        {
+            std::unique_lock<std::shared_mutex> lock(capitalGateDuelsMutex);
+            for (auto const& [guidLow, assign] : toRemove)
+            {
+                capitalGateDuelAssignments.erase(guidLow);
+                capitalGateDuelOrderGuids.erase(guidLow);
+            }
+        }
+
+        for (auto const& [guidLow, assign] : toRemove)
+        {
+            Player* bot = GetPlayerBot(guidLow);
+            if (bot && bot->IsInWorld() && bot->GetPlayerbotAI())
+            {
+                if (assign.addedStrategy)
+                    bot->GetPlayerbotAI()->ChangeStrategy("-start duel", BotState::BOT_STATE_NON_COMBAT);
+                ClearTemporaryTravelIfTagged(bot, "should travel named::duel gate");
+                bot->GetPlayerbotAI()->ReleaseGoalLeaseByKind(ai::GoalKind::DuelGate);
+            }
+        }
     }
 
     // Target rotating crowd: SW Gate (5), IF Gate (4), Orgrimmar Front Gate (8) -> 6-10 bots/faction
@@ -2038,7 +2187,7 @@ void RandomPlayerbotMgr::ProcessCapitalGateDuels()
             if (zone != spot.homeZoneA && zone != spot.homeZoneB)
                 return;
             uint32 const guidLow = bot->GetGUIDLow();
-            if (capitalGateDuelAssignments.count(guidLow) || worldEventAssignments.count(guidLow) || livingWorldAssignments.count(guidLow))
+            if (HasCapitalGateDuelOrder(guidLow) || HasWorldEventOrder(guidLow) || HasLivingWorldOrder(guidLow))
                 return;
             PlayerbotAI* ai = bot->GetPlayerbotAI();
             if (!ai || ai->HasRealPlayerMaster() || !ai->AllowActivity(TRAVEL_ACTIVITY) ||
@@ -2048,8 +2197,7 @@ void RandomPlayerbotMgr::ProcessCapitalGateDuels()
                 capitalRaidLfmMgr.HasActiveRaidCommitment(bot))
                 return;
 
-            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
-                !TravelMgr::CanPreemptBotIntent(bot, BotIntentTier::AMBIENT_CROWD_OR_DUEL))
+            if (!ai->CanAcquireGoalLease(ai::GoalTier::AmbientCrowdOrDuel, ai::GoalKind::DuelGate))
                 return;
 
             if (HasLowDurabilityOrBrokenWeapon(bot))
@@ -2068,29 +2216,38 @@ void RandomPlayerbotMgr::ProcessCapitalGateDuels()
             if (dispatched >= needed)
                 break;
 
-            uint32 const dur = urand(360, 720);
-            WorldPosition dest(spot.mapId, spot.x + frand(-15.0f, 15.0f), spot.y + frand(-15.0f, 15.0f), spot.z, 0.0f);
-            if (!DispatchTemporaryTravelSpot(bot, dest, dur, "should travel named::duel gate"))
+            PlayerbotAI* ai = bot->GetPlayerbotAI();
+            if (!ai)
                 continue;
 
+            uint32 const dur = urand(360, 720);
+            uint64 const leaseToken = ai->TryAcquireGoalLease(ai::GoalKind::DuelGate, ai::GoalTier::AmbientCrowdOrDuel, dur, spot.mapId, 0, 0);
+            if (!leaseToken)
+                continue;
+
+            WorldPosition dest(spot.mapId, spot.x + frand(-15.0f, 15.0f), spot.y + frand(-15.0f, 15.0f), spot.z, 0.0f);
+            if (!DispatchTemporaryTravelSpot(bot, dest, dur, "should travel named::duel gate"))
+            {
+                ai->ReleaseGoalLease(leaseToken);
+                continue;
+            }
+
             bool added = false;
-            PlayerbotAI* ai = bot->GetPlayerbotAI();
             if (!ai->HasStrategy("start duel", BotState::BOT_STATE_NON_COMBAT))
             {
                 ai->ChangeStrategy("+start duel", BotState::BOT_STATE_NON_COMBAT);
                 added = true;
             }
 
-            capitalGateDuelAssignments[bot->GetGUIDLow()] = { now + static_cast<time_t>(dur), spotIdx, added };
+            {
+                std::unique_lock<std::shared_mutex> lock(capitalGateDuelsMutex);
+                capitalGateDuelAssignments[bot->GetGUIDLow()] = { now + static_cast<time_t>(dur), spotIdx, added };
+                capitalGateDuelOrderGuids.insert(bot->GetGUIDLow());
+            }
             activePerSpot[spotIdx]++;
             ++dispatched;
         }
     }
-
-    std::unique_lock<std::shared_mutex> lock(capitalGateDuelsMutex);
-    capitalGateDuelOrderGuids.clear();
-    for (auto const& [guidLow, assign] : capitalGateDuelAssignments)
-        capitalGateDuelOrderGuids.insert(guidLow);
 }
 
 void RandomPlayerbotMgr::ProcessPlayerServicesTick()
@@ -2274,40 +2431,48 @@ void RandomPlayerbotMgr::ProcessLivingWorldCrowds()
     constexpr size_t kNumSpots = sizeof(kLivingWorldSpots) / sizeof(kLivingWorldSpots[0]);
 
     // Periodic social emotes / sitting for arrived living-world bots
-    if (now >= livingWorldEmoteNextTime && !livingWorldAssignments.empty())
+    if (now >= livingWorldEmoteNextTime)
     {
-        livingWorldEmoteNextTime = now + 20;
-        uint32 emoted = 0;
-        for (auto const& [guidLow, assign] : livingWorldAssignments)
+        std::vector<std::pair<uint32, TimedBotAssignment>> emoteSnap;
         {
-            if (emoted >= 3)
-                break;
-            Player* bot = GetPlayerBot(guidLow);
-            if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->IsMoving() || bot->GetTransport())
-                continue;
-            uint32 const spotIdx = assign.tag & 0xFFFFu;
-            if (spotIdx >= kNumSpots)
-                continue;
-            LivingWorldSpot const& spot = kLivingWorldSpots[spotIdx];
-            if (bot->GetMapId() != spot.mapId || bot->GetDistance2d(spot.x, spot.y) > 14.0f)
-                continue;
+            std::shared_lock<std::shared_mutex> lock(livingWorldMutex);
+            emoteSnap.assign(livingWorldAssignments.begin(), livingWorldAssignments.end());
+        }
+        if (!emoteSnap.empty())
+        {
+            livingWorldEmoteNextTime = now + 20;
+            uint32 emoted = 0;
+            for (auto const& [guidLow, assign] : emoteSnap)
+            {
+                if (emoted >= 3)
+                    break;
+                Player* bot = GetPlayerBot(guidLow);
+                if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->IsMoving() || bot->GetTransport())
+                    continue;
+                uint32 const spotIdx = assign.tag & 0xFFFFu;
+                if (spotIdx >= kNumSpots)
+                    continue;
+                LivingWorldSpot const& spot = kLivingWorldSpots[spotIdx];
+                if (bot->GetMapId() != spot.mapId || bot->GetDistance2d(spot.x, spot.y) > 14.0f)
+                    continue;
 
-            if (spot.tag == 0 && urand(1, 100) <= 35)
-            {
-                if (bot->getStandState() != UNIT_STAND_STATE_SIT)
-                    bot->SetStandState(UNIT_STAND_STATE_SIT);
-                else
+                if (spot.tag == 0 && urand(1, 100) <= 35)
                 {
-                    static uint32 const kTavernEmotes[] = { EMOTE_ONESHOT_LAUGH, EMOTE_ONESHOT_CHEER, EMOTE_ONESHOT_TALK };
-                    bot->HandleEmoteCommand(kTavernEmotes[urand(0, 2)]);
+                    if (bot->getStandState() != UNIT_STAND_STATE_SIT)
+                        bot->SetStandState(UNIT_STAND_STATE_SIT);
+                    else
+                    {
+                        static uint32 const kTavernEmotes[] = { EMOTE_ONESHOT_LAUGH, EMOTE_ONESHOT_CHEER, EMOTE_ONESHOT_TALK };
+                        bot->HandleEmoteCommand(kTavernEmotes[urand(0, 2)]);
+                    }
+                    ++emoted;
                 }
-                ++emoted;
-            }
-            else if (urand(1, 100) <= 30)
-            {
-                static uint32 const kDockEmotes[] = { EMOTE_ONESHOT_WAVE, EMOTE_ONESHOT_TALK, EMOTE_ONESHOT_CHEER };
-                bot->HandleEmoteCommand(kDockEmotes[urand(0, 2)]);
-                ++emoted;
+                else if (urand(1, 100) <= 30)
+                {
+                    static uint32 const kDockEmotes[] = { EMOTE_ONESHOT_WAVE, EMOTE_ONESHOT_TALK, EMOTE_ONESHOT_CHEER };
+                    bot->HandleEmoteCommand(kDockEmotes[urand(0, 2)]);
+                    ++emoted;
+                }
             }
         }
     }
@@ -2316,44 +2481,66 @@ void RandomPlayerbotMgr::ProcessLivingWorldCrowds()
         return;
     livingWorldNextCheck = now + 45;
 
-    // 1. Reap expired or invalid assignments
-    std::map<uint32, uint32> activePerSpot;
-    for (auto it = livingWorldAssignments.begin(); it != livingWorldAssignments.end(); )
+    // 1. Reap expired or invalid assignments (snapshot under shared lock; touch AI outside lock)
+    std::vector<std::pair<uint32, TimedBotAssignment>> snapshot;
     {
-        Player* bot = GetPlayerBot(it->first);
+        std::shared_lock<std::shared_mutex> lock(livingWorldMutex);
+        snapshot.assign(livingWorldAssignments.begin(), livingWorldAssignments.end());
+    }
+
+    std::map<uint32, uint32> activePerSpot;
+    std::vector<uint32> toRemove;
+    size_t activeLivingCount = 0;
+    for (auto const& [guidLow, assign] : snapshot)
+    {
+        Player* bot = GetPlayerBot(guidLow);
+        PlayerbotAI* botAi = bot ? bot->GetPlayerbotAI() : nullptr;
         bool const onTransport = (bot && bot->IsInWorld() && bot->GetTransport() != nullptr);
-        bool const hardExpire = (onTransport && now >= (it->second.expireAt + 120));
-        bool const invalid = !bot || !bot->IsInWorld() || bot->GetGroup() || bot->InBattleGround() ||
+        bool const hardExpire = (onTransport && now >= (assign.expireAt + 120));
+        bool const invalid = !bot || !bot->IsInWorld() || !botAi || bot->GetGroup() || bot->InBattleGround() ||
             bot->InBattleGroundQueue() || bot->IsInCombat() || bot->GetTrader() || bot->duel ||
-            (bot->GetPlayerbotAI() && bot->GetPlayerbotAI()->HasRealPlayerMaster()) ||
-            players.empty() || (!onTransport && now >= it->second.expireAt) || hardExpire;
+            botAi->HasRealPlayerMaster() || players.empty() ||
+            (!onTransport && (now >= assign.expireAt || !botAi->HasGoalLease(ai::GoalKind::AmbientCrowd))) ||
+            hardExpire;
 
         if (invalid)
         {
+            toRemove.push_back(guidLow);
+        }
+        else
+        {
+            activePerSpot[assign.tag & 0xFFFFu]++;
+            ++activeLivingCount;
+        }
+    }
+
+    if (!toRemove.empty())
+    {
+        {
+            std::unique_lock<std::shared_mutex> lock(livingWorldMutex);
+            for (uint32 guidLow : toRemove)
+            {
+                livingWorldAssignments.erase(guidLow);
+                livingWorldOrderGuids.erase(guidLow);
+            }
+        }
+
+        for (uint32 guidLow : toRemove)
+        {
+            Player* bot = GetPlayerBot(guidLow);
             if (bot && bot->IsInWorld())
             {
                 if (bot->getStandState() == UNIT_STAND_STATE_SIT)
                     bot->SetStandState(UNIT_STAND_STATE_STAND);
                 ClearTemporaryTravelIfTagged(bot, "should travel named::living crowd");
                 ClearTemporaryTravelIfTagged(bot, "should travel named::dock crowd");
+                if (bot->GetPlayerbotAI())
+                    bot->GetPlayerbotAI()->ReleaseGoalLeaseByKind(ai::GoalKind::AmbientCrowd);
             }
-            it = livingWorldAssignments.erase(it);
-        }
-        else
-        {
-            activePerSpot[it->second.tag & 0xFFFFu]++;
-            ++it;
         }
     }
 
-    {
-        std::unique_lock<std::shared_mutex> lock(livingWorldMutex);
-        livingWorldOrderGuids.clear();
-        for (auto const& [guidLow, assign] : livingWorldAssignments)
-            livingWorldOrderGuids.insert(guidLow);
-    }
-
-    if (players.empty() || livingWorldAssignments.size() >= 20)
+    if (players.empty() || activeLivingCount >= 20)
         return;
 
     // 2. Select spots near online real players (rotating inns/landmarks + active docks)
@@ -2407,7 +2594,7 @@ void RandomPlayerbotMgr::ProcessLivingWorldCrowds()
 
     for (uint32 spotIdx : selectedSpots)
     {
-        if (livingWorldAssignments.size() >= 20)
+        if (activeLivingCount >= 20)
             break;
 
         LivingWorldSpot const& spot = kLivingWorldSpots[spotIdx];
@@ -2447,7 +2634,7 @@ void RandomPlayerbotMgr::ProcessLivingWorldCrowds()
                 return;
 
             uint32 const guidLow = bot->GetGUIDLow();
-            if (livingWorldAssignments.count(guidLow) || worldEventAssignments.count(guidLow) || capitalGateDuelAssignments.count(guidLow))
+            if (HasLivingWorldOrder(guidLow) || HasWorldEventOrder(guidLow) || HasCapitalGateDuelOrder(guidLow))
                 return;
 
             PlayerbotAI* ai = bot->GetPlayerbotAI();
@@ -2459,8 +2646,7 @@ void RandomPlayerbotMgr::ProcessLivingWorldCrowds()
                 capitalRaidLfmMgr.HasActiveRaidCommitment(bot))
                 return;
 
-            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
-                !TravelMgr::CanPreemptBotIntent(bot, BotIntentTier::AMBIENT_CROWD_OR_DUEL))
+            if (!ai->CanAcquireGoalLease(ai::GoalTier::AmbientCrowdOrDuel, ai::GoalKind::AmbientCrowd))
                 return;
 
             if (HasLowDurabilityOrBrokenWeapon(bot))
@@ -2479,25 +2665,36 @@ void RandomPlayerbotMgr::ProcessLivingWorldCrowds()
 
         for (Player* bot : candidates)
         {
-            if (dispatched >= needed || livingWorldAssignments.size() >= 20)
+            if (dispatched >= needed || activeLivingCount >= 20)
                 break;
 
+            PlayerbotAI* ai = bot->GetPlayerbotAI();
+            if (!ai)
+                continue;
+
             uint32 const dur = urand(300, 540);
+            uint64 const leaseToken = ai->TryAcquireGoalLease(ai::GoalKind::AmbientCrowd, ai::GoalTier::AmbientCrowdOrDuel, dur, spot.mapId, 0, spot.areaId);
+            if (!leaseToken)
+                continue;
+
             float const spread = (spot.tag == 2) ? 3.5f : 5.0f;
             WorldPosition dest(spot.mapId, spot.x + frand(-spread, spread), spot.y + frand(-spread, spread), spot.z, 0.0f);
             if (!DispatchTemporaryTravelSpot(bot, dest, dur, condTag))
+            {
+                ai->ReleaseGoalLease(leaseToken);
                 continue;
+            }
 
-            livingWorldAssignments[bot->GetGUIDLow()] = { now + static_cast<time_t>(dur), spotIdx, false };
+            {
+                std::unique_lock<std::shared_mutex> lock(livingWorldMutex);
+                livingWorldAssignments[bot->GetGUIDLow()] = { now + static_cast<time_t>(dur), spotIdx, false };
+                livingWorldOrderGuids.insert(bot->GetGUIDLow());
+            }
             activePerSpot[spotIdx]++;
+            ++activeLivingCount;
             ++dispatched;
         }
     }
-
-    std::unique_lock<std::shared_mutex> lock(livingWorldMutex);
-    livingWorldOrderGuids.clear();
-    for (auto const& [guidLow, assign] : livingWorldAssignments)
-        livingWorldOrderGuids.insert(guidLow);
 }
 
 void RandomPlayerbotMgr::ProcessReactiveHumanLevelUps()
@@ -2743,6 +2940,7 @@ void RandomPlayerbotMgr::ProcessZoneAttacks()
     const time_t now = time(nullptr);
     std::vector<ZoneAttackEvent> attackEvents;
 
+    std::vector<uint32> expiredDefenseGuids;
     {
         std::lock_guard<std::mutex> guard(worldPvpMutex);
         attackEvents.swap(pendingZoneAttacks);
@@ -2750,9 +2948,24 @@ void RandomPlayerbotMgr::ProcessZoneAttacks()
         for (auto order = worldPvpDefenseOrders.begin(); order != worldPvpDefenseOrders.end();)
         {
             if (order->second.expire <= now)
+            {
+                expiredDefenseGuids.push_back(order->first);
                 order = worldPvpDefenseOrders.erase(order);
+            }
             else
                 ++order;
+        }
+    }
+
+    for (uint32 expiredGuid : expiredDefenseGuids)
+    {
+        if (Player* bot = GetPlayerBot(expiredGuid))
+        {
+            if (bot->IsInWorld() && bot->GetPlayerbotAI())
+            {
+                ClearTemporaryTravelIfTagged(bot, "should travel named::pvp defense");
+                bot->GetPlayerbotAI()->ReleaseGoalLeaseByKind(ai::GoalKind::WorldPvpDefense);
+            }
         }
     }
 
@@ -2816,8 +3029,7 @@ void RandomPlayerbotMgr::ProcessZoneAttacks()
                 capitalRaidLfmMgr.HasActiveRaidCommitment(bot))
                 return;
 
-            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
-                !TravelMgr::CanPreemptBotIntent(bot, BotIntentTier::WORLD_EVENT_OR_GUILD_OR_PVP))
+            if (!bot->GetPlayerbotAI()->CanAcquireGoalLease(ai::GoalTier::PvpDefenseOrGuild, ai::GoalKind::WorldPvpDefense))
                 return;
 
             if (sPlayerbotAIConfig.livingEconomyOverhaul)
@@ -2884,39 +3096,49 @@ void RandomPlayerbotMgr::ProcessZoneAttacks()
         std::sort(candidates.begin(), candidates.end());
 
         uint32 responders = 0;
-        std::vector<uint32> capitalDispatchedGuids;
+        Player* firstResponder = nullptr;
+        for (auto const& [distance, botGuid] : candidates)
         {
-            std::lock_guard<std::mutex> guard(worldPvpMutex);
-            for (auto const& [distance, botGuid] : candidates)
-            {
-                if (responders >= maxResponders)
-                    break;
+            if (responders >= maxResponders)
+                break;
 
+            {
+                std::lock_guard<std::mutex> guard(worldPvpMutex);
                 if (worldPvpDefenseOrders.find(botGuid) != worldPvpDefenseOrders.end())
                     continue; // Already responding elsewhere.
+            }
 
+            Player* bot = GetPlayerBot(botGuid);
+            if (!bot || !bot->IsInWorld() || !bot->GetPlayerbotAI())
+                continue;
+
+            uint64 const leaseToken = bot->GetPlayerbotAI()->TryAcquireGoalLease(
+                ai::GoalKind::WorldPvpDefense, ai::GoalTier::PvpDefenseOrGuild,
+                sPlayerbotAIConfig.worldPvpDefenseDuration, attackEvent.mapId, 0, attackEvent.areaId);
+            if (!leaseToken)
+                continue;
+
+            if (attackEvent.isCapital)
+            {
+                if (!DispatchTemporaryTravelSpot(bot,
+                    WorldPosition(attackEvent.mapId, attackEvent.x + frand(-6.0f, 6.0f), attackEvent.y + frand(-6.0f, 6.0f), attackEvent.z, 0.0f),
+                    sPlayerbotAIConfig.worldPvpDefenseDuration, "should travel named::pvp defense"))
+                {
+                    bot->GetPlayerbotAI()->ReleaseGoalLease(leaseToken);
+                    continue;
+                }
+                if (!firstResponder)
+                    firstResponder = bot;
+            }
+
+            {
+                std::lock_guard<std::mutex> guard(worldPvpMutex);
                 worldPvpDefenseOrders[botGuid] = {
                     attackEvent.areaId, location, now + (time_t)sPlayerbotAIConfig.worldPvpDefenseDuration,
                     attackEvent.mapId, attackEvent.x, attackEvent.y, attackEvent.z, attackEvent.isCapital
                 };
-
-                if (attackEvent.isCapital)
-                    capitalDispatchedGuids.push_back(botGuid);
-                ++responders;
             }
-        }
-
-        Player* firstResponder = nullptr;
-        for (uint32 botGuid : capitalDispatchedGuids)
-        {
-            if (Player* bot = GetPlayerBot(botGuid))
-            {
-                if (!firstResponder)
-                    firstResponder = bot;
-                DispatchTemporaryTravelSpot(bot,
-                    WorldPosition(attackEvent.mapId, attackEvent.x + frand(-6.0f, 6.0f), attackEvent.y + frand(-6.0f, 6.0f), attackEvent.z, 0.0f),
-                    sPlayerbotAIConfig.worldPvpDefenseDuration, "should travel named::pvp defense");
-            }
+            ++responders;
         }
 
         if (attackEvent.isCapital && firstResponder && sPlayerbotAIConfig.llmReactiveChat)

@@ -944,6 +944,7 @@ bool WorldBuffTravelFinishAction::Execute(Event& event)
     }
 
     ai->TellPlayer(GetMaster(), "World buff collection complete!");
+    ai->ReleaseGoalLeaseByKind(GoalKind::WorldBuffTravel);
     ai->ChangeStrategy("-wbuff travel", BotState::BOT_STATE_NON_COMBAT);
     return true;
 }

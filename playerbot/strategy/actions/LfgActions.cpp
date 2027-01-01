@@ -20,6 +20,9 @@ bool LfgJoinAction::SetRoles()
 
 bool LfgJoinAction::JoinLFG()
 {
+    if (ai->GetActiveGoalTier() >= GoalTier::TownErrand)
+        return false;
+
     if ((sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
          sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot)) ||
         (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
@@ -154,14 +157,15 @@ bool LfgLeaveAction::isUseful()
         return false;
     else
     {
-        bool const hasActiveLfmCommitment =
+        bool const hasBusyGoalOrLfm =
+            ai->GetActiveGoalTier() >= GoalTier::TownErrand ||
             (sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
              sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot)) ||
             (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
              sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot));
         LFGPlayerQueueInfo qInfo;
         sWorld.GetLFGQueue().GetPlayerQueueInfo(&qInfo, bot->GetObjectGuid());
-        if (!(hasActiveLfmCommitment && !ai->HasRealPlayerMaster()) &&
+        if (!(hasBusyGoalOrLfm && !ai->HasRealPlayerMaster()) &&
             qInfo.timeInLFG < (5 * MINUTE * IN_MILLISECONDS))
             return false;
     }
@@ -216,6 +220,9 @@ bool LfgJoinAction::isUseful()
         return false;
 
     if (!sRandomPlayerbotMgr.IsFreeBot(bot))
+        return false;
+
+    if (ai->GetActiveGoalTier() >= GoalTier::TownErrand)
         return false;
 
     if ((sPlayerbotAIConfig.capitalDungeonLfmEnabled &&

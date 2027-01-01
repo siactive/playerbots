@@ -119,6 +119,9 @@ namespace ai
         // Diagnostic helper for logs/status.
         uint32 GetActiveCampaignCount(Team team) const;
 
+        // GoalLease preemption callback (registered once; safe from MapThreads and WorldThread).
+        static void OnGoalLeasePreempted(Player* bot, GoalLease const& displaced, GoalKind preemptor);
+
         static const std::vector<ClassicRaidSpec>& GetRaidCatalog();
         static const ClassicRaidSpec* FindRaidByMapId(uint32 mapId);
 
@@ -140,6 +143,18 @@ namespace ai
         static bool SendGroupInvite(Player* inviter, Player* invitee);
         static void LeaveBattlegroundQueueIfQueued(Player* member);
 
+        struct PendingInviteLease
+        {
+            uint32 campaignId = 0;
+            time_t expiresAt = 0;
+        };
+
+        static void EnsureLeaseHookRegistered();
+        static uint32 ComputeLeaseDurationSec(time_t now, time_t expiresAt, uint32 fallbackSec);
+        static void AcquireRaidLease(Player* bot, uint32 durationSec, uint32 mapId);
+        static void ReleaseRaidLeases(std::vector<ObjectGuid> const& guids);
+
+        void HandleGoalLeasePreempted(Player* bot, GoalLease const& displaced, GoalKind preemptor);
         void ReconcileAndPassLeadership(time_t now);
         void SeedNewCampaigns(time_t now);
         void BroadcastPendingAds(time_t now);
@@ -158,6 +173,12 @@ namespace ai
         std::unordered_map<uint32, time_t> m_leaderDispatchCooldownUntil;       // leaderGuidLow -> unix ts
         std::unordered_map<uint32, CapitalRaidOrder> m_raidOrders;              // botGuidLow -> order
         std::unordered_map<uint32, ExteriorRallyState> m_groupRallyStates;      // groupId -> exterior rally state
+        std::unordered_map<uint32, PendingInviteLease> m_pendingInviteLeases;   // botGuidLow -> in-flight recruit lease
+        std::vector<std::pair<uint32, ObjectGuid>> m_pendingPreemptedMembers;   // (groupId, botGuid) to remove on WorldThread
+        std::vector<ObjectGuid> m_pendingLeaseReleaseGuids;                     // deferred GoalKind::RaidLfm releases for WorldThread
+        std::vector<uint32> m_pendingLeaseReleaseGroupIds;                      // deferred group lease releases for WorldThread
+        std::vector<ObjectGuid> m_pendingStripWorldBuffBots;                    // deferred -wbuff travel strips for WorldThread
+        std::vector<uint32> m_pendingStripWorldBuffGroupIds;                    // deferred group -wbuff travel strips for WorldThread
         std::map<Team, time_t> m_lastFactionBroadcast;
         time_t m_lastUpdateAt = 0;
         time_t m_lastFastReconcileAt = 0;

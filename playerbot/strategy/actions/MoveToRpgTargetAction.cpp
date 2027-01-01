@@ -122,7 +122,7 @@ bool MoveToRpgTargetAction::Execute(Event& event)
         return false;
     }
 
-    if (!urand(0, 50))
+    if (!ai->GetTownErrandPlan().IsActive() && !urand(0, 50))
     {
         AI_VALUE(std::set<ObjectGuid>&, "ignore rpg target").insert(AI_VALUE(GuidPosition, "rpg target"));
 
@@ -219,6 +219,9 @@ bool MoveToRpgTargetAction::Execute(Event& event)
     {
         AI_VALUE(std::set<ObjectGuid>&,"ignore rpg target").insert(AI_VALUE(GuidPosition, "rpg target"));
 
+        if (ai->GetTownErrandPlan().IsActive() && ai->GetTownErrandPlan().currentTargetGuid == (ObjectGuid)guidP)
+            ai->GetTownErrandPlan().currentTargetGuid.Clear();
+
         RESET_AI_VALUE(GuidPosition, "rpg target");
 
         if (ai->HasStrategy("debug rpg", BotState::BOT_STATE_NON_COMBAT))
@@ -286,34 +289,57 @@ bool MoveToRpgTargetAction::isUseful()
         !AI_VALUE(bool, "can fight equal") &&
         AI_VALUE(bool, "can repair");
 
-    if (!isUrgentNearbyArmorer && AI_VALUE(bool, "travel target traveling"))
-        return false;
-
-    if (bot->GetGroup() && !ai->IsGroupLeader())
+    if (!isUrgentNearbyArmorer)
     {
-        Player* leader = ai->GetGroupMaster();
-        if (leader && leader != bot && leader->GetMapId() != bot->GetMapId())
+        if (AI_VALUE(bool, "travel target traveling") || AI_VALUE(bool, "travel target ready"))
             return false;
 
-        if (sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
-            bot->GetMap() && !bot->GetMap()->IsDungeon() &&
-            sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot))
+        if (!ai->HasRealPlayerMaster() && (!bot->GetMap() || !bot->GetMap()->IsDungeon()) &&
+            ai->GetActiveGoalTier() == ai::GoalTier::DungeonOrRaid)
             return false;
 
-        if (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
-            bot->GetMap() && !bot->GetMap()->IsDungeon() &&
-            sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot))
-            return false;
-    }
-
-    if (sPlayerbotAIConfig.safeTravelAndGraduation && !isUrgentNearbyArmorer && (!bot->GetGroup() || ai->IsGroupLeader()))
-    {
-        if (AI_VALUE(bool, "travel target ready"))
-            return false;
-
-        if (TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target"))
-            if (travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_READY || travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL)
+        if (!bot->GetGroup() || ai->IsGroupLeader())
+        {
+            if (TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target"))
+            {
+                TravelStatus const st = travelTarget->GetStatus();
+                if (st == TravelStatus::TRAVEL_STATUS_PREPARE ||
+                    st == TravelStatus::TRAVEL_STATUS_READY ||
+                    st == TravelStatus::TRAVEL_STATUS_TRAVEL)
+                    return false;
+            }
+        }
+        else
+        {
+            Player* leader = ai->GetGroupMaster();
+            if (leader && leader != bot && leader->GetMapId() != bot->GetMapId())
                 return false;
+
+            if (sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
+                bot->GetMap() && !bot->GetMap()->IsDungeon() &&
+                sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot))
+                return false;
+
+            if (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
+                bot->GetMap() && !bot->GetMap()->IsDungeon() &&
+                sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot))
+                return false;
+
+            if (leader && leader != bot && ai->IsSafe(leader) && leader->GetPlayerbotAI() && leader->GetPlayerbotAI()->GetAiObjectContext())
+            {
+                if (auto* leaderTargetVal = leader->GetPlayerbotAI()->GetAiObjectContext()->GetValue<TravelTarget*>("travel target"))
+                {
+                    if (TravelTarget* leaderTarget = leaderTargetVal->Get())
+                    {
+                        TravelStatus const st = leaderTarget->GetStatus();
+                        if (st == TravelStatus::TRAVEL_STATUS_PREPARE ||
+                            st == TravelStatus::TRAVEL_STATUS_READY ||
+                            st == TravelStatus::TRAVEL_STATUS_TRAVEL)
+                            return false;
+                    }
+                }
+            }
+        }
     }
 
     if (go)

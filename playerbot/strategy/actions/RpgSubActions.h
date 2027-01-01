@@ -270,6 +270,7 @@ namespace ai
         RpgTrainAction(PlayerbotAI* ai, std::string name = "rpg train") : RpgSubAction(ai, name) {}
 
         virtual std::string GetRpgActionName() const override { return "training a new skill at"; };
+        virtual bool Execute(Event& event) override;
     private:
         virtual std::string ActionName() override { return "trainer"; }
         virtual Event ActionEvent(Event event) override { return Event("rpg action",rpg->guidP()); }

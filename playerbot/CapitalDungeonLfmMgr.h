@@ -3,6 +3,7 @@
 #include "Common.h"
 #include "Entities/ObjectGuid.h"
 #include "Globals/SharedDefines.h"
+#include "GoalLease.h"
 #include "WorldPosition.h"
 
 #include <ctime>
@@ -128,6 +129,9 @@ namespace ai
         // Diagnostic helper for logs/status.
         uint32 GetActiveCampaignCount(Team team) const;
 
+        // GoalLease preemption callback (registered once; safe from MapThreads and WorldThread).
+        static void OnGoalLeasePreempted(Player* bot, GoalLease const& displaced, GoalKind preemptor);
+
     private:
         struct GroupRoleCounts
         {
@@ -149,6 +153,18 @@ namespace ai
         static bool BotHasIncompleteDungeonQuest(Player* bot, uint32 mapId);
         static void LeaveBattlegroundQueueIfQueued(Player* member);
 
+        struct PendingInviteLease
+        {
+            uint32 campaignId = 0;
+            time_t expiresAt = 0;
+        };
+
+        static void EnsureLeaseHookRegistered();
+        static uint32 ComputeLeaseDurationSec(time_t now, time_t expiresAt, uint32 fallbackSec);
+        static void AcquireDungeonLease(Player* bot, uint32 durationSec, uint32 mapId);
+        static void ReleaseDungeonLeases(std::vector<ObjectGuid> const& guids);
+
+        void HandleGoalLeasePreempted(Player* bot, GoalLease const& displaced, GoalKind preemptor);
         void ReconcileAndPassLeadership(time_t now);
         void SeedNewCampaigns(time_t now);
         void BroadcastPendingAds(time_t now);
@@ -167,7 +183,11 @@ namespace ai
         std::unordered_map<uint32, time_t> m_leaderDispatchCooldownUntil;      // leaderGuidLow -> unix ts
         std::unordered_map<uint32, CapitalDungeonOrder> m_dungeonOrders;       // botGuidLow -> order
         std::unordered_map<uint32, ExteriorRallyState> m_groupRallyStates;     // groupId -> exterior rally state
+        std::unordered_map<uint32, PendingInviteLease> m_pendingInviteLeases;  // botGuidLow -> in-flight recruit lease
         std::vector<ObjectGuid> m_pendingAbortDisbandLeaders;                  // SenseThread-queued aborted leaders to disband on WorldThread if scattered
+        std::vector<std::pair<uint32, ObjectGuid>> m_pendingPreemptedMembers;  // (groupId, botGuid) to remove on WorldThread
+        std::vector<ObjectGuid> m_pendingLeaseReleaseGuids;                    // deferred GoalKind::DungeonLfm releases for WorldThread
+        std::vector<uint32> m_pendingLeaseReleaseGroupIds;                     // deferred group lease releases for WorldThread
         std::map<Team, time_t> m_lastFactionBroadcast;
         std::map<Team, time_t> m_lastPreformedDispatch;
         time_t m_lastUpdateAt = 0;

@@ -33,6 +33,8 @@ namespace ai
             std::string member = bot->GetName();
             p << uint32(PARTY_OP_LEAVE) << member << uint32(0);
             bot->GetSession()->HandleGroupDisbandOpcode(p);
+            ai->ReleaseGoalLeaseByKind(GoalKind::DungeonLfm);
+            ai->ReleaseGoalLeaseByKind(GoalKind::RaidLfm);
             if (ai->HasRealPlayerMaster() && ai->GetMaster()->GetObjectGuid() != player->GetObjectGuid())
                 bot->Whisper("I left my group", LANG_UNIVERSAL, player->GetObjectGuid());
         }
@@ -81,9 +83,6 @@ namespace ai
         if (!sPlayerbotAIConfig.randomBotGroupNearby)
             return true;
 
-        if (ai->GetGrouperType() == GrouperType::SOLO)
-            return true;
-
         uint32 dCount = AI_VALUE(uint32, "death count");
 
         if (ai->HasRealPlayerMaster() && !sRandomPlayerbotMgr.IsRandomBot(bot))
@@ -107,6 +106,10 @@ namespace ai
             return false;
 
         bool const inDungeonOrRun = inDungeon || hasActiveDungeonRun || hasActiveRaidRun;
+
+        if (ai->GetGrouperType() == GrouperType::SOLO && !inDungeonOrRun &&
+            ai->GetActiveGoalTier() < GoalTier::DungeonOrRaid)
+            return true;
 
         if (dCount > (hasActiveRaidRun ? 12u : 9u))
             return true;

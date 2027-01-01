@@ -8,6 +8,7 @@
 #include "PlayerbotSecurity.h"
 #include "PlayerbotTextMgr.h"
 #include "BotState.h"
+#include "GoalLease.h"
 #include "PlayerTalentSpec.h"
 #include <atomic>
 #include <bitset>
@@ -688,11 +689,11 @@ public:
     Player* GetMaster() { return master; }
 
     //Checks if the bot is really a player. Players always have themselves as master.
-    bool IsRealPlayer() { return bot && bot->isRealPlayer(); }
-    bool IsRealPlayer(Unit* unit) { return unit && unit->IsPlayer() && static_cast<Player*>(unit)->isRealPlayer(); }
-    bool IsSelfMaster() { return master ? (master == bot) : false; }
+    bool IsRealPlayer() const { return bot && bot->isRealPlayer(); }
+    bool IsRealPlayer(Unit* unit) const { return unit && unit->IsPlayer() && static_cast<Player*>(unit)->isRealPlayer(); }
+    bool IsSelfMaster() const { return master ? (master == bot) : false; }
     //Bot has a master that is a player.
-    bool HasRealPlayerMaster() { return master && (!master->GetPlayerbotAI() || master->GetPlayerbotAI()->IsRealPlayer()); } 
+    bool HasRealPlayerMaster() const { return master && (!master->GetPlayerbotAI() || master->GetPlayerbotAI()->IsRealPlayer()); } 
     //Bot has a master that is actively playing.
     bool HasActivePlayerMaster() const { return master && !master->GetPlayerbotAI(); }
     //Checks if the bot is summoned as alt of a player
@@ -745,6 +746,22 @@ public:
     void SetCheat(BotCheatMask mask) { cheatMask = mask; }
 
     void SetMaster(Player* master);
+
+    // Owned GoalLease scheduler & subordinate TownErrandPlan (inline, lock-free Stage A reads;
+    // all mutations run strictly outside ai::IsInParallelBotSense()).
+    const ai::GoalLease& GetGoalLease() const { return m_goalLease; }
+    ai::GoalTier GetActiveGoalTier() const;
+    bool HasGoalLease(ai::GoalKind kind) const { return m_goalLease.kind == kind && m_goalLease.IsActive(); }
+    bool CanAcquireGoalLease(ai::GoalTier candidateTier, ai::GoalKind candidateKind = ai::GoalKind::None) const;
+    uint64 TryAcquireGoalLease(ai::GoalKind kind, ai::GoalTier tier, uint32 durationSec = 0, uint32 mapId = 0, int32 targetEntry = 0, uint32 areaId = 0);
+    uint64 PreemptGoalLease(ai::GoalKind kind, ai::GoalTier tier, uint32 durationSec = 0, uint32 mapId = 0, int32 targetEntry = 0, uint32 areaId = 0);
+    bool RenewGoalLease(uint64 token, uint32 durationSec);
+    bool ReleaseGoalLease(uint64 token);
+    void ReleaseGoalLeaseByKind(ai::GoalKind kind);
+    void ReleaseAllGoalLeases(ai::GoalKind reason = ai::GoalKind::None);
+    ai::TownErrandPlan& GetTownErrandPlan() { return m_townPlan; }
+    const ai::TownErrandPlan& GetTownErrandPlan() const { return m_townPlan; }
+
     AiObjectContext* GetAiObjectContext() { return aiObjectContext; }
     void SetAiObjectContext(AiObjectContext* aiObjectContext) { this->aiObjectContext = aiObjectContext; }
     ChatHelper* GetChatHelper() { return &chatHelper; }
@@ -903,6 +920,8 @@ protected:
     bool m_debugActionLogging = false;
     std::vector<std::string> m_recordedMessages;
     Event lastEvent;
+    ai::GoalLease m_goalLease;
+    ai::TownErrandPlan m_townPlan;
 
 public:
     bool IsDebugActionLoggingEnabled() const { return m_debugActionLogging; }

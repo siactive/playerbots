@@ -771,6 +771,7 @@ void CapitalRaidLfmMgr::MarkRaidRallyAborted(uint32 groupId, char const* reason)
         {
             if (oIt->second.groupId == groupId)
             {
+                m_pendingLeaseReleaseGuids.push_back(ObjectGuid(HIGHGUID_PLAYER, oIt->first));
                 oIt = m_raidOrders.erase(oIt);
                 didAbort = true;
             }
@@ -783,6 +784,7 @@ void CapitalRaidLfmMgr::MarkRaidRallyAborted(uint32 groupId, char const* reason)
             if (cIt->second.groupId == groupId)
             {
                 m_leaderDispatchCooldownUntil[cIt->second.leaderGuid.GetCounter()] = cdUntil;
+                m_pendingLeaseReleaseGuids.push_back(cIt->second.leaderGuid);
                 cIt = m_campaigns.erase(cIt);
                 didAbort = true;
             }
@@ -791,7 +793,10 @@ void CapitalRaidLfmMgr::MarkRaidRallyAborted(uint32 groupId, char const* reason)
         }
 
         if (didAbort)
+        {
             m_groupDispatchCooldownUntil[groupId] = cdUntil;
+            m_pendingLeaseReleaseGroupIds.push_back(groupId);
+        }
     }
 
     if (didAbort)
@@ -932,6 +937,184 @@ uint32 CapitalRaidLfmMgr::GetActiveCampaignCount(Team team) const
     return count;
 }
 
+void CapitalRaidLfmMgr::EnsureLeaseHookRegistered()
+{
+    static std::once_flag s_once;
+    std::call_once(s_once, []()
+    {
+        RegisterGoalLeasePreemptCallback(&CapitalRaidLfmMgr::OnGoalLeasePreempted);
+    });
+}
+
+uint32 CapitalRaidLfmMgr::ComputeLeaseDurationSec(time_t now, time_t expiresAt, uint32 fallbackSec)
+{
+    if (expiresAt > now)
+        return static_cast<uint32>(expiresAt - now) + 60u;
+    return std::max<uint32>(fallbackSec, 60u);
+}
+
+void CapitalRaidLfmMgr::AcquireRaidLease(Player* bot, uint32 durationSec, uint32 mapId)
+{
+    if (!bot || bot->isRealPlayer())
+        return;
+
+    PlayerbotAI* botAi = bot->GetPlayerbotAI();
+    if (!botAi || botAi->HasRealPlayerMaster())
+        return;
+
+    botAi->TryAcquireGoalLease(GoalKind::RaidLfm, GoalTier::DungeonOrRaid, durationSec, mapId);
+}
+
+void CapitalRaidLfmMgr::ReleaseRaidLeases(std::vector<ObjectGuid> const& guids)
+{
+    if (guids.empty())
+        return;
+
+    std::unordered_set<uint32> seen;
+    seen.reserve(guids.size());
+    for (ObjectGuid const& guid : guids)
+    {
+        if (guid.IsEmpty() || !seen.insert(guid.GetCounter()).second)
+            continue;
+
+        Player* member = sObjectMgr.GetPlayer(guid);
+        if (!member || member->isRealPlayer())
+            continue;
+
+        if (PlayerbotAI* memberAi = member->GetPlayerbotAI())
+            memberAi->ReleaseGoalLeaseByKind(GoalKind::RaidLfm);
+    }
+}
+
+void CapitalRaidLfmMgr::OnGoalLeasePreempted(Player* bot, GoalLease const& displaced, GoalKind preemptor)
+{
+    if (!bot || displaced.kind != GoalKind::RaidLfm)
+        return;
+
+    sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HandleGoalLeasePreempted(bot, displaced, preemptor);
+}
+
+void CapitalRaidLfmMgr::HandleGoalLeasePreempted(Player* bot, GoalLease const& /*displaced*/, GoalKind preemptor)
+{
+    uint32 const guidLow = bot->GetGUIDLow();
+    ObjectGuid const botGuid = bot->GetObjectGuid();
+    Group const* botGrp = bot->GetGroup();
+    uint32 const botGroupId = botGrp ? botGrp->GetId() : 0u;
+    PlayerbotAI* botAi = bot->GetPlayerbotAI();
+    ObjectGuid masterGuid;
+    if (botAi && botAi->HasRealPlayerMaster() && botAi->GetMaster())
+        masterGuid = botAi->GetMaster()->GetObjectGuid();
+
+    std::unique_lock<std::shared_mutex> guard(m_mutex);
+
+    // Never drop a bot from a WorldBuffing raid if WorldBuffTravel temporarily preempted RaidLfm.
+    if (preemptor == GoalKind::WorldBuffTravel)
+    {
+        for (auto const& [id, camp] : m_campaigns)
+        {
+            if (camp.state == CapitalRaidLfmState::WorldBuffing &&
+                (camp.leaderGuid == botGuid || (botGroupId != 0 && camp.groupId == botGroupId)))
+            {
+                return;
+            }
+        }
+    }
+
+    // Do not tear down our own HumanLeading campaign when handing off to its human leader.
+    if (preemptor == GoalKind::HumanMaster && !masterGuid.IsEmpty())
+    {
+        for (auto const& [id, camp] : m_campaigns)
+        {
+            if (camp.state == CapitalRaidLfmState::HumanLeading && camp.humanLeaderGuid == masterGuid &&
+                (camp.leaderGuid == botGuid || (botGroupId != 0 && camp.groupId == botGroupId)))
+            {
+                m_raidOrders.erase(guidLow);
+                m_pendingInviteLeases.erase(guidLow);
+                return;
+            }
+        }
+    }
+
+    m_raidOrders.erase(guidLow);
+    m_pendingInviteLeases.erase(guidLow);
+
+    for (auto cIt = m_campaigns.begin(); cIt != m_campaigns.end();)
+    {
+        CapitalRaidLfmCampaign const& camp = cIt->second;
+        if (camp.leaderGuid == botGuid)
+        {
+            uint32 const campId = camp.id;
+            uint32 const campGroupId = camp.groupId;
+            bool const wasBotRecruiting = (camp.state == CapitalRaidLfmState::Recruiting && camp.humanLeaderGuid.IsEmpty());
+            bool const wasWorldBuffing = (camp.state == CapitalRaidLfmState::WorldBuffing);
+
+            for (auto hIt = m_pendingHumanOffers.begin(); hIt != m_pendingHumanOffers.end();)
+            {
+                if (hIt->second.campaignId == campId)
+                    hIt = m_pendingHumanOffers.erase(hIt);
+                else
+                    ++hIt;
+            }
+
+            for (auto pIt = m_pendingInviteLeases.begin(); pIt != m_pendingInviteLeases.end();)
+            {
+                if (pIt->second.campaignId == campId)
+                {
+                    m_pendingLeaseReleaseGuids.push_back(ObjectGuid(HIGHGUID_PLAYER, pIt->first));
+                    pIt = m_pendingInviteLeases.erase(pIt);
+                }
+                else
+                    ++pIt;
+            }
+
+            if (wasWorldBuffing)
+                m_pendingStripWorldBuffBots.push_back(botGuid);
+
+            if (campGroupId != 0)
+            {
+                m_groupRallyStates.erase(campGroupId);
+                m_pendingLeaseReleaseGroupIds.push_back(campGroupId);
+                if (wasWorldBuffing)
+                    m_pendingStripWorldBuffGroupIds.push_back(campGroupId);
+
+                for (auto oIt = m_raidOrders.begin(); oIt != m_raidOrders.end();)
+                {
+                    if (oIt->second.groupId == campGroupId)
+                    {
+                        m_pendingLeaseReleaseGuids.push_back(ObjectGuid(HIGHGUID_PLAYER, oIt->first));
+                        oIt = m_raidOrders.erase(oIt);
+                    }
+                    else
+                        ++oIt;
+                }
+                if (wasBotRecruiting)
+                    m_pendingPreemptedMembers.emplace_back(campGroupId, botGuid);
+            }
+
+            cIt = m_campaigns.erase(cIt);
+            continue;
+        }
+
+        bool const inCampGroup = (botGroupId != 0 &&
+            ((camp.groupId != 0 && camp.groupId == botGroupId) ||
+             (camp.groupId == 0 && botGrp && botGrp->IsLeader(camp.leaderGuid))));
+        if (inCampGroup)
+        {
+            if (camp.state == CapitalRaidLfmState::Recruiting)
+            {
+                m_pendingPreemptedMembers.emplace_back(botGroupId, botGuid);
+            }
+            else if (camp.state == CapitalRaidLfmState::WorldBuffing)
+            {
+                m_pendingStripWorldBuffBots.push_back(botGuid);
+                m_pendingPreemptedMembers.emplace_back(botGroupId, botGuid);
+            }
+        }
+
+        ++cIt;
+    }
+}
+
 void CapitalRaidLfmMgr::Update()
 {
     if (!sPlayerbotAIConfig.enabled || !sPlayerbotAIConfig.capitalRaidLfmEnabled)
@@ -940,22 +1123,30 @@ void CapitalRaidLfmMgr::Update()
     if (sWorld.IsStopped() || sWorld.IsShutdowning())
         return;
 
+    EnsureLeaseHookRegistered();
+
     time_t const now = time(nullptr);
 
-    bool hasPendingHumanLeader = false;
+    bool hasFastReconcileWork = false;
     {
         std::shared_lock<std::shared_mutex> guard(m_mutex);
-        for (auto const& [id, camp] : m_campaigns)
+        hasFastReconcileWork = !m_pendingPreemptedMembers.empty() ||
+            !m_pendingLeaseReleaseGuids.empty() || !m_pendingLeaseReleaseGroupIds.empty() ||
+            !m_pendingStripWorldBuffBots.empty() || !m_pendingStripWorldBuffGroupIds.empty();
+        if (!hasFastReconcileWork)
         {
-            if (!camp.humanLeaderGuid.IsEmpty() && camp.state == CapitalRaidLfmState::Recruiting)
+            for (auto const& [id, camp] : m_campaigns)
             {
-                hasPendingHumanLeader = true;
-                break;
+                if (!camp.humanLeaderGuid.IsEmpty() && camp.state == CapitalRaidLfmState::Recruiting)
+                {
+                    hasFastReconcileWork = true;
+                    break;
+                }
             }
         }
     }
 
-    if (hasPendingHumanLeader && (!m_lastFastReconcileAt || (now - m_lastFastReconcileAt) >= 2))
+    if (hasFastReconcileWork && (!m_lastFastReconcileAt || (now - m_lastFastReconcileAt) >= 2))
     {
         m_lastFastReconcileAt = now;
         ReconcileAndPassLeadership(now);
@@ -966,7 +1157,7 @@ void CapitalRaidLfmMgr::Update()
 
     m_lastUpdateAt = now;
 
-    if (!hasPendingHumanLeader)
+    if (!hasFastReconcileWork)
         ReconcileAndPassLeadership(now);
 
     SeedNewCampaigns(now);
@@ -987,14 +1178,110 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
         uint32 targetSize;
     };
 
+    struct LeaseRenewal
+    {
+        ObjectGuid botGuid;
+        uint32 durationSec;
+        uint32 mapId;
+    };
+
     std::vector<LeaderHandoff> handoffs;
     std::vector<uint32> toErase;
     std::vector<Group*> convertToRaidGroups;
     std::vector<std::pair<ObjectGuid, std::string>> fullRaidAnnouncements;
     std::vector<ObjectGuid> stripWorldBuffBots;
+    std::vector<ObjectGuid> leasesToRelease;
+    std::vector<uint32> pendingLeaseReleaseGroupIds;
+    std::vector<uint32> pendingStripWorldBuffGroupIds;
+    std::vector<std::pair<uint32, ObjectGuid>> pendingPreemptedMembers;
+    std::vector<LeaseRenewal> leasesToRenew;
+    std::unordered_set<uint32> activeCampaignGroupIds;
 
     {
         std::unique_lock<std::shared_mutex> guard(m_mutex);
+
+        if (!m_pendingLeaseReleaseGuids.empty())
+        {
+            leasesToRelease.insert(leasesToRelease.end(),
+                m_pendingLeaseReleaseGuids.begin(), m_pendingLeaseReleaseGuids.end());
+            m_pendingLeaseReleaseGuids.clear();
+        }
+        if (!m_pendingLeaseReleaseGroupIds.empty())
+            pendingLeaseReleaseGroupIds.swap(m_pendingLeaseReleaseGroupIds);
+        if (!m_pendingPreemptedMembers.empty())
+            pendingPreemptedMembers.swap(m_pendingPreemptedMembers);
+        if (!m_pendingStripWorldBuffBots.empty())
+        {
+            stripWorldBuffBots.insert(stripWorldBuffBots.end(),
+                m_pendingStripWorldBuffBots.begin(), m_pendingStripWorldBuffBots.end());
+            m_pendingStripWorldBuffBots.clear();
+        }
+        if (!m_pendingStripWorldBuffGroupIds.empty())
+            pendingStripWorldBuffGroupIds.swap(m_pendingStripWorldBuffGroupIds);
+
+        // Reconcile in-flight recruit invite leases so declined/expired invites never leak GoalKind::RaidLfm.
+        for (auto pIt = m_pendingInviteLeases.begin(); pIt != m_pendingInviteLeases.end();)
+        {
+            auto cIt = m_campaigns.find(pIt->second.campaignId);
+            if (cIt == m_campaigns.end())
+            {
+                leasesToRelease.push_back(ObjectGuid(HIGHGUID_PLAYER, pIt->first));
+                pIt = m_pendingInviteLeases.erase(pIt);
+                continue;
+            }
+
+            Player* invitee = sObjectMgr.GetPlayer(ObjectGuid(HIGHGUID_PLAYER, pIt->first));
+            Group* inviteeGrp = invitee ? invitee->GetGroup() : nullptr;
+            Player* campLeader = sObjectMgr.GetPlayer(cIt->second.leaderGuid);
+            Group* campGrp = campLeader ? campLeader->GetGroup() : nullptr;
+            if (inviteeGrp && ((cIt->second.groupId != 0 && inviteeGrp->GetId() == cIt->second.groupId) ||
+                               (campGrp && inviteeGrp == campGrp)))
+            {
+                pIt = m_pendingInviteLeases.erase(pIt);
+                continue;
+            }
+
+            if (now >= pIt->second.expiresAt || !invitee || (!inviteeGrp && !invitee->GetGroupInvite()))
+            {
+                leasesToRelease.push_back(ObjectGuid(HIGHGUID_PLAYER, pIt->first));
+                pIt = m_pendingInviteLeases.erase(pIt);
+                continue;
+            }
+
+            ++pIt;
+        }
+
+        auto collectCampaignLeases = [&](CapitalRaidLfmCampaign const& camp, Group* grp)
+        {
+            leasesToRelease.push_back(camp.leaderGuid);
+            if (grp)
+            {
+                for (auto const& slot : grp->GetMemberSlots())
+                    leasesToRelease.push_back(slot.guid);
+            }
+            else if (camp.groupId != 0)
+            {
+                pendingLeaseReleaseGroupIds.push_back(camp.groupId);
+            }
+            if (camp.groupId != 0)
+            {
+                for (auto const& [guidLow, order] : m_raidOrders)
+                {
+                    if (order.groupId == camp.groupId)
+                        leasesToRelease.push_back(ObjectGuid(HIGHGUID_PLAYER, guidLow));
+                }
+            }
+            for (auto pIt = m_pendingInviteLeases.begin(); pIt != m_pendingInviteLeases.end();)
+            {
+                if (pIt->second.campaignId == camp.id)
+                {
+                    leasesToRelease.push_back(ObjectGuid(HIGHGUID_PLAYER, pIt->first));
+                    pIt = m_pendingInviteLeases.erase(pIt);
+                }
+                else
+                    ++pIt;
+            }
+        };
 
         // Expire stale raid orders.
         for (auto it = m_raidOrders.begin(); it != m_raidOrders.end();)
@@ -1019,7 +1306,10 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
             }
 
             if (stale)
+            {
+                leasesToRelease.push_back(ObjectGuid(HIGHGUID_PLAYER, it->first));
                 it = m_raidOrders.erase(it);
+            }
             else
                 ++it;
         }
@@ -1054,6 +1344,7 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
             Player* leaderBot = sObjectMgr.GetPlayer(camp.leaderGuid);
             if (!leaderBot || (!leaderBot->IsInWorld() && !leaderBot->IsBeingTeleported()) || leaderBot->InBattleGround())
             {
+                collectCampaignLeases(camp, nullptr);
                 ClearGroupOrdersLocked(nullptr, camp.leaderGuid);
                 toErase.push_back(id);
                 continue;
@@ -1099,12 +1390,14 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
 
                 if (group && !group->IsLeader(camp.leaderGuid) && camp.humanLeaderGuid.IsEmpty())
                 {
+                    collectCampaignLeases(camp, group);
                     toErase.push_back(id);
                     continue;
                 }
 
                 if (leaderBot->GetMap() && leaderBot->GetMap()->IsDungeon())
                 {
+                    collectCampaignLeases(camp, group);
                     toErase.push_back(id);
                     continue;
                 }
@@ -1114,6 +1407,7 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
                 Player* human = sObjectMgr.GetPlayer(camp.humanLeaderGuid);
                 if (!human || !human->IsInWorld() || !group || !group->IsMember(camp.humanLeaderGuid))
                 {
+                    collectCampaignLeases(camp, group);
                     toErase.push_back(id);
                     continue;
                 }
@@ -1123,12 +1417,14 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
                     fullRaidAnnouncements.push_back({ camp.leaderGuid,
                         "We're " + std::to_string(group->GetMembersCount()) + "/" + std::to_string(camp.targetSize) +
                         " for " + camp.displayName + " now! Ready when you are, " + std::string(human->GetName()) + "." });
+                    collectCampaignLeases(camp, group);
                     toErase.push_back(id);
                     continue;
                 }
 
                 if (!camp.autoFillEnabled || now >= camp.expiresAt || (human->GetMap() && human->GetMap()->IsRaid()))
                 {
+                    collectCampaignLeases(camp, group);
                     toErase.push_back(id);
                     continue;
                 }
@@ -1142,6 +1438,11 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
                         for (auto const& slot : group->GetMemberSlots())
                             stripWorldBuffBots.push_back(slot.guid);
                     }
+                    else if (camp.groupId != 0)
+                    {
+                        pendingStripWorldBuffGroupIds.push_back(camp.groupId);
+                    }
+                    collectCampaignLeases(camp, group);
                     toErase.push_back(id);
                     continue;
                 }
@@ -1152,6 +1453,7 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
                 if (!group || !group->IsRaidGroup() || group->GetMembersCount() < minActive ||
                     !group->IsLeader(camp.leaderGuid) || now >= camp.expiresAt)
                 {
+                    collectCampaignLeases(camp, group);
                     ClearGroupOrdersLocked(group, camp.leaderGuid);
                     toErase.push_back(id);
                     continue;
@@ -1206,8 +1508,13 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
                             }
                         };
                         extendOrder(camp.leaderGuid.GetCounter());
+                        uint32 const renewDur = ComputeLeaseDurationSec(now, extendedExpire, sPlayerbotAIConfig.capitalRaidLfmOrderDurationSec);
+                        leasesToRenew.push_back({ camp.leaderGuid, renewDur, camp.mapId });
                         for (auto const& slot : group->GetMemberSlots())
+                        {
                             extendOrder(slot.guid.GetCounter());
+                            leasesToRenew.push_back({ slot.guid, renewDur, camp.mapId });
+                        }
                     }
                 }
 
@@ -1230,6 +1537,7 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
                     if (camp.groupId)
                         m_groupDispatchCooldownUntil[camp.groupId] = cdUntil;
                     m_leaderDispatchCooldownUntil[camp.leaderGuid.GetCounter()] = cdUntil;
+                    collectCampaignLeases(camp, group);
                     ClearGroupOrdersLocked(group, camp.leaderGuid);
                     toErase.push_back(id);
                     sLog.outDetail("CapitalRaidLfm: Timed out unentered raid dispatch #%u <%s> for %s after %us; releasing slot",
@@ -1240,6 +1548,7 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
                 if (camp.enteredRaid && inTargetRaidCount == 0 && deadMemberCount == 0 && !anyTeleporting &&
                     (now - camp.enteredRaidAt) >= 120)
                 {
+                    collectCampaignLeases(camp, group);
                     ClearGroupOrdersLocked(group, camp.leaderGuid);
                     toErase.push_back(id);
                     continue;
@@ -1249,6 +1558,12 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
 
         for (uint32 id : toErase)
             m_campaigns.erase(id);
+
+        for (auto const& [id, camp] : m_campaigns)
+        {
+            if (camp.groupId != 0)
+                activeCampaignGroupIds.insert(camp.groupId);
+        }
 
         // Prune orphaned raid exterior rally states.
         if (!m_groupRallyStates.empty())
@@ -1267,6 +1582,61 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
                     ++rIt;
             }
         }
+    }
+
+    // Release GoalKind::RaidLfm leases and remove preempted members on WorldThread outside m_mutex.
+    if (!pendingLeaseReleaseGroupIds.empty())
+    {
+        std::unordered_set<uint32> seenGroups;
+        for (uint32 grpId : pendingLeaseReleaseGroupIds)
+        {
+            if (grpId == 0 || activeCampaignGroupIds.count(grpId) || !seenGroups.insert(grpId).second)
+                continue;
+            if (Group* grp = sObjectMgr.GetGroupById(grpId))
+            {
+                for (auto const& slot : grp->GetMemberSlots())
+                    leasesToRelease.push_back(slot.guid);
+            }
+        }
+    }
+    if (!pendingStripWorldBuffGroupIds.empty())
+    {
+        std::unordered_set<uint32> seenGroups;
+        for (uint32 grpId : pendingStripWorldBuffGroupIds)
+        {
+            if (grpId == 0 || activeCampaignGroupIds.count(grpId) || !seenGroups.insert(grpId).second)
+                continue;
+            if (Group* grp = sObjectMgr.GetGroupById(grpId))
+            {
+                for (auto const& slot : grp->GetMemberSlots())
+                    stripWorldBuffBots.push_back(slot.guid);
+            }
+        }
+    }
+    ReleaseRaidLeases(leasesToRelease);
+
+    for (auto const& [groupId, memberGuid] : pendingPreemptedMembers)
+    {
+        Player* m = sObjectMgr.GetPlayer(memberGuid);
+        if (!m || m->isRealPlayer() || m->IsBeingTeleported() || m->InBattleGround() ||
+            (m->GetMap() && m->GetMap()->IsDungeon()))
+            continue;
+
+        Group* grp = m->GetGroup();
+        if (!grp || grp->GetId() != groupId || !grp->IsMember(memberGuid))
+            continue;
+
+        Player* grpLeader = sObjectMgr.GetPlayer(grp->GetLeaderGuid());
+        if (grpLeader && grpLeader->isRealPlayer())
+            continue;
+
+        grp->RemoveMember(memberGuid, 0);
+    }
+
+    for (auto const& ren : leasesToRenew)
+    {
+        if (Player* m = sObjectMgr.GetPlayer(ren.botGuid))
+            AcquireRaidLease(m, ren.durationSec, ren.mapId);
     }
 
     for (Group* grp : convertToRaidGroups)
@@ -1311,6 +1681,8 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
             if (!memberAi)
                 continue;
 
+            // Release RaidLfm before SetMaster(human) so HumanMaster handoff doesn't trigger a spurious preemption.
+            memberAi->ReleaseGoalLeaseByKind(GoalKind::RaidLfm);
             memberAi->SetMaster(human);
             memberAi->ResetStrategies();
             if (sRandomPlayerbotMgr.IsFreeBot(member))
@@ -1427,6 +1799,10 @@ void CapitalRaidLfmMgr::SeedNewCampaigns(time_t now)
         if (!ai || !ai->IsEligibleRaidLeader())
             return;
 
+        if (!ai->CanAcquireGoalLease(GoalTier::DungeonOrRaid, GoalKind::RaidLfm) ||
+            sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot))
+            return;
+
         if (team == ALLIANCE)
             allianceLeaders.push_back(bot);
         else if (team == HORDE)
@@ -1511,6 +1887,10 @@ void CapitalRaidLfmMgr::SeedNewCampaigns(time_t now)
                 camp.id = m_nextCampaignId++;
                 m_campaigns[camp.id] = camp;
             }
+
+            AcquireRaidLease(leader,
+                ComputeLeaseDurationSec(now, camp.expiresAt, sPlayerbotAIConfig.capitalRaidLfmRecruitTimeoutSec),
+                camp.mapId);
 
             sLog.outDetail("CapitalRaidLfm: Seeded raid campaign #%u (%s) <%s> for %s (%u-man, min zone-in %u)",
                 camp.id, team == ALLIANCE ? "A" : "H", leader->GetName(),
@@ -1806,6 +2186,7 @@ void CapitalRaidLfmMgr::RecruitRaidBots(time_t now)
         CapitalRaidLfmState state;
         uint32 mapId;
         uint32 targetSize;
+        time_t expiresAt;
     };
 
     std::vector<RecruitSlot> needRecruits;
@@ -1825,7 +2206,7 @@ void CapitalRaidLfmMgr::RecruitRaidBots(time_t now)
                 ? (camp.targetSize - 1)
                 : camp.targetSize;
 
-            needRecruits.push_back({ camp.id, camp.team, camp.leaderGuid, camp.humanLeaderGuid, camp.state, camp.mapId, targetCap });
+            needRecruits.push_back({ camp.id, camp.team, camp.leaderGuid, camp.humanLeaderGuid, camp.state, camp.mapId, targetCap, camp.expiresAt });
         }
     }
 
@@ -1847,7 +2228,10 @@ void CapitalRaidLfmMgr::RecruitRaidBots(time_t now)
             return;
 
         PlayerbotAI* ai = bot->GetPlayerbotAI();
-        if (!ai || ai->GetGrouperType() == GrouperType::SOLO)
+        if (!ai)
+            return;
+
+        if (!ai->CanAcquireGoalLease(GoalTier::DungeonOrRaid, GoalKind::RaidLfm))
             return;
 
         if (sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot))
@@ -1896,6 +2280,7 @@ void CapitalRaidLfmMgr::RecruitRaidBots(time_t now)
         RaidRoleCounts counts = InspectRoleCounts(actualInviter, group);
         auto& pool = (slot.team == ALLIANCE) ? soloAlliance : soloHorde;
         uint32 sentCount = 0;
+        std::vector<uint32> invitedLeaseGuids;
 
         for (uint32 pass = 0; pass < maxInvitesPerTick; ++pass)
         {
@@ -1958,6 +2343,12 @@ void CapitalRaidLfmMgr::RecruitRaidBots(time_t now)
                 if (sameContinent)
                     score += 25;
 
+                if (PlayerbotAI* candAi = candidate->GetPlayerbotAI())
+                {
+                    if (candAi->GetGrouperType() == GrouperType::SOLO)
+                        score -= 20;
+                }
+
                 if (!bestCandidate || score > bestScore)
                 {
                     bestCandidate = candidate;
@@ -1976,6 +2367,13 @@ void CapitalRaidLfmMgr::RecruitRaidBots(time_t now)
                 break;
 
             invitedThisTick.insert(bestCandidate->GetGUIDLow());
+            if (slot.state == CapitalRaidLfmState::Recruiting)
+            {
+                AcquireRaidLease(bestCandidate,
+                    ComputeLeaseDurationSec(now, slot.expiresAt, sPlayerbotAIConfig.capitalRaidLfmRecruitTimeoutSec),
+                    slot.mapId);
+                invitedLeaseGuids.push_back(bestCandidate->GetGUIDLow());
+            }
             ++sentCount;
             ++counts.members;
             if (PlayerbotAI::IsTank(bestCandidate, false))
@@ -1995,7 +2393,13 @@ void CapitalRaidLfmMgr::RecruitRaidBots(time_t now)
             std::unique_lock<std::shared_mutex> guard(m_mutex);
             auto it = m_campaigns.find(slot.campaignId);
             if (it != m_campaigns.end())
+            {
                 it->second.lastBotRecruitAt = now;
+                if (Group* inviterGrp = actualInviter->GetGroup())
+                    it->second.groupId = inviterGrp->GetId();
+                for (uint32 gLow : invitedLeaseGuids)
+                    m_pendingInviteLeases[gLow] = { slot.campaignId, now + 35 };
+            }
         }
     }
 }
@@ -2034,6 +2438,8 @@ void CapitalRaidLfmMgr::AdvanceWorldBuffingAndDispatch(time_t now)
     struct WorldBuffStartJob
     {
         uint32 campId;
+        uint32 mapId;
+        time_t expiresAt;
         std::vector<ObjectGuid> memberGuids;
     };
 
@@ -2042,6 +2448,7 @@ void CapitalRaidLfmMgr::AdvanceWorldBuffingAndDispatch(time_t now)
         uint32 campId;
         ObjectGuid leaderGuid;
         uint32 mapId;
+        time_t expiresAt;
         std::string displayName;
         bool stripWorldBuffs;
         std::vector<ObjectGuid> memberGuids;
@@ -2049,9 +2456,37 @@ void CapitalRaidLfmMgr::AdvanceWorldBuffingAndDispatch(time_t now)
 
     std::vector<WorldBuffStartJob> startBuffJobs;
     std::vector<DispatchJob> dispatchJobs;
+    std::vector<ObjectGuid> leasesToRelease;
+    std::vector<uint32> releaseGroupIds;
+    std::vector<ObjectGuid> stripWorldBuffBots;
+    std::vector<uint32> stripWorldBuffGroupIds;
 
     {
         std::unique_lock<std::shared_mutex> guard(m_mutex);
+
+        auto releaseCampLeases = [&](CapitalRaidLfmCampaign const& camp, Group* grp)
+        {
+            leasesToRelease.push_back(camp.leaderGuid);
+            if (grp)
+            {
+                for (auto const& slot : grp->GetMemberSlots())
+                    leasesToRelease.push_back(slot.guid);
+            }
+            else if (camp.groupId != 0)
+            {
+                releaseGroupIds.push_back(camp.groupId);
+            }
+            for (auto pIt = m_pendingInviteLeases.begin(); pIt != m_pendingInviteLeases.end();)
+            {
+                if (pIt->second.campaignId == camp.id)
+                {
+                    leasesToRelease.push_back(ObjectGuid(HIGHGUID_PLAYER, pIt->first));
+                    pIt = m_pendingInviteLeases.erase(pIt);
+                }
+                else
+                    ++pIt;
+            }
+        };
 
         for (auto it = m_campaigns.begin(); it != m_campaigns.end();)
         {
@@ -2068,6 +2503,7 @@ void CapitalRaidLfmMgr::AdvanceWorldBuffingAndDispatch(time_t now)
                 Player* leader = sObjectMgr.GetPlayer(camp.leaderGuid);
                 if (!leader || !leader->IsInWorld())
                 {
+                    releaseCampLeases(camp, nullptr);
                     it = m_campaigns.erase(it);
                     continue;
                 }
@@ -2104,6 +2540,8 @@ void CapitalRaidLfmMgr::AdvanceWorldBuffingAndDispatch(time_t now)
 
                         WorldBuffStartJob wbJob;
                         wbJob.campId = camp.id;
+                        wbJob.mapId = camp.mapId;
+                        wbJob.expiresAt = camp.expiresAt;
                         for (auto const& slot : group->GetMemberSlots())
                             wbJob.memberGuids.push_back(slot.guid);
                         startBuffJobs.push_back(std::move(wbJob));
@@ -2124,6 +2562,7 @@ void CapitalRaidLfmMgr::AdvanceWorldBuffingAndDispatch(time_t now)
                             dj.memberGuids.push_back(slot.guid);
 
                         FinalizeDispatchToRaid(camp, group, now, false);
+                        dj.expiresAt = camp.expiresAt;
                         dispatchJobs.push_back(std::move(dj));
 
                         sLog.outDetail("CapitalRaidLfm: Dispatched raid #%u <%s> (%u/%u, T:%u H:%u) to %s (map %u)",
@@ -2139,6 +2578,7 @@ void CapitalRaidLfmMgr::AdvanceWorldBuffingAndDispatch(time_t now)
                     sLog.outDetail("CapitalRaidLfm: Recruiting campaign #%u <%s> for %s timed out at %u/%u (T:%u H:%u)",
                         camp.id, leader->GetName(), camp.displayName.c_str(),
                         counts.members, camp.targetSize, counts.tanks, counts.healers);
+                    releaseCampLeases(camp, group);
                     it = m_campaigns.erase(it);
                     continue;
                 }
@@ -2149,6 +2589,16 @@ void CapitalRaidLfmMgr::AdvanceWorldBuffingAndDispatch(time_t now)
                 Group* group = leader ? leader->GetGroup() : nullptr;
                 if (!leader || !leader->IsInWorld() || !group || group->GetMembersCount() < camp.minZoneIn)
                 {
+                    if (group)
+                    {
+                        for (auto const& slot : group->GetMemberSlots())
+                            stripWorldBuffBots.push_back(slot.guid);
+                    }
+                    else if (camp.groupId != 0)
+                    {
+                        stripWorldBuffGroupIds.push_back(camp.groupId);
+                    }
+                    releaseCampLeases(camp, group);
                     it = m_campaigns.erase(it);
                     continue;
                 }
@@ -2205,6 +2655,7 @@ void CapitalRaidLfmMgr::AdvanceWorldBuffingAndDispatch(time_t now)
                         dj.memberGuids.push_back(slot.guid);
 
                     FinalizeDispatchToRaid(camp, group, now, true);
+                    dj.expiresAt = camp.expiresAt;
                     dispatchJobs.push_back(std::move(dj));
 
                     sLog.outDetail("CapitalRaidLfm: Raid #%u WorldBuffing -> Dispatched (%s, %u/%u done, buffs=%u peak=%u) for %s",
@@ -2217,8 +2668,32 @@ void CapitalRaidLfmMgr::AdvanceWorldBuffingAndDispatch(time_t now)
         }
     }
 
+    for (uint32 grpId : releaseGroupIds)
+    {
+        if (Group* grp = sObjectMgr.GetGroupById(grpId))
+        {
+            for (auto const& slot : grp->GetMemberSlots())
+                leasesToRelease.push_back(slot.guid);
+        }
+    }
+    for (uint32 grpId : stripWorldBuffGroupIds)
+    {
+        if (Group* grp = sObjectMgr.GetGroupById(grpId))
+        {
+            for (auto const& slot : grp->GetMemberSlots())
+                stripWorldBuffBots.push_back(slot.guid);
+        }
+    }
+    ReleaseRaidLeases(leasesToRelease);
+    for (ObjectGuid const& botGuid : stripWorldBuffBots)
+    {
+        if (Player* m = sObjectMgr.GetPlayer(botGuid))
+            StripWorldBuffTravelAndClearForcedTarget(m);
+    }
+
     for (auto const& job : startBuffJobs)
     {
+        uint32 const leaseDur = ComputeLeaseDurationSec(now, job.expiresAt, 600u);
         for (ObjectGuid const& guid : job.memberGuids)
         {
             Player* m = sObjectMgr.GetPlayer(guid);
@@ -2229,6 +2704,9 @@ void CapitalRaidLfmMgr::AdvanceWorldBuffingAndDispatch(time_t now)
             if (!mAi || mAi->HasRealPlayerMaster())
                 continue;
 
+            // Renew RaidLfm before adding +wbuff travel so RaidLfm remains the active Tier 7 lease during WorldBuffing.
+            AcquireRaidLease(m, leaseDur, job.mapId);
+
             if (!mAi->HasStrategy("wbuff travel", BotState::BOT_STATE_NON_COMBAT))
                 mAi->ChangeStrategy("+wbuff travel", BotState::BOT_STATE_NON_COMBAT);
         }
@@ -2236,6 +2714,7 @@ void CapitalRaidLfmMgr::AdvanceWorldBuffingAndDispatch(time_t now)
 
     for (auto const& job : dispatchJobs)
     {
+        uint32 const leaseDur = ComputeLeaseDurationSec(now, job.expiresAt, sPlayerbotAIConfig.capitalRaidLfmOrderDurationSec);
         for (ObjectGuid const& guid : job.memberGuids)
         {
             Player* member = sObjectMgr.GetPlayer(guid);
@@ -2246,6 +2725,7 @@ void CapitalRaidLfmMgr::AdvanceWorldBuffingAndDispatch(time_t now)
                 StripWorldBuffTravelAndClearForcedTarget(member);
 
             LeaveBattlegroundQueueIfQueued(member);
+            AcquireRaidLease(member, leaseDur, job.mapId);
         }
 
         Player* oldLeader = sObjectMgr.GetPlayer(job.leaderGuid);
@@ -2407,7 +2887,15 @@ bool CapitalRaidLfmMgr::HandleLfmJoin(Player* bot, Player* requester)
                     dropGuid = slot.guid;
             }
             if (!dropGuid.IsEmpty())
+            {
                 grp->RemoveMember(dropGuid, 0);
+                {
+                    std::unique_lock<std::shared_mutex> guard(m_mutex);
+                    RemoveOrderLocked(dropGuid.GetCounter());
+                    m_pendingInviteLeases.erase(dropGuid.GetCounter());
+                }
+                ReleaseRaidLeases({ dropGuid });
+            }
         }
 
         if (grp->IsFull())

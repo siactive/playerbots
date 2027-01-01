@@ -10,6 +10,12 @@
 
 namespace ai
 {
+    enum class MoveChannel : uint8
+    {
+        Tactical = 0,
+        Macro = 1
+    };
+
     class MovementAction : public Action
     {
     public:
@@ -36,9 +42,9 @@ namespace ai
         bool MoveNear(uint32 mapId, float x, float y, float z, float distance = sPlayerbotAIConfig.contactDistance);
         bool FlyDirect(const WorldPosition &startPosition,  const WorldPosition &endPosition , WorldPosition& movePosition, TravelPath movePath);
 
-        inline bool MoveTo(const WorldLocation& location, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false)
+        inline bool MoveTo(const WorldLocation& location, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, MoveChannel channel = MoveChannel::Tactical)
         {
-           return MoveTo(location.mapid, location.coord_x, location.coord_y, location.coord_z, idle, react, noPath, ignoreEnemyTargets);
+           return MoveTo(location.mapid, location.coord_x, location.coord_y, location.coord_z, idle, react, noPath, ignoreEnemyTargets, channel);
         }
 
         static bool UseTaxi(PlayerbotAI* ai, uint32 entry = 0, bool needNpc = true);
@@ -52,7 +58,7 @@ namespace ai
             Unit* mover,
             LastMovement& lastMove,
             bool* outAsyncPending = nullptr,
-            bool isMacroMove = true);
+            MoveChannel channel = MoveChannel::Tactical);
 
         bool HandleSpecialMovement(TravelPath& path);
 
@@ -66,9 +72,9 @@ namespace ai
 
         Unit* GetMover(Player* bot);
 
-        bool MoveTo2(const WorldPosition& endPos, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false);
+        bool MoveTo2(const WorldPosition& endPos, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, MoveChannel channel = MoveChannel::Tactical);
 
-        bool MoveTo(uint32 mapId, float x, float y, float z, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false);
+        bool MoveTo(uint32 mapId, float x, float y, float z, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, MoveChannel channel = MoveChannel::Tactical);
         bool MoveTo(Unit* target, float distance = 0.0f);
         bool MoveNear(WorldObject* target, float distance = sPlayerbotAIConfig.contactDistance);
         float GetFollowAngle();
@@ -97,7 +103,6 @@ namespace ai
         bool ShouldReactionInterruptMovement() const override { return true; }
 
     private:
-        bool IsTacticalMovement(bool noPath) const;
         bool IsValidPosition(const WorldPosition& position, const WorldPosition& visibleFromPosition);
         bool IsHazardNearPosition(const WorldPosition& position, HazardPosition* outHazard = nullptr);
         bool GeneratePathAvoidingHazards(std::vector<WorldPosition>& movePath);

@@ -226,6 +226,9 @@ namespace ai
         if (bot->InBattleGroundQueue())
             return false;
 
+        if (ai->GetActiveGoalTier() >= GoalTier::TownErrand)
+            return false;
+
         if ((sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
              sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot)) ||
             (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
@@ -425,6 +428,9 @@ namespace ai
 
     bool InviteNearbyToGroupAction::Execute(Event& event)
     {
+        if (ai->GetActiveGoalTier() >= GoalTier::TownErrand)
+            return false;
+
         if ((sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
              sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot)) ||
             (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
@@ -536,6 +542,9 @@ namespace ai
 
             if (botAi)
             {
+                if (botAi->GetActiveGoalTier() >= GoalTier::TownErrand)
+                    continue;
+
                 if (botAi->GetGrouperType() == GrouperType::SOLO && !botAi->HasRealPlayerMaster()) //Do not invite solo players.
                     continue;
 
@@ -615,6 +624,9 @@ namespace ai
         if (bot->InBattleGroundQueue())
             return false;
 
+        if (ai->GetActiveGoalTier() >= GoalTier::TownErrand)
+            return false;
+
         if ((sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
              sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot)) ||
             (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
@@ -671,6 +683,9 @@ namespace ai
 
     bool InviteGuildToGroupAction::Execute(Event& event)
     {
+        if (ai->GetActiveGoalTier() >= GoalTier::TownErrand)
+            return false;
+
         if ((sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
              sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot)) ||
             (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
@@ -734,6 +749,9 @@ namespace ai
 
             if (playerAi)
             {
+                if (playerAi->GetActiveGoalTier() >= GoalTier::TownErrand)
+                    continue;
+
                 if (playerAi->GetGrouperType() == GrouperType::SOLO && !playerAi->HasRealPlayerMaster()) //Do not invite solo players.
                     continue;
 

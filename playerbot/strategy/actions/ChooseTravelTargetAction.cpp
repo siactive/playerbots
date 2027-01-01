@@ -301,14 +301,70 @@ void ChooseTravelTargetAction::setNewTarget(Player* requester, TravelTarget* new
         }
     }
 
+    std::string const futureCond = AI_VALUE2(std::string, "manual string", "future travel condition");
+    TravelDestination* newDest = newTarget->GetDestination();
+    bool const isNullDest = !newDest || typeid(*newDest) == typeid(NullTravelDestination);
+
+    if (!ai->HasRealPlayerMaster())
+    {
+        if (isNullDest)
+        {
+            GoalLease const& curLease = ai->GetGoalLease();
+            if (!curLease.IsEmpty() && TravelMgr::IsTravelOwnedGoalKind(curLease.kind) &&
+                !ai->GetTownErrandPlan().IsActive())
+            {
+                ai->ReleaseGoalLeaseByKind(curLease.kind);
+            }
+        }
+        else if (!newTarget->IsGroupCopy())
+        {
+            GoalKind newKind = GoalKind::IdleWander;
+            GoalTier newTier = GoalTier::IdleOrWander;
+            if (!futureCond.empty())
+                TravelMgr::ClassifyTravelConditionGoal(futureCond, newKind, newTier);
+            if (newKind == GoalKind::None || newKind == GoalKind::IdleWander)
+                TravelMgr::ClassifyTravelTargetGoal(ai, newTarget, newKind, newTier);
+
+            // Replacing one travel-owned target with another (e.g. Grind -> Quest, or expired Repair -> Quest)
+            // releases the previous travel-owned lease so the new target can acquire cleanly.
+            GoalLease const& curLease = ai->GetGoalLease();
+            if (!curLease.IsEmpty() && TravelMgr::IsTravelOwnedGoalKind(curLease.kind) &&
+                curLease.kind != newKind && newTier <= curLease.tier)
+            {
+                ai->ReleaseGoalLeaseByKind(curLease.kind);
+            }
+
+            bool const keepExistingExternalLease = !TravelMgr::IsTravelOwnedGoalKind(newKind) && ai->HasGoalLease(newKind);
+            if (!keepExistingExternalLease)
+            {
+                uint32 const destMapId = newTarget->GetPosition() ? newTarget->GetPosition()->getMapId() : bot->GetMapId();
+                uint32 const leaseDurationSec = (newKind == GoalKind::WorldPvpDefense)
+                    ? sPlayerbotAIConfig.worldPvpDefenseDuration
+                    : (newKind == GoalKind::UrgentRepair ? 1800u : 3600u);
+
+                if (ai->TryAcquireGoalLease(newKind, newTier, leaseDurationSec, destMapId, newTarget->GetEntry(), 0) == 0)
+                {
+                    // A higher-tier goal (e.g. WorldPvpDefense, DungeonLfm, WorldBuffTravel, BG) preempted
+                    // while this async travel lookup was in flight; abort cleanly without overwriting travel target.
+                    RESET_AI_VALUE(bool, "travel target active");
+                    SET_AI_VALUE2(std::string, "manual string", "future travel detail", std::string());
+                    return;
+                }
+            }
+
+            if (newKind != GoalKind::TownErrandPlan && newKind != GoalKind::UrgentRepair && !ai->GetTownErrandPlan().IsEmpty())
+                ai->GetTownErrandPlan().Clear();
+        }
+    }
+
     //Actually apply the new target to the travel target used by the bot.
     oldTarget->CopyTarget(newTarget);
 
     if (oldTarget->IsForced()) //Make sure travel goes into cooldown after getting to the destination.
         oldTarget->SetExpireIn(HOUR * IN_MILLISECONDS);
 
-    if(!AI_VALUE2(std::string, "manual string", "future travel condition").empty())
-        AI_VALUE(TravelTarget*, "travel target")->SetConditions({ AI_VALUE2(std::string, "manual string", "future travel condition")});
+    if (!futureCond.empty())
+        AI_VALUE(TravelTarget*, "travel target")->SetConditions({ futureCond });
 
     if (QuestObjectiveTravelDestination* dest = dynamic_cast<QuestObjectiveTravelDestination*>(oldTarget->GetDestination()))
     {
@@ -1054,11 +1110,34 @@ bool RequestTravelTargetAction::isUseful() {
     if (!ai->AllowActivity(TRAVEL_ACTIVITY))
         return false;
 
-    if (AI_VALUE(TravelTarget*, "travel target")->GetStatus() == TravelStatus::TRAVEL_STATUS_PREPARE)
+    TravelTarget* curTarget = AI_VALUE(TravelTarget*, "travel target");
+    if (curTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_PREPARE)
         return false;
 
-    if (AI_VALUE(bool, "travel target active"))
+    bool allowUrgentRepairPreempt = false;
+    if (Qualified::isValidNumberString(getQualifier()) &&
+        static_cast<TravelDestinationPurpose>(stoi(getQualifier())) == TravelDestinationPurpose::Repair &&
+        !ai->HasRealPlayerMaster() &&
+        TravelMgr::IsUrgentRepairNeeded(ai) &&
+        ai->CanAcquireGoalLease(GoalTier::UrgentRepair, GoalKind::UrgentRepair))
+    {
+        bool const alreadyRepair = curTarget->IsActive() && curTarget->GetDestination() &&
+            curTarget->GetDestination()->GetPurpose() == TravelDestinationPurpose::Repair;
+        if (!alreadyRepair)
+            allowUrgentRepairPreempt = true;
+    }
+
+    if (AI_VALUE(bool, "travel target active") && !allowUrgentRepairPreempt)
         return false;
+
+    if (!ai->HasRealPlayerMaster() && !allowUrgentRepairPreempt)
+    {
+        GoalKind candKind = GoalKind::None;
+        GoalTier candTier = GoalTier::IdleOrWander;
+        TravelMgr::ClassifyTravelRequestGoal(ai, getName(), getQualifier(), candKind, candTier);
+        if (!ai->CanAcquireGoalLease(candTier, candKind))
+            return false;
+    }
 
     if (AI_VALUE2(bool, "no active travel destinations", (getQualifier().empty() ? "quest" : getQualifier())))
         return false;
@@ -1233,6 +1312,10 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
             if (travelTarget)
             {
+                if (!ai->HasGoalLease(GoalKind::WorldPvpDefense) &&
+                    ai->TryAcquireGoalLease(GoalKind::WorldPvpDefense, GoalTier::PvpDefenseOrGuild, sPlayerbotAIConfig.worldPvpDefenseDuration, defenseMapId, 0, worldPvpAreaId) == 0)
+                    return false;
+
                 auto tempDest = TemporaryTravelDestination::Create(WorldPosition(defenseMapId, defenseX, defenseY, defenseZ, 0.0f), 0);
                 travelTarget->SetTarget(tempDest);
                 travelTarget->SetConditions({ "should travel named::pvp defense" });
@@ -1947,7 +2030,7 @@ bool RequestNamedTravelTargetAction::isUseful()
 {
 	std::string travelName = getQualifier();
 
-	// Defense orders may interrupt lower-tier travel targets, but never group, battleground, instance, quest-turnin, or town service errands.
+	// Defense orders may interrupt lower-tier travel targets, but never group, battleground, instance, or Dungeon/Raid/UrgentRepair leases.
 	if (travelName == "pvp defense")
 	{
 		if (bot->InBattleGround() || bot->GetGroup() || !WorldPosition(bot).isOverworld())
@@ -1956,8 +2039,7 @@ bool RequestNamedTravelTargetAction::isUseful()
 		if (!ai->AllowActivity(TRAVEL_ACTIVITY))
 			return false;
 
-		if (sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
-			!TravelMgr::CanPreemptBotIntent(bot, BotIntentTier::WORLD_EVENT_OR_GUILD_OR_PVP))
+		if (!ai->CanAcquireGoalLease(GoalTier::PvpDefenseOrGuild, GoalKind::WorldPvpDefense))
 			return false;
 
 		TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
@@ -1978,6 +2060,87 @@ bool RequestNamedTravelTargetAction::isUseful()
 		return true;
 	}
 
+	if (travelName == "guild meeting" || travelName == "guild order")
+	{
+		if (bot->InBattleGround())
+			return false;
+
+		if (!ai->AllowActivity(TRAVEL_ACTIVITY))
+			return false;
+
+		if (!ai->HasRealPlayerMaster() &&
+			!ai->CanAcquireGoalLease(GoalTier::PvpDefenseOrGuild, GoalKind::GuildOrderOrMeeting))
+			return false;
+
+		TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
+		if (travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_PREPARE)
+			return false;
+
+		std::string const expectedCond = "should travel named::" + travelName;
+		if (travelTarget->IsActive())
+		{
+			if (ai->HasRealPlayerMaster())
+				return false;
+			for (auto& cond : travelTarget->GetConditions())
+				if (cond == expectedCond)
+					return false;
+		}
+
+		if (AI_VALUE2(bool, "no active travel destinations", travelName))
+			return false;
+
+		if (!AI_VALUE(bool, "can move around"))
+			return false;
+
+		return true;
+	}
+
+	if (travelName == "reagent vendor" || travelName == "skill book vendor" ||
+		travelName == "mount" || travelName == "trainer mount")
+	{
+		if (bot->InBattleGround())
+			return false;
+
+		if (!ai->AllowActivity(TRAVEL_ACTIVITY))
+			return false;
+
+		if (!ai->HasRealPlayerMaster() &&
+			!ai->CanAcquireGoalLease(GoalTier::SkillBookOrMount, GoalKind::SkillBookOrMount))
+			return false;
+
+		TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
+		if (travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_PREPARE)
+			return false;
+
+		std::string const expectedCond = "should travel named::" + travelName;
+		if (travelTarget->IsActive())
+		{
+			if (ai->HasRealPlayerMaster() || ai->GetActiveGoalTier() >= GoalTier::SkillBookOrMount)
+				return false;
+			for (auto& cond : travelTarget->GetConditions())
+				if (cond == expectedCond)
+					return false;
+		}
+
+		if (AI_VALUE2(bool, "no active travel destinations", travelName))
+			return false;
+
+		if (!AI_VALUE(bool, "can move around"))
+			return false;
+
+		if (travelName == "mount" || travelName == "trainer mount")
+		{
+			if (NeedQuestObjectiveValue::HasIncompleteObjective(ai) &&
+				sTravelMgr.GetDestinations(PlayerTravelInfo(bot), (uint32)TravelDestinationPurpose::GenericRpg, {}, true, sPlayerbotAIConfig.choreTravelBudget).empty())
+			{
+				ai->TellDebug(ai->GetMaster(), "Skipped " + GetTravelPurposeName(qualifier) + " (no trainer or mount vendor within the chore travel budget)", "debug travel");
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 	if (travelName == "dungeon lfm")
 	{
 		if (bot->InBattleGround() || !bot->GetGroup() || AI_VALUE(bool, "in dungeon") || ai->HasRealPlayerMaster())
@@ -1986,8 +2149,7 @@ bool RequestNamedTravelTargetAction::isUseful()
 		if (!ai->AllowActivity(TRAVEL_ACTIVITY))
 			return false;
 
-		if (sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
-			static_cast<uint8>(TravelMgr::GetActiveBotIntentTier(bot)) > static_cast<uint8>(BotIntentTier::DUNGEON_OR_RAID_COMMITTED))
+		if (!ai->CanAcquireGoalLease(GoalTier::DungeonOrRaid, GoalKind::DungeonLfm))
 			return false;
 
 		TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
@@ -2017,8 +2179,7 @@ bool RequestNamedTravelTargetAction::isUseful()
 		if (!ai->AllowActivity(TRAVEL_ACTIVITY))
 			return false;
 
-		if (sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
-			static_cast<uint8>(TravelMgr::GetActiveBotIntentTier(bot)) > static_cast<uint8>(BotIntentTier::DUNGEON_OR_RAID_COMMITTED))
+		if (!ai->CanAcquireGoalLease(GoalTier::DungeonOrRaid, GoalKind::RaidLfm))
 			return false;
 
 		TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");

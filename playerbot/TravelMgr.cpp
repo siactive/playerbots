@@ -1845,6 +1845,22 @@ void TravelTarget::SetStatus(TravelStatus status) {
         statusTime = tDestination->GetCooldownDelay();
     default: break;
     }
+
+    if ((m_status == TravelStatus::TRAVEL_STATUS_NONE ||
+         m_status == TravelStatus::TRAVEL_STATUS_EXPIRED ||
+         m_status == TravelStatus::TRAVEL_STATUS_COOLDOWN) &&
+        ai && !ai::IsInParallelBotSense())
+    {
+        GoalLease const& lease = ai->GetGoalLease();
+        if (!lease.IsEmpty() && TravelMgr::IsTravelOwnedGoalKind(lease.kind))
+        {
+            if ((lease.kind != GoalKind::TownErrandPlan && lease.kind != GoalKind::UrgentRepair) ||
+                !ai->GetTownErrandPlan().IsActive())
+            {
+                ai->ReleaseGoalLeaseByKind(lease.kind);
+            }
+        }
+    }
 }
 
 bool TravelTarget::IsDestinationActive()
@@ -1990,6 +2006,8 @@ void TravelTarget::CheckStatus()
                         {
                             forced = false;
                             SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
+                            if (cond == "should travel named::pvp defense" && !ai::IsInParallelBotSense() && ai->HasGoalLease(GoalKind::WorldPvpDefense))
+                                ai->ReleaseAllGoalLeases(needUrgentRepair ? GoalKind::UrgentRepair : GoalKind::IdleWander);
                             return;
                         }
                     }
@@ -2009,6 +2027,14 @@ void TravelTarget::CheckStatus()
                         {
                             forced = false;
                             SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
+                            if (!ai::IsInParallelBotSense())
+                            {
+                                GoalKind const dirKind = (cond == "should travel named::world event") ? GoalKind::WorldEvent
+                                    : (cond == "should travel named::duel gate") ? GoalKind::DuelGate
+                                    : GoalKind::AmbientCrowd;
+                                if (ai->HasGoalLease(dirKind))
+                                    ai->ReleaseAllGoalLeases(needUrgentRepair ? GoalKind::UrgentRepair : GoalKind::IdleWander);
+                            }
                             return;
                         }
                     }
@@ -2055,6 +2081,14 @@ void TravelTarget::CheckStatus()
 
     if (GetStatus() != TravelStatus::TRAVEL_STATUS_COOLDOWN)
     {
+        if (GetStatus() == TravelStatus::TRAVEL_STATUS_WORK && ai->GetTownErrandPlan().IsActive())
+        {
+            if (ai->GetTownErrandPlan().mapId == bot->GetMapId())
+                return;
+            if (!ai::IsInParallelBotSense())
+                ai->GetTownErrandPlan().Clear();
+        }
+
         bool destinationInactive = !IsDestinationActive() && !IsForced();
         bool conditionsInactive = !destinationInactive && !IsConditionsActive(); // Only check conditions if destination is still active
 
@@ -4424,6 +4458,337 @@ void TravelMgr::SetNullTravelTarget(Player* player) const
     SetNullTravelTarget(target);
 }
 
+bool TravelMgr::IsTravelOwnedGoalKind(GoalKind kind)
+{
+    switch (kind)
+    {
+        case GoalKind::IdleWander:
+        case GoalKind::QuestOrGather:
+        case GoalKind::Grind:
+        case GoalKind::WorldPvpRaid:
+        case GoalKind::TownErrandPlan:
+        case GoalKind::SkillBookOrMount:
+        case GoalKind::GuildOrderOrMeeting:
+        case GoalKind::UrgentRepair:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool TravelMgr::IsUrgentRepairNeeded(PlayerbotAI* ai)
+{
+    if (!ai)
+        return false;
+
+    Player* bot = ai->GetBot();
+    if (!bot || !bot->IsInWorld())
+        return false;
+
+    MapEntry const* mapEntry = sMapStore.LookupEntry(bot->GetMapId());
+    if (mapEntry && mapEntry->IsDungeon())
+        return false;
+
+    static constexpr uint8 kWeaponSlots[] = { EQUIPMENT_SLOT_MAINHAND, EQUIPMENT_SLOT_OFFHAND, EQUIPMENT_SLOT_RANGED };
+    if (sPlayerbotAIConfig.livingEconomyOverhaul)
+    {
+        for (uint8 slot : kWeaponSlots)
+        {
+            Item const* wItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+            if (!wItem)
+                continue;
+            ItemPrototype const* proto = wItem->GetProto();
+            if (!proto || proto->Class != ITEM_CLASS_WEAPON)
+                continue;
+            uint32 const maxDur = wItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
+            if (maxDur > 0 && wItem->GetUInt32Value(ITEM_FIELD_DURABILITY) == 0)
+                return true;
+        }
+    }
+
+    uint32 totalMaxDur = 0;
+    uint32 totalCurDur = 0;
+    for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+    {
+        Item const* eqItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        if (!eqItem)
+            continue;
+        uint32 const maxDur = eqItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
+        if (!maxDur)
+            continue;
+        totalMaxDur += maxDur;
+        totalCurDur += eqItem->GetUInt32Value(ITEM_FIELD_DURABILITY);
+    }
+
+    return totalMaxDur > 0 && (totalCurDur * 100u / totalMaxDur) <= 15u;
+}
+
+void TravelMgr::ClassifyTravelConditionGoal(std::string const& cond, GoalKind& outKind, GoalTier& outTier)
+{
+    outKind = GoalKind::None;
+    outTier = GoalTier::IdleOrWander;
+
+    if (cond == "should travel named::dungeon lfm")
+    {
+        outKind = GoalKind::DungeonLfm;
+        outTier = GoalTier::DungeonOrRaid;
+    }
+    else if (cond == "should travel named::raid lfm")
+    {
+        outKind = GoalKind::RaidLfm;
+        outTier = GoalTier::DungeonOrRaid;
+    }
+    else if (cond == "should travel named::pvp defense")
+    {
+        outKind = GoalKind::WorldPvpDefense;
+        outTier = GoalTier::PvpDefenseOrGuild;
+    }
+    else if (cond == "should travel named::guild meeting" || cond == "should travel named::guild order")
+    {
+        outKind = GoalKind::GuildOrderOrMeeting;
+        outTier = GoalTier::PvpDefenseOrGuild;
+    }
+    else if (cond == "should travel named::reagent vendor" ||
+             cond == "should travel named::skill book vendor" ||
+             cond == "should travel named::mount" ||
+             cond == "should travel named::trainer mount")
+    {
+        outKind = GoalKind::SkillBookOrMount;
+        outTier = GoalTier::SkillBookOrMount;
+    }
+    else if (cond == "should travel named::trainer class" ||
+             cond == "should travel named::trainer trade" ||
+             cond == "should travel named::trainer pet" ||
+             cond == "should travel named::craft station" ||
+             cond == "should travel named::bg mark turnin" ||
+             cond == "should travel named::pvp vendor" ||
+             cond == "should travel named::tabard" ||
+             cond == "should travel named::petition")
+    {
+        outKind = GoalKind::TownErrandPlan;
+        outTier = GoalTier::TownErrand;
+    }
+    else if (cond == "should travel named::world event")
+    {
+        outKind = GoalKind::WorldEvent;
+        outTier = GoalTier::WorldEventOrPvp;
+    }
+    else if (cond == "should travel named::pvp")
+    {
+        outKind = GoalKind::WorldPvpRaid;
+        outTier = GoalTier::WorldEventOrPvp;
+    }
+    else if (cond == "should travel named::living crowd" || cond == "should travel named::dock crowd")
+    {
+        outKind = GoalKind::AmbientCrowd;
+        outTier = GoalTier::AmbientCrowdOrDuel;
+    }
+    else if (cond == "should travel named::duel gate")
+    {
+        outKind = GoalKind::DuelGate;
+        outTier = GoalTier::AmbientCrowdOrDuel;
+    }
+    else if (cond == "should travel named::city")
+    {
+        outKind = GoalKind::IdleWander;
+        outTier = GoalTier::IdleOrWander;
+    }
+}
+
+void TravelMgr::ClassifyTravelTargetGoal(PlayerbotAI* ai, TravelTarget const* target, GoalKind& outKind, GoalTier& outTier)
+{
+    outKind = GoalKind::IdleWander;
+    outTier = GoalTier::IdleOrWander;
+
+    if (!target)
+        return;
+
+    GoalKind bestCondKind = GoalKind::None;
+    GoalTier bestCondTier = GoalTier::IdleOrWander;
+    for (std::string const& cond : target->GetConditions())
+    {
+        GoalKind k = GoalKind::None;
+        GoalTier t = GoalTier::IdleOrWander;
+        ClassifyTravelConditionGoal(cond, k, t);
+        if (k != GoalKind::None && (bestCondKind == GoalKind::None || t > bestCondTier))
+        {
+            bestCondKind = k;
+            bestCondTier = t;
+        }
+    }
+
+    if (bestCondKind != GoalKind::None)
+    {
+        outKind = bestCondKind;
+        outTier = bestCondTier;
+        return;
+    }
+
+    TravelDestination* dest = target->GetDestination();
+    if (!dest || typeid(*dest) == typeid(NullTravelDestination))
+        return;
+
+    switch (dest->GetPurpose())
+    {
+        case TravelDestinationPurpose::Repair:
+            if (IsUrgentRepairNeeded(ai))
+            {
+                outKind = GoalKind::UrgentRepair;
+                outTier = GoalTier::UrgentRepair;
+            }
+            else
+            {
+                outKind = GoalKind::TownErrandPlan;
+                outTier = GoalTier::TownErrand;
+            }
+            return;
+        case TravelDestinationPurpose::Vendor:
+        case TravelDestinationPurpose::AH:
+        case TravelDestinationPurpose::Mail:
+        case TravelDestinationPurpose::Bank:
+        case TravelDestinationPurpose::Trainer:
+            outKind = GoalKind::TownErrandPlan;
+            outTier = GoalTier::TownErrand;
+            return;
+        case TravelDestinationPurpose::Boss:
+        {
+            Player* bot = ai ? ai->GetBot() : nullptr;
+            bool const inDungeon = bot && bot->IsInWorld() && bot->GetMap() && bot->GetMap()->IsDungeon();
+            if (inDungeon || (ai && (ai->HasGoalLease(GoalKind::DungeonLfm) || ai->HasGoalLease(GoalKind::RaidLfm))))
+            {
+                outKind = (ai && ai->HasGoalLease(GoalKind::RaidLfm)) ? GoalKind::RaidLfm : GoalKind::DungeonLfm;
+                outTier = GoalTier::DungeonOrRaid;
+            }
+            else
+            {
+                outKind = GoalKind::QuestOrGather;
+                outTier = GoalTier::QuestAndGather;
+            }
+            return;
+        }
+        case TravelDestinationPurpose::QuestGiver:
+        case TravelDestinationPurpose::QuestTaker:
+        case TravelDestinationPurpose::QuestObjective1:
+        case TravelDestinationPurpose::QuestObjective2:
+        case TravelDestinationPurpose::QuestObjective3:
+        case TravelDestinationPurpose::QuestObjective4:
+        case TravelDestinationPurpose::GatherSkinning:
+        case TravelDestinationPurpose::GatherMining:
+        case TravelDestinationPurpose::GatherHerbalism:
+        case TravelDestinationPurpose::GatherFishing:
+            outKind = GoalKind::QuestOrGather;
+            outTier = GoalTier::QuestAndGather;
+            return;
+        case TravelDestinationPurpose::Grind:
+            outKind = GoalKind::Grind;
+            outTier = GoalTier::QuestAndGather;
+            return;
+        default:
+            outKind = GoalKind::IdleWander;
+            outTier = GoalTier::IdleOrWander;
+            return;
+    }
+}
+
+void TravelMgr::ClassifyTravelRequestGoal(PlayerbotAI* ai, std::string const& actionName, std::string const& qualifier, GoalKind& outKind, GoalTier& outTier)
+{
+    outKind = GoalKind::IdleWander;
+    outTier = GoalTier::IdleOrWander;
+
+    if (actionName == "request quest travel target")
+    {
+        outKind = GoalKind::QuestOrGather;
+        outTier = GoalTier::QuestAndGather;
+        return;
+    }
+
+    if (actionName == "request named travel target")
+    {
+        ClassifyTravelConditionGoal("should travel named::" + qualifier, outKind, outTier);
+        if (outKind == GoalKind::None)
+        {
+            outKind = GoalKind::IdleWander;
+            outTier = GoalTier::IdleOrWander;
+        }
+        return;
+    }
+
+    if (actionName == "request travel target" && !qualifier.empty())
+    {
+        bool allDigits = true;
+        for (char c : qualifier)
+        {
+            if (c < '0' || c > '9')
+            {
+                allDigits = false;
+                break;
+            }
+        }
+        if (!allDigits)
+            return;
+
+        TravelDestinationPurpose const purpose = static_cast<TravelDestinationPurpose>(std::stoul(qualifier));
+        switch (purpose)
+        {
+            case TravelDestinationPurpose::Repair:
+                if (IsUrgentRepairNeeded(ai))
+                {
+                    outKind = GoalKind::UrgentRepair;
+                    outTier = GoalTier::UrgentRepair;
+                }
+                else
+                {
+                    outKind = GoalKind::TownErrandPlan;
+                    outTier = GoalTier::TownErrand;
+                }
+                return;
+            case TravelDestinationPurpose::Vendor:
+            case TravelDestinationPurpose::AH:
+            case TravelDestinationPurpose::Mail:
+            case TravelDestinationPurpose::Bank:
+            case TravelDestinationPurpose::Trainer:
+                outKind = GoalKind::TownErrandPlan;
+                outTier = GoalTier::TownErrand;
+                return;
+            case TravelDestinationPurpose::Boss:
+            {
+                Player* bot = ai ? ai->GetBot() : nullptr;
+                bool const inDungeon = bot && bot->IsInWorld() && bot->GetMap() && bot->GetMap()->IsDungeon();
+                if (inDungeon || (ai && (ai->HasGoalLease(GoalKind::DungeonLfm) || ai->HasGoalLease(GoalKind::RaidLfm))))
+                {
+                    outKind = (ai && ai->HasGoalLease(GoalKind::RaidLfm)) ? GoalKind::RaidLfm : GoalKind::DungeonLfm;
+                    outTier = GoalTier::DungeonOrRaid;
+                }
+                else
+                {
+                    outKind = GoalKind::QuestOrGather;
+                    outTier = GoalTier::QuestAndGather;
+                }
+                return;
+            }
+            case TravelDestinationPurpose::QuestGiver:
+            case TravelDestinationPurpose::QuestTaker:
+            case TravelDestinationPurpose::QuestObjective1:
+            case TravelDestinationPurpose::QuestObjective2:
+            case TravelDestinationPurpose::QuestObjective3:
+            case TravelDestinationPurpose::QuestObjective4:
+            case TravelDestinationPurpose::GatherSkinning:
+            case TravelDestinationPurpose::GatherMining:
+            case TravelDestinationPurpose::GatherHerbalism:
+            case TravelDestinationPurpose::GatherFishing:
+                outKind = GoalKind::QuestOrGather;
+                outTier = GoalTier::QuestAndGather;
+                return;
+            case TravelDestinationPurpose::Grind:
+                outKind = GoalKind::Grind;
+                outTier = GoalTier::QuestAndGather;
+                return;
+            default:
+                return;
+        }
+    }
+}
+
 BotIntentTier TravelMgr::GetActiveBotIntentTier(Player* bot)
 {
     if (!bot || !bot->IsInWorld())
@@ -4445,49 +4810,30 @@ BotIntentTier TravelMgr::GetActiveBotIntentTier(Player* bot)
     if (bot->InBattleGround())
         return BotIntentTier::BATTLEGROUND_ACTIVE;
 
+    if (IsUrgentRepairNeeded(ai))
+        return BotIntentTier::URGENT_BROKEN_WEAPON;
+
+    // Fast O(1) lock-free GoalLease check (Stage A SenseThreads-safe; eliminates PREPARE fallthrough).
+    GoalTier const leaseTier = ai->GetActiveGoalTier();
+    if (leaseTier != GoalTier::IdleOrWander)
+    {
+        switch (leaseTier)
+        {
+            case GoalTier::HumanMaster:       return BotIntentTier::HUMAN_MASTER;
+            case GoalTier::UrgentRepair:      return BotIntentTier::URGENT_BROKEN_WEAPON;
+            case GoalTier::DungeonOrRaid:     return BotIntentTier::DUNGEON_OR_RAID_COMMITTED;
+            case GoalTier::PvpDefenseOrGuild: return BotIntentTier::TOWN_SERVICE_ERRAND;
+            case GoalTier::SkillBookOrMount:  return BotIntentTier::TOWN_SERVICE_ERRAND;
+            case GoalTier::TownErrand:        return BotIntentTier::TOWN_SERVICE_ERRAND;
+            case GoalTier::WorldEventOrPvp:   return BotIntentTier::WORLD_EVENT_OR_GUILD_OR_PVP;
+            case GoalTier::QuestAndGather:    return BotIntentTier::QUEST_AND_GATHER;
+            case GoalTier::AmbientCrowdOrDuel:return BotIntentTier::AMBIENT_CROWD_OR_DUEL;
+            default: break;
+        }
+    }
+
     MapEntry const* mapEntry = sMapStore.LookupEntry(bot->GetMapId());
     bool const inInstance = mapEntry && mapEntry->IsDungeon();
-
-    if (!inInstance && sPlayerbotAIConfig.livingEconomyOverhaul)
-    {
-        bool hasBrokenWeapon = false;
-        static constexpr uint8 kWeaponSlots[] = { EQUIPMENT_SLOT_MAINHAND, EQUIPMENT_SLOT_OFFHAND, EQUIPMENT_SLOT_RANGED };
-        for (uint8 slot : kWeaponSlots)
-        {
-            Item const* wItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-            if (!wItem)
-                continue;
-            ItemPrototype const* proto = wItem->GetProto();
-            if (!proto || proto->Class != ITEM_CLASS_WEAPON)
-                continue;
-            uint32 const maxDur = wItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
-            if (maxDur > 0 && wItem->GetUInt32Value(ITEM_FIELD_DURABILITY) == 0)
-            {
-                hasBrokenWeapon = true;
-                break;
-            }
-        }
-
-        uint32 totalMaxDur = 0;
-        uint32 totalCurDur = 0;
-        if (!hasBrokenWeapon)
-        {
-            for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
-            {
-                Item const* eqItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-                if (!eqItem)
-                    continue;
-                uint32 const maxDur = eqItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
-                if (!maxDur)
-                    continue;
-                totalMaxDur += maxDur;
-                totalCurDur += eqItem->GetUInt32Value(ITEM_FIELD_DURABILITY);
-            }
-        }
-
-        if (hasBrokenWeapon || (totalMaxDur > 0 && (totalCurDur * 100u / totalMaxDur) <= 15u))
-            return BotIntentTier::URGENT_BROKEN_WEAPON;
-    }
 
     if (inInstance ||
         sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot) ||

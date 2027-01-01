@@ -15,6 +15,25 @@ float RpgActionMultiplier::GetValue(Action* action)
 
     if (dynamic_cast<RpgEnabled*>(action))
     {
+        if (ai->GetTownErrandPlan().IsActive())
+        {
+            if (name == "rpg stay" || name == "rpg work" || name == "rpg emote" ||
+                name == "rpg ai chat" || name == "rpg gossip talk" || name == "rpg spell" ||
+                name == "rpg use" || name == "rpg duel" || name == "rpg taxi" ||
+                name == "rpg queue bg" || name == "rpg trade useful" || name == "rpg heal" ||
+                name == "rpg buy petition" || name == "rpg item")
+                return 0.0f;
+
+            if (nextAction == "rpg")
+                nextAction.clear();
+
+            if (!nextAction.empty() && name != nextAction)
+                return 0.1f;
+            if (nextAction.empty() && name == "rpg cancel")
+                return 0.1f;
+            return 1.0f;
+        }
+
         if (sPlayerbotAIConfig.livingEconomyOverhaul && nextAction == "rpg")
             nextAction.clear();
 

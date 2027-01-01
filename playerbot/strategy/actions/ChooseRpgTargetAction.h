@@ -2,16 +2,25 @@
 
 #include "playerbot/strategy/Action.h"
 #include "RpgAction.h"
+#include "playerbot/GoalLease.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
 
 namespace ai
 {
+    class TravelTarget;
+
     class ChooseRpgTargetAction : public Action {
     public:
         ChooseRpgTargetAction(PlayerbotAI* ai, std::string name = "choose rpg target") : Action(ai, name) {}
 
         virtual bool Execute(Event& event);
         virtual bool isUseful();
+
+        static bool IsTownMaintenanceTravelTarget(PlayerbotAI* ai, TravelTarget const* target);
+        static bool BuildOrRefreshTownErrandPlan(PlayerbotAI* ai, TravelTarget const* target);
+        static void CompleteTownErrandPlan(PlayerbotAI* ai, bool expireTravelTarget = true);
+        static bool IsTownErrandStepSatisfied(PlayerbotAI* ai, TownErrandStep step);
+        static bool DoesTargetMatchTownErrandStep(PlayerbotAI* ai, GuidPosition guidP, TownErrandStep step);
 
         std::unordered_map<ObjectGuid, float> GetTargets(Player* requester, bool debug = false);
 

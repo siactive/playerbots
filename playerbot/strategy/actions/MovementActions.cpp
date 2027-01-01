@@ -1324,30 +1324,12 @@ bool MovementAction::WaitForTransport()
     return false;
 }
 
-bool MovementAction::IsTacticalMovement(bool noPath) const
-{
-    if (noPath || bot->IsInCombat())
-        return true;
-
-    return name == "move to rpg target" ||
-        name == "move to loot" ||
-        name == "flee" ||
-        name == "flee with pet" ||
-        name == "runaway" ||
-        name == "move out of enemy contact" ||
-        name == "set behind" ||
-        name == "move out of collision" ||
-        name == "move random" ||
-        name == "reach melee" ||
-        name == "reach spell" ||
-        name == "reach pull" ||
-        name == "reach party member to heal";
-}
-
-TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, const WorldPosition& endPosition, Unit* mover, LastMovement& lastMove, bool* outAsyncPending, bool isMacroMove)
+TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, const WorldPosition& endPosition, Unit* mover, LastMovement& lastMove, bool* outAsyncPending, MoveChannel channel)
 {
     if (outAsyncPending)
         *outAsyncPending = false;
+
+    bool const isMacroMove = (channel == MoveChannel::Macro);
 
     float totalDistance = startPosition.distance(endPosition);
     float maxDistChange = totalDistance * 0.1f;
@@ -1368,7 +1350,9 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
         lastMove.lastPath.getBack().getMapId() == endPosition.getMapId() &&
         lastMove.lastPath.getBack().distance(endPosition) < effectiveMaxDistChange;
 
+    // Only MoveChannel::Macro may read, restore, or clear macroPath; tactical movement leaves macroPath untouched.
     if (sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
+        isMacroMove &&
         !lastPathMatchesEnd &&
         !lastMove.macroPath.empty())
     {
@@ -1928,7 +1912,7 @@ Unit* MovementAction::GetMover(Player* bot)
     return bot;
 }
 
-bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react, bool noPath, bool ignoreEnemyTargets)
+bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, MoveChannel channel)
 {
     if (IsRiding(ai))
     {
@@ -1967,11 +1951,12 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
     float totalDistance = startPos.distance(endPos);
     float maxDistChange = totalDistance * 0.1f;
 
-    bool const isTacticalAction = IsTacticalMovement(noPath);
+    bool const isMacroChannel = (channel == MoveChannel::Macro) && !noPath && !bot->IsInCombat();
     bool const needsLongPath = (startPos.getMapId() != endPos.getMapId()) ||
         (totalDistance > sPlayerbotAIConfig.sightDistance) ||
         (startPos.isOverworld() && std::fabs(startPos.getZ() - endPos.getZ()) > 35.0f);
     bool const matchesMacroGoal = sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
+        isMacroChannel &&
         !lastMove.macroPath.empty() &&
         lastMove.macroEndPos &&
         lastMove.macroEndPos.getMapId() == endPos.getMapId() &&
@@ -1979,12 +1964,12 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
 
     if (totalDistance < sPlayerbotAIConfig.targetPosRecalcDistance)
     {
-        if (sPlayerbotAIConfig.intentLeaseAndMacroRoute && matchesMacroGoal)
+        if (matchesMacroGoal)
             lastMove.clearMacroPath();
 
         if (!lastMove.lastPath.empty() && lastMove.lastPath.getBack().distance(endPos) <= totalDistance)
         {
-            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute && !lastMove.macroPath.empty() && !matchesMacroGoal)
+            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute && (!isMacroChannel || (!lastMove.macroPath.empty() && !matchesMacroGoal)))
                 lastMove.lastPath.clear();
             else
                 lastMove.clear();
@@ -2011,15 +1996,13 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
         // Direct straight-line movement requested (e.g. WSG roof/floor ledge drops and raid jump/direct points).
         // Skip ResolveMovePath/makeShortCut/ClipPath so Detour navmesh does not clamp endPos back onto the ledge.
         lastMove.lastPath.clear();
-        if (sPlayerbotAIConfig.intentLeaseAndMacroRoute && matchesMacroGoal)
-            lastMove.clearMacroPath();
         movePath.addPoint(startPos);
         movePath.addPoint(endPos);
     }
     else
     {
         bool asyncPending = false;
-        movePath = ResolveMovePath(startPos, endPos, mover, lastMove, &asyncPending, !isTacticalAction);
+        movePath = ResolveMovePath(startPos, endPos, mover, lastMove, &asyncPending, isMacroChannel ? MoveChannel::Macro : MoveChannel::Tactical);
         if (asyncPending)
         {
             ai->SetActionDuration(100);
@@ -2051,7 +2034,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
 
         if (specialMovement)
         {
-            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute && !isTacticalAction && !bot->GetTransport() && movePath.getPath().size() >= 2)
+            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute && isMacroChannel && !bot->GetTransport() && movePath.getPath().size() >= 2)
                 lastMove.setMacroPath(movePath, endPos, WorldTimer::getMSTime());
             return HandleSpecialMovement(movePath);
         }
@@ -2098,7 +2081,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
 
             lastMove.moveEvent = ai->GetLastEvent();
             lastMove.setPath(movePath);
-            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute && !isTacticalAction)
+            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute && isMacroChannel)
             {
                 bool hasSpecialRemaining = false;
                 for (auto const& remPt : movePath.getPath())
@@ -2277,14 +2260,14 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
     return true;
 }
 
-bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool idle, bool react, bool noPath, bool ignoreEnemyTargets)
+bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, MoveChannel channel)
 {
     if (IsRiding(ai))
     {
         TraceRideBlock(ai, "move_to");
         return false;
     }
-    return MoveTo2(WorldPosition(mapId, x, y, z), idle, react, noPath, ignoreEnemyTargets);
+    return MoveTo2(WorldPosition(mapId, x, y, z), idle, react, noPath, ignoreEnemyTargets, channel);
 }
 
 
@@ -2420,7 +2403,7 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
         return false;
 
     if (!ai->IsSafe(target))
-        return MoveTo2(target);
+        return MoveTo2(target, false, false, false, false, MoveChannel::Macro);
 
     MotionMaster &mm = *bot->GetMotionMaster();
 
@@ -2497,10 +2480,10 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
                 float const scatterDist = 3.5f + float((bot->GetGUIDLow() / 7) % 3);
                 WorldPosition scatterPos(exteriorRally.rallyPos.getMapId(), rx + std::cos(scatterAngle) * scatterDist, ry + std::sin(scatterAngle) * scatterDist, rz);
                 if (scatterPos.ClosestCorrectPoint(4.0f, 6.0f, bot->GetInstanceId()) &&
-                    MoveTo(scatterPos.getMapId(), scatterPos.getX(), scatterPos.getY(), scatterPos.getZ()))
+                    MoveTo(scatterPos.getMapId(), scatterPos.getX(), scatterPos.getY(), scatterPos.getZ(), false, false, false, false, MoveChannel::Macro))
                     return true;
             }
-            if (MoveTo(exteriorRally.rallyPos.getMapId(), rx, ry, rz))
+            if (MoveTo(exteriorRally.rallyPos.getMapId(), rx, ry, rz, false, false, false, false, MoveChannel::Macro))
                 return true;
             SetDuration(3000);
             return false;
@@ -2522,7 +2505,7 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
                     // Never skip ahead into an instance portal while the leader is still outside in the overworld/approach cave.
                     if (longMove && !(longMove.isDungeon() && !tarPos.isDungeon()))
                     {
-                        return MoveTo(longMove.getMapId(), longMove.getX(), longMove.getY(), longMove.getZ());
+                        return MoveTo(longMove.getMapId(), longMove.getX(), longMove.getY(), longMove.getZ(), false, false, false, false, MoveChannel::Macro);
                     }
                 }
             }
@@ -2536,7 +2519,7 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
                     auto tEnd = tMap.back();
 
                     if (tEnd)
-                        return MoveTo(tEnd->mapid, tEnd->x, tEnd->y, tEnd->z);
+                        return MoveTo(tEnd->mapid, tEnd->x, tEnd->y, tEnd->z, false, false, false, false, MoveChannel::Macro);
                 }
             }
         }

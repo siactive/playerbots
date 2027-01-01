@@ -1,8 +1,46 @@
 ﻿#include "playerbot/playerbot.h"
 #include "WorldBuffTravelStrategy.h"
 #include "playerbot/TravelMgr.h"
+#include <mutex>
 
 using namespace ai;
+
+namespace
+{
+    void OnWorldBuffTravelLeasePreempted(Player* bot, const GoalLease& displaced, GoalKind /*preemptor*/)
+    {
+        if (displaced.kind != GoalKind::WorldBuffTravel || !bot)
+            return;
+
+        PlayerbotAI* botAi = bot->GetPlayerbotAI();
+        if (!botAi)
+            return;
+
+        if (botAi->HasStrategy("wbuff travel", BotState::BOT_STATE_NON_COMBAT))
+            botAi->ChangeStrategy("-wbuff travel", BotState::BOT_STATE_NON_COMBAT);
+
+        if (AiObjectContext* ctx = botAi->GetAiObjectContext())
+        {
+            if (auto* stepVal = ctx->GetValue<uint8>("world buff travel step"))
+                stepVal->Set(static_cast<uint8>(WorldBuffTravelStep::STEP_DONE));
+
+            if (auto* ttVal = ctx->GetValue<TravelTarget*>("travel target"))
+            {
+                if (TravelTarget* tt = ttVal->Get())
+                    tt->SetForced(false);
+            }
+        }
+    }
+
+    void EnsureWorldBuffTravelPreemptCallbackRegistered()
+    {
+        static std::once_flag s_once;
+        std::call_once(s_once, []()
+        {
+            RegisterGoalLeasePreemptCallback(&OnWorldBuffTravelLeasePreempted);
+        });
+    }
+}
 
 float WorldBuffTravelMultiplier::GetValue(Action* action)
 {
@@ -78,14 +116,36 @@ void WorldBuffTravelStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& tri
 
 void WorldBuffTravelStrategy::OnStrategyAdded(BotState state)
 {
+    EnsureWorldBuffTravelPreemptCallbackRegistered();
+
     WorldBuffTravelStep startStep = GetFirstNeededStep(ai->GetBot());
 
     ai->GetAiObjectContext()->GetValue<uint8>("world buff travel step")->Set(
         static_cast<uint8>(startStep));
+
+    if (state == BotState::BOT_STATE_NON_COMBAT && !ai->HasRealPlayerMaster())
+    {
+        Player* bot = ai->GetBot();
+        ai->TryAcquireGoalLease(GoalKind::WorldBuffTravel, GoalTier::DungeonOrRaid, 3600,
+            bot ? bot->GetMapId() : 0);
+    }
 }
 
 void WorldBuffTravelStrategy::OnStrategyRemoved(BotState state)
 {
     ai->GetAiObjectContext()->GetValue<uint8>("world buff travel step")->Set(
         static_cast<uint8>(WorldBuffTravelStep::STEP_DONE));
+
+    if (state == BotState::BOT_STATE_NON_COMBAT)
+    {
+        ai->ReleaseGoalLeaseByKind(GoalKind::WorldBuffTravel);
+        if (AiObjectContext* ctx = ai->GetAiObjectContext())
+        {
+            if (auto* ttVal = ctx->GetValue<TravelTarget*>("travel target"))
+            {
+                if (TravelTarget* tt = ttVal->Get())
+                    tt->SetForced(false);
+            }
+        }
+    }
 }
