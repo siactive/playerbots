@@ -137,9 +137,16 @@ bool FollowAction::isUseful()
 
     if (followTarget)
     {
-        bool const taxiFollowAllowed = hasPhase1Rally ||
-            (followTarget->GetTypeId() == TYPEID_PLAYER && !static_cast<Player*>(followTarget)->GetTaxiPathSpline().empty());
-        if ((!taxiFollowAllowed && followTarget->IsTaxiFlying()) || !CanDeadFollow(followTarget) || followTarget->GetGUIDLow() == bot->GetGUIDLow())
+        bool taxiFollowBlocked = false;
+        if (followTarget->IsTaxiFlying())
+        {
+            bool const sameMapFlightSpline = (followTarget->GetTypeId() == TYPEID_PLAYER &&
+                followTarget->GetMapId() == bot->GetMapId() &&
+                followTarget->GetMotionMaster()->GetCurrentMovementGeneratorType() == TAXI_MOTION_TYPE &&
+                !static_cast<Player*>(followTarget)->GetTaxiPathSpline().empty());
+            taxiFollowBlocked = !(hasPhase1Rally || sameMapFlightSpline);
+        }
+        if (taxiFollowBlocked || !CanDeadFollow(followTarget) || followTarget->GetGUIDLow() == bot->GetGUIDLow())
         {
             return false;
         }

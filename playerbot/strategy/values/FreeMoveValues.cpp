@@ -31,17 +31,23 @@ GuidPosition FreeMoveCenterValue::Calculate()
         //When follow target is airborne on a taxi, anchor free move at their destination/landing instead of the airborne taxi.
         if (player && player->IsTaxiFlying())
         {
-            if (player->GetMapId() == bot->GetMapId() && player->GetPlayerbotAI() && ai->IsSafe(player))
+            if (player->GetMapId() == bot->GetMapId())
             {
-                WorldPosition const longMove = PAI_VALUE(WorldPosition, "last long move");
-                if (longMove && longMove.getMapId() == bot->GetMapId())
-                    return GuidPosition(followTarget->GetObjectGuid(), longMove);
-            }
-            const Taxi::Map tMap = player->GetTaxiPathSpline();
-            if (!tMap.empty() && tMap.back() && tMap.back()->mapid == bot->GetMapId())
-            {
-                auto tEnd = tMap.back();
-                return GuidPosition(followTarget->GetObjectGuid(), WorldPosition(tEnd->mapid, tEnd->x, tEnd->y, tEnd->z));
+                if (player->GetPlayerbotAI() && ai->IsSafe(player))
+                {
+                    WorldPosition const longMove = PAI_VALUE(WorldPosition, "last long move");
+                    if (longMove && longMove.getMapId() == bot->GetMapId())
+                        return GuidPosition(followTarget->GetObjectGuid(), longMove);
+                }
+                if (player->GetMotionMaster()->GetCurrentMovementGeneratorType() == TAXI_MOTION_TYPE)
+                {
+                    const Taxi::Map tMap = player->GetTaxiPathSpline();
+                    if (!tMap.empty() && tMap.back() && tMap.back()->mapid == bot->GetMapId())
+                    {
+                        auto tEnd = tMap.back();
+                        return GuidPosition(followTarget->GetObjectGuid(), WorldPosition(tEnd->mapid, tEnd->x, tEnd->y, tEnd->z));
+                    }
+                }
             }
             return bot;
         }

@@ -3740,7 +3740,8 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
                 }
             }
 
-            if (player->IsTaxiFlying()) //Move to where the player is flying to.
+            if (player->IsTaxiFlying() && player->GetMapId() == bot->GetMapId() &&
+                player->GetMotionMaster()->GetCurrentMovementGeneratorType() == TAXI_MOTION_TYPE) //Move to where the player is flying to.
             {
                 const Taxi::Map tMap = player->GetTaxiPathSpline();
                 if (!tMap.empty())
