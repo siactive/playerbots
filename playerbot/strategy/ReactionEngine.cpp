@@ -51,6 +51,8 @@ bool ReactionEngine::FindReaction(bool isStunned, bool minimal)
 
         ai->HandleCommands();
 
+        AiObjectContext::ScopedTickValueCache tickValueCache(aiObjectContext);
+
         // This will populate the queue to be processed with the reactions that can be triggered
         const MapProf::TimePoint rt1 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
         ProcessTriggers(effectiveMinimal);
@@ -321,6 +323,8 @@ void ReactionEngine::FindReactionParallel(bool isStunned, std::vector<TriggerNod
 
     const MapProf::TimePoint rt0 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
 
+    AiObjectContext::ScopedTickValueCache tickValueCache(aiObjectContext);
+
     aiObjectContext->Update();
 
     // Note: ai->HandleCommands() already ran serially in UpdatePreSense.
@@ -537,6 +541,8 @@ bool ReactionEngine::ApplyReactionSense(bool minimal, bool isStunned, std::vecto
     const bool profActive = (mapProf && mapProf->execDepth == 0);
     const MapProf::TimePoint rt0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
 
+    AiObjectContext::ScopedTickValueCache tickValueCache(aiObjectContext);
+
     uint64_t deferredTrigUs = 0;
     if (!deferred.empty())
     {
@@ -669,6 +675,8 @@ bool ReactionEngine::ApplyReactionSense(bool minimal, bool isStunned, std::vecto
 
 bool ReactionEngine::ListenAndExecute(Action* action, Event& event)
 {
+    AiObjectContext::ScopedPauseTickValueCache pauseValueCache(aiObjectContext);
+
     bool actionExecuted = false;
     if (actionExecutionListeners.Before(action, event))
     {

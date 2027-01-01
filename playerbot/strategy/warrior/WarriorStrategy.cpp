@@ -77,7 +77,7 @@ private:
 
 WarriorStrategy::WarriorStrategy(PlayerbotAI* ai) : ClassStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<WarriorStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<WarriorStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

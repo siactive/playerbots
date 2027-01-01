@@ -4,7 +4,7 @@
 
 namespace ai
 {
-    class ChatTriggerContext : public NamedObjectContext<Trigger>
+    class ChatTriggerContext : public NamedObjectFactory<Trigger>
     {
     public:
         ChatTriggerContext()

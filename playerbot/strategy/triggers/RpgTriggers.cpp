@@ -14,6 +14,8 @@
 #include "playerbot/strategy/actions/RpgSubActions.h"
 #include "playerbot/TravelMgr.h"
 #include "AI/ScriptDevAI/ScriptDevAIMgr.h"
+#include "Entities/GossipDef.h"
+#include "Maps/BotSenseState.h"
 #include "Grids/GridNotifiers.h"
 #include "Grids/GridNotifiersImpl.h"
 #include "Grids/CellImpl.h"
@@ -1206,16 +1208,16 @@ bool RpgGossipTalkTrigger::IsActive()
     if (!guidP.IsCreature())
         return false;
 
-    GossipMenuItemsMapBounds pMenuItemBounds = sObjectMgr.GetGossipMenuItemsMapBounds(guidP.GetCreatureTemplate()->GossipMenuId);
+    CreatureInfo const* cInfo = guidP.GetCreatureTemplate();
+    if (!cInfo || !cInfo->GossipMenuId)
+        return false;
+
+    GossipMenuItemsMapBounds pMenuItemBounds = sObjectMgr.GetGossipMenuItemsMapBounds(cInfo->GossipMenuId);
     if (pMenuItemBounds.first == pMenuItemBounds.second)
         return false;
 
     Creature* creature = guidP.GetCreature(bot->GetInstanceId());
-
-    if (!creature)
-        return false;
-
-    if (!creature->isGossip())
+    if (!creature || !creature->IsAlive() || !creature->isGossip() || sServerFacade.IsHostileTo(creature, bot))
         return false;
 
 #ifdef MANGOSBOT_TWO
@@ -1229,20 +1231,71 @@ bool RpgGossipTalkTrigger::IsActive()
     }
 #endif
 
-    if (!sScriptDevAIMgr.OnGossipHello(bot, creature))
+    // Read-only candidate check: never call sScriptDevAIMgr.OnGossipHello or bot->PrepareGossipMenu
+    // during trigger evaluation or ChooseRpgTargetAction::getMaxRelevance scoring (live gossip is
+    // opened only when RpgGossipTalkAction -> GossipHelloAction::Execute actually runs).
+    uint32 const npcFlags = creature->GetUInt32Value(UNIT_NPC_FLAGS);
+    Map const* map = bot->IsInWorld() ? bot->GetMap() : nullptr;
+
+    for (GossipMenuItemsMap::const_iterator itr = pMenuItemBounds.first; itr != pMenuItemBounds.second; ++itr)
     {
-        bot->PrepareGossipMenu(creature, creature->GetDefaultGossipMenuId());
+        GossipMenuItems const& item = itr->second;
+
+        if (!(item.npc_option_npcflag & npcFlags))
+            continue;
+
+        if (item.conditionId)
+        {
+            if (!map || ai::IsInParallelBotSense())
+                continue;
+            if (!sObjectMgr.IsConditionSatisfied(item.conditionId, bot, map, creature, CONDITION_FROM_GOSSIP_OPTION))
+                continue;
+        }
+
+        switch (item.option_id)
+        {
+            case GOSSIP_OPTION_GOSSIP:
+            case GOSSIP_OPTION_INNKEEPER:
+            case GOSSIP_OPTION_BANKER:
+            case GOSSIP_OPTION_PETITIONER:
+            case GOSSIP_OPTION_TABARDDESIGNER:
+            case GOSSIP_OPTION_AUCTIONEER:
+            case GOSSIP_OPTION_TAXIVENDOR:
+                return true;
+            case GOSSIP_OPTION_VENDOR:
+            {
+                VendorItemData const* vItems = creature->GetVendorItems();
+                VendorItemData const* tItems = creature->GetVendorTemplateItems();
+                if ((vItems && !vItems->Empty()) || (tItems && !tItems->Empty()))
+                    return true;
+                break;
+            }
+            case GOSSIP_OPTION_TRAINER:
+                if (RpgTrainTrigger::IsTrainerOf(cInfo, bot))
+                    return true;
+                break;
+            case GOSSIP_OPTION_BATTLEFIELD:
+                if (creature->CanInteractWithBattleMaster(bot, false))
+                    return true;
+                break;
+            case GOSSIP_OPTION_STABLEPET:
+                if (bot->getClass() == CLASS_HUNTER)
+                    return true;
+                break;
+            case GOSSIP_OPTION_SPIRITHEALER:
+                if (!bot->IsAlive())
+                    return true;
+                break;
+            case GOSSIP_OPTION_QUESTGIVER:
+            case GOSSIP_OPTION_ARMORER:
+            case GOSSIP_OPTION_UNLEARNTALENTS:
+            case GOSSIP_OPTION_UNLEARNPETSKILLS:
+            default:
+                break;
+        }
     }
 
-    if (!bot->GetPlayerMenu())
-        return false;
-
-    GossipMenu& menu = bot->GetPlayerMenu()->GetGossipMenu();
-
-    if (!menu.MenuItemCount())
-        return false;
-
-    return true;
+    return false;
 }
 
 bool RpgBankDepositTrigger::IsActive()

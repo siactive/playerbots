@@ -12,7 +12,7 @@ namespace ai
 {
     namespace warrior
     {
-        class StrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class StrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
             StrategyFactoryInternal()
@@ -25,10 +25,10 @@ namespace ai
             }
         };
 
-        class AoeSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class AoeSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            AoeSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            AoeSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["aoe arms pve"] = [](PlayerbotAI* ai) { return new ArmsWarriorAoePveStrategy(ai); };
                 creators["aoe arms pvp"] = [](PlayerbotAI* ai) { return new ArmsWarriorAoePvpStrategy(ai); };
@@ -42,10 +42,10 @@ namespace ai
             }
         };
 
-        class BuffSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BuffSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BuffSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BuffSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["buff arms pve"] = [](PlayerbotAI* ai) { return new ArmsWarriorBuffPveStrategy(ai); };
                 creators["buff arms pvp"] = [](PlayerbotAI* ai) { return new ArmsWarriorBuffPvpStrategy(ai); };
@@ -59,10 +59,10 @@ namespace ai
             }
         };
 
-        class BoostSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BoostSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BoostSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BoostSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["boost arms pve"] = [](PlayerbotAI* ai) { return new ArmsWarriorBoostPveStrategy(ai); };
                 creators["boost arms pvp"] = [](PlayerbotAI* ai) { return new ArmsWarriorBoostPvpStrategy(ai); };
@@ -76,10 +76,10 @@ namespace ai
             }
         };
 
-        class CcSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class CcSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            CcSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            CcSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["cc fury pve"] = [](PlayerbotAI* ai) { return new FuryWarriorCcPveStrategy(ai); };
                 creators["cc fury pvp"] = [](PlayerbotAI* ai) { return new FuryWarriorCcPvpStrategy(ai); };
@@ -93,10 +93,10 @@ namespace ai
             }
         };
 
-        class ClassStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class ClassStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            ClassStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            ClassStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["fury"] = [](PlayerbotAI* ai) { return new FuryWarriorPlaceholderStrategy(ai); };
                 creators["protection"] = [](PlayerbotAI* ai) { return new ProtectionWarriorPlaceholderStrategy(ai); };
@@ -105,10 +105,10 @@ namespace ai
             }
         };
 
-        class ClassSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class ClassSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            ClassSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            ClassSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["arms pvp"] = [](PlayerbotAI* ai) { return new ArmsWarriorPvpStrategy(ai); };
                 creators["arms pve"] = [](PlayerbotAI* ai) { return new ArmsWarriorPveStrategy(ai); };
@@ -122,7 +122,7 @@ namespace ai
             }
         };
 
-        class TriggerFactoryInternal : public NamedObjectContext<Trigger>
+        class TriggerFactoryInternal : public NamedObjectFactory<Trigger>
         {
         public:
             TriggerFactoryInternal()
@@ -185,7 +185,7 @@ namespace ai
             }
         };
 
-        class AiObjectContextInternal : public NamedObjectContext<Action>
+        class AiObjectContextInternal : public NamedObjectFactory<Action>
         {
         public:
             AiObjectContextInternal()
@@ -260,13 +260,13 @@ namespace ai
 
 WarriorAiObjectContext::WarriorAiObjectContext(PlayerbotAI* ai) : AiObjectContext(ai)
 {
-    strategyContexts.Add(new ai::warrior::StrategyFactoryInternal());
-    strategyContexts.Add(new ai::warrior::AoeSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::warrior::ClassStrategyFactoryInternal());
-    strategyContexts.Add(new ai::warrior::ClassSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::warrior::BuffSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::warrior::BoostSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::warrior::CcSituationStrategyFactoryInternal());
-    actionContexts.Add(new ai::warrior::AiObjectContextInternal());
-    triggerContexts.Add(new ai::warrior::TriggerFactoryInternal());
+    strategyContexts.AddFlyweight<ai::warrior::StrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::warrior::AoeSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::warrior::ClassStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::warrior::ClassSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::warrior::BuffSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::warrior::BoostSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::warrior::CcSituationStrategyFactoryInternal>();
+    actionContexts.AddFlyweight<ai::warrior::AiObjectContextInternal>();
+    triggerContexts.AddFlyweight<ai::warrior::TriggerFactoryInternal>();
 }

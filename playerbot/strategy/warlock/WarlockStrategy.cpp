@@ -28,7 +28,7 @@ private:
 
 WarlockStrategy::WarlockStrategy(PlayerbotAI* ai) : ClassStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<WarlockStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<WarlockStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

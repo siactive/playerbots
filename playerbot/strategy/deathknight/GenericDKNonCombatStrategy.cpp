@@ -31,7 +31,7 @@ private:
 
 GenericDKNonCombatStrategy::GenericDKNonCombatStrategy(PlayerbotAI* ai) : NonCombatStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<GenericDKNonCombatStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<GenericDKNonCombatStrategyActionNodeFactory>();
 }
 
 void GenericDKNonCombatStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)

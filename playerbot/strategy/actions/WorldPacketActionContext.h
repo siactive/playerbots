@@ -33,7 +33,7 @@
 
 namespace ai
 {
-    class WorldPacketActionContext : public NamedObjectContext<Action>
+    class WorldPacketActionContext : public NamedObjectFactory<Action>
     {
     public:
         WorldPacketActionContext()

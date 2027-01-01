@@ -13,7 +13,7 @@ namespace ai
 {
     namespace shaman
     {
-        class StrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class StrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
             StrategyFactoryInternal()
@@ -28,10 +28,10 @@ namespace ai
             }
         };
 
-        class AoeSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class AoeSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            AoeSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            AoeSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["aoe elemental pve"] = [](PlayerbotAI* ai) { return new ElementalShamanAoePveStrategy(ai); };
                 creators["aoe elemental pvp"] = [](PlayerbotAI* ai) { return new ElementalShamanAoePvpStrategy(ai); };
@@ -45,10 +45,10 @@ namespace ai
             }
         };
 
-        class CcSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class CcSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            CcSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            CcSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["cc elemental pve"] = [](PlayerbotAI* ai) { return new ElementalShamanCcPveStrategy(ai); };
                 creators["cc elemental pvp"] = [](PlayerbotAI* ai) { return new ElementalShamanCcPvpStrategy(ai); };
@@ -62,10 +62,10 @@ namespace ai
             }
         };
 
-        class CureSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class CureSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            CureSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            CureSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["cure elemental pve"] = [](PlayerbotAI* ai) { return new ElementalShamanCurePveStrategy(ai); };
                 creators["cure elemental pvp"] = [](PlayerbotAI* ai) { return new ElementalShamanCurePvpStrategy(ai); };
@@ -79,10 +79,10 @@ namespace ai
             }
         };
 
-        class BuffSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BuffSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BuffSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BuffSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["buff elemental pve"] = [](PlayerbotAI* ai) { return new ElementalShamanBuffPveStrategy(ai); };
                 creators["buff elemental pvp"] = [](PlayerbotAI* ai) { return new ElementalShamanBuffPvpStrategy(ai); };
@@ -96,10 +96,10 @@ namespace ai
             }
         };
 
-        class OffhealSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class OffhealSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            OffhealSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            OffhealSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["offheal pve"] = [](PlayerbotAI* ai) { return new ShamanOffhealPveStrategy(ai); };
                 creators["offheal pvp"] = [](PlayerbotAI* ai) { return new ShamanOffhealPvpStrategy(ai); };
@@ -107,10 +107,10 @@ namespace ai
             }
         };
 
-        class BoostSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BoostSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BoostSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BoostSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["boost elemental pve"] = [](PlayerbotAI* ai) { return new ElementalShamanBoostPveStrategy(ai); };
                 creators["boost elemental pvp"] = [](PlayerbotAI* ai) { return new ElementalShamanBoostPvpStrategy(ai); };
@@ -124,10 +124,10 @@ namespace ai
             }
         };
 
-        class EarthTotemStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class EarthTotemStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            EarthTotemStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            EarthTotemStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["totems"] = [](PlayerbotAI* ai) { return new ShamanTotemsPlaceholderStrategy(ai); };
                 creators["totembar elements"] = [](PlayerbotAI* ai) { return new ShamanTotemBarElementsStrategy(ai); };
@@ -141,10 +141,10 @@ namespace ai
             }
         };
 
-        class FireTotemStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class FireTotemStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            FireTotemStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            FireTotemStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["totems"] = [](PlayerbotAI* ai) { return new ShamanTotemsPlaceholderStrategy(ai); };
                 creators["totembar elements"] = [](PlayerbotAI* ai) { return new ShamanTotemBarElementsStrategy(ai); };
@@ -159,10 +159,10 @@ namespace ai
             }
         };
 
-        class WaterTotemStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class WaterTotemStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            WaterTotemStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            WaterTotemStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["totems"] = [](PlayerbotAI* ai) { return new ShamanTotemsPlaceholderStrategy(ai); };
                 creators["totembar elements"] = [](PlayerbotAI* ai) { return new ShamanTotemBarElementsStrategy(ai); };
@@ -176,10 +176,10 @@ namespace ai
             }
         };
 
-        class AirTotemStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class AirTotemStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            AirTotemStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            AirTotemStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["totems"] = [](PlayerbotAI* ai) { return new ShamanTotemsPlaceholderStrategy(ai); };
                 creators["totembar elements"] = [](PlayerbotAI* ai) { return new ShamanTotemBarElementsStrategy(ai); };
@@ -195,10 +195,10 @@ namespace ai
             }
         };
 
-        class TotemsSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class TotemsSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            TotemsSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            TotemsSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["totems elemental pve"] = [](PlayerbotAI* ai) { return new ElementalShamanTotemsPveStrategy(ai); };
                 creators["totems elemental pvp"] = [](PlayerbotAI* ai) { return new ElementalShamanTotemsPvpStrategy(ai); };
@@ -212,10 +212,10 @@ namespace ai
             }
         };
 
-        class ClassStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class ClassStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            ClassStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            ClassStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["restoration"] = [](PlayerbotAI* ai) { return new RestorationShamanPlaceholderStrategy(ai); };
                 creators["heal"] = [](PlayerbotAI* ai) { return new RestorationShamanPlaceholderStrategy(ai); };
@@ -224,10 +224,10 @@ namespace ai
             }
         };
 
-        class ClassSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class ClassSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            ClassSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            ClassSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["elemental pvp"] = [](PlayerbotAI* ai) { return new ElementalShamanPvpStrategy(ai); };
                 creators["elemental pve"] = [](PlayerbotAI* ai) { return new ElementalShamanPveStrategy(ai); };
@@ -249,7 +249,7 @@ namespace ai
     {
         using namespace ai;
 
-        class TriggerFactoryInternal : public NamedObjectContext<Trigger>
+        class TriggerFactoryInternal : public NamedObjectFactory<Trigger>
         {
         public:
             TriggerFactoryInternal()
@@ -300,7 +300,7 @@ namespace ai
             }
         };
 
-        class AiObjectContextInternal : public NamedObjectContext<Action>
+        class AiObjectContextInternal : public NamedObjectFactory<Action>
         {
         public:
             AiObjectContextInternal()
@@ -392,20 +392,20 @@ namespace ai
 
 ShamanAiObjectContext::ShamanAiObjectContext(PlayerbotAI* ai) : AiObjectContext(ai)
 {
-    strategyContexts.Add(new ai::shaman::StrategyFactoryInternal());
-    strategyContexts.Add(new ai::shaman::EarthTotemStrategyFactoryInternal());
-    strategyContexts.Add(new ai::shaman::FireTotemStrategyFactoryInternal());
-    strategyContexts.Add(new ai::shaman::WaterTotemStrategyFactoryInternal());
-    strategyContexts.Add(new ai::shaman::AirTotemStrategyFactoryInternal());
-    strategyContexts.Add(new ai::shaman::TotemsSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::shaman::AoeSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::shaman::CcSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::shaman::CureSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::shaman::ClassStrategyFactoryInternal());
-    strategyContexts.Add(new ai::shaman::ClassSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::shaman::BuffSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::shaman::OffhealSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::shaman::BoostSituationStrategyFactoryInternal());
-    actionContexts.Add(new ai::shaman::AiObjectContextInternal());
-    triggerContexts.Add(new ai::shaman::TriggerFactoryInternal());
+    strategyContexts.AddFlyweight<ai::shaman::StrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::shaman::EarthTotemStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::shaman::FireTotemStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::shaman::WaterTotemStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::shaman::AirTotemStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::shaman::TotemsSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::shaman::AoeSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::shaman::CcSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::shaman::CureSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::shaman::ClassStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::shaman::ClassSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::shaman::BuffSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::shaman::OffhealSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::shaman::BoostSituationStrategyFactoryInternal>();
+    actionContexts.AddFlyweight<ai::shaman::AiObjectContextInternal>();
+    triggerContexts.AddFlyweight<ai::shaman::TriggerFactoryInternal>();
 }

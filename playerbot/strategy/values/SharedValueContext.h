@@ -13,10 +13,10 @@
 
 namespace ai
 {
-    class SharedValueContext : public NamedObjectContext<UntypedValue>
+    class SharedValueContext : public NamedObjectFactory<UntypedValue>
     {
     public:
-        SharedValueContext() : NamedObjectContext(true)
+        SharedValueContext() : NamedObjectFactory<UntypedValue>(true)
         {
             creators["bg masters"] = [](PlayerbotAI* ai) { return new BgMastersValue(ai); };
 
@@ -51,7 +51,10 @@ namespace ai
     class SharedObjectContext
     {
     public:
-        SharedObjectContext() { valueContexts.Add(new SharedValueContext()); }
+        SharedObjectContext() : sharedValueContext(&GetSharedValueFactory(), true)
+        {
+            valueContexts.Add(&sharedValueContext);
+        }
         virtual ~SharedObjectContext() = default;
 
     public:
@@ -92,8 +95,14 @@ namespace ai
             return GetValue<T>(name, out.str());
         }
     protected:
+        static const SharedValueContext& GetSharedValueFactory()
+        {
+            static const SharedValueContext s_factory;
+            return s_factory;
+        }
         mutable std::shared_mutex m_mutex;
         std::unique_ptr<PlayerbotAI> m_sharedAi;
+        NamedObjectContext<UntypedValue> sharedValueContext;
         NamedObjectContextList<UntypedValue> valueContexts;
     };
 #define sSharedObjectContext MaNGOS::Singleton<SharedObjectContext>::Instance()

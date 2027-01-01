@@ -22,7 +22,7 @@ private:
 
 ShadowPriestStrategy::ShadowPriestStrategy(PlayerbotAI* ai) : PriestStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<ShadowPriestStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<ShadowPriestStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

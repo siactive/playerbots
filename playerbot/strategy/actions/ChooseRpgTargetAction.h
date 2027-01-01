@@ -19,8 +19,10 @@ namespace ai
     private:        
         float getMaxRelevance(GuidPosition guidP);
         bool HasSameTarget(ObjectGuid guid, uint32 max, std::list<ObjectGuid>& nearGuids);
+        void PruneIgnoreList(std::set<ObjectGuid>& ignoreList, int32 activeWorkEntry, bool clearNonTravel);
 
         std::unordered_map <ObjectGuid, std::string> rgpActionReason;
+        std::unordered_map<ObjectGuid, time_t> ignoreExpiry;
     };
 
     class ClearRpgTargetAction : public ChooseRpgTargetAction {

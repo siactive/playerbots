@@ -42,7 +42,7 @@ private:
 ElementalShamanStrategy::ElementalShamanStrategy(PlayerbotAI* ai) 
 : ShamanStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<ElementalShamanStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<ElementalShamanStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

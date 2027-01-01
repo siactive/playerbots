@@ -43,12 +43,12 @@ private:
 
 RogueStrategy::RogueStrategy(PlayerbotAI* ai) : ClassStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<RogueStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<RogueStrategyActionNodeFactory>();
 }
 
 RogueStealthStrategy::RogueStealthStrategy(PlayerbotAI* ai) : StealthStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<RogueStealthStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<RogueStealthStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

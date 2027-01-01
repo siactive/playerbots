@@ -23,7 +23,7 @@ namespace ai
     {
         using namespace ai;
 
-        class StrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class StrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
             StrategyFactoryInternal()
@@ -37,10 +37,10 @@ namespace ai
             }
         };
 
-        class CombatStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class CombatStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-			CombatStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+			CombatStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["tank"] = [](PlayerbotAI* ai) { return new BloodDKStrategy(ai); };
 				creators["blood"] = [](PlayerbotAI* ai) { return new BloodDKStrategy(ai); };
@@ -49,10 +49,10 @@ namespace ai
             }
         };
 
-        class DKBuffStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class DKBuffStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            DKBuffStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            DKBuffStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["bdps"] = [](PlayerbotAI* ai) { return new DKBuffDpsStrategy(ai); };
             }
@@ -67,7 +67,7 @@ namespace ai
     {
         using namespace ai;
 
-        class TriggerFactoryInternal : public NamedObjectContext<Trigger>
+        class TriggerFactoryInternal : public NamedObjectFactory<Trigger>
         {
         public:
             TriggerFactoryInternal()  
@@ -103,7 +103,7 @@ namespace ai
     {
         using namespace ai;
 
-        class AiObjectContextInternal : public NamedObjectContext<Action>
+        class AiObjectContextInternal : public NamedObjectFactory<Action>
         {
         public:
             AiObjectContextInternal()
@@ -170,9 +170,9 @@ namespace ai
 
 DKAiObjectContext::DKAiObjectContext(PlayerbotAI* ai) : AiObjectContext(ai)
 {
-    strategyContexts.Add(new ai::DK::StrategyFactoryInternal());
-    strategyContexts.Add(new ai::DK::CombatStrategyFactoryInternal());
-    strategyContexts.Add(new ai::DK::DKBuffStrategyFactoryInternal());
-    actionContexts.Add(new ai::DK::AiObjectContextInternal());
-    triggerContexts.Add(new ai::DK::TriggerFactoryInternal());
+    strategyContexts.AddFlyweight<ai::DK::StrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::DK::CombatStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::DK::DKBuffStrategyFactoryInternal>();
+    actionContexts.AddFlyweight<ai::DK::AiObjectContextInternal>();
+    triggerContexts.AddFlyweight<ai::DK::TriggerFactoryInternal>();
 }

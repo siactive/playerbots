@@ -5,7 +5,7 @@
 
 namespace ai
 {
-    class WorldPacketTriggerContext : public NamedObjectContext<Trigger>
+    class WorldPacketTriggerContext : public NamedObjectFactory<Trigger>
     {
     public:
         WorldPacketTriggerContext()

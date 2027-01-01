@@ -205,7 +205,8 @@ bool GuardAction::isUseful()
 
         WorldPosition formationPosition = AI_VALUE(WorldPosition, "formation position");
 
-        if (formationPosition.sqDistance2d(target) > ai->GetRange("spell")) //Do not move to guard if we can't attack from that position.
+        float const spellRange = ai->GetRange("spell");
+        if (formationPosition.sqDistance2d(target) > spellRange * spellRange) //Do not move to guard if we can't attack from that position.
             return false;
     }
     else

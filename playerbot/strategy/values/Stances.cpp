@@ -4,6 +4,7 @@
 
 #include "playerbot/ServerFacade.h"
 #include "Arrow.h"
+#include <cmath>
 
 using namespace ai;
 
@@ -130,9 +131,13 @@ namespace ai
         virtual float GetAngle() override
         {
             Unit* target = GetTarget();
+            if (!target)
+                return 0.0f;
+
             Group* group = bot->GetGroup();
             int count = 0;
-            float angle = 0.0f;
+            float sumCos = 0.0f;
+            float sumSin = 0.0f;
             if (group)
             {
                 for (GroupReference *ref = group->GetFirstMember(); ref; ref = ref->next())
@@ -140,14 +145,33 @@ namespace ai
                     Player* member = ref->getSource();
                     if (member && ai->IsSafe(member) && member != bot && ai->IsRanged(member))
                     {
-                        angle += target->GetAngle(member);
+                        float const memberAngle = target->GetAngle(member);
+                        sumCos += std::cos(memberAngle);
+                        sumSin += std::sin(memberAngle);
                         count++;
                     }
                 }
             }
 
-            if (!count) return target->GetOrientation();
-            return round((angle / count) * 10.0f) / 10.0f + M_PI;
+            if (!count)
+                return target->GetOrientation();
+
+            // Near-zero resultant vector means ranged members surround the target symmetrically;
+            // keep current orientation rather than snapping unpredictably to atan2(0, 0).
+            float const minResultant = 0.05f * static_cast<float>(count);
+            if ((sumCos * sumCos + sumSin * sumSin) < (minResultant * minResultant))
+                return target->GetOrientation();
+
+            float const twoPi = 2.0f * M_PI_F;
+            float opposite = std::fmod(std::atan2(sumSin, sumCos) + M_PI_F, twoPi);
+            if (opposite < 0.0f)
+                opposite += twoPi;
+
+            opposite = std::round(opposite * 10.0f) / 10.0f;
+            if (opposite >= twoPi)
+                opposite -= twoPi;
+
+            return opposite;
         }
     };
 

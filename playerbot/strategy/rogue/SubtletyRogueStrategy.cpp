@@ -27,7 +27,7 @@ private:
 
 SubtletyRogueStrategy::SubtletyRogueStrategy(PlayerbotAI* ai) : RogueStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<SubtletyRogueStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<SubtletyRogueStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

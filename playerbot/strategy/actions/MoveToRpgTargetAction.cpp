@@ -138,7 +138,7 @@ bool MoveToRpgTargetAction::Execute(Event& event)
     float x = wo->GetPositionX();
     float y = wo->GetPositionY();
     float z = wo->GetPositionZ();
-    float mapId = wo->GetMapId();
+    uint32 mapId = wo->GetMapId();
 
     if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
     {
@@ -196,7 +196,7 @@ bool MoveToRpgTargetAction::Execute(Event& event)
     
     if (movePos.distance(bot) < sPlayerbotAIConfig.sightDistance)
     {
-        if (!movePos.ClosestCorrectPoint(5.0f, 5.0f, bot->GetInstanceId()) || abs(movePos.getZ()- z) > 10.0f)
+        if (!movePos.ClosestCorrectPoint(5.0f, 5.0f, bot->GetInstanceId()) || std::fabs(movePos.getZ() - z) > 10.0f)
         {
             ai->TellDebug(GetMaster(), "Can not path to desired location around " + chat->formatWorldobject(guidP.GetWorldObject(bot->GetInstanceId())) + " trying again later.", "debug move");
 
@@ -206,17 +206,14 @@ bool MoveToRpgTargetAction::Execute(Event& event)
 
     bool couldMove;
 
-    if (unit && unit->IsMoving() && bot->GetDistance(unit) < INTERACTION_DISTANCE * 2 && unit->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
+    if (unit && !guidP.IsPlayer() && unit->IsCreature() && unit->IsMoving() && bot->GetDistance(unit) < INTERACTION_DISTANCE * 2 && unit->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
     {
-
         Creature* creature = static_cast<Creature*>(unit);
 
-
-        if (creature)
-            if (uint32 pauseTimer = creature->GetInteractionPauseTimer())
-                creature->GetMotionMaster()->PauseWaypoints(pauseTimer);
+        if (uint32 pauseTimer = creature->GetInteractionPauseTimer())
+            creature->GetMotionMaster()->PauseWaypoints(pauseTimer);
     }
-        couldMove = MoveTo(mapId, x, y, z, false, false);
+    couldMove = MoveTo(movePos.getMapId(), movePos.getX(), movePos.getY(), movePos.getZ(), false, false);
 
     if (!couldMove && movePos.distance(bot) > INTERACTION_DISTANCE)
     {

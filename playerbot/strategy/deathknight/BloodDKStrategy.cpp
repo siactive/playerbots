@@ -58,7 +58,7 @@ private:
 
 BloodDKStrategy::BloodDKStrategy(PlayerbotAI* ai) : GenericDKStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<BloodDKStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<BloodDKStrategyActionNodeFactory>();
 }
 
 NextAction** BloodDKStrategy::GetDefaultCombatActions()

@@ -40,6 +40,32 @@
 
 namespace
 {
+#ifdef _WIN32
+    struct WinsockInitializer
+    {
+        bool initialized = false;
+
+        WinsockInitializer()
+        {
+            WSADATA wsaData;
+            initialized = (WSAStartup(MAKEWORD(2, 2), &wsaData) == 0);
+            if (!initialized)
+                sLog.outError("BotLLM: WSAStartup failed");
+        }
+
+        ~WinsockInitializer()
+        {
+            if (initialized)
+                WSACleanup();
+        }
+    };
+
+    bool EnsureWinsockInitialized()
+    {
+        static WinsockInitializer s_winsockInit;
+        return s_winsockInit.initialized;
+    }
+#endif
 
     // Win-1251 to Unicode codepoint table for bytes 0x80-0xFF
     static const uint32_t win1251_to_unicode[128] = {
@@ -392,15 +418,10 @@ std::string PlayerbotLLMInterface::Generate(const std::string& prompt, int timeO
         debugLines.push_back("Generations start " + std::to_string(sPlayerbotLLMInterface.generationCount) + "/" + std::to_string(maxGenerations));
 
 #ifdef _WIN32
-    if (debug)
-        debugLines.push_back("Initialize Winsock");
-
-    WSADATA wsaData;
-    if (WSAStartup(MAKEWORD(2, 2), &wsaData) != 0) {
+    if (!EnsureWinsockInitialized()) {
         if (debug)
             debugLines.push_back("WSAStartup failed");
 
-        sLog.outError("BotLLM: WSAStartup failed");
         sPlayerbotLLMInterface.generationCount--;
         return "error";
     }
@@ -422,9 +443,6 @@ std::string PlayerbotLLMInterface::Generate(const std::string& prompt, int timeO
             debugLines.push_back("Failed to resolve hostname: " + parsedUrl.hostname);
 
         sLog.outError("BotLLM: Failed to resolve hostname: %s", parsedUrl.hostname.c_str());
-#ifdef _WIN32
-        WSACleanup();
-#endif
         sPlayerbotLLMInterface.generationCount--;
         return "error";
     }
@@ -440,7 +458,6 @@ std::string PlayerbotLLMInterface::Generate(const std::string& prompt, int timeO
             debugLines.push_back("Socket creation failed");
 
         sLog.outError("BotLLM: Socket creation failed. Error: %d", WSAGetLastError());
-        WSACleanup();
         freeaddrinfo(res);
         sPlayerbotLLMInterface.generationCount--;
         return "error";
@@ -467,7 +484,6 @@ std::string PlayerbotLLMInterface::Generate(const std::string& prompt, int timeO
 #ifdef _WIN32
         sLog.outError("BotLLM: Connection to server failed. Error: %d", WSAGetLastError());
         closesocket(sock);
-        WSACleanup();
 #else
         sLog.outError("BotLLM: Connection to server failed. Error: %s", strerror(errno));
         close(sock);
@@ -485,13 +501,12 @@ std::string PlayerbotLLMInterface::Generate(const std::string& prompt, int timeO
 
     if (parsedUrl.https)
     {
-        static bool ssl_initialized = false;
-        if (!ssl_initialized) {
+        static std::once_flag sslInitFlag;
+        std::call_once(sslInitFlag, []() {
             SSL_library_init();
             SSL_load_error_strings();
             OpenSSL_add_all_algorithms();
-            ssl_initialized = true;
-        }
+        });
 
         const SSL_METHOD* method = TLS_client_method();
         ctx = SSL_CTX_new(method);
@@ -501,7 +516,6 @@ std::string PlayerbotLLMInterface::Generate(const std::string& prompt, int timeO
             sLog.outError("BotLLM: Failed to create SSL context: %s", GetSSLError().c_str());
 #ifdef _WIN32
             closesocket(sock);
-            WSACleanup();
 #else
             close(sock);
 #endif
@@ -520,7 +534,6 @@ std::string PlayerbotLLMInterface::Generate(const std::string& prompt, int timeO
             SSL_CTX_free(ctx);
 #ifdef _WIN32
             closesocket(sock);
-            WSACleanup();
 #else
             close(sock);
 #endif
@@ -548,7 +561,6 @@ std::string PlayerbotLLMInterface::Generate(const std::string& prompt, int timeO
             SSL_CTX_free(ctx);
 #ifdef _WIN32
             closesocket(sock);
-            WSACleanup();
 #else
             close(sock);
 #endif
@@ -606,7 +618,6 @@ std::string PlayerbotLLMInterface::Generate(const std::string& prompt, int timeO
         }
 #ifdef _WIN32
         closesocket(sock);
-        WSACleanup();
 #else
         close(sock);
 #endif
@@ -638,7 +649,6 @@ std::string PlayerbotLLMInterface::Generate(const std::string& prompt, int timeO
         sLog.outError("BotLLM: Error reading response. Error: %d", WSAGetLastError());
     }
     closesocket(sock);
-    WSACleanup();
 #else
     if (bytesRead < 0) {
         if (debug)

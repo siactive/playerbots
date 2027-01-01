@@ -18,23 +18,34 @@
 
 using namespace ai;
 
+uint32 ai::GetAiContextValueCacheEpoch(AiObjectContext const* ctx)
+{
+    return ctx ? ctx->GetValueCacheEpoch() : 0U;
+}
+
+void ai::BumpAiContextValueCacheEpoch(AiObjectContext* ctx)
+{
+    if (ctx)
+        ctx->BumpValueCacheEpoch();
+}
+
 AiObjectContext::AiObjectContext(PlayerbotAI* ai) : PlayerbotAIAware(ai)
 {
-    strategyContexts.Add(new StrategyContext());
-    strategyContexts.Add(new MovementStrategyContext());
-    strategyContexts.Add(new AssistStrategyContext());
-    strategyContexts.Add(new QuestStrategyContext());
-    strategyContexts.Add(new FishStrategyContext());
+    strategyContexts.AddFlyweight<StrategyContext>();
+    strategyContexts.AddFlyweight<MovementStrategyContext>();
+    strategyContexts.AddFlyweight<AssistStrategyContext>();
+    strategyContexts.AddFlyweight<QuestStrategyContext>();
+    strategyContexts.AddFlyweight<FishStrategyContext>();
 
-    actionContexts.Add(new ActionContext());
-    actionContexts.Add(new ChatActionContext());
-    actionContexts.Add(new WorldPacketActionContext());
+    actionContexts.AddFlyweight<ActionContext>();
+    actionContexts.AddFlyweight<ChatActionContext>();
+    actionContexts.AddFlyweight<WorldPacketActionContext>();
 
-    triggerContexts.Add(new TriggerContext());
-    triggerContexts.Add(new ChatTriggerContext());
-    triggerContexts.Add(new WorldPacketTriggerContext());
+    triggerContexts.AddFlyweight<TriggerContext>();
+    triggerContexts.AddFlyweight<ChatTriggerContext>();
+    triggerContexts.AddFlyweight<WorldPacketTriggerContext>();
 
-    valueContexts.Add(new ValueContext());
+    valueContexts.AddFlyweight<ValueContext>();
 
     //valueContexts.Add(&sSharedValueContext);
 }
@@ -143,6 +154,7 @@ void AiObjectContext::Update()
 
 void AiObjectContext::Reset()
 {
+    m_valueCacheEpoch = 0;
     strategyContexts.Reset();
     triggerContexts.Reset();
     actionContexts.Reset();

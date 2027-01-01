@@ -124,7 +124,7 @@ private:
 
 DruidStrategy::DruidStrategy(PlayerbotAI* ai) : ClassStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<DruidStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<DruidStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

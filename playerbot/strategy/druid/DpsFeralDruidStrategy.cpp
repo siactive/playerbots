@@ -42,7 +42,7 @@ private:
 
 DpsFeralDruidStrategy::DpsFeralDruidStrategy(PlayerbotAI* ai) : DruidStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<DpsFeralDruidStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<DpsFeralDruidStrategyActionNodeFactory>();
 }
 
 class DpsFeralDruidStealthStrategyActionNodeFactory : public NamedObjectFactory<ActionNode>
@@ -75,7 +75,7 @@ private:
 
 DpsFeralDruidStealthStrategy::DpsFeralDruidStealthStrategy(PlayerbotAI* ai) : StealthStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<DpsFeralDruidStealthStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<DpsFeralDruidStealthStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

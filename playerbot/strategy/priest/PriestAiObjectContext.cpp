@@ -11,7 +11,7 @@ namespace ai
 {
     namespace priest
     {
-        class StrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class StrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
             StrategyFactoryInternal()
@@ -27,10 +27,10 @@ namespace ai
             }
         };
 
-        class AoeSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class AoeSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            AoeSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            AoeSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["aoe discipline pve"] = [](PlayerbotAI* ai) { return new DisciplinePriestAoePveStrategy(ai); };
                 creators["aoe discipline pvp"] = [](PlayerbotAI* ai) { return new DisciplinePriestAoePvpStrategy(ai); };
@@ -44,10 +44,10 @@ namespace ai
             }
         };
 
-        class CureSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class CureSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            CureSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            CureSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["cure discipline pve"] = [](PlayerbotAI* ai) { return new DisciplinePriestCurePveStrategy(ai); };
                 creators["cure discipline pvp"] = [](PlayerbotAI* ai) { return new DisciplinePriestCurePvpStrategy(ai); };
@@ -61,10 +61,10 @@ namespace ai
             }
         };
 
-        class BuffSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BuffSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BuffSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BuffSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["buff discipline pve"] = [](PlayerbotAI* ai) { return new DisciplinePriestBuffPveStrategy(ai); };
                 creators["buff discipline pvp"] = [](PlayerbotAI* ai) { return new DisciplinePriestBuffPvpStrategy(ai); };
@@ -78,10 +78,10 @@ namespace ai
             }
         };
 
-        class BoostSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BoostSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BoostSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BoostSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["boost discipline pve"] = [](PlayerbotAI* ai) { return new DisciplinePriestBoostPveStrategy(ai); };
                 creators["boost discipline pvp"] = [](PlayerbotAI* ai) { return new DisciplinePriestBoostPvpStrategy(ai); };
@@ -95,10 +95,10 @@ namespace ai
             }
         };
 
-        class OffhealSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class OffhealSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            OffhealSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            OffhealSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["offheal pve"] = [](PlayerbotAI* ai) { return new PriestOffhealPveStrategy(ai); };
                 creators["offheal pvp"] = [](PlayerbotAI* ai) { return new PriestOffhealPvpStrategy(ai); };
@@ -106,10 +106,10 @@ namespace ai
             }
         };
 
-        class OffdpsSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class OffdpsSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            OffdpsSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            OffdpsSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["offdps pve"] = [](PlayerbotAI* ai) { return new PriestOffdpsPveStrategy(ai); };
                 creators["offdps pvp"] = [](PlayerbotAI* ai) { return new PriestOffdpsPvpStrategy(ai); };
@@ -117,10 +117,10 @@ namespace ai
             }
         };
 
-        class CcSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class CcSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            CcSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            CcSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["cc holy pve"] = [](PlayerbotAI* ai) { return new HolyPriestCcPveStrategy(ai); };
                 creators["cc holy pvp"] = [](PlayerbotAI* ai) { return new HolyPriestCcPvpStrategy(ai); };
@@ -134,10 +134,10 @@ namespace ai
             }
         };
 
-        class ClassStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class ClassStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            ClassStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            ClassStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["holy"] = [](PlayerbotAI* ai) { return new HolyPriestPlaceholderStrategy(ai); };
                 creators["shadow"] = [](PlayerbotAI* ai) { return new ShadowPriestPlaceholderStrategy(ai); };
@@ -147,10 +147,10 @@ namespace ai
             }
         };
 
-        class ClassSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class ClassSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            ClassSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            ClassSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["discipline pvp"] = [](PlayerbotAI* ai) { return new DisciplinePriestPvpStrategy(ai); };
                 creators["discipline pve"] = [](PlayerbotAI* ai) { return new DisciplinePriestPveStrategy(ai); };
@@ -164,7 +164,7 @@ namespace ai
             }
         };
 
-        class TriggerFactoryInternal : public NamedObjectContext<Trigger>
+        class TriggerFactoryInternal : public NamedObjectFactory<Trigger>
         {
         public:
             TriggerFactoryInternal()
@@ -214,7 +214,7 @@ namespace ai
             }
         };
 
-        class AiObjectContextInternal : public NamedObjectContext<Action>
+        class AiObjectContextInternal : public NamedObjectFactory<Action>
         {
         public:
             AiObjectContextInternal()
@@ -307,16 +307,16 @@ namespace ai
 
 PriestAiObjectContext::PriestAiObjectContext(PlayerbotAI* ai) : AiObjectContext(ai)
 {
-    strategyContexts.Add(new ai::priest::StrategyFactoryInternal());
-    strategyContexts.Add(new ai::priest::AoeSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::priest::CureSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::priest::ClassStrategyFactoryInternal());
-    strategyContexts.Add(new ai::priest::ClassSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::priest::BuffSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::priest::BoostSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::priest::OffhealSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::priest::OffdpsSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::priest::CcSituationStrategyFactoryInternal());
-    actionContexts.Add(new ai::priest::AiObjectContextInternal());
-    triggerContexts.Add(new ai::priest::TriggerFactoryInternal());
+    strategyContexts.AddFlyweight<ai::priest::StrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::priest::AoeSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::priest::CureSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::priest::ClassStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::priest::ClassSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::priest::BuffSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::priest::BoostSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::priest::OffhealSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::priest::OffdpsSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::priest::CcSituationStrategyFactoryInternal>();
+    actionContexts.AddFlyweight<ai::priest::AiObjectContextInternal>();
+    triggerContexts.AddFlyweight<ai::priest::TriggerFactoryInternal>();
 }

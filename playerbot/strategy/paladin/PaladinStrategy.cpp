@@ -72,7 +72,7 @@ private:
 
 PaladinStrategy::PaladinStrategy(PlayerbotAI* ai) : ClassStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<PaladinStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<PaladinStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

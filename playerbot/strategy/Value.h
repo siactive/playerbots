@@ -12,6 +12,12 @@
 
 namespace ai
 {
+    // Per-tick decision-phase cache epoch helpers (defined in AiObjectContext.cpp).
+    // Returns 0 outside a tick decision scope (e.g. during action Execute()), forcing fresh
+    // recalculation for checkInterval < 2 values (including raw-pointer values like "inventory items").
+    uint32 GetAiContextValueCacheEpoch(AiObjectContext const* ctx);
+    void BumpAiContextValueCacheEpoch(AiObjectContext* ctx);
+
     class UntypedValue : public AiNamedObject
     {
     public:
@@ -51,22 +57,53 @@ namespace ai
     {
     public:
         CalculatedValue(PlayerbotAI* ai, std::string name = "value", int checkInterval = 1) : UntypedValue(ai, name),
-            checkInterval(checkInterval)
+            checkInterval(checkInterval), lastCheckTime(0), lastCheckEpoch(0)
         {
-            lastCheckTime = 0;
         }
         virtual ~CalculatedValue() {}
 
     public:
         virtual T Get() override
         {
-            time_t now = time(0);
-            if (!lastCheckTime || (checkInterval < 2 && (now - lastCheckTime > 0.1)) || now - lastCheckTime >= checkInterval / 2)
+            if (checkInterval < 2)
             {
-                lastCheckTime = now;
+                uint32 const epoch = GetAiContextValueCacheEpoch(this->context);
+                if (epoch != 0 && lastCheckEpoch == epoch)
+                    return value;
 
-                auto pmo = sPerformanceMonitor.start(PERF_MON_VALUE, AiNamedObject::getName(), this->ai);
-                value = Calculate();
+                time_t const prevCheckTime = lastCheckTime;
+                uint32 const prevCheckEpoch = lastCheckEpoch;
+                lastCheckTime = time(0);
+                lastCheckEpoch = epoch;
+                try
+                {
+                    auto pmo = sPerformanceMonitor.start(PERF_MON_VALUE, AiNamedObject::getName(), this->ai);
+                    value = Calculate();
+                }
+                catch (...)
+                {
+                    lastCheckTime = prevCheckTime;
+                    lastCheckEpoch = prevCheckEpoch;
+                    throw;
+                }
+                return value;
+            }
+
+            time_t now = time(0);
+            if (!lastCheckTime || now - lastCheckTime >= checkInterval / 2)
+            {
+                time_t const prevCheckTime = lastCheckTime;
+                lastCheckTime = now;
+                try
+                {
+                    auto pmo = sPerformanceMonitor.start(PERF_MON_VALUE, AiNamedObject::getName(), this->ai);
+                    value = Calculate();
+                }
+                catch (...)
+                {
+                    lastCheckTime = prevCheckTime;
+                    throw;
+                }
             }
             return value;
         }
@@ -76,17 +113,23 @@ namespace ai
                 return Get();
             return value;
         }
-        virtual void Set(T value) override { this->value = value; }
+        virtual void Set(T value) override
+        {
+            this->value = value;
+            this->lastCheckTime = time(0);
+            this->lastCheckEpoch = GetAiContextValueCacheEpoch(this->context);
+        }
         virtual void Update() { }
-        virtual void Reset() override { lastCheckTime = 0; }
-        virtual bool Expired() override { return Expired(checkInterval / 2); }
-        virtual bool Expired(uint32 interval) override { return time(0) - lastCheckTime >= interval; }
+        virtual void Reset() override { lastCheckTime = 0; lastCheckEpoch = 0; }
+        virtual bool Expired() override { return Expired(checkInterval < 2 ? 1U : static_cast<uint32>(checkInterval / 2)); }
+        virtual bool Expired(uint32 interval) override { return !lastCheckTime || (time(0) - lastCheckTime >= static_cast<time_t>(interval)); }
     protected:
         virtual T Calculate() = 0;
 
     protected:
         int checkInterval;
         time_t lastCheckTime;
+        uint32 lastCheckEpoch;
         T value;
     };
 
@@ -160,15 +203,31 @@ namespace ai
     {
     public:
         LogCalculatedValue(PlayerbotAI* ai, std::string name = "value", int checkInterval = 1) : MemoryCalculatedValue<T>(ai, name, checkInterval) {};
-        virtual bool UpdateChange() override { if (MemoryCalculatedValue<T>::UpdateChange()) return false; valueLog.push_back(std::make_pair(this->value, time(0))); if (valueLog.size() > logLength) valueLog.pop_front(); return true; }
+        virtual bool UpdateChange() override
+        {
+            if (!MemoryCalculatedValue<T>::UpdateChange())
+                return false;
+            valueLog.push_back(std::make_pair(this->value, time(0)));
+            if (valueLog.size() > logLength)
+                valueLog.pop_front();
+            return true;
+        }
 
         virtual T Get() override { return MemoryCalculatedValue<T>::Get(); }
 
         std::list<std::pair<T, time_t>> ValueLog() { return valueLog; }
 
-        std::pair<T, time_t> GetLogOn(time_t t) { auto log = std::find_if(valueLog.rbegin(), valueLog.rend(), [t](std::pair<T, time_t> p) {return p.second < t; }); if (log == valueLog.rend()) return valueLog.front(); return *log; }
-        T GetValueOn(time_t t) { return GetLogOn(t)->first; }
-        T GetTimeOn(time_t t) { return GetTimeOn(t)->second; }
+        std::pair<T, time_t> GetLogOn(time_t t)
+        {
+            if (valueLog.empty())
+                return std::make_pair(this->value, time(0));
+            auto log = std::find_if(valueLog.rbegin(), valueLog.rend(), [t](const std::pair<T, time_t>& p) { return p.second < t; });
+            if (log == valueLog.rend())
+                return valueLog.front();
+            return *log;
+        }
+        T GetValueOn(time_t t) { return GetLogOn(t).first; }
+        time_t GetTimeOn(time_t t) { return GetLogOn(t).second; }
 
         virtual T GetDelta(uint32 window) { std::pair<T, time_t> log = GetLogOn(time(0) - window); if (log.second == time(0)) return Get() - Get(); return (Get() - log.first) / float(time(0) - log.second); }
 
@@ -244,7 +303,7 @@ namespace ai
     class UnitCalculatedValue : public CalculatedValue<ObjectGuid>
     {
     public:
-        UnitCalculatedValue(PlayerbotAI* ai, std::string name = "value", int checkInterval = 1) : CalculatedValue<ObjectGuid>(ai, name, checkInterval) { this->lastCheckTime = time(0) - checkInterval / 2; }
+        UnitCalculatedValue(PlayerbotAI* ai, std::string name = "value", int checkInterval = 1) : CalculatedValue<ObjectGuid>(ai, name, checkInterval) {}
 
         virtual std::string Format() override;
     };
@@ -253,7 +312,7 @@ namespace ai
     {
     public:
         CDPairCalculatedValue(PlayerbotAI* ai, std::string name = "value", int checkInterval = 1) :
-            CalculatedValue<CreatureDataPair const*>(ai, name, checkInterval) { this->lastCheckTime = time(0) - checkInterval / 2; }
+            CalculatedValue<CreatureDataPair const*>(ai, name, checkInterval) {}
 
         virtual std::string Format() override
         {
@@ -270,7 +329,7 @@ namespace ai
     {
     public:
         CDPairListCalculatedValue(PlayerbotAI* ai, std::string name = "value", int checkInterval = 1) :
-            CalculatedValue<std::list<CreatureDataPair const*>>(ai, name, checkInterval) { this->lastCheckTime = time(0) - checkInterval / 2; }
+            CalculatedValue<std::list<CreatureDataPair const*>>(ai, name, checkInterval) {}
 
         virtual std::string Format() override
         {
@@ -290,7 +349,7 @@ namespace ai
     {
     public:
         ObjectGuidCalculatedValue(PlayerbotAI* ai, std::string name = "value", int checkInterval = 1) :
-            CalculatedValue<ObjectGuid>(ai, name, checkInterval) { this->lastCheckTime = time(0) - checkInterval / 2; }
+            CalculatedValue<ObjectGuid>(ai, name, checkInterval) {}
 
         virtual std::string Format() override;
     };
@@ -299,7 +358,7 @@ namespace ai
     {
     public:
         ObjectGuidListCalculatedValue(PlayerbotAI* ai, std::string name = "value", int checkInterval = 1) :
-            CalculatedValue<std::list<ObjectGuid> >(ai, name, checkInterval) { this->lastCheckTime = time(0) - checkInterval / 2; }
+            CalculatedValue<std::list<ObjectGuid> >(ai, name, checkInterval) {}
 
         virtual std::string Format() override;
     };
@@ -308,7 +367,7 @@ namespace ai
     {
     public:
         GuidPositionCalculatedValue(PlayerbotAI* ai, std::string name = "value", int checkInterval = 1) :
-            CalculatedValue<GuidPosition>(ai, name, checkInterval) { this->lastCheckTime = time(0) - checkInterval / 2; }
+            CalculatedValue<GuidPosition>(ai, name, checkInterval) {}
 
         virtual std::string Format() override;
     };
@@ -317,7 +376,7 @@ namespace ai
     {
     public:
         GuidPositionListCalculatedValue(PlayerbotAI* ai, std::string name = "value", int checkInterval = 1) :
-            CalculatedValue<std::list<GuidPosition> >(ai, name, checkInterval) { this->lastCheckTime = time(0) - checkInterval / 2; }
+            CalculatedValue<std::list<GuidPosition> >(ai, name, checkInterval) {}
 
         virtual std::string Format() override;
     };
@@ -333,9 +392,9 @@ namespace ai
     public:
         virtual T Get() override { return value; }
         virtual T LazyGet() override { return value; }
-        virtual void Set(T value) override { this->value = value; }
+        virtual void Set(T value) override { this->value = value; BumpAiContextValueCacheEpoch(this->context); }
         virtual void Update() { }
-        virtual void Reset() override { value = defaultValue; }
+        virtual void Reset() override { value = defaultValue; BumpAiContextValueCacheEpoch(this->context); }
 
     protected:
         T value;
@@ -415,14 +474,20 @@ namespace ai
 
         virtual void Set(std::string value) override
         {
-            std::lock_guard<std::mutex> lock(m_strMutex);
-            this->value = std::move(value);
+            {
+                std::lock_guard<std::mutex> lock(m_strMutex);
+                this->value = std::move(value);
+            }
+            BumpAiContextValueCacheEpoch(this->context);
         }
 
         virtual void Reset() override
         {
-            std::lock_guard<std::mutex> lock(m_strMutex);
-            this->value = this->defaultValue;
+            {
+                std::lock_guard<std::mutex> lock(m_strMutex);
+                this->value = this->defaultValue;
+            }
+            BumpAiContextValueCacheEpoch(this->context);
         }
 
         virtual std::string Format() override

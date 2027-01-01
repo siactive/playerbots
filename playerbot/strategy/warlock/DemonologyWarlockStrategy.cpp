@@ -20,7 +20,7 @@ private:
 
 DemonologyWarlockStrategy::DemonologyWarlockStrategy(PlayerbotAI* ai) : WarlockStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<DemonologyWarlockStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<DemonologyWarlockStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

@@ -28,7 +28,7 @@ private:
 
 ArcaneMageStrategy::ArcaneMageStrategy(PlayerbotAI* ai) : MageStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<ArcaneMageStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<ArcaneMageStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

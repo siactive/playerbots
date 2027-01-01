@@ -106,7 +106,7 @@ private:
 
 PriestStrategy::PriestStrategy(PlayerbotAI* ai) : ClassStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<PriestStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<PriestStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

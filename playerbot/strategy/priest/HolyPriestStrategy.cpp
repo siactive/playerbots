@@ -25,7 +25,7 @@ private:
 
 HolyPriestStrategy::HolyPriestStrategy(PlayerbotAI* ai) : PriestStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<HolyPriestStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<HolyPriestStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

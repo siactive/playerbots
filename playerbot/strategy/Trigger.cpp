@@ -49,5 +49,5 @@ NextAction** TriggerNode::getHandlers()
 
 float TriggerNode::getFirstRelevance()
 {
-	return handlers[0] ? handlers[0]->getRelevance() : -1;
+	return (handlers && handlers[0]) ? handlers[0]->getRelevance() : -1;
 }

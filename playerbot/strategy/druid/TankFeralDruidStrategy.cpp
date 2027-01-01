@@ -28,7 +28,7 @@ private:
 
 TankFeralDruidStrategy::TankFeralDruidStrategy(PlayerbotAI* ai) : DruidStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<TankFeralDruidStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<TankFeralDruidStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

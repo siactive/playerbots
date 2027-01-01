@@ -15,7 +15,8 @@ std::list<ObjectGuid> GroupMembersValue::Calculate()
     {
         for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
         {
-            members.push_back(ref->getSource()->GetObjectGuid());
+            if (Player* member = ref->getSource())
+                members.push_back(member->GetObjectGuid());
         }
     }
     else
@@ -82,7 +83,7 @@ uint32 GroupBoolCountValue::Calculate()
             continue;
 
         if (PAI_VALUE2(bool, "and", getQualifier()))
-            return count++;
+            count++;
     }
 
     return count;

@@ -35,7 +35,7 @@ private:
 
 ProtectionPaladinStrategy::ProtectionPaladinStrategy(PlayerbotAI* ai) : PaladinStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<ProtectionPaladinStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<ProtectionPaladinStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

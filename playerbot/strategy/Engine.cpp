@@ -78,6 +78,12 @@ Engine::~Engine(void)
     strategies.clear();
 }
 
+void Engine::ClearQueue()
+{
+    ++resetGeneration;
+    queue.Clear();
+}
+
 void Engine::Reset()
 {
     ++resetGeneration;
@@ -154,6 +160,8 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
     if (sPlayerbotAIConfig.logValuesPerTick)
         LogValues();
 
+    AiObjectContext::ScopedTickValueCache tickValueCache(aiObjectContext);
+
     bool actionExecuted = false;
     ActionBasket* basket = NULL;
 
@@ -163,7 +171,8 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
     const MapProf::TimePoint engT2 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
     ProcessTriggers(minimal);
     const MapProf::TimePoint engT3 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
-    PushDefaultActions();
+    if (!minimal)
+        PushDefaultActions();
     const MapProf::TimePoint engT4 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
     if (profActive)
     {
@@ -656,9 +665,14 @@ bool Engine::CanExecuteAction(const std::string& name, bool isUseful, bool isPos
     return result;
 }
 
+static bool IsDebugActionLogStrategyName(const std::string& name)
+{
+    return name == "debug" || name == "debug action" || name.rfind("test::", 0) == 0;
+}
+
 void Engine::addStrategy(const std::string& name)
 {
-    removeStrategy(name, initMode);
+    removeStrategy(name, false);
 
     Strategy* strategy = aiObjectContext->GetStrategy(name);
     if (strategy)
@@ -666,11 +680,18 @@ void Engine::addStrategy(const std::string& name)
         std::set<std::string> siblings = aiObjectContext->GetSiblingStrategy(name);
         for (std::set<std::string>::iterator i = siblings.begin(); i != siblings.end(); i++)
         {
-            removeStrategy(*i, initMode);
+            removeStrategy(*i, false);
         }
 
-        LogAction("S:+%s", strategy->getName().c_str());
-        strategies[strategy->getName()] = strategy;
+        const std::string stratName = strategy->getName();
+        LogAction("S:+%s", stratName.c_str());
+        strategies[stratName] = strategy;
+        if (!m_hasDebugActionLogStrategy && IsDebugActionLogStrategyName(stratName))
+        {
+            m_hasDebugActionLogStrategy = true;
+            if (ai)
+                ai->RefreshDebugActionLogging();
+        }
         strategy->OnStrategyAdded(state);
     }
 
@@ -682,6 +703,9 @@ void Engine::addStrategy(const std::string& name)
 
 void Engine::addStrategies(std::string first, ...)
 {
+    const bool prevInitMode = initMode;
+    initMode = true;
+
 	addStrategy(first);
 
 	va_list vl;
@@ -697,6 +721,10 @@ void Engine::addStrategies(std::string first, ...)
 	while (cur);
 
 	va_end(vl);
+
+    initMode = prevInitMode;
+    if (!initMode)
+        Init();
 }
 
 bool Engine::removeStrategy(const std::string& name, bool init)
@@ -709,7 +737,22 @@ bool Engine::removeStrategy(const std::string& name, bool init)
     i->second->OnStrategyRemoved(state);
     strategies.erase(i);
 
-    if (init)
+    if (m_hasDebugActionLogStrategy && IsDebugActionLogStrategyName(name))
+    {
+        m_hasDebugActionLogStrategy = false;
+        for (const auto& entry : strategies)
+        {
+            if (IsDebugActionLogStrategyName(entry.first))
+            {
+                m_hasDebugActionLogStrategy = true;
+                break;
+            }
+        }
+        if (ai)
+            ai->RefreshDebugActionLogging();
+    }
+
+    if (init && !initMode)
     {
         Init();
     }
@@ -720,12 +763,21 @@ bool Engine::removeStrategy(const std::string& name, bool init)
 void Engine::removeAllStrategies()
 {
     strategies.clear();
-    Init();
+    if (m_hasDebugActionLogStrategy)
+    {
+        m_hasDebugActionLogStrategy = false;
+        if (ai)
+            ai->RefreshDebugActionLogging();
+    }
+    if (!initMode)
+        Init();
+    else
+        Reset();
 }
 
 void Engine::toggleStrategy(const std::string& name)
 {
-    if (!removeStrategy(name))
+    if (!removeStrategy(name, !initMode))
         addStrategy(name);
 }
 
@@ -756,6 +808,9 @@ void Engine::ProcessTriggers(bool minimal)
         if (!node)
             continue;
 
+        if (minimal && node->getFirstRelevance() < 100)
+            continue;
+
         Trigger* trigger = node->getTrigger();
         if (!trigger)
         {
@@ -771,8 +826,6 @@ void Engine::ProcessTriggers(bool minimal)
 
         if (testMode || trigger->IsAlreadyTriggered() || trigger->needCheck())
         {
-            if (minimal && node->getFirstRelevance() < 100)
-                continue;
             auto pmo = sPerformanceMonitor.start(PERF_MON_TRIGGER, trigger->getName(), ai);
             Event event = trigger->Check();
 
@@ -829,6 +882,9 @@ void Engine::ProcessTriggersParallel(bool minimal, std::vector<TriggerNode*>& ou
         if (!node)
             continue;
 
+        if (minimal && node->getFirstRelevance() < 100)
+            continue;
+
         Trigger* trigger = node->getTrigger();
         if (!trigger)
         {
@@ -852,9 +908,6 @@ void Engine::ProcessTriggersParallel(bool minimal, std::vector<TriggerNode*>& ou
 
         if (testMode || trigger->IsAlreadyTriggered() || trigger->needCheck())
         {
-            if (minimal && node->getFirstRelevance() < 100)
-                continue;
-
             if (!trigger->IsThreadSafeSense())
             {
                 outDeferred.push_back(node);
@@ -985,18 +1038,23 @@ void Engine::PlanNextActionParallel(bool minimal, bool isStunned, PlannedAction&
 
     LogAction("--- AI Tick ---");
 
+    AiObjectContext::ScopedTickValueCache tickValueCache(aiObjectContext);
+
     const MapProf::TimePoint engT1 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
     aiObjectContext->Update();
     const MapProf::TimePoint engT2 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
     ProcessTriggersParallel(minimal, outPlan.deferredTriggers);
     const MapProf::TimePoint engT3 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
-    try
+    if (!minimal)
     {
-        PushDefaultActions();
-    }
-    catch (const ai::SenseDeferredException&)
-    {
-        outPlan.stoppedEarly = true;
+        try
+        {
+            PushDefaultActions();
+        }
+        catch (const ai::SenseDeferredException&)
+        {
+            outPlan.stoppedEarly = true;
+        }
     }
     const MapProf::TimePoint engT4 = profDelta ? MapProf::Clock::now() : MapProf::TimePoint{};
     if (profDelta)
@@ -1267,6 +1325,8 @@ bool Engine::ExecutePlannedAction(PlannedAction& plan, bool minimal, bool isStun
 
     if (sPlayerbotAIConfig.logValuesPerTick)
         LogValues();
+
+    AiObjectContext::ScopedTickValueCache tickValueCache(aiObjectContext);
 
     bool actionExecuted = false;
     time_t currentTime = time(0);
@@ -1761,6 +1821,8 @@ Action* Engine::InitializeAction(ActionNode* actionNode)
 
 bool Engine::ListenAndExecute(Action* action, Event& event)
 {
+    AiObjectContext::ScopedPauseTickValueCache pauseValueCache(aiObjectContext);
+
     bool actionExecuted = false;
     Action* prevExecutedAction = lastExecutedAction;
     if (actionExecutionListeners.Before(action, event))
@@ -1841,11 +1903,16 @@ bool Engine::ListenAndExecute(Action* action, Event& event)
 
 void Engine::LogAction(const char* format, ...)
 {
+    const bool detailLog = !testMode && sLog.HasLogLevelOrHigher(LOG_LVL_DETAIL);
+    const bool debugStrat = ai && ai->IsDebugActionLoggingEnabled();
+    if (!testMode && !detailLog && !debugStrat)
+        return;
+
     char buf[1024];
 
     va_list ap;
     va_start(ap, format);
-    vsprintf(buf, format, ap);
+    vsnprintf(buf, sizeof(buf), format, ap);
     va_end(ap);
     lastAction += "|";
     lastAction += buf;
@@ -1859,11 +1926,13 @@ void Engine::LogAction(const char* format, ...)
     if (testMode && !ai::IsInParallelBotSense())
     {
         FILE* file = fopen("test.log", "a");
-        fprintf(file, "%s",buf);
-        fprintf(file, "\n");
-        fclose(file);
+        if (file)
+        {
+            fprintf(file, "%s\n", buf);
+            fclose(file);
+        }
     }
-    else
+    else if (detailLog)
     {
         Player* bot = ai->GetBot();
         if (sPlayerbotAIConfig.logInGroupOnly && !bot->GetGroup())
@@ -1876,28 +1945,43 @@ void Engine::LogAction(const char* format, ...)
 void Engine::ChangeStrategy(const std::string& names)
 {
     std::vector<std::string> splitted = split(names, ',');
+    if (splitted.empty())
+        return;
+
+    const bool prevInitMode = initMode;
+    initMode = true;
+    bool touched = false;
     for (std::vector<std::string>::iterator i = splitted.begin(); i != splitted.end(); i++)
     {
+        if (i->empty())
+            continue;
+
         const char* name = i->c_str();
         switch (name[0])
         {
             case '+':
             {
                 addStrategy(name+1);
+                touched = true;
                 break;
             }
             case '-':
             {
-                removeStrategy(name+1);
+                if (removeStrategy(name+1, false))
+                    touched = true;
                 break;
             }
             case '~':
             {
                 toggleStrategy(name+1);
+                touched = true;
                 break;
             }
         }
     }
+    initMode = prevInitMode;
+    if (!initMode && touched)
+        Init();
 }
 
 void Engine::PrintStrategies(Player* requester, const std::string& engineType)

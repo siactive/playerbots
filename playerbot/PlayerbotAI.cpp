@@ -194,6 +194,7 @@ PlayerbotAI::PlayerbotAI(Player* bot) :
         engines[e]->initMode = false;
         engines[e]->Init();
     }
+    RefreshDebugActionLogging();
 
     // Action history listeners. Engines own and delete these (ActionExecutionListeners dtor).
     engines[(uint8)BotState::BOT_STATE_COMBAT]->AddActionExecutionListener(new ActionHistoryListener(this, false));
@@ -239,7 +240,6 @@ PlayerbotAI::PlayerbotAI(Player* bot) :
     // packet on false when the opcode was registered with shouldDelay. Without it the request is
     // dropped outright, so a corpse that is busy that tick never accepts and never gets resurrected.
     botOutgoingPacketHandlers.AddHandler(SMSG_RESURRECT_REQUEST, "resurrect request", true);
-    botOutgoingPacketHandlers.AddHandler(SMSG_INVENTORY_CHANGE_FAILURE, "cannot equip");
     botOutgoingPacketHandlers.AddHandler(SMSG_TRADE_STATUS, "trade status");
     botOutgoingPacketHandlers.AddHandler(SMSG_LOOT_RESPONSE, "loot response", true);
     botOutgoingPacketHandlers.AddHandler(SMSG_QUESTUPDATE_ADD_KILL, "quest update add kill", true);
@@ -689,7 +689,7 @@ void PlayerbotAI::RunPreEngineMaintenance(uint32 elapsed, bool minimal)
     }
 
     // cheat options
-    if (bot->IsAlive() && ((uint32)GetCheat() > 0 || (uint32)sPlayerbotAIConfig.botCheatMask > 0))
+    if (bot->IsAlive() && ((uint32)GetCheat() > 0 || (uint32)sPlayerbotAIConfig.botCheatMask > 0 || sPlayerbotAIConfig.rndBotCheatMask > 0))
     {
         if (HasCheat(BotCheatMask::health))
             bot->SetHealthPercent(100);
@@ -3622,7 +3622,8 @@ void PlayerbotAI::ChangeEngine(BotState type)
 
         currentEngine = engine;
         currentState = type;
-        ReInitCurrentEngine();
+        InterruptSpell();
+        currentEngine->ClearQueue();
 
         switch (type)
         {
@@ -3899,6 +3900,20 @@ void PlayerbotAI::ReInitCurrentEngine()
 {
     InterruptSpell();
     currentEngine->Init();
+}
+
+void PlayerbotAI::RefreshDebugActionLogging()
+{
+    bool enabled = false;
+    for (uint8 i = 0; i < (uint8)BotState::BOT_STATE_ALL; ++i)
+    {
+        if (engines[i] && engines[i]->HasDebugActionLogStrategy())
+        {
+            enabled = true;
+            break;
+        }
+    }
+    m_debugActionLogging = enabled;
 }
 
 void PlayerbotAI::ChangeStrategy(const std::string& names, BotState type)
@@ -5647,23 +5662,47 @@ bool PlayerbotAI::TellPlayerNoFacing(Player* player, std::string text, Playerbot
 
         ChatMsg type = CHAT_MSG_SYSTEM;
 
-        if (!isPrivate && bot->GetGroup())
+        const bool allowNonPrivateReply =
+            HasRealPlayerMaster() ||
+            player->isRealPlayer() ||
+            sPlayerbotAIConfig.randomBotSayWithoutMaster ||
+            HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT);
+
+        const bool explicitPlayerTrigger = (lastEvent.getOwner() == player && player->isRealPlayer());
+        const bool suppressAutonomousHousekeeping =
+            !isPrivate &&
+            !explicitPlayerTrigger &&
+            !sPlayerbotAIConfig.randomBotSayWithoutMaster &&
+            !HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT) &&
+            (text.rfind("Posting ", 0) == 0 ||
+             text.rfind("Buying ", 0) == 0 ||
+             text.rfind("Selling ", 0) == 0 ||
+             text.rfind("Disenchanting ", 0) == 0 ||
+             text.rfind("Milling ", 0) == 0 ||
+             text.rfind("Prospecting ", 0) == 0 ||
+             text.rfind("Learning ", 0) == 0 ||
+             text.rfind("Opening ", 0) == 0);
+
+        if (!suppressAutonomousHousekeeping)
         {
-            recievers = GetPlayersInGroup();
-            if(!recievers.empty())
+            if (!isPrivate && bot->GetGroup() && allowNonPrivateReply)
             {
-                type = bot->GetGroup()->IsRaidGroup() ? CHAT_MSG_RAID : CHAT_MSG_PARTY;
+                recievers = GetPlayersInGroup();
+                if (!recievers.empty())
+                {
+                    type = bot->GetGroup()->IsRaidGroup() ? CHAT_MSG_RAID : CHAT_MSG_PARTY;
+                }
             }
+
+            if (type == CHAT_MSG_SYSTEM && HasRealPlayerMaster())
+                type = CHAT_MSG_WHISPER;
+
+            if (type == CHAT_MSG_SYSTEM && (sPlayerbotAIConfig.randomBotSayWithoutMaster || HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT)))
+                type = CHAT_MSG_SAY;
+
+            if (type == CHAT_MSG_SYSTEM && player->isRealPlayer())
+                type = CHAT_MSG_WHISPER;
         }
-
-        if (type == CHAT_MSG_SYSTEM && HasRealPlayerMaster())
-            type = CHAT_MSG_WHISPER;
-
-        if (type == CHAT_MSG_SYSTEM && (sPlayerbotAIConfig.randomBotSayWithoutMaster || HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT)))
-            type = CHAT_MSG_SAY;
-
-        if (type == CHAT_MSG_SYSTEM && player->isRealPlayer())
-            type = CHAT_MSG_WHISPER;
 
         if ((sPlayerbotAIConfig.hasLog("chat_log.csv") && HasStrategy("debug log", BotState::BOT_STATE_NON_COMBAT)) || HasStrategy("debug logname", BotState::BOT_STATE_NON_COMBAT))
         {

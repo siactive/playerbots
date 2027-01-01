@@ -43,7 +43,7 @@ private:
 
 ProtectionWarriorStrategy::ProtectionWarriorStrategy(PlayerbotAI* ai) : WarriorStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<ProtectionWarriorStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<ProtectionWarriorStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

@@ -89,7 +89,7 @@ namespace ai
 
     namespace hunter
     {
-        class StrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class StrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
             StrategyFactoryInternal()
@@ -109,10 +109,10 @@ namespace ai
             }
         };
 
-        class AoeSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class AoeSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            AoeSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            AoeSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["aoe beast mastery pve"] = [](PlayerbotAI* ai) { return new BeastMasteryHunterAoePveStrategy(ai); };
                 creators["aoe beast mastery pvp"] = [](PlayerbotAI* ai) { return new BeastMasteryHunterAoePvpStrategy(ai); };
@@ -126,10 +126,10 @@ namespace ai
             }
         };
 
-        class BuffSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BuffSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BuffSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BuffSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["buff beast mastery pve"] = [](PlayerbotAI* ai) { return new BeastMasteryHunterBuffPveStrategy(ai); };
                 creators["buff beast mastery pvp"] = [](PlayerbotAI* ai) { return new BeastMasteryHunterBuffPvpStrategy(ai); };
@@ -143,10 +143,10 @@ namespace ai
             }
         };
 
-        class BoostSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BoostSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BoostSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BoostSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["boost beast mastery pve"] = [](PlayerbotAI* ai) { return new BeastMasteryHunterBoostPveStrategy(ai); };
                 creators["boost beast mastery pvp"] = [](PlayerbotAI* ai) { return new BeastMasteryHunterBoostPvpStrategy(ai); };
@@ -160,10 +160,10 @@ namespace ai
             }
         };
 
-        class CcSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class CcSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            CcSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            CcSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["cc marksmanship pve"] = [](PlayerbotAI* ai) { return new MarksmanshipHunterCcPveStrategy(ai); };
                 creators["cc marksmanship pvp"] = [](PlayerbotAI* ai) { return new MarksmanshipHunterCcPvpStrategy(ai); };
@@ -177,10 +177,10 @@ namespace ai
             }
         };
 
-        class StingManualStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class StingManualStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            StingManualStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            StingManualStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["sting"] = [](PlayerbotAI* ai) { return new HunterStingPlaceholderStrategy(ai); };
                 creators["sting serpent"] = [](PlayerbotAI* ai) { return new HunterManualStingStrategy(ai, "sting serpent", "serpent sting", "serpent sting"); };
@@ -189,10 +189,10 @@ namespace ai
             }
         };
 
-        class StingSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class StingSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            StingSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            StingSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["sting marksmanship pve"] = [](PlayerbotAI* ai) { return new MarksmanshipHunterStingPveStrategy(ai); };
                 creators["sting marksmanship pvp"] = [](PlayerbotAI* ai) { return new MarksmanshipHunterStingPvpStrategy(ai); };
@@ -206,10 +206,10 @@ namespace ai
             }
         };
 
-        class AspectManualStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class AspectManualStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            AspectManualStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            AspectManualStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["aspect"] = [](PlayerbotAI* ai) { return new HunterAspectPlaceholderStrategy(ai); };
                 creators["aspect hawk"] = [](PlayerbotAI* ai) { return new HunterManualAspectStrategy(ai, "aspect hawk", "aspect of the hawk", "aspect of the hawk"); };
@@ -223,10 +223,10 @@ namespace ai
             }
         };
 
-        class AspectSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class AspectSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            AspectSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            AspectSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["aspect marksmanship pve"] = [](PlayerbotAI* ai) { return new MarksmanshipHunterAspectPveStrategy(ai); };
                 creators["aspect marksmanship pvp"] = [](PlayerbotAI* ai) { return new MarksmanshipHunterAspectPvpStrategy(ai); };
@@ -240,10 +240,10 @@ namespace ai
             }
         };
 
-        class ClassStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class ClassStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            ClassStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            ClassStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["marksmanship"] = [](PlayerbotAI* ai) { return new MarksmanshipHunterPlaceholderStrategy(ai); };
                 creators["survival"] = [](PlayerbotAI* ai) { return new SurvivalHunterPlaceholderStrategy(ai); };
@@ -251,10 +251,10 @@ namespace ai
             }
         };
 
-        class ClassSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class ClassSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            ClassSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            ClassSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["beast mastery pvp"] = [](PlayerbotAI* ai) { return new BeastMasteryHunterPvpStrategy(ai); };
                 creators["beast mastery pve"] = [](PlayerbotAI* ai) { return new BeastMasteryHunterPveStrategy(ai); };
@@ -268,7 +268,7 @@ namespace ai
             }
         };
 
-        class TriggerFactoryInternal : public NamedObjectContext<Trigger>
+        class TriggerFactoryInternal : public NamedObjectFactory<Trigger>
         {
         public:
             TriggerFactoryInternal()
@@ -329,7 +329,7 @@ namespace ai
             }
         };
 
-        class AiObjectContextInternal : public NamedObjectContext<Action>
+        class AiObjectContextInternal : public NamedObjectFactory<Action>
         {
         public:
             AiObjectContextInternal()
@@ -421,18 +421,18 @@ namespace ai
 
 HunterAiObjectContext::HunterAiObjectContext(PlayerbotAI* ai) : AiObjectContext(ai)
 {
-    strategyContexts.Add(new ai::hunter::StrategyFactoryInternal());
-    strategyContexts.Add(new ai::hunter::AoeSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::hunter::ClassStrategyFactoryInternal());
-    strategyContexts.Add(new ai::hunter::ClassSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::hunter::BuffSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::hunter::BoostSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::hunter::CcSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::hunter::StingManualStrategyFactoryInternal());
-    strategyContexts.Add(new ai::hunter::StingSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::hunter::AspectManualStrategyFactoryInternal());
-    strategyContexts.Add(new ai::hunter::AspectSituationStrategyFactoryInternal());
-    actionContexts.Add(new ai::hunter::AiObjectContextInternal());
-    triggerContexts.Add(new ai::hunter::TriggerFactoryInternal());
+    strategyContexts.AddFlyweight<ai::hunter::StrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::hunter::AoeSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::hunter::ClassStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::hunter::ClassSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::hunter::BuffSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::hunter::BoostSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::hunter::CcSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::hunter::StingManualStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::hunter::StingSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::hunter::AspectManualStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::hunter::AspectSituationStrategyFactoryInternal>();
+    actionContexts.AddFlyweight<ai::hunter::AiObjectContextInternal>();
+    triggerContexts.AddFlyweight<ai::hunter::TriggerFactoryInternal>();
 }
 

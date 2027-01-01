@@ -14,7 +14,7 @@ namespace ai
 {
     namespace mage
     {
-        class StrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class StrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
             StrategyFactoryInternal()
@@ -28,10 +28,10 @@ namespace ai
             }
         };
 
-        class AoeSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class AoeSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            AoeSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            AoeSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["aoe frost pve"] = [](PlayerbotAI* ai) { return new FrostMageAoePveStrategy(ai); };
                 creators["aoe frost pvp"] = [](PlayerbotAI* ai) { return new FrostMageAoePvpStrategy(ai); };
@@ -45,10 +45,10 @@ namespace ai
             }
         };
 
-        class CureSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class CureSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            CureSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            CureSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["cure frost pve"] = [](PlayerbotAI* ai) { return new FrostMageCurePveStrategy(ai); };
                 creators["cure frost pvp"] = [](PlayerbotAI* ai) { return new FrostMageCurePvpStrategy(ai); };
@@ -62,10 +62,10 @@ namespace ai
             }
         };
 
-        class BuffSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BuffSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BuffSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BuffSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["buff frost pve"] = [](PlayerbotAI* ai) { return new FrostMageBuffPveStrategy(ai); };
                 creators["buff frost pvp"] = [](PlayerbotAI* ai) { return new FrostMageBuffPvpStrategy(ai); };
@@ -79,10 +79,10 @@ namespace ai
             }
         };
 
-        class BoostSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BoostSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BoostSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BoostSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["boost frost pve"] = [](PlayerbotAI* ai) { return new FrostMageBoostPveStrategy(ai); };
                 creators["boost frost pvp"] = [](PlayerbotAI* ai) { return new FrostMageBoostPvpStrategy(ai); };
@@ -96,10 +96,10 @@ namespace ai
             }
         };
 
-        class CcSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class CcSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            CcSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            CcSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["cc fire pve"] = [](PlayerbotAI* ai) { return new FireMageCcPveStrategy(ai); };
                 creators["cc fire pvp"] = [](PlayerbotAI* ai) { return new FireMageCcPvpStrategy(ai); };
@@ -113,10 +113,10 @@ namespace ai
             }
         };
 
-        class ClassStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class ClassStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            ClassStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            ClassStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["fire"] = [](PlayerbotAI* ai) { return new FireMagePlaceholderStrategy(ai); };
                 creators["arcane"] = [](PlayerbotAI* ai) { return new ArcaneMagePlaceholderStrategy(ai); };
@@ -124,10 +124,10 @@ namespace ai
             }
         };
 
-        class ClassSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class ClassSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            ClassSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            ClassSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["frost pvp"] = [](PlayerbotAI* ai) { return new FrostMagePvpStrategy(ai); };
                 creators["frost pve"] = [](PlayerbotAI* ai) { return new FrostMagePveStrategy(ai); };
@@ -149,7 +149,7 @@ namespace ai
     {
         using namespace ai;
 
-        class TriggerFactoryInternal : public NamedObjectContext<Trigger>
+        class TriggerFactoryInternal : public NamedObjectFactory<Trigger>
         {
         public:
             TriggerFactoryInternal()
@@ -205,7 +205,7 @@ namespace ai
             }
         };
 
-        class AiObjectContextInternal : public NamedObjectContext<Action>
+        class AiObjectContextInternal : public NamedObjectFactory<Action>
         {
         public:
             AiObjectContextInternal()
@@ -276,14 +276,14 @@ namespace ai
 
 MageAiObjectContext::MageAiObjectContext(PlayerbotAI* ai) : AiObjectContext(ai)
 {
-    strategyContexts.Add(new ai::mage::StrategyFactoryInternal());
-    strategyContexts.Add(new ai::mage::AoeSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::mage::CureSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::mage::ClassStrategyFactoryInternal());
-    strategyContexts.Add(new ai::mage::ClassSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::mage::BuffSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::mage::BoostSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::mage::CcSituationStrategyFactoryInternal());
-    actionContexts.Add(new ai::mage::AiObjectContextInternal());
-    triggerContexts.Add(new ai::mage::TriggerFactoryInternal());
+    strategyContexts.AddFlyweight<ai::mage::StrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::mage::AoeSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::mage::CureSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::mage::ClassStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::mage::ClassSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::mage::BuffSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::mage::BoostSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::mage::CcSituationStrategyFactoryInternal>();
+    actionContexts.AddFlyweight<ai::mage::AiObjectContextInternal>();
+    triggerContexts.AddFlyweight<ai::mage::TriggerFactoryInternal>();
 }

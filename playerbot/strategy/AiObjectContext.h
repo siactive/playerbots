@@ -122,6 +122,68 @@ namespace ai
         std::list<std::string> Save();
         void Load(std::list<std::string> data);
 
+        // Per-tick decision-phase value cache epoch (0 = uncached, >0 = active epoch).
+        uint32 GetValueCacheEpoch() const { return m_valueCacheEpoch; }
+        void BeginValueCacheEpoch()
+        {
+            uint32 next = ++m_nextValueCacheEpoch;
+            if (next == 0)
+                next = ++m_nextValueCacheEpoch;
+            m_valueCacheEpoch = next;
+        }
+        void BumpValueCacheEpoch()
+        {
+            if (m_valueCacheEpoch != 0)
+                BeginValueCacheEpoch();
+        }
+        void EndValueCacheEpoch() { m_valueCacheEpoch = 0; }
+
+        class ScopedTickValueCache
+        {
+        public:
+            explicit ScopedTickValueCache(AiObjectContext* ctx) : m_ctx(ctx), m_owned(false)
+            {
+                if (m_ctx && m_ctx->GetValueCacheEpoch() == 0)
+                {
+                    m_ctx->BeginValueCacheEpoch();
+                    m_owned = true;
+                }
+            }
+            ~ScopedTickValueCache()
+            {
+                if (m_ctx && m_owned)
+                    m_ctx->EndValueCacheEpoch();
+            }
+            ScopedTickValueCache(const ScopedTickValueCache&) = delete;
+            ScopedTickValueCache& operator=(const ScopedTickValueCache&) = delete;
+        private:
+            AiObjectContext* m_ctx;
+            bool m_owned;
+        };
+
+        class ScopedPauseTickValueCache
+        {
+        public:
+            explicit ScopedPauseTickValueCache(AiObjectContext* ctx) : m_ctx(ctx), m_wasActive(false)
+            {
+                if (m_ctx && m_ctx->GetValueCacheEpoch() != 0)
+                {
+                    m_ctx->EndValueCacheEpoch();
+                    m_wasActive = true;
+                }
+            }
+            ~ScopedPauseTickValueCache()
+            {
+                if (m_ctx && m_wasActive)
+                    m_ctx->BeginValueCacheEpoch();
+            }
+            ScopedPauseTickValueCache(const ScopedPauseTickValueCache&) = delete;
+            ScopedPauseTickValueCache& operator=(const ScopedPauseTickValueCache&) = delete;
+        private:
+            AiObjectContext* m_ctx;
+            bool m_wasActive;
+        };
+
         std::vector<std::string> performanceStack;
     protected:
         inline void GuardParallelSenseAccess() const
@@ -130,6 +192,9 @@ namespace ai
                 CheckCrossBotParallelSenseAccess();
         }
         void CheckCrossBotParallelSenseAccess() const;
+
+        uint32 m_valueCacheEpoch = 0;
+        uint32 m_nextValueCacheEpoch = 0;
 
         NamedObjectContextList<Strategy> strategyContexts;
         NamedObjectContextList<Action> actionContexts;

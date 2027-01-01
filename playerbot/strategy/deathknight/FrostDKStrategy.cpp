@@ -62,7 +62,7 @@ public:
 
 FrostDKStrategy::FrostDKStrategy(PlayerbotAI* ai) : GenericDKStrategy(ai)
 {
-	actionNodeFactories.Add(std::make_unique<FrostDKStrategyActionNodeFactory>());
+	actionNodeFactories.AddShared<FrostDKStrategyActionNodeFactory>();
 }
 
 NextAction** FrostDKStrategy::GetDefaultCombatActions()

@@ -90,6 +90,12 @@ bool LfgJoinAction::SetRoles()
 
 bool LfgJoinAction::JoinLFG()
 {
+    if ((sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
+         sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot)) ||
+        (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
+         sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot)))
+        return false;
+
 #ifdef MANGOSBOT_ZERO
     //ItemCountByQuality visitor;
     //IterateItems(&visitor, ITERATE_ITEMS_IN_EQUIP);
@@ -1119,9 +1125,15 @@ bool LfgLeaveAction::isUseful()
         return false;
     else
     {
+        bool const hasActiveLfmCommitment =
+            (sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
+             sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot)) ||
+            (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
+             sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot));
         LFGPlayerQueueInfo qInfo;
         sWorld.GetLFGQueue().GetPlayerQueueInfo(&qInfo, bot->GetObjectGuid());
-        if (qInfo.timeInLFG < (5 * MINUTE * IN_MILLISECONDS))
+        if (!(hasActiveLfmCommitment && !ai->HasRealPlayerMaster()) &&
+            qInfo.timeInLFG < (5 * MINUTE * IN_MILLISECONDS))
             return false;
     }
 
@@ -1197,6 +1209,12 @@ bool LfgJoinAction::isUseful()
         return false;
 
     if (!sRandomPlayerbotMgr.IsFreeBot(bot))
+        return false;
+
+    if ((sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
+         sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot)) ||
+        (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
+         sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot)))
         return false;
 
     Map* map = bot->GetMap();

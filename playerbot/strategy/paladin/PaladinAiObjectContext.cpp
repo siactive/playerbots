@@ -82,7 +82,7 @@ namespace ai
 
     namespace paladin
     {
-        class StrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class StrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
             StrategyFactoryInternal()
@@ -110,10 +110,10 @@ namespace ai
             }
         };
 
-        class AoeSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class AoeSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            AoeSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            AoeSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["aoe holy pve"] = [](PlayerbotAI* ai) { return new HolyPaladinAoePveStrategy(ai); };
                 creators["aoe holy pvp"] = [](PlayerbotAI* ai) { return new HolyPaladinAoePvpStrategy(ai); };
@@ -127,10 +127,10 @@ namespace ai
             }
         };
 
-        class CureSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class CureSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            CureSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            CureSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["cure holy pve"] = [](PlayerbotAI* ai) { return new HolyPaladinCurePveStrategy(ai); };
                 creators["cure holy pvp"] = [](PlayerbotAI* ai) { return new HolyPaladinCurePvpStrategy(ai); };
@@ -144,10 +144,10 @@ namespace ai
             }
         };
 
-        class BuffSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BuffSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BuffSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BuffSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["buff holy pve"] = [](PlayerbotAI* ai) { return new HolyPaladinBuffPveStrategy(ai); };
                 creators["buff holy pvp"] = [](PlayerbotAI* ai) { return new HolyPaladinBuffPvpStrategy(ai); };
@@ -161,10 +161,10 @@ namespace ai
             }
         };
 
-        class BoostSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BoostSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BoostSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BoostSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["boost holy pve"] = [](PlayerbotAI* ai) { return new HolyPaladinBoostPveStrategy(ai); };
                 creators["boost holy pvp"] = [](PlayerbotAI* ai) { return new HolyPaladinBoostPvpStrategy(ai); };
@@ -178,10 +178,10 @@ namespace ai
             }
         };
 
-        class OffhealSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class OffhealSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            OffhealSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            OffhealSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["offheal pve"] = [](PlayerbotAI* ai) { return new PaladinOffhealPveStrategy(ai); };
                 creators["offheal pvp"] = [](PlayerbotAI* ai) { return new PaladinOffhealPvpStrategy(ai); };
@@ -189,10 +189,10 @@ namespace ai
             }
         };
 
-        class CcSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class CcSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            CcSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            CcSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["cc retribution pve"] = [](PlayerbotAI* ai) { return new RetributionPaladinCcPveStrategy(ai); };
                 creators["cc retribution pvp"] = [](PlayerbotAI* ai) { return new RetributionPaladinCcPvpStrategy(ai); };
@@ -206,10 +206,10 @@ namespace ai
             }
         };
 
-        class ClassStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class ClassStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            ClassStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            ClassStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["retribution"] = [](PlayerbotAI* ai) { return new RetributionPaladinPlaceholderStrategy(ai); };
                 creators["protection"] = [](PlayerbotAI* ai) { return new ProtectionPaladinPlaceholderStrategy(ai); };
@@ -219,10 +219,10 @@ namespace ai
             }
         };
 
-        class ClassSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class ClassSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            ClassSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            ClassSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["holy pvp"] = [](PlayerbotAI* ai) { return new HolyPaladinPvpStrategy(ai); };
                 creators["holy pve"] = [](PlayerbotAI* ai) { return new HolyPaladinPveStrategy(ai); };
@@ -236,10 +236,10 @@ namespace ai
             }
         };
 
-        class AuraManualStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class AuraManualStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            AuraManualStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            AuraManualStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["aura"] = [](PlayerbotAI* ai) { return new PaladinAuraPlaceholderStrategy(ai); };
                 creators["aura devotion"] = [](PlayerbotAI* ai) { return new PaladinManualAuraStrategy(ai, "aura devotion", "devotion aura", "devotion aura"); };
@@ -253,10 +253,10 @@ namespace ai
             }
         };
 
-        class AuraSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class AuraSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            AuraSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            AuraSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["aura retribution pve"] = [](PlayerbotAI* ai) { return new RetributionPaladinAuraPveStrategy(ai); };
                 creators["aura retribution pvp"] = [](PlayerbotAI* ai) { return new RetributionPaladinAuraPvpStrategy(ai); };
@@ -270,10 +270,10 @@ namespace ai
             }
         };
 
-        class BlessingManualStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BlessingManualStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BlessingManualStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BlessingManualStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["blessing"] = [](PlayerbotAI* ai) { return new PaladinBlessingPlaceholderStrategy(ai); };
                 creators["blessing might"] = [](PlayerbotAI* ai) { return new PaladinManualBlessingStrategy(ai, "blessing might", "blessing of might", "blessing of might"); };
@@ -285,10 +285,10 @@ namespace ai
             }
         };
 
-        class BlessingSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BlessingSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BlessingSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BlessingSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["blessing retribution pve"] = [](PlayerbotAI* ai) { return new RetributionPaladinBlessingPveStrategy(ai); };
                 creators["blessing retribution pvp"] = [](PlayerbotAI* ai) { return new RetributionPaladinBlessingPvpStrategy(ai); };
@@ -302,7 +302,7 @@ namespace ai
             }
         };
 
-        class TriggerFactoryInternal : public NamedObjectContext<Trigger>
+        class TriggerFactoryInternal : public NamedObjectFactory<Trigger>
         {
         public:
             TriggerFactoryInternal()
@@ -379,7 +379,7 @@ namespace ai
             }
         };
 
-        class AiObjectContextInternal : public NamedObjectContext<Action>
+        class AiObjectContextInternal : public NamedObjectFactory<Action>
         {
         public:
             AiObjectContextInternal()
@@ -502,19 +502,19 @@ namespace ai
 
 PaladinAiObjectContext::PaladinAiObjectContext(PlayerbotAI* ai) : AiObjectContext(ai)
 {
-    strategyContexts.Add(new ai::paladin::StrategyFactoryInternal());
-    strategyContexts.Add(new ai::paladin::AoeSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::paladin::CureSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::paladin::ClassStrategyFactoryInternal());
-    strategyContexts.Add(new ai::paladin::ClassSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::paladin::BuffSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::paladin::BoostSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::paladin::OffhealSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::paladin::CcSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::paladin::AuraManualStrategyFactoryInternal());
-    strategyContexts.Add(new ai::paladin::AuraSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::paladin::BlessingManualStrategyFactoryInternal());
-    strategyContexts.Add(new ai::paladin::BlessingSituationStrategyFactoryInternal());
-    actionContexts.Add(new ai::paladin::AiObjectContextInternal());
-    triggerContexts.Add(new ai::paladin::TriggerFactoryInternal());
+    strategyContexts.AddFlyweight<ai::paladin::StrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::paladin::AoeSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::paladin::CureSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::paladin::ClassStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::paladin::ClassSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::paladin::BuffSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::paladin::BoostSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::paladin::OffhealSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::paladin::CcSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::paladin::AuraManualStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::paladin::AuraSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::paladin::BlessingManualStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::paladin::BlessingSituationStrategyFactoryInternal>();
+    actionContexts.AddFlyweight<ai::paladin::AiObjectContextInternal>();
+    triggerContexts.AddFlyweight<ai::paladin::TriggerFactoryInternal>();
 }

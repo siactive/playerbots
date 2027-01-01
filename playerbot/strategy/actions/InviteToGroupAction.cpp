@@ -226,6 +226,12 @@ namespace ai
         if (bot->InBattleGroundQueue())
             return false;
 
+        if ((sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
+             sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot)) ||
+            (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
+             sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot)))
+            return false;
+
         if (!ai->IsSafe(requester))
             return false;
 
@@ -286,6 +292,9 @@ namespace ai
 
         if (bot->GetGroup())
         {
+            if (group && bot->GetGroup() == group)
+                return false;
+
             if (ai->HasRealPlayerMaster())
                 return false;
 
@@ -421,6 +430,12 @@ namespace ai
 
     bool InviteNearbyToGroupAction::Execute(Event& event)
     {
+        if ((sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
+             sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot)) ||
+            (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
+             sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot)))
+            return false;
+
         if (!bot->GetGroup())  //Select a random formation to copy.
         {
             std::vector<std::string> formations = { "melee","queue","chaos","circle","line","shield","arrow","near","far"};
@@ -609,8 +624,10 @@ namespace ai
         if (bot->InBattleGroundQueue())
             return false;
 
-        if (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
-            sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot))
+        if ((sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
+             sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot)) ||
+            (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
+             sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot)))
             return false;
 
         GrouperType grouperType = ai->GetGrouperType();
@@ -663,6 +680,12 @@ namespace ai
 
     bool InviteGuildToGroupAction::Execute(Event& event)
     {
+        if ((sPlayerbotAIConfig.capitalDungeonLfmEnabled &&
+             sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot)) ||
+            (sPlayerbotAIConfig.capitalRaidLfmEnabled &&
+             sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot)))
+            return false;
+
         Guild* guild = sGuildMgr.GetGuildById(bot->GetGuildId());
         if (!guild)
             return false;

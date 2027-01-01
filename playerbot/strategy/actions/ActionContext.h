@@ -97,7 +97,7 @@
 
 namespace ai
 {
-    class ActionContext : public NamedObjectContext<Action>
+    class ActionContext : public NamedObjectFactory<Action>
     {
     public:
         ActionContext()
@@ -402,6 +402,7 @@ namespace ai
             creators["emerald dragon flank"] = [](PlayerbotAI* ai) { return new EmeraldDragonFlankAction(ai); };
 
             // Dungeon Actions
+            creators["sync dungeon strategy"] = [](PlayerbotAI* ai) { return new SyncDungeonStrategyAction(ai); };
             creators["enable onyxias lair strategy"] = [](PlayerbotAI* ai) { return new OnyxiasLairEnableDungeonStrategyAction(ai); };
             creators["disable onyxias lair strategy"] = [](PlayerbotAI* ai) { return new OnyxiasLairDisableDungeonStrategyAction(ai); };
             creators["enable molten core strategy"] = [](PlayerbotAI* ai) { return new MoltenCoreEnableDungeonStrategyAction(ai); };

@@ -723,8 +723,8 @@ public:
     Player* GetMaster() { return master; }
 
     //Checks if the bot is really a player. Players always have themselves as master.
-    bool IsRealPlayer() { return bot->GetSession()->GetRemoteAddress() != "disconnected/bot"; }
-    bool IsRealPlayer(Unit* unit) { return unit->IsPlayer() && ((Player*)unit)->GetSession()->GetRemoteAddress() != "disconnected/bot"; }
+    bool IsRealPlayer() { return bot && bot->isRealPlayer(); }
+    bool IsRealPlayer(Unit* unit) { return unit && unit->IsPlayer() && static_cast<Player*>(unit)->isRealPlayer(); }
     bool IsSelfMaster() { return master ? (master == bot) : false; }
     //Bot has a master that is a player.
     bool HasRealPlayerMaster() { return master && (!master->GetPlayerbotAI() || master->GetPlayerbotAI()->IsRealPlayer()); } 
@@ -932,10 +932,13 @@ protected:
     bool shouldLogOut = false;
     bool m_recordMessages = false;
     bool m_recordIncommingMessages = false;
+    bool m_debugActionLogging = false;
     std::vector<std::string> m_recordedMessages;
     Event lastEvent;
 
 public:
+    bool IsDebugActionLoggingEnabled() const { return m_debugActionLogging; }
+    void RefreshDebugActionLogging();
     void RecordMessages(bool record, bool incomming = false) { m_recordMessages = record; m_recordIncommingMessages = incomming; if (!record) m_recordedMessages.clear(); }
     bool IsRecordingMessages() const { return m_recordMessages; }
     bool IsRecordingIncommingMessages() const { return m_recordIncommingMessages; }

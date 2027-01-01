@@ -115,6 +115,8 @@ namespace ai
         Engine(PlayerbotAI* ai, AiObjectContext *factory, BotState state);
 
 	    void Init();
+        void ClearQueue();
+        bool HasDebugActionLogStrategy() const { return m_hasDebugActionLogStrategy; }
         void addStrategy(const std::string& name);
 		void addStrategies(std::string first, ...);
         bool removeStrategy(const std::string& name, bool init = true);
@@ -196,6 +198,7 @@ namespace ai
         BotState state;
         Action* lastExecutedAction;
         uint64_t resetGeneration = 0;
+        bool m_hasDebugActionLogStrategy = false;
 
         // External (packet) triggers whose event has been queued but not yet handed to its action,
         // keyed by trigger name (= the event source). They are exempt from the end-of-tick trigger

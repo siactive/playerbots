@@ -16,6 +16,7 @@
 #include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/triggers/RpgTriggers.h"
 #include <iomanip>
+#include <limits>
 
 using namespace ai;
 
@@ -54,6 +55,84 @@ bool ChooseRpgTargetAction::HasSameTarget(ObjectGuid guid, uint32 max, std::list
     }
 
     return false;
+}
+
+void ChooseRpgTargetAction::PruneIgnoreList(std::set<ObjectGuid>& ignoreList, int32 activeWorkEntry, bool clearNonTravel)
+{
+    static constexpr time_t kIgnoreRpgTargetTtlSec = 90;
+    static constexpr size_t kMaxIgnoredRpgTargets = 64;
+
+    time_t const now = time(nullptr);
+
+    auto isProtectedTravelWork = [activeWorkEntry](ObjectGuid const& g) -> bool
+    {
+        if (activeWorkEntry == 0)
+            return false;
+        int32 const ignoredEntry = g.IsGameObject() ? -static_cast<int32>(g.GetEntry()) : static_cast<int32>(g.GetEntry());
+        return ignoredEntry == activeWorkEntry;
+    };
+
+    // Assign bounded TTLs to any newly inserted GUIDs (e.g., from RpgCancelAction / MoveToRpgTargetAction).
+    for (ObjectGuid const& g : ignoreList)
+    {
+        if (ignoreExpiry.find(g) == ignoreExpiry.end())
+            ignoreExpiry[g] = now + kIgnoreRpgTargetTtlSec;
+    }
+
+    // Drop timestamps for GUIDs removed externally (e.g., ChooseTravelTargetAction / Reset).
+    for (auto it = ignoreExpiry.begin(); it != ignoreExpiry.end(); )
+    {
+        if (ignoreList.find(it->first) == ignoreList.end())
+            it = ignoreExpiry.erase(it);
+        else
+            ++it;
+    }
+
+    // Expire aged entries (or recycle all non-travel-work entries when exhausted), always preserving
+    // any completed active TRAVEL_STATUS_WORK destination GUID until TravelAction checks it.
+    for (auto it = ignoreList.begin(); it != ignoreList.end(); )
+    {
+        if (isProtectedTravelWork(*it))
+        {
+            ++it;
+            continue;
+        }
+
+        auto expIt = ignoreExpiry.find(*it);
+        if (clearNonTravel || expIt == ignoreExpiry.end() || now >= expIt->second)
+        {
+            if (expIt != ignoreExpiry.end())
+                ignoreExpiry.erase(expIt);
+            it = ignoreList.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+
+    // Hard cap on ignore list size: evict oldest non-travel-work entries first.
+    while (ignoreList.size() > kMaxIgnoredRpgTargets)
+    {
+        auto oldestIt = ignoreList.end();
+        time_t oldestExpiry = std::numeric_limits<time_t>::max();
+        for (auto it = ignoreList.begin(); it != ignoreList.end(); ++it)
+        {
+            if (isProtectedTravelWork(*it))
+                continue;
+            auto expIt = ignoreExpiry.find(*it);
+            time_t const exp = (expIt != ignoreExpiry.end()) ? expIt->second : 0;
+            if (oldestIt == ignoreList.end() || exp < oldestExpiry)
+            {
+                oldestExpiry = exp;
+                oldestIt = it;
+            }
+        }
+        if (oldestIt == ignoreList.end())
+            break;
+        ignoreExpiry.erase(*oldestIt);
+        ignoreList.erase(oldestIt);
+    }
 }
 
 #define SkipRpgTarget(reason){ if(debug) debugTargets[guidP] = reason; continue;}
@@ -95,6 +174,9 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
 
     //List of targets that we rpg'ed with before and should be ignored.
     std::set<ObjectGuid>& ignoreList = AI_VALUE(std::set<ObjectGuid>&, "ignore rpg target");
+    int32 const activeWorkEntry = (travelTarget && travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_WORK)
+        ? travelTarget->GetEntry() : 0;
+    PruneIgnoreList(ignoreList, activeWorkEntry, false);
 
     //Add all targets with an initial priority of 0.
     for (auto target : possibleTargets)
@@ -121,13 +203,16 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
 
     uint32 ignored = 0;
 
-    //1 in 10 chance to skip the ignore list. Otherwise remove targets that should be ignored.
-    if (urand(0, 9))
+    // 1 in 10 chance to skip non-travel-work ignores; always honor completed travel-work ignores
+    // so bots don't re-engage a finished RpgTravelDestination before TravelAction runs.
+    bool const skipNonTravelIgnores = !urand(0, 9);
+    for (auto const& target : ignoreList)
     {
-        for (auto target : ignoreList)
+        int32 const ignoredEntry = target.IsGameObject() ? -static_cast<int32>(target.GetEntry()) : static_cast<int32>(target.GetEntry());
+        if (!skipNonTravelIgnores || (activeWorkEntry != 0 && ignoredEntry == activeWorkEntry))
         {
-            targets.erase(target);
-            ignored++;
+            if (targets.erase(target))
+                ignored++;
         }
     }
 
@@ -549,6 +634,11 @@ bool ChooseRpgTargetAction::Execute(Event& event)
             ++it;
     }
 
+    TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
+    int32 const activeWorkEntry = (travelTarget && travelTarget->GetStatus() == TravelStatus::TRAVEL_STATUS_WORK)
+        ? travelTarget->GetEntry() : 0;
+    std::set<ObjectGuid>& ignoreList = AI_VALUE(std::set<ObjectGuid>&, "ignore rpg target");
+
     //We have no targets. Quit.
     if (targets.empty())
     {
@@ -558,7 +648,7 @@ bool ChooseRpgTargetAction::Execute(Event& event)
             out << "found: no targets, " << checked << " checked.";
             ai->TellPlayerNoFacing(requester, out);
         }
-        RESET_AI_VALUE(std::set<ObjectGuid>&,"ignore rpg target");
+        PruneIgnoreList(ignoreList, activeWorkEntry, true);
         RESET_AI_VALUE(GuidPosition, "rpg target");
         return false;
     }
@@ -601,12 +691,9 @@ bool ChooseRpgTargetAction::Execute(Event& event)
         }
     }
 
-    std::set<ObjectGuid>& ignoreList = AI_VALUE(std::set<ObjectGuid>&, "ignore rpg target");
-
     std::vector<ObjectGuid> guidps;
     std::vector<float> relevances;
 
-    //If we have only trivial targets ignore them all the next time we look for a new target.
     for (auto& target : targets)
     {
         if (!target.second || target.second < 0)
@@ -614,28 +701,24 @@ bool ChooseRpgTargetAction::Execute(Event& event)
 
         guidps.push_back(target.first);
         relevances.push_back(target.second);
-
-        if (target.second == 1)
-            ignoreList.insert(target.first);
     }
 
-    //If we can't find a target clear ignore list and try again later.
+    //If we can't find a target recycle non-travel ignores and try again later.
     if (guidps.empty())
     {
-        RESET_AI_VALUE(std::set<ObjectGuid>&, "ignore rpg target");
+        PruneIgnoreList(ignoreList, activeWorkEntry, true);
         RESET_AI_VALUE(GuidPosition, "rpg target");
         return false;
     }
 
     //We pick a random target from the list with targets having a higher relevance of being picked.
-    std::mt19937 gen(time(0));
-    WeightedShuffle(guidps.begin(), guidps.end(), relevances.begin(), relevances.end(), gen);
+    WeightedShuffle(guidps.begin(), guidps.end(), relevances.begin(), relevances.end(), *GetRandomGenerator());
     GuidPosition guidP(guidps.front(),bot->GetMapId(), bot->GetInstanceId());
 
-    //If we can't find a target clear ignore list and try again later.
+    //If we can't find a target recycle non-travel ignores and try again later.
     if (!guidP)
     {
-        RESET_AI_VALUE(std::set<ObjectGuid>&, "ignore rpg target");
+        PruneIgnoreList(ignoreList, activeWorkEntry, true);
         RESET_AI_VALUE(GuidPosition, "rpg target");
         return false;
     }
@@ -653,9 +736,9 @@ bool ChooseRpgTargetAction::Execute(Event& event)
         ai->TellPlayerNoFacing(requester, out);
     }
 
-    //Save the current rpg target and the ignorelist.
+    //Save the current rpg target while retaining bounded ignores (never wipe a finished travel target before TravelAction checks it).
     SET_AI_VALUE(GuidPosition, "rpg target", guidP);
-    ignoreList.clear();
+    PruneIgnoreList(ignoreList, activeWorkEntry, false);
 
     return true;
 }

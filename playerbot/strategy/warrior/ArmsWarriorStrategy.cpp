@@ -45,7 +45,7 @@ private:
 
 ArmsWarriorStrategy::ArmsWarriorStrategy(PlayerbotAI* ai) : WarriorStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<ArmsWarriorStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<ArmsWarriorStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

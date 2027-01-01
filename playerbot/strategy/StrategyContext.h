@@ -68,7 +68,7 @@
 
 namespace ai
 {
-    class StrategyContext : public NamedObjectContext<Strategy>
+    class StrategyContext : public NamedObjectFactory<Strategy>
     {
     public:
         StrategyContext()
@@ -389,10 +389,10 @@ namespace ai
         }
     };
 
-    class MovementStrategyContext : public NamedObjectContext<Strategy>
+    class MovementStrategyContext : public NamedObjectFactory<Strategy>
     {
     public:
-        MovementStrategyContext() : NamedObjectContext<Strategy>(false, true)
+        MovementStrategyContext() : NamedObjectFactory<Strategy>(false, true)
         {
             creators["follow"] = [](PlayerbotAI* ai) { return new FollowMasterStrategy(ai); };
             creators["stay"] = [](PlayerbotAI* ai) { return new StayStrategy(ai); };
@@ -404,10 +404,10 @@ namespace ai
         }
     };
 
-    class AssistStrategyContext : public NamedObjectContext<Strategy>
+    class AssistStrategyContext : public NamedObjectFactory<Strategy>
     {
     public:
-        AssistStrategyContext() : NamedObjectContext<Strategy>(false, true)
+        AssistStrategyContext() : NamedObjectFactory<Strategy>(false, true)
         {
             creators["dps assist"] = [](PlayerbotAI* ai) { return new DpsAssistStrategy(ai); };
             creators["dps aoe"] = [](PlayerbotAI* ai) { return new DpsAoeStrategy(ai); };
@@ -415,20 +415,20 @@ namespace ai
         }
     };
 
-    class QuestStrategyContext : public NamedObjectContext<Strategy>
+    class QuestStrategyContext : public NamedObjectFactory<Strategy>
     {
     public:
-        QuestStrategyContext() : NamedObjectContext<Strategy>(false, true)
+        QuestStrategyContext() : NamedObjectFactory<Strategy>(false, true)
         {
             creators["quest"] = [](PlayerbotAI* ai) { return new DefaultQuestStrategy(ai); };
             creators["accept all quests"] = [](PlayerbotAI* ai) { return new AcceptAllQuestsStrategy(ai); };
         }
     };
 
-    class FishStrategyContext : public NamedObjectContext<Strategy>
+    class FishStrategyContext : public NamedObjectFactory<Strategy>
     {
     public:
-        FishStrategyContext() : NamedObjectContext<Strategy>(false, true)
+        FishStrategyContext() : NamedObjectFactory<Strategy>(false, true)
         {
             creators["fish"] = [](PlayerbotAI* ai) { return new FishStrategy(ai); };
             creators["tfish"] = [](PlayerbotAI* ai) { return new TFishStrategy(ai); };

@@ -152,14 +152,13 @@ bool WaitForAttackStrategy::ShouldWait(PlayerbotAI* ai)
         {
             // Don't wait if the current target is an enemy player
             bool enemyPlayer = false;
-            PlayerbotAI* ai = bot->GetPlayerbotAI();
             Unit* target = ai->GetUnit(context->GetValue<ObjectGuid>("current target")->Get());
             if (target)
             {
                 Player* player = dynamic_cast<Player*>(target);
                 if (player)
                 {
-                    enemyPlayer = !sServerFacade.IsFriendlyTo(target, player);
+                    enemyPlayer = !sServerFacade.IsFriendlyTo(bot, player);
                 }
             }
 

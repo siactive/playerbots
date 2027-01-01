@@ -51,7 +51,8 @@ namespace ai
             const WorldPosition& endPosition,
             Unit* mover,
             LastMovement& lastMove,
-            bool* outAsyncPending = nullptr);
+            bool* outAsyncPending = nullptr,
+            bool isMacroMove = true);
 
         bool HandleSpecialMovement(TravelPath& path);
 
@@ -96,6 +97,7 @@ namespace ai
         bool ShouldReactionInterruptMovement() const override { return true; }
 
     private:
+        bool IsTacticalMovement(bool noPath) const;
         bool IsValidPosition(const WorldPosition& position, const WorldPosition& visibleFromPosition);
         bool IsHazardNearPosition(const WorldPosition& position, HazardPosition* outHazard = nullptr);
         bool GeneratePathAvoidingHazards(std::vector<WorldPosition>& movePath);

@@ -36,7 +36,7 @@ private:
 
 BalanceDruidStrategy::BalanceDruidStrategy(PlayerbotAI* ai) : DruidStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<BalanceDruidStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<BalanceDruidStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

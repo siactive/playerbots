@@ -8,12 +8,10 @@ using namespace ai;
 
 HelpAction::HelpAction(PlayerbotAI* ai) : ChatCommandAction(ai, "help")
 {
-    chatContext = new ChatActionContext();
 }
 
 HelpAction::~HelpAction()
 {
-    delete chatContext;
 }
 
 bool HelpAction::Execute(Event& event)
@@ -81,8 +79,9 @@ bool HelpAction::Execute(Event& event)
 
 void HelpAction::TellChatCommands(Player* requester)
 {
+    static const ChatActionContext s_chatActions;
     std::set<std::string> keys;
-    chatContext->GetSupportedKeys(keys);
+    s_chatActions.GetSupportedKeys(keys);
 
     std::ostringstream out;
     out << "Whisper any of: ";

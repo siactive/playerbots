@@ -13,7 +13,7 @@ namespace ai
 {
     namespace rogue
     {
-        class StrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class StrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
             StrategyFactoryInternal()
@@ -28,10 +28,10 @@ namespace ai
             }
         };
 
-        class AoeSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class AoeSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            AoeSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            AoeSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["aoe combat pve"] = [](PlayerbotAI* ai) { return new CombatRogueAoePveStrategy(ai); };
                 creators["aoe combat pvp"] = [](PlayerbotAI* ai) { return new CombatRogueAoePvpStrategy(ai); };
@@ -45,10 +45,10 @@ namespace ai
             }
         };
 
-        class BuffSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BuffSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BuffSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BuffSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["buff combat pve"] = [](PlayerbotAI* ai) { return new CombatRogueBuffPveStrategy(ai); };
                 creators["buff combat pvp"] = [](PlayerbotAI* ai) { return new CombatRogueBuffPvpStrategy(ai); };
@@ -62,10 +62,10 @@ namespace ai
             }
         };
 
-        class BoostSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BoostSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BoostSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BoostSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["boost combat pve"] = [](PlayerbotAI* ai) { return new CombatRogueBoostPveStrategy(ai); };
                 creators["boost combat pvp"] = [](PlayerbotAI* ai) { return new CombatRogueBoostPvpStrategy(ai); };
@@ -79,10 +79,10 @@ namespace ai
             }
         };
 
-        class CcSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class CcSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            CcSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            CcSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["cc combat pve"] = [](PlayerbotAI* ai) { return new CombatRogueCcPveStrategy(ai); };
                 creators["cc combat pvp"] = [](PlayerbotAI* ai) { return new CombatRogueCcPvpStrategy(ai); };
@@ -96,10 +96,10 @@ namespace ai
             }
         };
 
-        class StealthSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class StealthSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            StealthSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            StealthSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["stealth combat pve"] = [](PlayerbotAI* ai) { return new CombatRogueStealthPveStrategy(ai); };
                 creators["stealth combat pvp"] = [](PlayerbotAI* ai) { return new CombatRogueStealthPvpStrategy(ai); };
@@ -113,10 +113,10 @@ namespace ai
             }
         };
 
-        class PoisonsSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class PoisonsSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            PoisonsSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            PoisonsSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["poisons combat pve"] = [](PlayerbotAI* ai) { return new CombatRoguePoisonsPveStrategy(ai); };
                 creators["poisons combat pvp"] = [](PlayerbotAI* ai) { return new CombatRoguePoisonsPvpStrategy(ai); };
@@ -130,10 +130,10 @@ namespace ai
             }
         };
 
-        class PoisonMainStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class PoisonMainStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            PoisonMainStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            PoisonMainStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["poisons"] = [](PlayerbotAI* ai) { return new RoguePoisonsPlaceholderStrategy(ai); };
                 creators["poison main deadly"] = [](PlayerbotAI* ai) { return new RogueManualPoisonStrategy(ai, "poison main deadly", "apply deadly poison main hand", "apply deadly poison main hand"); };
@@ -145,10 +145,10 @@ namespace ai
             }
         };
 
-        class PoisonOffStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class PoisonOffStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            PoisonOffStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            PoisonOffStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["poisons"] = [](PlayerbotAI* ai) { return new RoguePoisonsPlaceholderStrategy(ai); };
                 creators["poison off deadly"] = [](PlayerbotAI* ai) { return new RogueManualPoisonStrategy(ai, "poison off deadly", "apply deadly poison off hand", "apply deadly poison off hand"); };
@@ -160,10 +160,10 @@ namespace ai
             }
         };
 
-        class ClassStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class ClassStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            ClassStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            ClassStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["combat"] = [](PlayerbotAI* ai) { return new CombatRoguePlaceholderStrategy(ai); };
                 creators["subtlety"] = [](PlayerbotAI* ai) { return new SubtletyRoguePlaceholderStrategy(ai); };
@@ -171,10 +171,10 @@ namespace ai
             }
         };
 
-        class ClassSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class ClassSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            ClassSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            ClassSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["combat pvp"] = [](PlayerbotAI* ai) { return new CombatRoguePvpStrategy(ai); };
                 creators["combat pve"] = [](PlayerbotAI* ai) { return new CombatRoguePveStrategy(ai); };
@@ -188,7 +188,7 @@ namespace ai
             }
         };
 
-        class TriggerFactoryInternal : public NamedObjectContext<Trigger>
+        class TriggerFactoryInternal : public NamedObjectFactory<Trigger>
         {
         public:
             TriggerFactoryInternal()
@@ -237,7 +237,7 @@ namespace ai
             }
         };
 
-        class AiObjectContextInternal : public NamedObjectContext<Action>
+        class AiObjectContextInternal : public NamedObjectFactory<Action>
         {
         public:
             AiObjectContextInternal()
@@ -300,17 +300,17 @@ namespace ai
 
 RogueAiObjectContext::RogueAiObjectContext(PlayerbotAI* ai) : AiObjectContext(ai)
 {
-    strategyContexts.Add(new ai::rogue::StrategyFactoryInternal());
-    strategyContexts.Add(new ai::rogue::AoeSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::rogue::BuffSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::rogue::BoostSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::rogue::CcSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::rogue::StealthSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::rogue::PoisonsSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::rogue::PoisonMainStrategyFactoryInternal());
-    strategyContexts.Add(new ai::rogue::PoisonOffStrategyFactoryInternal());
-    strategyContexts.Add(new ai::rogue::ClassStrategyFactoryInternal());
-    strategyContexts.Add(new ai::rogue::ClassSituationStrategyFactoryInternal());
-    actionContexts.Add(new ai::rogue::AiObjectContextInternal());
-    triggerContexts.Add(new ai::rogue::TriggerFactoryInternal());
+    strategyContexts.AddFlyweight<ai::rogue::StrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::rogue::AoeSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::rogue::BuffSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::rogue::BoostSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::rogue::CcSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::rogue::StealthSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::rogue::PoisonsSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::rogue::PoisonMainStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::rogue::PoisonOffStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::rogue::ClassStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::rogue::ClassSituationStrategyFactoryInternal>();
+    actionContexts.AddFlyweight<ai::rogue::AiObjectContextInternal>();
+    triggerContexts.AddFlyweight<ai::rogue::TriggerFactoryInternal>();
 }

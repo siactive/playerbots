@@ -207,6 +207,8 @@ public:
         void OnZoneUnderAttack(Creature const* victim, Player const* attacker);
         bool GetWorldPvpDefenseOrder(uint32 botGuid, uint32& areaId, std::string& location, uint32* outMapId = nullptr, float* outX = nullptr, float* outY = nullptr, float* outZ = nullptr, bool* outIsCapital = nullptr);
         bool HasLivingWorldOrder(uint32 botGuidLow) const;
+        bool HasWorldEventOrder(uint32 botGuidLow) const;
+        bool HasCapitalGateDuelOrder(uint32 botGuidLow) const;
 
         // Capital-City Dungeon LFM & Group Finding coordinator.
         ai::CapitalDungeonLfmMgr& GetCapitalDungeonLfmMgr() { return capitalDungeonLfmMgr; }
@@ -270,11 +272,15 @@ public:
             bool addedStrategy = false;
         };
         time_t worldEventsNextCheck = 0;
+        mutable std::shared_mutex worldEventsMutex;
+        std::unordered_set<uint32> worldEventOrderGuids;
         std::map<uint32, TimedBotAssignment> worldEventAssignments;
         void ProcessWorldEvents();
 
         time_t capitalGateDuelsNextCheck = 0;
         time_t capitalGateEmoteNextTime = 0;
+        mutable std::shared_mutex capitalGateDuelsMutex;
+        std::unordered_set<uint32> capitalGateDuelOrderGuids;
         std::map<uint32, TimedBotAssignment> capitalGateDuelAssignments;
         void ProcessCapitalGateDuels();
 

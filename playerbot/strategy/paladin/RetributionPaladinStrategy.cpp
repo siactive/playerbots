@@ -48,7 +48,7 @@ private:
 
 RetributionPaladinStrategy::RetributionPaladinStrategy(PlayerbotAI* ai) : PaladinStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<RetributionPaladinStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<RetributionPaladinStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

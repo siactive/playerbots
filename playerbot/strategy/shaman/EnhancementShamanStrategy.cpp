@@ -47,7 +47,7 @@ private:
 
 EnhancementShamanStrategy::EnhancementShamanStrategy(PlayerbotAI* ai) : ShamanStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<EnhancementShamanStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<EnhancementShamanStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

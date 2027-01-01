@@ -70,6 +70,15 @@ namespace ai
         static ClassicDungeonCombatTarget FindCombatTarget(PlayerbotAI* ai);
     };
 
+    class SyncDungeonStrategyAction : public Action
+    {
+    public:
+        SyncDungeonStrategyAction(PlayerbotAI* ai) : Action(ai, "sync dungeon strategy") {}
+
+        bool isUseful() override { return true; }
+        bool Execute(Event& event) override;
+    };
+
     class DungeonStrategy : public Strategy
     {
     public:

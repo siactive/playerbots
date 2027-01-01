@@ -39,7 +39,7 @@ private:
 
 FuryWarriorStrategy::FuryWarriorStrategy(PlayerbotAI* ai) : WarriorStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<FuryWarriorStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<FuryWarriorStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

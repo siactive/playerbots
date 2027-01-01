@@ -112,7 +112,7 @@
 
 namespace ai
 {
-    class ValueContext : public NamedObjectContext<UntypedValue>
+    class ValueContext : public NamedObjectFactory<UntypedValue>
     {
     public:
         ValueContext()

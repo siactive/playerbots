@@ -14,7 +14,7 @@ namespace ai
 {
     namespace druid
     {
-        class StrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class StrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
             StrategyFactoryInternal()
@@ -32,10 +32,10 @@ namespace ai
             }
         };
 
-        class AoeSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class AoeSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            AoeSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            AoeSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["aoe tank feral pve"] = [](PlayerbotAI* ai) { return new TankFeralDruidAoePveStrategy(ai); };
                 creators["aoe tank feral pvp"] = [](PlayerbotAI* ai) { return new TankFeralDruidAoePvpStrategy(ai); };
@@ -52,10 +52,10 @@ namespace ai
             }
         };
 
-        class CureSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class CureSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            CureSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            CureSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["cure tank feral pve"] = [](PlayerbotAI* ai) { return new TankFeralDruidCurePveStrategy(ai); };
                 creators["cure tank feral pvp"] = [](PlayerbotAI* ai) { return new TankFeralDruidCurePvpStrategy(ai); };
@@ -72,10 +72,10 @@ namespace ai
             }
         };
 
-        class BuffSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BuffSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BuffSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BuffSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["buff tank feral pve"] = [](PlayerbotAI* ai) { return new TankFeralDruidBuffPveStrategy(ai); };
                 creators["buff tank feral pvp"] = [](PlayerbotAI* ai) { return new TankFeralDruidBuffPvpStrategy(ai); };
@@ -92,10 +92,10 @@ namespace ai
             }
         };
 
-        class OffhealSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class OffhealSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            OffhealSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            OffhealSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["offheal pve"] = [](PlayerbotAI* ai) { return new DruidOffhealPveStrategy(ai); };
                 creators["offheal pvp"] = [](PlayerbotAI* ai) { return new DruidOffhealPvpStrategy(ai); };
@@ -103,10 +103,10 @@ namespace ai
             }
         };
 
-        class BoostSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BoostSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BoostSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BoostSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["boost tank feral pve"] = [](PlayerbotAI* ai) { return new TankFeralDruidBoostPveStrategy(ai); };
                 creators["boost tank feral pvp"] = [](PlayerbotAI* ai) { return new TankFeralDruidBoostPvpStrategy(ai); };
@@ -123,10 +123,10 @@ namespace ai
             }
         };
 
-        class CcSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class CcSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            CcSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            CcSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["cc tank feral pve"] = [](PlayerbotAI* ai) { return new TankFeralDruidCcPveStrategy(ai); };
                 creators["cc tank feral pvp"] = [](PlayerbotAI* ai) { return new TankFeralDruidCcPvpStrategy(ai); };
@@ -143,10 +143,10 @@ namespace ai
             }
         };
 
-        class StealthSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class StealthSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            StealthSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            StealthSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["stealth dps feral pve"] = [](PlayerbotAI* ai) { return new DpsFeralDruidStealthPveStrategy(ai); };
                 creators["stealth dps feral pvp"] = [](PlayerbotAI* ai) { return new DpsFeralDruidStealthPvpStrategy(ai); };
@@ -154,10 +154,10 @@ namespace ai
             }
         };
 
-        class ClassStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class ClassStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            ClassStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            ClassStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["bear"] = [](PlayerbotAI* ai) { return new TankFeralDruidPlaceholderStrategy(ai); };
                 creators["tank"] = [](PlayerbotAI* ai) { return new TankFeralDruidPlaceholderStrategy(ai); };
@@ -170,10 +170,10 @@ namespace ai
             }
         };
 
-        class ClassSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class ClassSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            ClassSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            ClassSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["tank feral pvp"] = [](PlayerbotAI* ai) { return new TankFeralDruidPvpStrategy(ai); };
                 creators["tank feral pve"] = [](PlayerbotAI* ai) { return new TankFeralDruidPveStrategy(ai); };
@@ -190,7 +190,7 @@ namespace ai
             }
         };
 
-        class TriggerFactoryInternal : public NamedObjectContext<Trigger>
+        class TriggerFactoryInternal : public NamedObjectFactory<Trigger>
         {
         public:
             TriggerFactoryInternal()
@@ -244,7 +244,7 @@ namespace ai
             }
         };
 
-        class AiObjectContextInternal : public NamedObjectContext<Action>
+        class AiObjectContextInternal : public NamedObjectFactory<Action>
         {
         public:
             AiObjectContextInternal()
@@ -344,16 +344,16 @@ namespace ai
 
 DruidAiObjectContext::DruidAiObjectContext(PlayerbotAI* ai) : AiObjectContext(ai)
 {
-    strategyContexts.Add(new ai::druid::StrategyFactoryInternal());
-    strategyContexts.Add(new ai::druid::AoeSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::druid::CureSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::druid::BuffSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::druid::OffhealSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::druid::BoostSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::druid::CcSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::druid::StealthSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::druid::ClassStrategyFactoryInternal());
-    strategyContexts.Add(new ai::druid::ClassSituationStrategyFactoryInternal());
-    actionContexts.Add(new ai::druid::AiObjectContextInternal());
-    triggerContexts.Add(new ai::druid::TriggerFactoryInternal());
+    strategyContexts.AddFlyweight<ai::druid::StrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::druid::AoeSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::druid::CureSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::druid::BuffSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::druid::OffhealSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::druid::BoostSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::druid::CcSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::druid::StealthSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::druid::ClassStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::druid::ClassSituationStrategyFactoryInternal>();
+    actionContexts.AddFlyweight<ai::druid::AiObjectContextInternal>();
+    triggerContexts.AddFlyweight<ai::druid::TriggerFactoryInternal>();
 }

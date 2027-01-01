@@ -1498,6 +1498,16 @@ bool ShouldTravelNamedValue::Calculate()
         return sPlayerbotAIConfig.llmReactiveChat && !bot->GetGroup() && !bot->InBattleGround() &&
             !ai->HasRealPlayerMaster() && sRandomPlayerbotMgr.HasLivingWorldOrder(bot->GetGUIDLow());
     }
+    else if (name == "world event")
+    {
+        return sPlayerbotAIConfig.worldEventsEnabled && !bot->GetGroup() && !bot->InBattleGround() &&
+            !ai->HasRealPlayerMaster() && sRandomPlayerbotMgr.HasWorldEventOrder(bot->GetGUIDLow());
+    }
+    else if (name == "duel gate")
+    {
+        return sPlayerbotAIConfig.capitalGateDuelsEnabled && !bot->GetGroup() && !bot->InBattleGround() &&
+            !ai->HasRealPlayerMaster() && sRandomPlayerbotMgr.HasCapitalGateDuelOrder(bot->GetGUIDLow());
+    }
 
     return false;
 }

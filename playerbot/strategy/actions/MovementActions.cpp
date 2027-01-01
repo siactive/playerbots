@@ -1497,7 +1497,27 @@ bool MovementAction::WaitForTransport()
     return false;
 }
 
-TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, const WorldPosition& endPosition, Unit* mover, LastMovement& lastMove, bool* outAsyncPending)    
+bool MovementAction::IsTacticalMovement(bool noPath) const
+{
+    if (noPath || bot->IsInCombat())
+        return true;
+
+    return name == "move to rpg target" ||
+        name == "move to loot" ||
+        name == "flee" ||
+        name == "flee with pet" ||
+        name == "runaway" ||
+        name == "move out of enemy contact" ||
+        name == "set behind" ||
+        name == "move out of collision" ||
+        name == "move random" ||
+        name == "reach melee" ||
+        name == "reach spell" ||
+        name == "reach pull" ||
+        name == "reach party member to heal";
+}
+
+TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, const WorldPosition& endPosition, Unit* mover, LastMovement& lastMove, bool* outAsyncPending, bool isMacroMove)
 {
     if (outAsyncPending)
         *outAsyncPending = false;
@@ -1508,19 +1528,37 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
         ? std::max(5.0f, maxDistChange)
         : maxDistChange;
 
+    bool needsLongPath = false;
+    if (startPosition.getMapId() != endPosition.getMapId())
+        needsLongPath = true;
+    else if (totalDistance > sPlayerbotAIConfig.sightDistance)
+        needsLongPath = true;
+    else if (startPosition.isOverworld() && fabs(startPosition.getZ() - endPosition.getZ()) > 35.0f)
+        needsLongPath = true;
+#ifdef MANGOSBOT_TWO
+    else if (startPosition.getMapId() == 609 && fabs(startPosition.getZ() - endPosition.getZ()) > 20.0f)
+        needsLongPath = true;
+#endif
+
+    bool const lastPathMatchesEnd = !lastMove.lastPath.empty() &&
+        lastMove.lastPath.getFront().getMapId() == startPosition.getMapId() &&
+        lastMove.lastPath.getBack().getMapId() == endPosition.getMapId() &&
+        lastMove.lastPath.getBack().distance(endPosition) < effectiveMaxDistChange;
+
     if (sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
-        lastMove.lastPath.empty() &&
+        !lastPathMatchesEnd &&
         !lastMove.macroPath.empty())
     {
         uint32 const nowMs = WorldTimer::getMSTime();
+        bool const macroExpired = WorldTimer::getMSTimeDiff(lastMove.macroUpdatedMs, nowMs) > 180000u;
         bool const validMacroGoal =
+            !macroExpired &&
             !bot->GetTransport() &&
             lastMove.macroPath.getFront().getMapId() == startPosition.getMapId() &&
             lastMove.macroPath.getBack().getMapId() == endPosition.getMapId() &&
             lastMove.macroEndPos &&
             lastMove.macroEndPos.getMapId() == endPosition.getMapId() &&
-            lastMove.macroEndPos.distance(endPosition) <= std::max(15.0f, maxDistChange) &&
-            WorldTimer::getMSTimeDiff(lastMove.macroUpdatedMs, nowMs) <= 180000u;
+            lastMove.macroEndPos.distance(endPosition) <= std::max(15.0f, maxDistChange);
 
         if (validMacroGoal)
         {
@@ -1554,11 +1592,16 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
             else
                 lastMove.clearMacroPath();
         }
-        else if (!lastMove.macroEndPos ||
-                 lastMove.macroEndPos.getMapId() != endPosition.getMapId() ||
-                 lastMove.macroEndPos.distance(endPosition) > std::max(40.0f, maxDistChange * 2.0f) ||
-                 WorldTimer::getMSTimeDiff(lastMove.macroUpdatedMs, nowMs) > 180000u)
+        else if (macroExpired || !lastMove.macroEndPos)
         {
+            lastMove.clearMacroPath();
+        }
+        else if (isMacroMove && needsLongPath &&
+                 (lastMove.macroEndPos.getMapId() != endPosition.getMapId() ||
+                  lastMove.macroEndPos.distance(endPosition) > std::max(40.0f, maxDistChange * 2.0f)))
+        {
+            // Only a new long-range macro destination replaces an active macro route;
+            // short tactical detours (combat, loot, flee, RPG) preserve macroPath.
             lastMove.clearMacroPath();
         }
     }
@@ -1645,19 +1688,6 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
     {
         return lastMove.lastPath;
     }
-
-    bool needsLongPath = false;
-        
-    if (startPosition.getMapId() != endPosition.getMapId())
-        needsLongPath = true;
-    else if (totalDistance > sPlayerbotAIConfig.sightDistance)
-        needsLongPath = true;
-    else if (startPosition.isOverworld() && fabs(startPosition.getZ() - endPosition.getZ()) > 35.0f)
-        needsLongPath = true;
-#ifdef MANGOSBOT_TWO
-    else if (startPosition.getMapId() == 609 && fabs(startPosition.getZ() - endPosition.getZ()) > 20.0f)
-        needsLongPath = true;
-#endif
 
     TravelPath outMovePath;
 
@@ -2145,30 +2175,22 @@ void MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     }
     else
     {
-        GeneratePathAvoidingHazards(path);
-
-        std::vector<G3D::Vector3> pointPath = WorldPosition().toPointsArray(path);
-        pointPath.insert(pointPath.begin(), WorldPosition(bot).getVector3());
-
-        bool usePath = false;
+        bool const hazardModified = GeneratePathAvoidingHazards(path);
+        // Only dispatch FixedPathMovementGenerator (MovePath) when hazard avoidance actually
+        // modified a short ground segment; arbitrary long/transport paths stay on MovePoint
+        // so Detour handles local corners/ledges and spline CheckBounds() is never exceeded.
+        bool const usePath = hazardModified && !bot->GetTransport() && path.size() >= 2 && size <= sPlayerbotAIConfig.reactDistance;
 
         if (usePath)
         {
-            bool normalizeZ = true;
-
+            std::vector<G3D::Vector3> pointPath = WorldPosition().toPointsArray(path);
             for (auto& p : pointPath)
-            {
-                if (bot->GetTransport())
-                    bot->GetTransport()->CalculatePassengerPosition(p.x, p.y, p.z);
                 bot->UpdateAllowedPositionZ(p.x, p.y, p.z);
-                if (bot->GetTransport())
-                    bot->GetTransport()->CalculatePassengerOffset(p.x, p.y, p.z);
-            }
 
 #ifndef MANGOSBOT_TWO
             mm.MovePath(pointPath, moveMode, false, false);
 #else
-        mm.MovePath(pointPath, moveMode, false);
+            mm.MovePath(pointPath, moveMode, false);
 #endif
         }
         else
@@ -2255,13 +2277,28 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
     float totalDistance = startPos.distance(endPos);
     float maxDistChange = totalDistance * 0.1f;
 
+    bool const isTacticalAction = IsTacticalMovement(noPath);
+    bool const needsLongPath = (startPos.getMapId() != endPos.getMapId()) ||
+        (totalDistance > sPlayerbotAIConfig.sightDistance) ||
+        (startPos.isOverworld() && std::fabs(startPos.getZ() - endPos.getZ()) > 35.0f);
+    bool const matchesMacroGoal = sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
+        !lastMove.macroPath.empty() &&
+        lastMove.macroEndPos &&
+        lastMove.macroEndPos.getMapId() == endPos.getMapId() &&
+        lastMove.macroEndPos.distance(endPos) <= std::max(15.0f, maxDistChange);
+
     if (totalDistance < sPlayerbotAIConfig.targetPosRecalcDistance)
     {
-        if (sPlayerbotAIConfig.intentLeaseAndMacroRoute)
+        if (sPlayerbotAIConfig.intentLeaseAndMacroRoute && matchesMacroGoal)
             lastMove.clearMacroPath();
 
         if (!lastMove.lastPath.empty() && lastMove.lastPath.getBack().distance(endPos) <= totalDistance)
-            lastMove.clear();
+        {
+            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute && !lastMove.macroPath.empty() && !matchesMacroGoal)
+                lastMove.lastPath.clear();
+            else
+                lastMove.clear();
+        }
 
         if (mover == bot)
             ai->StopMoving();
@@ -2284,7 +2321,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
         // Direct straight-line movement requested (e.g. WSG roof/floor ledge drops and raid jump/direct points).
         // Skip ResolveMovePath/makeShortCut/ClipPath so Detour navmesh does not clamp endPos back onto the ledge.
         lastMove.lastPath.clear();
-        if (sPlayerbotAIConfig.intentLeaseAndMacroRoute)
+        if (sPlayerbotAIConfig.intentLeaseAndMacroRoute && matchesMacroGoal)
             lastMove.clearMacroPath();
         movePath.addPoint(startPos);
         movePath.addPoint(endPos);
@@ -2292,7 +2329,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
     else
     {
         bool asyncPending = false;
-        movePath = ResolveMovePath(startPos, endPos, mover, lastMove, &asyncPending);
+        movePath = ResolveMovePath(startPos, endPos, mover, lastMove, &asyncPending, !isTacticalAction);
         if (asyncPending)
         {
             ai->SetActionDuration(100);
@@ -2324,7 +2361,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
 
         if (specialMovement)
         {
-            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute && !bot->GetTransport() && movePath.getPath().size() >= 2)
+            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute && !isTacticalAction && !bot->GetTransport() && movePath.getPath().size() >= 2)
                 lastMove.setMacroPath(movePath, endPos, WorldTimer::getMSTime());
             return HandleSpecialMovement(movePath);
         }
@@ -2371,7 +2408,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
 
             lastMove.moveEvent = ai->GetLastEvent();
             lastMove.setPath(movePath);
-            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute)
+            if (sPlayerbotAIConfig.intentLeaseAndMacroRoute && !isTacticalAction)
             {
                 bool hasSpecialRemaining = false;
                 for (auto const& remPt : movePath.getPath())
@@ -2382,8 +2419,11 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
                         break;
                     }
                 }
-                if (movePath.getPath().size() >= 3 || hasSpecialRemaining)
-                    lastMove.setMacroPath(movePath, endPos, WorldTimer::getMSTime());
+                if (needsLongPath || hasSpecialRemaining || matchesMacroGoal)
+                {
+                    if (movePath.getPath().size() >= 3 || hasSpecialRemaining)
+                        lastMove.setMacroPath(movePath, endPos, WorldTimer::getMSTime());
+                }
             }
         }
 
@@ -2569,928 +2609,6 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool idle, 
         return false;
     }
     return MoveTo2(WorldPosition(mapId, x, y, z), idle, react, noPath, ignoreEnemyTargets);
-
-    WorldPosition endPosition(mapId, x, y, z, 0);
-    if (!endPosition.isValid())
-        return false;
-
-    UpdateMovementState();
-
-    if (!ai->CanMove())
-        return false;
-
-    bool isVehicle = false;
-    Unit* mover = bot;
-#ifdef MANGOSBOT_TWO
-    TransportInfo* transportInfo = bot->GetTransportInfo();
-    if (transportInfo && transportInfo->IsOnVehicle())
-    {
-        Unit* vehicle = (Unit*)transportInfo->GetTransport();
-        if (vehicle && vehicle->GetVehicleInfo())
-        {
-            VehicleSeatEntry const* seat = vehicle->GetVehicleInfo()->GetSeatEntry(transportInfo->GetTransportSeat());
-            if (!seat || !seat->HasFlag(SEAT_FLAG_CAN_CONTROL))
-                return false;
-        }
-
-        isVehicle = true;
-        mover = vehicle;
-    }
-#endif
-
-    bool detailedMove = ai->AllowActivity(DETAILED_MOVE_ACTIVITY, true);
-
-    if (!detailedMove)
-    {
-        time_t now = time(0);
-        if (AI_VALUE(LastMovement&, "last movement").nextTeleport > now) //We can not teleport yet. Wait.
-        {
-            SetDuration((AI_VALUE(LastMovement&, "last movement").nextTeleport - now) * 1000);
-            return true;
-        }
-    }
-
-    float minDist = sPlayerbotAIConfig.targetPosRecalcDistance; //Minimum distance a bot should move.
-    float maxDist = sPlayerbotAIConfig.sightDistance;           //Maximum distance a bot can move in one single action.
-    float originalZ = z;                                        // save original destination height to check if bot needs to fly up
-
-    bool generatePath = !bot->IsFlying() && !bot->HasMovementFlag(MOVEFLAG_SWIMMING) && !bot->IsInWater() && !sServerFacade.IsUnderwater(bot);
-    if (noPath)
-        generatePath = false;
-
-    if (!isVehicle && !ai->CanMove())
-    {
-        if (sServerFacade.UnitIsDead(bot))
-        {
-            return false;
-        }
-        if (sServerFacade.isMoving(bot))
-        {
-            return false;
-        }
-    }
-
-    LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
-
-    if (WaitForTransport())
-        return true;
-
-    WorldPosition startPosition = WorldPosition(bot); //Current location of the bot
-    WorldPosition movePosition;
-
-    float totalDistance = startPosition.distance(endPosition); //Total distance to where we want to go
-    float maxDistChange = totalDistance * 0.1;                 //Maximum change between previous destination before needing a recalculation
-    TravelPath movePath;
-
-    if (totalDistance < minDist)
-    {
-        if (lastMove.lastMoveShort.distance(endPosition) < maxDistChange)
-            lastMove.clear();
-        if (mover == bot)
-            ai->StopMoving();
-        else
-            mover->InterruptMoving(true);
-        return false;
-    }
-
-    bool isWalking = false;
-
-    if (FlyDirect(startPosition, endPosition, movePosition, lastMove.lastPath)) //Try flying in a straight line to target.
-        return true;
-
-    if (lastMove.lastMoveShort.distance(endPosition) < maxDistChange && startPosition.distance(lastMove.lastMoveShort) < maxDist && !bot->GetTransport()) //The last short movement was to the same place we want to move now.
-        movePosition = endPosition;
-    else if (!lastMove.lastPath.empty() && lastMove.lastPath.getBack().distance(endPosition) < maxDistChange) //The last long movement was to the same place we want to move now.
-    {
-        movePath = lastMove.lastPath;
-    }
-    else
-    {
-        movePosition = endPosition;
-
-        if (startPosition.getMapId() != endPosition.getMapId() || totalDistance > maxDist || (startPosition.getMapId() == 609 && fabs(startPosition.getZ() - endPosition.getZ()) > 20.0f))
-        {
-            if (sTravelNodeMap.hasNodes() && !bot->InBattleGround())
-            {
-                if (sBotAsyncPool.IsRunning() && startPosition.getMapId() == endPosition.getMapId() && !bot->GetTransport())
-                {
-                    const float recalcThreshold = std::max(15.0f, maxDistChange);
-                    bool gotAsyncResult = false;
-                    if (lastMove.pendingPath.active)
-                    {
-                        if (lastMove.pendingPath.endPos.getMapId() != endPosition.getMapId() ||
-                            lastMove.pendingPath.endPos.distance(endPosition) > recalcThreshold)
-                        {
-                            lastMove.pendingPath.clear();
-                        }
-                        else if (lastMove.pendingPath.future.valid())
-                        {
-                            if (lastMove.pendingPath.future.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
-                            {
-                                movePath = lastMove.pendingPath.future.get();
-                                lastMove.pendingPath.clear();
-                                gotAsyncResult = true;
-                            }
-                            else
-                            {
-                                ai->SetActionDuration(100);
-                                return true;
-                            }
-                        }
-                        else
-                        {
-                            lastMove.pendingPath.clear();
-                        }
-                    }
-
-                    if (!gotAsyncResult && !lastMove.pendingPath.active)
-                    {
-                        if (TravelNodeMap::IsCachedFailure(startPosition, endPosition, bot))
-                        {
-                            movePath = sTravelNodeMap.getFullPath(startPosition, endPosition, bot);
-                        }
-                        else
-                        {
-                            TravelPathRequest req = TravelPathRequest::FromPlayer(bot, startPosition, endPosition);
-                            auto futOpt = sBotAsyncPool.TrySubmit([req]() { return sTravelNodeMap.getFullPathSnapshot(req); });
-                            if (futOpt.has_value())
-                            {
-                                lastMove.pendingPath.active = true;
-                                lastMove.pendingPath.startPos = startPosition;
-                                lastMove.pendingPath.endPos = endPosition;
-                                lastMove.pendingPath.future = *futOpt;
-                                ai->SetActionDuration(100);
-                                return true;
-                            }
-                            movePath = sTravelNodeMap.getFullPath(startPosition, endPosition, bot);
-                        }
-                    }
-                }
-                else
-                {
-                    movePath = sTravelNodeMap.getFullPath(startPosition, endPosition, bot);
-                }
-
-                // DEBUG: Log travel node path result - use TellDebug for debug move
-                if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-                {
-                    std::ostringstream out;
-                    out << "[Bot " << bot->GetName() << "] DEBUG: TravelNode path result: empty=" << movePath.empty()
-                        << ", points=" << movePath.getPath().size()
-                        << ", from=(" << startPosition.getX() << "," << startPosition.getY() << "," << startPosition.getZ() << ") "
-                        << "to=(" << endPosition.getX() << "," << endPosition.getY() << "," << endPosition.getZ() << ")";
-                    ai->TellDebug(ai->GetMaster(), out.str(), "debug move");
-                }
-
-                if (movePath.empty())
-                {
-                    // Debug path issues - use TellDebug for debug move
-                    if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-                    {
-                        std::shared_lock<std::shared_timed_mutex> nodeLock(sTravelNodeMap.m_nMapMtx);
-                        std::vector<TravelNode*> startNodes = sTravelNodeMap.getNodes(startPosition);
-                        std::vector<TravelNode*> endNodes = sTravelNodeMap.getNodes(endPosition);
-                        std::ostringstream out;
-                        out << "[Bot " << bot->GetName() << "] Path empty! dist:" << uint32(totalDistance)
-                            << " map:" << startPosition.getMapId()
-                            << " startNodes:" << startNodes.size()
-                            << " endNodes:" << endNodes.size();
-                        ai->TellDebug(ai->GetMaster(), out.str(), "debug move");
-                    }
-
-                    //We have no path. Beyond 450yd the standard pathfinder will probably move the wrong way.
-                    if (sServerFacade.IsDistanceGreaterThan(totalDistance, maxDist * 3))
-                    {
-                        movePath.clear();
-                        movePath.addPoint(endPosition);
-                        lastMove.setPath(movePath);
-
-                        if (mover == bot)
-                            ai->StopMoving();
-                        else
-                            mover->InterruptMoving(true);
-                        if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-                            ai->TellPlayerNoFacing(GetMaster(), "I have no path");
-                        return false;
-                    }
-
-                    movePosition = endPosition;
-                }
-                else if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-                {
-                    std::vector<WorldPosition> beginPath = endPosition.getPathFromPath({startPosition}, bot, 40), endPath;
-                    std::shared_lock<std::shared_timed_mutex> nodeLock(sTravelNodeMap.m_nMapMtx);
-                    TravelNodeRoute route = sTravelNodeMap.getRoute(startPosition, endPosition, beginPath, endPath, bot);
-
-                    std::string routeList = "Route: ";
-
-                    for (auto node : route.getNodes())
-                    {
-                        routeList += node->getName() + (node == route.getNodes().back() ? "" : ",");
-                    }
-
-                    if (!routeList.empty())
-                        ai->TellPlayerNoFacing(GetMaster(), routeList);
-
-                    route.cleanTempNodes();
-                }
-            }
-            else
-            {
-                //Use standard pathfinder to find a route.
-                movePosition = endPosition;
-            }
-        }
-    }
-
-    if (movePath.empty() && movePosition.distance(startPosition) > maxDist)
-    {
-        // DEBUG: Before VMaps pathfinder - use TellDebug for debug move
-        if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-        {
-            std::ostringstream out;
-            out << "[Bot " << bot->GetName() << "] DEBUG: Before VMaps PathFinder, movePath.empty=" << movePath.empty()
-                << ", dist=" << movePosition.distance(startPosition);
-            ai->TellDebug(ai->GetMaster(), out.str(), "debug move");
-        }
-
-        PathFinder pathfinder(mover);
-        //Use standard pathfinder to find a route.
-        pathfinder.calculate(movePosition.getX(), movePosition.getY(), movePosition.getZ(), false);
-        PathType type = pathfinder.getPathType();
-        PointsArray& points = pathfinder.getPath();
-
-        // DEBUG: After VMaps pathfinder - use TellDebug for debug move
-        if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-        {
-            std::ostringstream out;
-            out << "[Bot " << bot->GetName() << "] DEBUG: After VMaps PathFinder: points=" << points.size()
-                << ", pathType=" << (int)type;
-            ai->TellDebug(ai->GetMaster(), out.str(), "debug move");
-        }
-
-        movePath.addPath(startPosition.fromPointsArray(points));
-    }
-
-    if (!lastMove.lastPath.empty() && !movePath.empty() && lastMove.lastPath.getBack().distance(endPosition) <= movePath.getBack().distance(endPosition)) //new path is worse than the last path. Keep going the old path.
-    {
-        movePath = lastMove.lastPath;
-    }
-
-    SetMovePath(ai, lastMove, movePath, "move_to");
-
-    if (!movePath.empty())
-    {
-        float oldDist;
-        if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-            oldDist = WorldPosition().getPathLength(movePath.getPointPath());
-
-        if (!bot->GetTransport() && urand(0, 1))
-            movePath.makeShortCut(startPosition, sPlayerbotAIConfig.reactDistance, bot);
-
-        if (movePath.empty())
-        {
-            lastMove.setPath(movePath);
-
-            if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-                ai->TellPlayerNoFacing(GetMaster(), "Too far from path. Rebuilding.");
-            return true;
-        }
-
-        TravelNodePathType pathType = TravelNodePathType::none;
-
-        if (movePath.UpcommingSpecialMovement(startPosition, maxDist, bot->GetTransport(), ai))
-        {
-
-            PathNodePoint nextPathPoint = movePath.getPath().front();
-            PathNodeType pathType = nextPathPoint.type;
-            uint32 entry = nextPathPoint.entry;
-
-            if (pathType == PathNodeType::NODE_STATIC_PORTAL && entry) // && !ai->isRealPlayer())
-            {
-                //Log bot movement
-                if (sPlayerbotAIConfig.hasLog("bot_movement.csv"))
-                {
-                    WorldPosition telePos;
-                    AreaTrigger const* at = sObjectMgr.GetAreaTrigger(entry);
-                    if (at)
-                        telePos = WorldPosition(at->target_mapId, at->target_X, at->target_Y, at->target_Z, at->target_Orientation);
-
-                    std::ostringstream out;
-                    out << sPlayerbotAIConfig.GetTimestampStr() << "+00,";
-                    out << bot->GetName() << ",";
-                    if (telePos && telePos != movePosition)
-                        startPosition.printWKT({startPosition, movePosition, telePos}, out, 1);
-                    else
-                        startPosition.printWKT({startPosition, movePosition}, out, 1);
-
-                    out << std::to_string(bot->getRace()) << ",";
-                    out << std::to_string(bot->getClass()) << ",";
-                    float subLevel = ai->GetLevelFloat();
-                    out << subLevel << ",";
-                    out << (entry ? entry : -1);
-
-                    sPlayerbotAIConfig.logRaw("bot_movement.csv", out.str());
-                }
-
-                GameObjectInfo const* goInfo = sGOStorage.LookupEntry<GameObjectInfo>(entry);
-                if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_SPELLCASTER)
-                    return false;
-
-                uint32 spellId = goInfo->spellcaster.spellId;
-                const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
-
-                if (pSpellInfo->EffectTriggerSpell[0])
-                    pSpellInfo = sServerFacade.LookupSpellInfo(pSpellInfo->EffectTriggerSpell[0]);
-
-                if (pSpellInfo->Effect[0] != SPELL_EFFECT_TELEPORT_UNITS && pSpellInfo->Effect[1] != SPELL_EFFECT_TELEPORT_UNITS && pSpellInfo->Effect[2] != SPELL_EFFECT_TELEPORT_UNITS)
-                    return false;
-
-                if (bot->IsMounted())
-                {
-                    if (bot->IsFlying() && WorldPosition(bot).currentHeight() > 10.0f)
-                        return false;
-
-                    ai->Unmount();
-                }
-
-                std::list<ObjectGuid> gos = *context->GetValue<std::list<ObjectGuid>>("nearest game objects");
-                for (std::list<ObjectGuid>::iterator i = gos.begin(); i != gos.end(); i++)
-                {
-                    GameObject* go = ai->GetGameObject(*i);
-                    if (!go)
-                        continue;
-
-                    if (go->GetEntry() != entry)
-                        continue;
-
-                    if (!bot->GetGameObjectIfCanInteractWith(go->GetObjectGuid(), MAX_GAMEOBJECT_TYPE))
-                        continue;
-
-                    std::unique_ptr<WorldPacket> packet(new WorldPacket(CMSG_GAMEOBJ_USE));
-                    *packet << *i;
-                    bot->GetSession()->QueuePacket(std::move(packet));
-                    return true;
-                }
-
-                return false;
-            }
-
-            if (pathType == PathNodeType::NODE_AREA_TRIGGER)
-            {
-                //Log bot movement
-                if (sPlayerbotAIConfig.hasLog("bot_movement.csv"))
-                {
-                    WorldPosition telePos;
-                    if (entry)
-                    {
-                        AreaTrigger const* at = sObjectMgr.GetAreaTrigger(entry);
-                        if (at)
-                            telePos = WorldPosition(at->target_mapId, at->target_X, at->target_Y, at->target_Z, at->target_Orientation);
-                    }
-                    else
-                        telePos = movePosition;
-
-                    std::ostringstream out;
-                    out << sPlayerbotAIConfig.GetTimestampStr() << "+00,";
-                    out << bot->GetName() << ",";
-                    if (telePos && telePos != movePosition)
-                        startPosition.printWKT({startPosition, movePosition, telePos}, out, 1);
-                    else
-                        startPosition.printWKT({startPosition, movePosition}, out, 1);
-
-                    out << std::to_string(bot->getRace()) << ",";
-                    out << std::to_string(bot->getClass()) << ",";
-                    float subLevel = ai->GetLevelFloat();
-                    out << subLevel << ",";
-                    out << (entry ? entry : -1);
-
-                    sPlayerbotAIConfig.logRaw("bot_movement.csv", out.str());
-                }
-
-                if (entry)
-                {
-                    AI_VALUE(LastMovement&, "last area trigger").lastAreaTrigger = entry;
-                }
-                else
-                    return PlayerbotAI::TeleportSafe(bot, movePosition.getMapId(), movePosition.getX(), movePosition.getY(), movePosition.getZ(), movePosition.getO(), 0);
-            }
-
-            if (pathType == PathNodeType::NODE_TRANSPORT)
-            {
-                WorldPosition telePosition = std::next(movePath.getPath().begin())->point;
-                bool usedTransport = UseTransport(ai, entry, bot->GetTransport() ? telePosition : movePosition, movePosition, TransportMode(ai) > 0, "moveto");
-                if (!usedTransport)
-                {
-                    if (bot->GetTransport())
-                        lastMove.lastTransportEntry = entry;
-
-                    WaitForReach(1000.0f);
-                }
-                else
-                {
-                    if (!bot->GetTransport())
-                    {
-                        return PlayerbotAI::TeleportSafe(bot, movePosition.getMapId(), movePosition.getX(), movePosition.getY(), movePosition.getZ(), movePosition.getO(), 0);
-                    }
-
-                    lastMove.lastTransportEntry = entry;
-
-                    WaitForReach(1000.0f);
-                }
-
-                return true;
-
-                /*
-            if (!bot->GetTransport()) //We are not yet on a transport.
-            {
-                for (auto& transport : startPosition.getTransports(entry))
-                {
-                    if (startPosition.isOnTransport(transport))
-                    {
-                        WorldPosition botPos(bot);
-                        transport->AddPassenger(bot, true);
-                        bot->NearTeleportTo(bot->m_movementInfo.pos.x, bot->m_movementInfo.pos.y, bot->m_movementInfo.pos.z, bot->m_movementInfo.pos.o);
-                        MANGOS_ASSERT(botPos.fDist(bot) < 500.0f);
-                        entry = 0;
-                        return true;
-                    }
-                    else
-                    {
-                        if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-                            ai->TellPlayer(GetMaster(), "transport at " + std::to_string(uint32(telePosition.distance(transport))) + "yards of entry");
-
-                        if (telePosition.distance(transport) < INTERACTION_DISTANCE) //Transport has arrived Move on.
-                        {
-                            if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-                                ai->TellPlayerNoFacing(GetMaster(), "Moving on to transport " + std::string(transport->GetName()));
-
-                            movePosition = WorldPosition(transport);
-                            movePosition.setZ(bot->GetPositionZ());
-
-                            WorldPosition botPos(bot);                           
-                            transport->AddPassenger(bot, true);
-                            bot->NearTeleportTo(bot->m_movementInfo.pos.x, bot->m_movementInfo.pos.y, bot->m_movementInfo.pos.z, bot->m_movementInfo.pos.o);
-                            MANGOS_ASSERT(botPos.fDist(bot) < 500.0f);
-                            ai->SetMoveToTransport(true);
-
-                            for (float angle = 0; angle < 8; angle++)
-                            {
-                                WorldPosition onBoatPos(movePosition);
-                                if(bot->GetTransport()->IsTransport())
-                                    onBoatPos += WorldPosition(0, cos(angle / 4 * M_PI_F) * 5.0f, sin(angle / 4 * M_PI_F) * 10.0f);
-                                std::vector<WorldPosition> step = onBoatPos.getPathStepFrom(bot, bot);
-                                if (!step.empty() && abs(step.back().getZ() - movePosition.getZ()) < 2.0f)
-                                {
-                                    if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-                                        ai->TellPlayerNoFacing(GetMaster(), "Found spot on boat moving to random place around");
-                                    movePosition = step.back();
-                                    break;
-                                }
-                            }
-
-                            entry = 0;
-                        }
-                    }
-                }
-                if (entry) //We are not on a transport. Wait for it.
-                {
-                    if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-                        ai->TellPlayerNoFacing(GetMaster(), "Waiting on transport");
-
-                    WaitForReach(1000.0f);
-
-                    if (!urand(0, 10) || startPosition.sqDistance2d(movePosition) < INTERACTION_DISTANCE)
-                    {
-                        if (!movePosition.GetReachableRandomPointOnGround(bot, INTERACTION_DISTANCE * 2, true))
-                            return true;
-
-                        if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-                            ai->TellPlayerNoFacing(GetMaster(), "Wandering while waiting.");
-                    }
-                    else
-                        return true;
-                }
-            }
-            else //We are on transport.
-            {
-                if (ai->GetMoveToTransport() && startPosition.isOnTransport(bot->GetTransport()))
-                {
-                    if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-                        ai->TellPlayerNoFacing(GetMaster(), "I'm on " + std::string(bot->GetTransport()->GetName()));
-                    ai->SetMoveToTransport(false);
-                    entry = 0;
-                }
-
-                if (movePosition.getMapId() == bot->GetMapId() && ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-                    ai->TellPlayer(GetMaster(), "transport at " + std::to_string(uint32(telePosition.distance(bot->GetTransport()))) + "yards of exit");
-
-                if (movePosition.getMapId() == bot->GetMapId() && telePosition.distance(bot->GetTransport()) < INTERACTION_DISTANCE) //We have arived move off.
-                {
-                    if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-                        ai->TellPlayerNoFacing(GetMaster(), "Moving off transport");
-
-                    WorldPosition botPos(bot);
-                    bot->GetTransport()->RemovePassenger(bot);
-                    bot->NearTeleportTo(bot->m_movementInfo.pos.x, bot->m_movementInfo.pos.y, bot->m_movementInfo.pos.z, bot->m_movementInfo.pos.o);
-                    MANGOS_ASSERT(botPos.fDist(bot) < 500.0f);
-                    bot->StopMoving();
-                }
-                else //We are traveling with the boat.
-                {
-                    if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-                        ai->TellPlayerNoFacing(GetMaster(), "Traveling with transport");
-
-                    WaitForReach(1000.0f);
-
-                    if (!urand(0, 10))
-                    {
-                        movePosition = bot;
-                        if (movePosition.ComputePathToRandomPoint(bot, 10, true).empty() || !movePosition || movePosition.mapid != bot->GetMapId() || !movePosition.isOnTransport(bot->GetTransport()))
-                            return true;
-
-                        if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-                            ai->TellPlayerNoFacing(GetMaster(), "Wandering to random spot on boat");
-                    }
-                    else
-                        return true;
-                }
-            }
-            */
-            }
-
-            if (pathType == PathNodeType::NODE_FLIGHTPATH && entry)
-            {
-                return UseTaxi(ai, entry, true);
-            }
-
-            if (pathType == PathNodeType::NODE_TELEPORT && entry)
-            {
-                if (entry == 8690)
-                {
-                    if (AI_VALUE2(bool, "action useful", "hearthstone") && (!bot->IsFlying() || WorldPosition(bot).currentHeight() < 10.0f))
-                    {
-                        return ai->DoSpecificAction("hearthstone", Event("move action"), true);
-                    }
-                    else
-                    {
-                        movePath.clear();
-                        lastMove.setPath(movePath);
-                        return false;
-                    }
-                }
-                else
-                {
-                    if (sServerFacade.IsSpellReady(bot, entry) && (!bot->IsFlying() || WorldPosition(bot).currentHeight() < 10.0f) && AI_VALUE2(uint32, "has reagents for", entry) > 0)
-                    {
-                        if (AI_VALUE2(uint32, "current mount speed", "self target"))
-                        {
-                            ai->Unmount();
-#ifdef MANGOSBOT_TWO
-                            return false;
-#endif
-                        }
-
-                        ai->RemoveShapeshift();
-
-                        if (ai->DoSpecificAction("cast", Event("rpg action", chat->formatWorldobject(bot) + " " + std::to_string(entry)), true))
-                            return true;
-                    }
-
-                    movePath.clear();
-                    lastMove.setPath(movePath);
-                    return false;
-                }
-            }
-
-            if (pathType == PathNodeType::NODE_PATH && movePath.getPath().begin()->type != PathNodeType::NODE_FLIGHTPATH)
-                isWalking = true;
-        }
-
-        //if (!isTransport && bot->GetTransport())
-        //    bot->GetTransport()->RemovePassenger(bot);
-    }
-    else if (bot->GetTransport()) //Wait until we can recalculate.
-        return false;
-
-    if (!movePath.empty() && movePath.getBack().distance(movePath.getFront()) > maxDist)
-    {
-        lastMove.moveEvent = ai->GetLastEvent();
-        lastMove.setPath(movePath);
-    }
-
-    if (!movePosition || movePosition.getMapId() != bot->GetMapId())
-    {
-        if (!bot->GetTransport() || movePath.getPath().size() == 1)
-            movePath.clear();
-        lastMove.setPath(movePath);
-
-        if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-            ai->TellPlayerNoFacing(GetMaster(), "No point. Rebuilding.");
-
-        return false;
-    }
-
-    if (movePosition.distance(startPosition) > maxDist && !bot->GetTransport())
-    { //Use standard pathfinder to find a route.
-        PathFinder path(mover);
-        path.calculate(movePosition.getX(), movePosition.getY(), movePosition.getZ(), false);
-        PathType type = path.getPathType();
-        PointsArray& points = path.getPath();
-        movePath.addPath(startPosition.fromPointsArray(points));
-        TravelNodePathType pathType;
-        uint32 entry;
-        WorldPosition telepos;
-                       
-        movePosition = movePath.getBack();
-    }
-
-    //Stop the path when we might get aggro.
-    if (!ai->IsStateActive(BotState::BOT_STATE_COMBAT) && !bot->IsDead() && !ignoreEnemyTargets)
-    {
-        std::list<ObjectGuid> targets = AI_VALUE_LAZY(std::list<ObjectGuid>, "possible attack targets");
-
-        if (!targets.empty() && movePosition)
-        {
-            PathFinder path(mover);
-            path.calculate(movePosition.getX(), movePosition.getY(), movePosition.getZ(), false);
-            PathType type = path.getPathType();
-            PointsArray& points = path.getPath();
-            bool foundAggro = false;
-
-            for (auto p : points)
-            {
-                WorldPosition point(startPosition.getMapId(), p.x, p.y, p.z, startPosition.getO());
-                for (auto target : targets)
-                {
-                    if (!target.IsCreature())
-                        continue;
-
-                    Unit* unit = ai->GetUnit(target);
-                    if (!unit)
-                        continue;
-
-                    if (unit->IsDead())
-                        continue;
-
-                    if (unit->GetLevel() > bot->GetLevel() + 5)
-                        continue;
-
-                    float range = unit->GetAttackDistance(bot);
-
-                    if (WorldPosition(unit).sqDistance(point) > range * range)
-                        continue;
-
-                    if (!unit->CanAttackOnSight(bot))
-                        continue;
-
-                    if (!unit->IsWithinLOSInMap(bot))
-                        continue;
-
-                    if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-                        ai->TellPlayerNoFacing(GetMaster(), "Found " + chat->formatWorldobject(unit) + " stopping early.");
-
-                    movePosition = point;
-                    foundAggro = true;
-                    break;
-                }
-                if (foundAggro)
-                    break;
-            }
-        }
-    }
-
-    if (movePosition == WorldPosition())
-    {
-        movePath.clear();
-        lastMove.setPath(movePath);
-
-        if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-            ai->TellPlayerNoFacing(GetMaster(), "No point. Rebuilding.");
-        return false;
-    }
-
-    if (movePosition.getMapId() == endPosition.getMapId() && movePosition.isUnderWater() && !endPosition.isUnderWater()) //Try to swim on the surface.
-    {
-        movePosition.setZ(movePosition.getHeight(true));
-
-        if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-            ai->TellPlayerNoFacing(GetMaster(), "Setting movePosition to water surface.");
-    }
-
-    //Visual waypoints
-    if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-    {
-        if (!movePath.empty())
-        {
-            for (auto i : movePath.getPath())
-            {
-                if (i.point.getMapId() == bot->GetMapId())
-                    CreateWp(bot, i.point.getX(), i.point.getY(), i.point.getZ(), 0.0, 2334);
-            }
-        }
-        else
-            CreateWp(bot, movePosition.getX(), movePosition.getY(), movePosition.getZ(), 0, 2334, true);
-    }
-
-    //Log bot movement
-    if (sPlayerbotAIConfig.hasLog("bot_movement.csv") && lastMove.lastMoveShort != movePosition)
-    {
-        std::ostringstream out;
-        out << sPlayerbotAIConfig.GetTimestampStr() << "+00,";
-        out << bot->GetName() << ",";
-        startPosition.printWKT({startPosition, movePosition}, out, 1);
-        out << std::to_string(bot->getRace()) << ",";
-        out << std::to_string(bot->getClass()) << ",";
-        float subLevel = ai->GetLevelFloat();
-        out << subLevel << ",";
-        out << 0;
-
-        sPlayerbotAIConfig.logRaw("bot_movement.csv", out.str());
-    }
-
-    if (!react)
-    {
-        if (totalDistance > maxDist)
-        {
-            WaitForReach(startPosition.distance(movePosition) - 10.0f);
-        }
-        else
-        {
-            WaitForReach(startPosition.distance(movePosition));
-        }
-    }
-
-    if (!isVehicle)
-    {
-        bot->HandleEmoteState(0);
-        if (!bot->IsStandState())
-            bot->SetStandState(UNIT_STAND_STATE_STAND);
-
-        if (bot->IsNonMeleeSpellCasted(true, false, true))
-        {
-            ai->InterruptSpell(false);
-        }
-    }
-
-    MotionMaster& mm = *mover->GetMotionMaster();
-
-    /* Why do we do this?
-    if (lastMove.lastMoveShort.distance(movePosition) < minDist)
-    {
-        bot->StopMoving();
-        mm.Clear();
-    }
-    */
-
-    // Clean movement if not already moving the same way.
-    if (mm.GetCurrent()->GetMovementGeneratorType() != POINT_MOTION_TYPE || movePosition.fDist(lastMove.lastMoveShort) > 5.0f)
-    {
-        if (mover == bot)
-            ai->StopMoving();
-        else if (mover)
-            mover->InterruptMoving(true);
-    }
-
-    if (totalDistance > maxDist && !detailedMove && !ai->HasPlayerNearby(movePosition)) //Why walk if you can fly?
-    {
-        time_t now = time(0);
-
-        lastMove.nextTeleport = now + (time_t)MoveDelay(startPosition.distance(movePosition));
-
-        return PlayerbotAI::TeleportSafe(bot, movePosition.getMapId(), movePosition.getX(), movePosition.getY(), movePosition.getZ(), startPosition.getAngleTo(movePosition));
-    }
-
-    // walk if master walks and is close
-    bool masterWalking = false;
-    Unit* master = ai->GetMaster();
-    if (master && sServerFacade.IsFriendlyTo(bot, master))
-    {
-        if (master->m_movementInfo.HasMovementFlag(MOVEFLAG_WALK_MODE) && sServerFacade.GetDistance2d(bot, master) < 20.0f)
-            masterWalking = true;
-    }
-
-    // Prevent moving if requested to move into a hazard
-    if (IsHazardNearPosition(movePosition))
-    {
-        if (!react)
-        {
-            SetDuration(sPlayerbotAIConfig.reactDelay);
-        }
-
-        return false;
-    }
-
-#ifdef MANGOSBOT_ZERO
-        mm.MovePoint(movePosition.getMapId(), movePosition.getX(), movePosition.getY(), movePosition.getZ(), masterWalking ? FORCED_MOVEMENT_WALK : FORCED_MOVEMENT_RUN, generatePath);
-#else
-    if (!bot->IsFreeFlying())
-    {
-        // water transition
-        if (bot->HasMovementFlag(MOVEFLAG_SWIMMING) && startPosition.isInWater() && !startPosition.isUnderWater() && !movePosition.isInWater())
-            generatePath = true;
-
-        mm.MovePoint(movePosition.getMapId(), movePosition.getX(), movePosition.getY(), movePosition.getZ(), masterWalking ? FORCED_MOVEMENT_WALK : FORCED_MOVEMENT_RUN, generatePath);
-    }
-    else
-    {
-        bool needFly = false;
-        bool needLand = false;
-        bool isFly = bot->IsFlying();
-        bool isFar = false;
-
-        // if bot is on flying mount, fly up or down depending on distance to target
-        if (totalDistance > maxDist && isWalking)
-        {
-            isFar = true;
-            needFly = true;
-            // only use in clear LOS betweek points
-            Position pos = bot->GetPosition();
-#ifdef MANGOSBOT_TWO
-            if (!movePosition.isFinite() || !std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z))
-                WorldPosition::logNonFinite("MovementActions fly check", movePosition);
-            else if (!bot->GetMap()->IsInLineOfSight(pos.x, pos.y, pos.z + 100.f, movePosition.getX(), movePosition.getY(), movePosition.getZ() + 100.f, bot->GetPhaseMask(), true))
-#else
-            if (!movePosition.isFinite() || !std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z))
-                WorldPosition::logNonFinite("MovementActions fly check", movePosition);
-            else if (!bot->GetMap()->IsInLineOfSight(pos.x, pos.y, pos.z + 100.f, movePosition.getX(), movePosition.getY(), movePosition.getZ() + 100.f, true))
-#endif
-                needFly = false;
-
-            if (const TerrainInfo* terrain = bot->GetTerrain())
-            {
-                if (needFly)
-                {
-                    // get ground level data at next waypoint
-                    float height = terrain->GetHeightStatic(movePosition.getX(), movePosition.getY(), movePosition.getZ());
-                    float ground = terrain->GetWaterOrGroundLevel(movePosition.getX(), movePosition.getY(), movePosition.getZ(), height);
-
-                    float botheight = terrain->GetHeightStatic(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
-                    float botground = terrain->GetWaterOrGroundLevel(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), botheight);
-
-                    // fly up if destination is far
-                    if (totalDistance > maxDist && ground <= movePosition.getZ()) // check if ground level is not higher than path (tunnels)
-                    {
-                        movePosition.setZ(std::min(std::max(ground, botground) + 100.0f, std::max(movePosition.getZ() + 10.0f, bot->GetPositionZ() + 10.0f)));
-                    }
-                    else
-                    {
-                        movePosition.setZ(std::max(std::max(ground, botground), bot->GetPositionZ() - 10.0f));
-                    }
-                }
-            }
-        }
-
-        if (!isFar && !isFly && originalZ > bot->GetPositionZ() && (originalZ - bot->GetPositionZ()) > 5.0f)
-            needFly = true;
-
-        if (needFly && !isFly)
-        {
-            WorldPacket data(SMSG_SPLINE_MOVE_SET_FLYING, 9);
-            data << bot->GetPackGUID();
-            bot->SendMessageToSet(data, true);
-
-            if (!bot->m_movementInfo.HasMovementFlag(MOVEFLAG_FLYING))
-                bot->m_movementInfo.AddMovementFlag(MOVEFLAG_FLYING);
-            if (!bot->m_movementInfo.HasMovementFlag(MOVEFLAG_CAN_FLY))
-                bot->m_movementInfo.AddMovementFlag(MOVEFLAG_CAN_FLY);
-            if (!bot->m_movementInfo.HasMovementFlag(MOVEFLAG_LEVITATING))
-                bot->m_movementInfo.AddMovementFlag(MOVEFLAG_LEVITATING);
-        }
-
-        if (!isFar && isFly)
-        {
-            if (const TerrainInfo* terrain = bot->GetTerrain())
-            {
-                float height = terrain->GetHeightStatic(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
-                float ground = terrain->GetWaterOrGroundLevel(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), height);
-                if (bot->GetPositionZ() > originalZ && (bot->GetPositionZ() - originalZ < 5.0f) && (fabs(originalZ - ground) < 5.0f))
-                    needLand = true;
-            }
-            if (needLand)
-            {
-                WorldPacket data(SMSG_SPLINE_MOVE_UNSET_FLYING, 9);
-                data << bot->GetPackGUID();
-                bot->SendMessageToSet(data, true);
-
-                if (bot->m_movementInfo.HasMovementFlag(MOVEFLAG_FLYING))
-                    bot->m_movementInfo.RemoveMovementFlag(MOVEFLAG_FLYING);
-                if (bot->m_movementInfo.HasMovementFlag(MOVEFLAG_CAN_FLY))
-                    bot->m_movementInfo.RemoveMovementFlag(MOVEFLAG_CAN_FLY);
-                if (bot->m_movementInfo.HasMovementFlag(MOVEFLAG_LEVITATING))
-                    bot->m_movementInfo.RemoveMovementFlag(MOVEFLAG_LEVITATING);
-            }
-        }
-        mm.MovePoint(movePosition.getMapId(), Position(movePosition.getX(), movePosition.getY(), movePosition.getZ(), 0.f), bot->IsFlying() ? FORCED_MOVEMENT_FLIGHT : FORCED_MOVEMENT_RUN, bot->IsFlying() ? bot->GetSpeed(MOVE_FLIGHT) : 0.f, bot->IsFlying());
-    }
-#endif
-
-    lastMove.lastMoveShort = movePosition;
-
-    if (!idle)
-        ClearIdleState();
-
-    return true;
 }
 
 
@@ -4557,6 +3675,9 @@ bool MovementAction::IsHazardNearPosition(const WorldPosition& position, HazardP
 
 bool MovementAction::GeneratePathAvoidingHazards(std::vector<WorldPosition>& movePath)
 {
+    if (movePath.size() < 3)
+        return false;
+
     std::list<HazardPosition> hazards = AI_VALUE(std::list<HazardPosition>, "hazards");
     if (hazards.empty())
         return false;
@@ -4594,6 +3715,7 @@ bool MovementAction::GeneratePathAvoidingHazards(std::vector<WorldPosition>& mov
                     {
                         pathModified = true;
                         pathPoint = possiblePathPoint;
+                        movePath[i] = pathPoint;
                     }
                     else
                     {
@@ -4606,6 +3728,7 @@ bool MovementAction::GeneratePathAvoidingHazards(std::vector<WorldPosition>& mov
                         {
                             pathModified = true;
                             pathPoint = possiblePathPoint;
+                            movePath[i] = pathPoint;
                         }
                     }
                 }

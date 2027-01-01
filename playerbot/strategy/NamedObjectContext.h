@@ -1,11 +1,15 @@
 #pragma once
 #include <cstdarg>
+#include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <iosfwd>
 #include <set>
 #include <list>
 #include <map>
+#include <unordered_map>
+#include <vector>
 
 namespace ai
 {
@@ -148,15 +152,31 @@ namespace ai
         std::string qualifier;
     };
 
+    struct TransparentStringHash
+    {
+        using is_transparent = void;
+        size_t operator()(std::string_view sv) const noexcept
+        {
+            return std::hash<std::string_view>{}(sv);
+        }
+    };
+
     template <class T>
     class NamedObjectFactory
     {
     protected:
         using ActionCreator = std::function<T* (PlayerbotAI* ai)>;
-        std::map<std::string, ActionCreator, std::less<>> creators;
+        using CreatorMap = std::unordered_map<std::string, ActionCreator, TransparentStringHash, std::equal_to<>>;
+        CreatorMap creators;
+        bool shared;
+        bool supportsSiblings;
 
     public:
-        T* Create(std::string_view name, PlayerbotAI* ai)
+        NamedObjectFactory(bool shared = false, bool supportsSiblings = false) :
+            shared(shared), supportsSiblings(supportsSiblings) {}
+        virtual ~NamedObjectFactory() = default;
+
+        T* Create(std::string_view name, PlayerbotAI* ai) const
         {
             size_t const pos = name.find("::");
             auto it = creators.find(name.substr(0, pos));
@@ -176,34 +196,66 @@ namespace ai
             return object;
         }
 
+        bool HasExactCreator(std::string_view name) const
+        {
+            return creators.find(name) != creators.end();
+        }
+
         void GetSupportedKeys(std::set<std::string>& keys) const
         {
             for (const auto& entry : creators)
                 keys.insert(entry.first);
         }
+
+        bool IsShared() const { return shared; }
+        bool IsSupportsSiblings() const { return supportsSiblings; }
     };
 
 
     template <class T>
-    class NamedObjectContext : public NamedObjectFactory<T>
+    class NamedObjectContext
     {
     public:
-        NamedObjectContext(bool shared = false, bool supportsSiblings = false) :
-            NamedObjectFactory<T>(), shared(shared), supportsSiblings(supportsSiblings) {}
+        using CreatedMap = std::unordered_map<std::string, T*, TransparentStringHash, std::equal_to<>>;
 
-        T* FindCreated(const std::string& name) const
+        NamedObjectContext(const NamedObjectFactory<T>* factory, bool shared = false, bool supportsSiblings = false) :
+            factory(factory), shared(shared), supportsSiblings(supportsSiblings) {}
+
+        T* FindCreated(std::string_view name) const
         {
-            auto const it = created.find(name);
-            return (it != created.end()) ? it->second : nullptr;
+            if (!created)
+                return nullptr;
+            auto const it = created->find(name);
+            return (it != created->end()) ? it->second : nullptr;
         }
 
         T* Create(const std::string& name, PlayerbotAI* ai)
         {
-            auto const it = created.find(name);
-            if (it != created.end())
-                return it->second;
+            if (created)
+            {
+                auto const it = created->find(name);
+                if (it != created->end())
+                    return it->second;
+            }
 
-            return created[name] = NamedObjectFactory<T>::Create(name, ai);
+            if (!factory)
+                return nullptr;
+
+            // Check the immutable factory before touching `created` so misses never insert nullptr tombstones.
+            T* object = factory->Create(name, ai);
+            if (!object)
+                return nullptr;
+
+            if (!created)
+                created = std::make_unique<CreatedMap>();
+
+            auto [it, inserted] = created->emplace(name, object);
+            if (!inserted)
+            {
+                delete object;
+                return it->second;
+            }
+            return object;
         }
 
         virtual ~NamedObjectContext()
@@ -213,58 +265,92 @@ namespace ai
 
         void Clear()
         {
-            for (typename std::map<std::string, T*>::iterator i = created.begin(); i != created.end(); i++)
+            if (!created)
+                return;
+
+            for (auto& entry : *created)
             {
-                if (i->second)
-                    delete i->second;
+                delete entry.second;
             }
 
-            created.clear();
+            created->clear();
         }
 
         void Erase(const std::string& name)
         {
-            auto const it = created.find(name);
-            if (it != created.end())
+            if (!created)
+                return;
+
+            auto const it = created->find(name);
+            if (it != created->end())
             {
                 delete it->second;
-                created.erase(it);
+                created->erase(it);
             }
         }
 
         void Update()
         {
-            for (typename std::map<std::string, T*>::iterator i = created.begin(); i != created.end(); i++)
+            if (!created)
+                return;
+
+            std::vector<T*> objs;
+            objs.reserve(created->size());
+            for (const auto& entry : *created)
             {
-                if (i->second)
-                    i->second->Update();
+                if (entry.second)
+                    objs.push_back(entry.second);
             }
+            for (T* obj : objs)
+                obj->Update();
         }
 
         void Reset()
         {
-            for (typename std::map<std::string, T*>::iterator i = created.begin(); i != created.end(); i++)
+            if (!created)
+                return;
+
+            std::vector<T*> objs;
+            objs.reserve(created->size());
+            for (const auto& entry : *created)
             {
-                if (i->second)
-                    i->second->Reset();
+                if (entry.second)
+                    objs.push_back(entry.second);
             }
+            for (T* obj : objs)
+                obj->Reset();
         }
 
-        bool IsShared() { return shared; }
-        bool IsSupportsSiblings() { return supportsSiblings; }
+        bool HasExactCreator(std::string_view name) const
+        {
+            return factory && factory->HasExactCreator(name);
+        }
 
-        bool IsCreated(const std::string& name) { return created.find(name) != created.end(); }
+        void GetSupportedKeys(std::set<std::string>& keys) const
+        {
+            if (factory)
+                factory->GetSupportedKeys(keys);
+        }
 
-        std::set<std::string> GetCreated()
+        bool IsShared() const { return shared; }
+        bool IsSupportsSiblings() const { return supportsSiblings; }
+
+        bool IsCreated(std::string_view name) const { return created && created->find(name) != created->end(); }
+
+        std::set<std::string> GetCreated() const
         {
             std::set<std::string> keys;
-            for (typename std::map<std::string, T*>::iterator it = created.begin(); it != created.end(); it++)
-                keys.insert(it->first);
+            if (created)
+            {
+                for (const auto& entry : *created)
+                    keys.insert(entry.first);
+            }
             return keys;
         }
 
     protected:
-        std::map<std::string, T*> created;
+        const NamedObjectFactory<T>* factory;
+        std::unique_ptr<CreatedMap> created;
         bool shared;
         bool supportsSiblings;
     };
@@ -274,9 +360,8 @@ namespace ai
     public:
         virtual ~NamedObjectContextList()
         {
-            for (typename std::list<NamedObjectContext<T>*>::iterator i = contexts.begin(); i != contexts.end(); i++)
+            for (NamedObjectContext<T>* context : contexts)
             {
-                NamedObjectContext<T>* context = *i;
                 if (!context->IsShared())
                     delete context;
             }
@@ -287,11 +372,18 @@ namespace ai
             contexts.push_back(context);
         }
 
+        template <class FactoryT>
+        void AddFlyweight()
+        {
+            static const FactoryT s_factory;
+            contexts.push_back(new NamedObjectContext<T>(&s_factory, s_factory.IsShared(), s_factory.IsSupportsSiblings()));
+        }
+
         T* FindObject(const std::string& name) const
         {
-            for (typename std::list<NamedObjectContext<T>*>::const_iterator i = contexts.begin(); i != contexts.end(); i++)
+            for (NamedObjectContext<T>* context : contexts)
             {
-                T* object = (*i)->FindCreated(name);
+                T* object = context->FindCreated(name);
                 if (object) return object;
             }
             return NULL;
@@ -299,9 +391,9 @@ namespace ai
 
         T* GetObject(const std::string& name, PlayerbotAI* ai)
         {
-            for (typename std::list<NamedObjectContext<T>*>::iterator i = contexts.begin(); i != contexts.end(); i++)
+            for (NamedObjectContext<T>* context : contexts)
             {
-                T* object = (*i)->Create(name, ai);
+                T* object = context->Create(name, ai);
                 if (object) return object;
             }
             return NULL;
@@ -309,36 +401,32 @@ namespace ai
 
         void Update()
         {
-            for (typename std::list<NamedObjectContext<T>*>::iterator i = contexts.begin(); i != contexts.end(); i++)
+            for (NamedObjectContext<T>* context : contexts)
             {
-                if (!(*i)->IsShared())
-                    (*i)->Update();
+                if (!context->IsShared())
+                    context->Update();
             }
         }
 
         void Reset()
         {
-            for (typename std::list<NamedObjectContext<T>*>::iterator i = contexts.begin(); i != contexts.end(); i++)
+            for (NamedObjectContext<T>* context : contexts)
             {
-                (*i)->Reset();
+                context->Reset();
             }
         }
 
-        std::set<std::string> GetSiblings(const std::string& name)
+        std::set<std::string> GetSiblings(const std::string& name) const
         {
             std::set<std::string> siblings;
-            for (typename std::list<NamedObjectContext<T>*>::iterator i = contexts.begin(); i != contexts.end(); i++)
+            for (NamedObjectContext<T>* context : contexts)
             {
-                if ((*i)->IsSupportsSiblings())
+                if (context->IsSupportsSiblings() && context->HasExactCreator(name))
                 {
                     std::set<std::string> supported;
-                    (*i)->GetSupportedKeys(supported);
-                    std::set<std::string>::iterator found = supported.find(name);
-                    if (found != supported.end())
-                    {
-                        supported.erase(found);
-                        siblings.insert(supported.begin(), supported.end());
-                    }
+                    context->GetSupportedKeys(supported);
+                    supported.erase(name);
+                    siblings.insert(supported.begin(), supported.end());
                 }
             }
 
@@ -347,58 +435,64 @@ namespace ai
 
         void GetSupportedKeys(std::set<std::string>& keys) const
         {
-            for (typename std::list<NamedObjectContext<T>*>::const_iterator i = contexts.begin(); i != contexts.end(); i++)
+            for (NamedObjectContext<T>* context : contexts)
             {
-                (*i)->GetSupportedKeys(keys);
+                context->GetSupportedKeys(keys);
             }
         }
 
         bool IsCreated(const std::string& name) const
         {
-            for (typename std::list<NamedObjectContext<T>*>::const_iterator i = contexts.begin(); i != contexts.end(); i++)
+            for (NamedObjectContext<T>* context : contexts)
             {
-                if ((*i)->IsCreated(name))
+                if (context->IsCreated(name))
                     return true;
             }
             return false;
         }
 
-        std::set<std::string> GetCreated()
+        std::set<std::string> GetCreated() const
         {
             std::set<std::string> result;
 
-            for (typename std::list<NamedObjectContext<T>*>::iterator i = contexts.begin(); i != contexts.end(); i++)
+            for (NamedObjectContext<T>* context : contexts)
             {
-                std::set<std::string> createdKeys = (*i)->GetCreated();
-
-                for (std::set<std::string>::iterator j = createdKeys.begin(); j != createdKeys.end(); j++)
-                    result.insert(*j);
+                std::set<std::string> createdKeys = context->GetCreated();
+                result.insert(createdKeys.begin(), createdKeys.end());
             }
             return result;
         }
 
         void Erase(const std::string& name)
         {
-            for (typename std::list<NamedObjectContext<T>*>::iterator i = contexts.begin(); i != contexts.end(); i++)
+            for (NamedObjectContext<T>* context : contexts)
             {
-                (*i)->Erase(name);
+                context->Erase(name);
             }
         }
 
     private:
-        std::list<NamedObjectContext<T>*> contexts;
+        std::vector<NamedObjectContext<T>*> contexts;
     };
 
     template <class T>
     class NamedObjectFactoryList
     {
     public:
-        void Add(std::unique_ptr<NamedObjectFactory<T>> factory)
+        void Add(const NamedObjectFactory<T>* sharedFactory)
         {
-            factories.emplace_back(std::move(factory));
+            if (sharedFactory)
+                factories.push_back(sharedFactory);
         }
 
-        T* GetObject(std::string_view name, PlayerbotAI* ai)
+        template <class FactoryT>
+        void AddShared()
+        {
+            static const FactoryT s_factory;
+            factories.push_back(&s_factory);
+        }
+
+        T* GetObject(std::string_view name, PlayerbotAI* ai) const
         {
             for (auto it = factories.rbegin(); it != factories.rend(); ++it)
             {
@@ -409,6 +503,6 @@ namespace ai
         }
 
     private:
-        std::vector<std::unique_ptr<NamedObjectFactory<T>>> factories;
+        std::vector<const NamedObjectFactory<T>*> factories;
     };
 };

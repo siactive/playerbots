@@ -39,7 +39,7 @@
 
 namespace ai
 {
-    class TriggerContext : public NamedObjectContext<Trigger>
+    class TriggerContext : public NamedObjectFactory<Trigger>
     {
     public:
         TriggerContext()
@@ -337,6 +337,7 @@ namespace ai
             creators["emerald dragon tail sweep"] = [](PlayerbotAI* ai) { return new EmeraldDragonTailSweepTrigger(ai); };
 
             // Dungeon Triggers
+            creators["sync dungeon strategy"] = [](PlayerbotAI* ai) { return new SyncDungeonStrategyTrigger(ai); };
             creators["enter onyxias lair"] = [](PlayerbotAI* ai) { return new OnyxiasLairEnterDungeonTrigger(ai); };
             creators["leave onyxias lair"] = [](PlayerbotAI* ai) { return new OnyxiasLairLeaveDungeonTrigger(ai); };
             creators["enter molten core"] = [](PlayerbotAI* ai) { return new MoltenCoreEnterDungeonTrigger(ai); };

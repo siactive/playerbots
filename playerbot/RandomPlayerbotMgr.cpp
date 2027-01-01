@@ -1677,12 +1677,37 @@ namespace
         { 1,  1336.0f, -4372.0f, 26.2f, HORDE,    1637, 14 },   // Orgrimmar Front Gate (Durotar)
     };
 
+    bool HasLowDurabilityOrBrokenWeapon(Player const* bot)
+    {
+        if (!sPlayerbotAIConfig.livingEconomyOverhaul || !bot)
+            return false;
+
+        if (ai::CanRepairValue::HasBrokenEquippedWeapon(bot))
+            return true;
+
+        uint32 totalMaxDur = 0;
+        uint32 totalCurDur = 0;
+        for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+        {
+            Item const* eqItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+            if (!eqItem)
+                continue;
+            uint32 const maxDur = eqItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
+            if (!maxDur)
+                continue;
+            totalMaxDur += maxDur;
+            totalCurDur += eqItem->GetUInt32Value(ITEM_FIELD_DURABILITY);
+        }
+        return totalMaxDur > 0 && (totalCurDur * 100u / totalMaxDur) < 40u;
+    }
+
     bool DispatchTemporaryTravelSpot(Player* bot, WorldPosition const& destPos, uint32 durationSec, std::string const& condTag)
     {
         if (!bot || !bot->GetPlayerbotAI() || !bot->GetPlayerbotAI()->GetAiObjectContext())
             return false;
 
-        TravelTarget* target = bot->GetPlayerbotAI()->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
+        AiObjectContext* context = bot->GetPlayerbotAI()->GetAiObjectContext();
+        TravelTarget* target = context->GetValue<TravelTarget*>("travel target")->Get();
         if (!target)
             return false;
 
@@ -1692,6 +1717,27 @@ namespace
         target->SetStatus(TravelStatus::TRAVEL_STATUS_TRAVEL);
         target->SetExpireIn(durationSec * IN_MILLISECONDS);
         target->SetForced(true);
+
+        // Reset stale RPG, travel-state cache, and movement route state on forced handover.
+        if (auto* rpgVal = context->GetValue<GuidPosition>("rpg target"))
+            rpgVal->Reset();
+        if (auto* ignoreVal = context->GetValue<std::set<ObjectGuid>&>("ignore rpg target"))
+            ignoreVal->Get().clear();
+        if (auto* activeVal = context->GetValue<bool>("travel target active"))
+            activeVal->Reset();
+        if (auto* readyVal = context->GetValue<bool>("travel target ready"))
+            readyVal->Reset();
+        if (auto* travelingVal = context->GetValue<bool>("travel target traveling"))
+            travelingVal->Reset();
+        if (auto* workingVal = context->GetValue<bool>("travel target working"))
+            workingVal->Reset();
+        if (auto* lastMoveVal = context->GetValue<LastMovement&>("last movement"))
+        {
+            LastMovement& lastMove = lastMoveVal->Get();
+            lastMove.lastPath.clear();
+            lastMove.clearMacroPath();
+            lastMove.pendingPath.clear();
+        }
         return true;
     }
 
@@ -1700,7 +1746,8 @@ namespace
         if (!bot || !bot->GetPlayerbotAI() || !bot->GetPlayerbotAI()->GetAiObjectContext())
             return;
 
-        TravelTarget* target = bot->GetPlayerbotAI()->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
+        AiObjectContext* context = bot->GetPlayerbotAI()->GetAiObjectContext();
+        TravelTarget* target = context->GetValue<TravelTarget*>("travel target")->Get();
         if (!target)
             return;
 
@@ -1710,6 +1757,14 @@ namespace
             {
                 target->SetForced(false);
                 sTravelMgr.SetNullTravelTarget(target);
+                if (auto* activeVal = context->GetValue<bool>("travel target active"))
+                    activeVal->Reset();
+                if (auto* readyVal = context->GetValue<bool>("travel target ready"))
+                    readyVal->Reset();
+                if (auto* travelingVal = context->GetValue<bool>("travel target traveling"))
+                    travelingVal->Reset();
+                if (auto* workingVal = context->GetValue<bool>("travel target working"))
+                    workingVal->Reset();
                 return;
             }
         }
@@ -1732,6 +1787,18 @@ bool RandomPlayerbotMgr::IsAtCapitalDuelGate(Player const* bot)
             return true;
     }
     return false;
+}
+
+bool RandomPlayerbotMgr::HasWorldEventOrder(uint32 botGuidLow) const
+{
+    std::shared_lock<std::shared_mutex> lock(worldEventsMutex);
+    return worldEventOrderGuids.find(botGuidLow) != worldEventOrderGuids.end();
+}
+
+bool RandomPlayerbotMgr::HasCapitalGateDuelOrder(uint32 botGuidLow) const
+{
+    std::shared_lock<std::shared_mutex> lock(capitalGateDuelsMutex);
+    return capitalGateDuelOrderGuids.find(botGuidLow) != capitalGateDuelOrderGuids.end();
 }
 
 void RandomPlayerbotMgr::ProcessWorldEvents()
@@ -1810,6 +1877,13 @@ void RandomPlayerbotMgr::ProcessWorldEvents()
         }
     }
 
+    {
+        std::unique_lock<std::shared_mutex> lock(worldEventsMutex);
+        worldEventOrderGuids.clear();
+        for (auto const& [guidLow, assign] : worldEventAssignments)
+            worldEventOrderGuids.insert(guidLow);
+    }
+
     if (!dmfElwynn && !dmfMulgore && !fishContest && !fishAnnounceOrTurnin && !gurubashiActive && !winterVeilActive)
         return;
 
@@ -1817,10 +1891,10 @@ void RandomPlayerbotMgr::ProcessWorldEvents()
     {
         if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->IsBeingTeleported() ||
             bot->IsTaxiFlying() || bot->GetGroup() || bot->InBattleGround() || bot->InBattleGroundQueue() ||
-            bot->GetTrader() || bot->duel)
+            bot->GetTrader() || bot->duel || bot->GetTransport())
             return false;
         uint32 const guidLow = bot->GetGUIDLow();
-        if (worldEventAssignments.count(guidLow) || capitalGateDuelAssignments.count(guidLow))
+        if (worldEventAssignments.count(guidLow) || capitalGateDuelAssignments.count(guidLow) || livingWorldAssignments.count(guidLow))
             return false;
         PlayerbotAI* ai = bot->GetPlayerbotAI();
         if (!ai || ai->HasRealPlayerMaster() || !ai->AllowActivity(TRAVEL_ACTIVITY) ||
@@ -1831,6 +1905,8 @@ void RandomPlayerbotMgr::ProcessWorldEvents()
             return false;
         if (sPlayerbotAIConfig.intentLeaseAndMacroRoute &&
             !TravelMgr::CanPreemptBotIntent(bot, BotIntentTier::WORLD_EVENT_OR_GUILD_OR_PVP))
+            return false;
+        if (HasLowDurabilityOrBrokenWeapon(bot))
             return false;
         return true;
     };
@@ -1938,6 +2014,11 @@ void RandomPlayerbotMgr::ProcessWorldEvents()
             [](Player* b) { return b->GetTeam() == HORDE && b->GetZoneId() == 1637; },
             [](Player*) { return WorldPosition(1, 1626.7f + frand(-8.0f, 8.0f), -4416.8f + frand(-8.0f, 8.0f), 15.6f, 0.0f); });
     }
+
+    std::unique_lock<std::shared_mutex> lock(worldEventsMutex);
+    worldEventOrderGuids.clear();
+    for (auto const& [guidLow, assign] : worldEventAssignments)
+        worldEventOrderGuids.insert(guidLow);
 }
 
 void RandomPlayerbotMgr::ProcessCapitalGateDuels()
@@ -2021,6 +2102,13 @@ void RandomPlayerbotMgr::ProcessCapitalGateDuels()
         }
     }
 
+    {
+        std::unique_lock<std::shared_mutex> lock(capitalGateDuelsMutex);
+        capitalGateDuelOrderGuids.clear();
+        for (auto const& [guidLow, assign] : capitalGateDuelAssignments)
+            capitalGateDuelOrderGuids.insert(guidLow);
+    }
+
     // Target rotating crowd: SW Gate (5), IF Gate (4), Orgrimmar Front Gate (8) -> 6-10 bots/faction
     static uint32 const kSpotCaps[3] = { 5, 4, 8 };
 
@@ -2035,7 +2123,7 @@ void RandomPlayerbotMgr::ProcessCapitalGateDuels()
         {
             if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->IsBeingTeleported() ||
                 bot->IsTaxiFlying() || bot->GetGroup() || bot->InBattleGround() || bot->InBattleGroundQueue() ||
-                bot->GetTrader() || bot->duel)
+                bot->GetTrader() || bot->duel || bot->GetTransport())
                 return;
             if (bot->GetTeam() != spot.team || bot->GetLevel() < 10 || bot->GetMapId() != spot.mapId)
                 return;
@@ -2043,7 +2131,7 @@ void RandomPlayerbotMgr::ProcessCapitalGateDuels()
             if (zone != spot.homeZoneA && zone != spot.homeZoneB)
                 return;
             uint32 const guidLow = bot->GetGUIDLow();
-            if (capitalGateDuelAssignments.count(guidLow) || worldEventAssignments.count(guidLow))
+            if (capitalGateDuelAssignments.count(guidLow) || worldEventAssignments.count(guidLow) || livingWorldAssignments.count(guidLow))
                 return;
             PlayerbotAI* ai = bot->GetPlayerbotAI();
             if (!ai || ai->HasRealPlayerMaster() || !ai->AllowActivity(TRAVEL_ACTIVITY) ||
@@ -2057,27 +2145,8 @@ void RandomPlayerbotMgr::ProcessCapitalGateDuels()
                 !TravelMgr::CanPreemptBotIntent(bot, BotIntentTier::AMBIENT_CROWD_OR_DUEL))
                 return;
 
-            if (sPlayerbotAIConfig.livingEconomyOverhaul)
-            {
-                if (ai::CanRepairValue::HasBrokenEquippedWeapon(bot))
-                    return;
-
-                uint32 totalMaxDur = 0;
-                uint32 totalCurDur = 0;
-                for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
-                {
-                    Item const* eqItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-                    if (!eqItem)
-                        continue;
-                    uint32 const maxDur = eqItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
-                    if (!maxDur)
-                        continue;
-                    totalMaxDur += maxDur;
-                    totalCurDur += eqItem->GetUInt32Value(ITEM_FIELD_DURABILITY);
-                }
-                if (totalMaxDur > 0 && (totalCurDur * 100u / totalMaxDur) < 40u)
-                    return;
-            }
+            if (HasLowDurabilityOrBrokenWeapon(bot))
+                return;
             candidates.push_back(bot);
         });
 
@@ -2110,6 +2179,11 @@ void RandomPlayerbotMgr::ProcessCapitalGateDuels()
             ++dispatched;
         }
     }
+
+    std::unique_lock<std::shared_mutex> lock(capitalGateDuelsMutex);
+    capitalGateDuelOrderGuids.clear();
+    for (auto const& [guidLow, assign] : capitalGateDuelAssignments)
+        capitalGateDuelOrderGuids.insert(guidLow);
 }
 
 void RandomPlayerbotMgr::ProcessPlayerServicesTick()
@@ -2482,27 +2556,8 @@ void RandomPlayerbotMgr::ProcessLivingWorldCrowds()
                 !TravelMgr::CanPreemptBotIntent(bot, BotIntentTier::AMBIENT_CROWD_OR_DUEL))
                 return;
 
-            if (sPlayerbotAIConfig.livingEconomyOverhaul)
-            {
-                if (ai::CanRepairValue::HasBrokenEquippedWeapon(bot))
-                    return;
-
-                uint32 totalMaxDur = 0;
-                uint32 totalCurDur = 0;
-                for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
-                {
-                    Item const* eqItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-                    if (!eqItem)
-                        continue;
-                    uint32 const maxDur = eqItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
-                    if (!maxDur)
-                        continue;
-                    totalMaxDur += maxDur;
-                    totalCurDur += eqItem->GetUInt32Value(ITEM_FIELD_DURABILITY);
-                }
-                if (totalMaxDur > 0 && (totalCurDur * 100u / totalMaxDur) < 40u)
-                    return;
-            }
+            if (HasLowDurabilityOrBrokenWeapon(bot))
+                return;
 
             candidates.push_back(bot);
         });

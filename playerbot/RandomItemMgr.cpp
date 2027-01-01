@@ -276,6 +276,15 @@ void RandomItemMgr::Init()
 #ifdef MANGOSBOT_TWO
     BuildGlyphCache();
 #endif
+    // Audited in Phase M0A (kept disabled until M1C FactionMarketLedger):
+    // 1. Cold-boot stall: BuildRarityCache() runs ~15k unindexed 5-way UNION ALL queries with correlated
+    //    subqueries + unbatched inserts on empty ai_playerbot_rarity_cache (disabled upstream in f686dcc3).
+    // 2. Legacy SQL bugs: omits reference_loot_template (Classic world-drop BoEs), joins gameobject_template.data1
+    //    across non-chest GO types, and mishandles negative ChanceOrQuestChance quest drops in grouped loot.
+    // 3. Economy inflation: ItemUsageValue::GetRarityPriceMultiplier (0.75 + exp((140 - x)/50)/6 = 1.12x-3.49x)
+    //    was copied verbatim from AhBot (which compensated via AhBot.PriceMultiplier = 0.35). With AhBot disabled
+    //    and LivingEconomyOverhaul calibrated at 1.0x, populating raw drop rates inflates raw mats 1.8x-2.6x,
+    //    crafted items 2.0x-3.3x (via recursive totalReagentsValue), and BoE greens/blues 3.2x-3.49x.
     //BuildRarityCache();
 }
 

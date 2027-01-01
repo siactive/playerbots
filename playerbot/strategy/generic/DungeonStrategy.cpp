@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "DungeonStrategy.h"
+#include "playerbot/strategy/triggers/DungeonTriggers.h"
 #include "playerbot/CapitalDungeonLfmMgr.h"
 #include "playerbot/RandomPlayerbotMgr.h"
 #include "playerbot/TravelMgr.h"
@@ -3131,71 +3132,34 @@ bool ClassicDungeonCombatAction::Execute(Event& event)
     return false;
 }
 
+bool SyncDungeonStrategyAction::Execute(Event& event)
+{
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
+        return false;
+
+    Map* map = bot->GetMap();
+    if (!map)
+        return false;
+
+    const bool inDungeonOrRaid = (map->IsDungeon() || map->IsRaid());
+    const std::string changes = BuildClassicDungeonStrategyChanges(ai, map->GetId(), inDungeonOrRaid, bot->IsInCombat());
+    if (changes.empty())
+        return false;
+
+    ai->ChangeStrategy(changes, BotState::BOT_STATE_ALL);
+    return true;
+}
+
 void DungeonStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     triggers.push_back(new TriggerNode(
         "classic dungeon combat",
         NextAction::array(0, new NextAction("classic dungeon combat", 55.0f), NULL)));
 
-    // Add this combat triggers in case the bot gets summoned into the dungeon and goes straight into combat
+    // Single O(1) map-gated dungeon/raid strategy sync (handles summoned-into-combat entry too).
     triggers.push_back(new TriggerNode(
-        "enter onyxias lair",
-        NextAction::array(0, new NextAction("enable onyxias lair strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "enter molten core",
-        NextAction::array(0, new NextAction("enable molten core strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "enter blackwing lair",
-        NextAction::array(0, new NextAction("enable blackwing lair strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "enter zulgurub",
-        NextAction::array(0, new NextAction("enable zulgurub strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "enter ruins of ahnqiraj",
-        NextAction::array(0, new NextAction("enable ruins of ahnqiraj strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "enter temple of ahnqiraj",
-        NextAction::array(0, new NextAction("enable temple of ahnqiraj strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "enter karazhan",
-        NextAction::array(0, new NextAction("enable karazhan strategy", 100.0f), NULL)));
-    
-    triggers.push_back(new TriggerNode(
-        "enter mechanar",
-        NextAction::array(0, new NextAction("enable mechanar strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "enter naxxramas",
-        NextAction::array(0, new NextAction("enable naxxramas strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "enter scarlet monastery",
-        NextAction::array(0, new NextAction("enable scarlet monastery strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode("enter ragefire chasm", NextAction::array(0, new NextAction("enable ragefire chasm strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter deadmines", NextAction::array(0, new NextAction("enable deadmines strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter wailing caverns", NextAction::array(0, new NextAction("enable wailing caverns strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter stockade", NextAction::array(0, new NextAction("enable stockade strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter razorfen kraul", NextAction::array(0, new NextAction("enable razorfen kraul strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter shadowfang keep", NextAction::array(0, new NextAction("enable shadowfang keep strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter blackfathom deeps", NextAction::array(0, new NextAction("enable blackfathom deeps strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter gnomeregan", NextAction::array(0, new NextAction("enable gnomeregan strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter razorfen downs", NextAction::array(0, new NextAction("enable razorfen downs strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter uldaman", NextAction::array(0, new NextAction("enable uldaman strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter zulfarrak", NextAction::array(0, new NextAction("enable zulfarrak strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter maraudon", NextAction::array(0, new NextAction("enable maraudon strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter sunken temple", NextAction::array(0, new NextAction("enable sunken temple strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter blackrock depths", NextAction::array(0, new NextAction("enable blackrock depths strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter blackrock spire", NextAction::array(0, new NextAction("enable blackrock spire strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter dire maul", NextAction::array(0, new NextAction("enable dire maul strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter scholomance", NextAction::array(0, new NextAction("enable scholomance strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter stratholme", NextAction::array(0, new NextAction("enable stratholme strategy", 100.0f), NULL)));
+        "sync dungeon strategy",
+        NextAction::array(0, new NextAction("sync dungeon strategy", 100.0f), NULL)));
 }
 
 void DungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -3204,120 +3168,8 @@ void DungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         "classic dungeon progress",
         NextAction::array(0, new NextAction("classic dungeon progress", 22.0f), NULL)));
 
+    // Single O(1) map-gated dungeon/raid strategy sync (replaces 56 per-dungeon 100.0f overworld triggers).
     triggers.push_back(new TriggerNode(
-        "enter onyxias lair",
-        NextAction::array(0, new NextAction("enable onyxias lair strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "leave onyxias lair",
-        NextAction::array(0, new NextAction("disable onyxias lair strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "enter molten core",
-        NextAction::array(0, new NextAction("enable molten core strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "leave molten core",
-        NextAction::array(0, new NextAction("disable molten core strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "enter blackwing lair",
-        NextAction::array(0, new NextAction("enable blackwing lair strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "leave blackwing lair",
-        NextAction::array(0, new NextAction("disable blackwing lair strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "enter zulgurub",
-        NextAction::array(0, new NextAction("enable zulgurub strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "leave zulgurub",
-        NextAction::array(0, new NextAction("disable zulgurub strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "enter ruins of ahnqiraj",
-        NextAction::array(0, new NextAction("enable ruins of ahnqiraj strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "leave ruins of ahnqiraj",
-        NextAction::array(0, new NextAction("disable ruins of ahnqiraj strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "enter temple of ahnqiraj",
-        NextAction::array(0, new NextAction("enable temple of ahnqiraj strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "leave temple of ahnqiraj",
-        NextAction::array(0, new NextAction("disable temple of ahnqiraj strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "enter karazhan",
-        NextAction::array(0, new NextAction("enable karazhan strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "leave karazhan",
-        NextAction::array(0, new NextAction("disable karazhan strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "enter mechanar",
-        NextAction::array(0, new NextAction("enable mechanar strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "leave mechanar",
-        NextAction::array(0, new NextAction("disable mechanar strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "enter naxxramas",
-        NextAction::array(0, new NextAction("enable naxxramas strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "leave naxxramas",
-        NextAction::array(0, new NextAction("disable naxxramas strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "enter scarlet monastery",
-        NextAction::array(0, new NextAction("enable scarlet monastery strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "leave scarlet monastery",
-        NextAction::array(0, new NextAction("disable scarlet monastery strategy", 100.0f), NULL)));
-
-    triggers.push_back(new TriggerNode("enter ragefire chasm", NextAction::array(0, new NextAction("enable ragefire chasm strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("leave ragefire chasm", NextAction::array(0, new NextAction("disable ragefire chasm strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter deadmines", NextAction::array(0, new NextAction("enable deadmines strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("leave deadmines", NextAction::array(0, new NextAction("disable deadmines strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter wailing caverns", NextAction::array(0, new NextAction("enable wailing caverns strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("leave wailing caverns", NextAction::array(0, new NextAction("disable wailing caverns strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter stockade", NextAction::array(0, new NextAction("enable stockade strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("leave stockade", NextAction::array(0, new NextAction("disable stockade strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter razorfen kraul", NextAction::array(0, new NextAction("enable razorfen kraul strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("leave razorfen kraul", NextAction::array(0, new NextAction("disable razorfen kraul strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter shadowfang keep", NextAction::array(0, new NextAction("enable shadowfang keep strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("leave shadowfang keep", NextAction::array(0, new NextAction("disable shadowfang keep strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter blackfathom deeps", NextAction::array(0, new NextAction("enable blackfathom deeps strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("leave blackfathom deeps", NextAction::array(0, new NextAction("disable blackfathom deeps strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter gnomeregan", NextAction::array(0, new NextAction("enable gnomeregan strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("leave gnomeregan", NextAction::array(0, new NextAction("disable gnomeregan strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter razorfen downs", NextAction::array(0, new NextAction("enable razorfen downs strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("leave razorfen downs", NextAction::array(0, new NextAction("disable razorfen downs strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter uldaman", NextAction::array(0, new NextAction("enable uldaman strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("leave uldaman", NextAction::array(0, new NextAction("disable uldaman strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter zulfarrak", NextAction::array(0, new NextAction("enable zulfarrak strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("leave zulfarrak", NextAction::array(0, new NextAction("disable zulfarrak strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter maraudon", NextAction::array(0, new NextAction("enable maraudon strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("leave maraudon", NextAction::array(0, new NextAction("disable maraudon strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter sunken temple", NextAction::array(0, new NextAction("enable sunken temple strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("leave sunken temple", NextAction::array(0, new NextAction("disable sunken temple strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter blackrock depths", NextAction::array(0, new NextAction("enable blackrock depths strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("leave blackrock depths", NextAction::array(0, new NextAction("disable blackrock depths strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter blackrock spire", NextAction::array(0, new NextAction("enable blackrock spire strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("leave blackrock spire", NextAction::array(0, new NextAction("disable blackrock spire strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter dire maul", NextAction::array(0, new NextAction("enable dire maul strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("leave dire maul", NextAction::array(0, new NextAction("disable dire maul strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter scholomance", NextAction::array(0, new NextAction("enable scholomance strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("leave scholomance", NextAction::array(0, new NextAction("disable scholomance strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("enter stratholme", NextAction::array(0, new NextAction("enable stratholme strategy", 100.0f), NULL)));
-    triggers.push_back(new TriggerNode("leave stratholme", NextAction::array(0, new NextAction("disable stratholme strategy", 100.0f), NULL)));
+        "sync dungeon strategy",
+        NextAction::array(0, new NextAction("sync dungeon strategy", 100.0f), NULL)));
 }

@@ -53,7 +53,7 @@ private:
 
 RestorationShamanStrategy::RestorationShamanStrategy(PlayerbotAI* ai) : ShamanStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<RestorationShamanStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<RestorationShamanStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

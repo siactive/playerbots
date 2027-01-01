@@ -46,7 +46,7 @@ private:
 
 HunterStrategy::HunterStrategy(PlayerbotAI* ai) : ClassStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<HunterStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<HunterStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

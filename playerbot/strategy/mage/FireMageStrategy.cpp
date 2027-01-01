@@ -18,7 +18,7 @@ private:
 
 FireMageStrategy::FireMageStrategy(PlayerbotAI* ai) : MageStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<FireMageStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<FireMageStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

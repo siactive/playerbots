@@ -71,7 +71,7 @@ private:
 
 RestorationDruidStrategy::RestorationDruidStrategy(PlayerbotAI* ai) : DruidStrategy(ai)
 {
-    actionNodeFactories.Add(std::make_unique<RestorationDruidStrategyActionNodeFactory>());
+    actionNodeFactories.AddShared<RestorationDruidStrategyActionNodeFactory>();
 }
 
 #ifdef MANGOSBOT_ZERO // Vanilla

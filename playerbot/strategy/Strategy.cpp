@@ -106,7 +106,7 @@ private:
 
 Strategy::Strategy(PlayerbotAI* ai) : PlayerbotAIAware(ai)
 {
-    actionNodeFactories.Add(std::make_unique<ActionNodeFactoryInternal>());
+    actionNodeFactories.AddShared<ActionNodeFactoryInternal>();
 }
 
 ActionNode* Strategy::GetAction(const std::string& name)

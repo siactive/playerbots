@@ -89,7 +89,7 @@
 
 namespace ai
 {
-    class ChatActionContext : public NamedObjectContext<Action>
+    class ChatActionContext : public NamedObjectFactory<Action>
     {
     public:
         ChatActionContext()

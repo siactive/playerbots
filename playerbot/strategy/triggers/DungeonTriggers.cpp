@@ -11,8 +11,169 @@
 #include "Grids/GridNotifiers.h"
 #include "Grids/GridNotifiersImpl.h"
 #include "Grids/CellImpl.h"
+#include <cstring>
 
 using namespace ai;
+
+namespace
+{
+    struct ClassicDungeonStrategyEntry
+    {
+        uint32 mapId;
+        const char* strategyName;
+        bool requiresClassicRaidMechanics;
+    };
+
+    static constexpr ClassicDungeonStrategyEntry kClassicDungeonStrategies[] = {
+        // Classic Raids
+        { 249, "onyxias lair",        false },
+        { 409, "molten core",         false },
+        { 469, "blackwing lair",      false },
+        { 309, "zulgurub",            true  },
+        { 509, "ruins of ahnqiraj",   true  },
+        { 531, "temple of ahnqiraj",  true  },
+        { 533, "naxxramas",           false },
+        // Classic Dungeons
+        { 389, "ragefire chasm",      false },
+        {  36, "deadmines",           false },
+        {  43, "wailing caverns",     false },
+        {  34, "stockade",            false },
+        {  47, "razorfen kraul",      false },
+        {  33, "shadowfang keep",     false },
+        {  48, "blackfathom deeps",   false },
+        {  90, "gnomeregan",          false },
+        { 129, "razorfen downs",      false },
+        { 189, "scarlet monastery",   false },
+        {  70, "uldaman",             false },
+        { 209, "zulfarrak",           false },
+        { 349, "maraudon",            false },
+        { 109, "sunken temple",       false },
+        { 230, "blackrock depths",    false },
+        { 229, "blackrock spire",     false },
+        { 429, "dire maul",           false },
+        { 289, "scholomance",         false },
+        { 329, "stratholme",          false },
+    };
+}
+
+const char* ai::FindClassicDungeonStrategyForMap(uint32 mapId)
+{
+    for (const ClassicDungeonStrategyEntry& entry : kClassicDungeonStrategies)
+    {
+        if (entry.mapId == mapId)
+        {
+            if (entry.requiresClassicRaidMechanics && !sPlayerbotAIConfig.classicRaidMechanics)
+                return nullptr;
+            return entry.strategyName;
+        }
+    }
+    return nullptr;
+}
+
+const char* ai::FindActiveClassicDungeonStrategy(PlayerbotAI* ai)
+{
+    if (!ai)
+        return nullptr;
+
+    for (const ClassicDungeonStrategyEntry& entry : kClassicDungeonStrategies)
+    {
+        if (ai->HasStrategy(entry.strategyName, BotState::BOT_STATE_COMBAT))
+            return entry.strategyName;
+    }
+    return nullptr;
+}
+
+std::string ai::BuildClassicDungeonStrategyChanges(PlayerbotAI* ai, uint32 mapId, bool inDungeonOrRaid, bool inCombat)
+{
+    if (!ai)
+        return "";
+
+    const char* desired = inDungeonOrRaid ? FindClassicDungeonStrategyForMap(mapId) : nullptr;
+    std::string changes;
+
+    // Only tear down old dungeon strategies outside combat (matches legacy LeaveDungeonTrigger non-combat behavior).
+    if (!inCombat)
+    {
+        for (const ClassicDungeonStrategyEntry& entry : kClassicDungeonStrategies)
+        {
+            if (desired && std::strcmp(entry.strategyName, desired) == 0)
+                continue;
+
+            if (ai->HasStrategy(entry.strategyName, BotState::BOT_STATE_COMBAT))
+            {
+                if (!changes.empty())
+                    changes += ",";
+                changes += "-";
+                changes += entry.strategyName;
+            }
+        }
+    }
+
+    if (desired && !ai->HasStrategy(desired, BotState::BOT_STATE_COMBAT))
+    {
+        if (!changes.empty())
+            changes += ",";
+        changes += "+";
+        changes += desired;
+    }
+
+    return changes;
+}
+
+bool SyncDungeonStrategyTrigger::IsActive()
+{
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
+        return false;
+
+    Map* map = bot->GetMap();
+    if (!map)
+        return false;
+
+    if (!initialized)
+    {
+        trackedStrategy = FindActiveClassicDungeonStrategy(ai);
+        initialized = true;
+    }
+
+    const bool inDungeonOrRaid = (map->IsDungeon() || map->IsRaid());
+    if (!inDungeonOrRaid)
+    {
+        // O(1) fast path for overworld bots: no dungeon strategy active.
+        if (!trackedStrategy)
+            return false;
+
+        if (!ai->HasStrategy(trackedStrategy, BotState::BOT_STATE_COMBAT))
+        {
+            trackedStrategy = nullptr;
+            return false;
+        }
+
+        return !bot->IsInCombat();
+    }
+
+    const char* desired = FindClassicDungeonStrategyForMap(map->GetId());
+    if (desired)
+    {
+        if (!ai->HasStrategy(desired, BotState::BOT_STATE_COMBAT))
+        {
+            trackedStrategy = desired;
+            return true;
+        }
+        trackedStrategy = desired;
+    }
+
+    if (trackedStrategy && (!desired || std::strcmp(trackedStrategy, desired) != 0))
+    {
+        if (!ai->HasStrategy(trackedStrategy, BotState::BOT_STATE_COMBAT))
+        {
+            trackedStrategy = desired;
+            return false;
+        }
+        return !bot->IsInCombat();
+    }
+
+    return false;
+}
 
 bool EnterDungeonTrigger::IsActive()
 {

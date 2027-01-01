@@ -3,6 +3,21 @@
 
 namespace ai
 {
+    const char* FindClassicDungeonStrategyForMap(uint32 mapId);
+    const char* FindActiveClassicDungeonStrategy(PlayerbotAI* ai);
+    std::string BuildClassicDungeonStrategyChanges(PlayerbotAI* ai, uint32 mapId, bool inDungeonOrRaid, bool inCombat);
+
+    class SyncDungeonStrategyTrigger : public Trigger
+    {
+    public:
+        SyncDungeonStrategyTrigger(PlayerbotAI* ai) : Trigger(ai, "sync dungeon strategy", 5) {}
+        bool IsActive() override;
+
+    private:
+        bool initialized = false;
+        const char* trackedStrategy = nullptr;
+    };
+
     class EnterDungeonTrigger : public Trigger
     {
     public:

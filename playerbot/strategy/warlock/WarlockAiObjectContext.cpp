@@ -14,7 +14,7 @@ namespace ai
 {
     namespace warlock
     {
-        class StrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class StrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
             StrategyFactoryInternal()
@@ -27,10 +27,10 @@ namespace ai
             }
         };
 
-        class AoeSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class AoeSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            AoeSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            AoeSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["aoe destruction pve"] = [](PlayerbotAI* ai) { return new DestructionWarlockAoePveStrategy(ai); };
                 creators["aoe destruction pvp"] = [](PlayerbotAI* ai) { return new DestructionWarlockAoePvpStrategy(ai); };
@@ -44,10 +44,10 @@ namespace ai
             }
         };
 
-        class BuffSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BuffSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BuffSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BuffSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["buff destruction pve"] = [](PlayerbotAI* ai) { return new DestructionWarlockBuffPveStrategy(ai); };
                 creators["buff destruction pvp"] = [](PlayerbotAI* ai) { return new DestructionWarlockBuffPvpStrategy(ai); };
@@ -61,10 +61,10 @@ namespace ai
             }
         };
 
-        class BoostSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class BoostSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            BoostSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            BoostSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["boost destruction pve"] = [](PlayerbotAI* ai) { return new DestructionWarlockBoostPveStrategy(ai); };
                 creators["boost destruction pvp"] = [](PlayerbotAI* ai) { return new DestructionWarlockBoostPvpStrategy(ai); };
@@ -78,10 +78,10 @@ namespace ai
             }
         };
 
-        class ClassStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class ClassStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            ClassStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            ClassStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["demonology"] = [](PlayerbotAI* ai) { return new DemonologyWarlockPlaceholderStrategy(ai); };
                 creators["affliction"] = [](PlayerbotAI* ai) { return new AfflictionWarlockPlaceholderStrategy(ai); };
@@ -89,10 +89,10 @@ namespace ai
             }
         };
 
-        class ClassSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class ClassSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            ClassSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            ClassSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["destruction pvp"] = [](PlayerbotAI* ai) { return new DestructionWarlockPvpStrategy(ai); };
                 creators["destruction pve"] = [](PlayerbotAI* ai) { return new DestructionWarlockPveStrategy(ai); };
@@ -106,10 +106,10 @@ namespace ai
             }
         };
 
-        class PetManualStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class PetManualStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            PetManualStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            PetManualStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["pet"] = [](PlayerbotAI* ai) { return new WarlockPetPlaceholderStrategy(ai); };
                 creators["pet imp"] = [](PlayerbotAI* ai) { return new WarlockManualPetStrategy(ai, "pet imp", "no imp", "summon imp"); };
@@ -120,10 +120,10 @@ namespace ai
             }
         };
 
-        class PetSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class PetSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            PetSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            PetSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["pet destruction pve"] = [](PlayerbotAI* ai) { return new DestructionWarlockPetPveStrategy(ai); };
                 creators["pet destruction pvp"] = [](PlayerbotAI* ai) { return new DestructionWarlockPetPvpStrategy(ai); };
@@ -137,10 +137,10 @@ namespace ai
             }
         };
 
-        class CurseManualStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class CurseManualStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            CurseManualStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            CurseManualStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["curse"] = [](PlayerbotAI* ai) { return new WarlockCursePlaceholderStrategy(ai); };
                 creators["curse agony"] = [](PlayerbotAI* ai) { return new WarlockManualCurseStrategy(ai, "curse agony", "curse of agony", "curse of agony"); };
@@ -153,10 +153,10 @@ namespace ai
             }
         };
 
-        class CurseSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class CurseSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            CurseSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            CurseSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["curse destruction pve"] = [](PlayerbotAI* ai) { return new DestructionWarlockCursesPveStrategy(ai); };
                 creators["curse destruction pvp"] = [](PlayerbotAI* ai) { return new DestructionWarlockCursesPvpStrategy(ai); };
@@ -170,10 +170,10 @@ namespace ai
             }
         };
 
-        class CcSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        class CcSituationStrategyFactoryInternal : public NamedObjectFactory<Strategy>
         {
         public:
-            CcSituationStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            CcSituationStrategyFactoryInternal() : NamedObjectFactory<Strategy>(false, true)
             {
                 creators["cc destruction pve"] = [](PlayerbotAI* ai) { return new DestructionWarlockCcPveStrategy(ai); };
                 creators["cc destruction pvp"] = [](PlayerbotAI* ai) { return new DestructionWarlockCcPvpStrategy(ai); };
@@ -187,7 +187,7 @@ namespace ai
             }
         };
 
-        class TriggerFactoryInternal : public NamedObjectContext<Trigger>
+        class TriggerFactoryInternal : public NamedObjectFactory<Trigger>
         {
         public:
             TriggerFactoryInternal()
@@ -255,7 +255,7 @@ namespace ai
             }
         };
 
-        class AiObjectContextInternal : public NamedObjectContext<Action>
+        class AiObjectContextInternal : public NamedObjectFactory<Action>
         {
         public:
             AiObjectContextInternal()
@@ -344,17 +344,17 @@ namespace ai
 
 WarlockAiObjectContext::WarlockAiObjectContext(PlayerbotAI* ai) : AiObjectContext(ai)
 {
-    strategyContexts.Add(new ai::warlock::StrategyFactoryInternal());
-    strategyContexts.Add(new ai::warlock::AoeSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::warlock::ClassStrategyFactoryInternal());
-    strategyContexts.Add(new ai::warlock::ClassSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::warlock::BuffSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::warlock::BoostSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::warlock::PetManualStrategyFactoryInternal());
-    strategyContexts.Add(new ai::warlock::PetSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::warlock::CurseSituationStrategyFactoryInternal());
-    strategyContexts.Add(new ai::warlock::CurseManualStrategyFactoryInternal());
-    strategyContexts.Add(new ai::warlock::CcSituationStrategyFactoryInternal());
-    actionContexts.Add(new ai::warlock::AiObjectContextInternal());
-    triggerContexts.Add(new ai::warlock::TriggerFactoryInternal());
+    strategyContexts.AddFlyweight<ai::warlock::StrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::warlock::AoeSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::warlock::ClassStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::warlock::ClassSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::warlock::BuffSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::warlock::BoostSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::warlock::PetManualStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::warlock::PetSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::warlock::CurseSituationStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::warlock::CurseManualStrategyFactoryInternal>();
+    strategyContexts.AddFlyweight<ai::warlock::CcSituationStrategyFactoryInternal>();
+    actionContexts.AddFlyweight<ai::warlock::AiObjectContextInternal>();
+    triggerContexts.AddFlyweight<ai::warlock::TriggerFactoryInternal>();
 }
