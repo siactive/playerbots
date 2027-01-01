@@ -487,25 +487,4 @@ namespace ai
         virtual bool Execute(Event& event) override;
     };
 
-#ifndef MANGOSBOT_ZERO
-    class RpgGuildBankDepositAction : public RpgSubAction
-    {
-    public:
-        RpgGuildBankDepositAction(PlayerbotAI* ai, std::string name = "rpg guild bank deposit") : RpgSubAction(ai, name) {}
-
-        virtual std::string GetRpgActionName() const override { return "depositing items in guild bank at"; };
-
-        virtual bool Execute(Event& event) override;
-    };
-
-    class RpgGuildBankWithdrawAction : public RpgSubAction
-    {
-    public:
-        RpgGuildBankWithdrawAction(PlayerbotAI* ai, std::string name = "rpg guild bank withdraw") : RpgSubAction(ai, name) {}
-
-        virtual std::string GetRpgActionName() const override { return "withdrawing items from guild bank at"; };
-
-        virtual bool Execute(Event& event) override;
-    };
-#endif
 }

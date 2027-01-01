@@ -178,15 +178,6 @@ void RpgGuildStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         "rpg buy petition",
         NextAction::array(0, new NextAction("rpg buy petition", 1.040f), NULL)));
 
-#ifndef MANGOSBOT_ZERO
-    triggers.push_back(new TriggerNode(
-        "rpg guild bank deposit",
-        NextAction::array(0, new NextAction("rpg guild bank deposit", 1.050f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "rpg guild bank withdraw",
-        NextAction::array(0, new NextAction("rpg guild bank withdraw", 1.045f), NULL)));
-#endif
 }
 
 void RpgBankStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

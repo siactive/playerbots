@@ -78,15 +78,7 @@ PlayerbotSecurityLevel PlayerbotSecurity::LevelFor(Player* from, DenyReason* rea
             }
         }
 
-#ifdef MANGOSBOT_ONE
-        if (bot->GetPlayerbotAI()->HasRealPlayerMaster() && bot->GetSession()->m_lfgInfo.queued)
-#endif
-#ifdef MANGOSBOT_ZERO
         if (sWorld.GetLFGQueue().IsPlayerInQueue(bot->GetObjectGuid()))
-#endif
-#ifdef MANGOSBOT_TWO
-        if (false/*sLFGMgr.GetQueueInfo(bot->GetObjectGuid())*/)
-#endif
         {
             if (!bot->GetGuildId() || bot->GetGuildId() != from->GetGuildId())
             {

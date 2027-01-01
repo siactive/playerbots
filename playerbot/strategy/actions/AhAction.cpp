@@ -38,11 +38,7 @@ bool AhAction::Execute(Event& event)
 
 uint32 AhAction::GetPostTime()
 {
-#ifdef MANGOSBOT_ZERO
     return 8 * HOUR / MINUTE;
-#else
-    return 12 * HOUR / MINUTE;
-#endif
 }
 
 static bool GetEndgameAhPriceBand(uint32 itemId, uint32& outFloor, uint32& outMax)
@@ -277,13 +273,7 @@ bool AhAction::PostItem(Player* requester, Item* item, uint32 price, Unit* aucti
 
     WorldPacket packet(CMSG_AUCTION_SELL_ITEM);
     packet << auctioneer->GetObjectGuid();
-#ifdef MANGOSBOT_TWO
-    packet << (uint32)1;
-#endif
     packet << itemGuid;
-#ifdef MANGOSBOT_TWO
-    packet << cnt;
-#endif
     packet << uint32(uint64(price) * 95 / 100); //bid price?
     packet << price; //buyout price?
     packet << time;
@@ -474,7 +464,6 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                         uint32 spare = rawMoney - reserve;
                         uint32 const lvl = bot->GetLevel();
                         bool inMountVaultRamp = false;
-#ifdef MANGOSBOT_ZERO
                         if (sPlayerbotAIConfig.livingEconomyOverhaul && lvl >= 30 &&
                             (useSkillSlice || useDeBootstrapSlice || isBagUpgrade || isGreenGearUpgrade || (isReserveTankShield && !PlayerbotAI::IsTank(bot))))
                         {
@@ -500,7 +489,6 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                                 }
                             }
                         }
-#endif
                         if (useSkillSlice)
                         {
                             uint32 const craftSlice = inMountVaultRamp ? spare : (spare / 2u);
@@ -1011,11 +999,6 @@ bool AhBidAction::BidItem(Player* requester, AuctionEntry* auction, uint32 price
     if ((price < auction->buyout || !auction->buyout) && price < auction->bid + auction->GetAuctionOutBid())
         return false;
 
-#ifdef MANGOSBOT_TWO
-    // Sold, waiting for the payment of the seller
-    if (auction->moneyDeliveryTime)
-        return false;
-#endif
 
     WorldPacket packet(CMSG_AUCTION_PLACE_BID);
     packet << auctioneer->GetObjectGuid();
@@ -1194,14 +1177,6 @@ bool AuctionCommandAction::ListAuctions(Player* requester)
                 std::ostringstream out;
                 out << "#" << auction->Id << " " << ChatHelper::formatItem(itemQualifier, auction->itemCount);
 
-#ifdef MANGOSBOT_TWO
-                if (auction->moneyDeliveryTime)
-                {
-                    out << " sold for " << ChatHelper::formatMoney(auction->bid) << ", payment pending (" << houseNames[houseType] << ")";
-                    lines.push_back(out.str());
-                    continue;
-                }
-#endif
 
                 if (auction->bid)
                     out << " bid " << ChatHelper::formatMoney(auction->bid);
@@ -1350,10 +1325,6 @@ bool AuctionCommandAction::RemoveAuctions(Player* requester, const std::string& 
         if (!auction || auction->owner != bot->GetGUIDLow())
             continue;
 
-#ifdef MANGOSBOT_TWO
-        if (auction->moneyDeliveryTime)
-            continue;
-#endif
 
         if (auctionId ? auction->Id != auctionId : itemIds.find(auction->itemTemplate) == itemIds.end())
             continue;

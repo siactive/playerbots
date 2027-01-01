@@ -171,9 +171,6 @@ public:
                     WorldPacket packet(CMSG_MAIL_TAKE_ITEM);
                     packet << mailbox;
                     packet << mail->messageID;
-#ifndef MANGOSBOT_ZERO
-                    packet << *i;
-#endif
                     Item* item = bot->GetMItem(*i);
 
                     if (item)
@@ -292,15 +289,11 @@ public:
         std::ostringstream out, body;
         out << "|cffffffff" << mail->subject;
         ai->TellPlayer(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
-#ifdef MANGOSBOT_TWO
-
-#else
         if (mail->itemTextId)
         {
             body << "\n" << sObjectMgr.GetItemText(mail->itemTextId);
             ai->TellPlayer(requester, body.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         }
-#endif
         return true;
     }
 };
@@ -380,9 +373,6 @@ void MailProcessor::RemoveMail(Player* bot, uint32 id, ObjectGuid mailbox)
     WorldPacket packet(CMSG_MAIL_DELETE);
     packet << mailbox;
     packet << id;
-#ifndef MANGOSBOT_ZERO
-    packet << (uint32)0; //mailTemplateId
-#endif
     // The session handles its packets in order: the money and items queued
     // before are taken first
     bot->GetPlayerbotAI()->QueuePacket(packet);

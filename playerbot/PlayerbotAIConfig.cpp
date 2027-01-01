@@ -210,11 +210,6 @@ bool PlayerbotAIConfig::Initialize()
     LoadList<std::list<uint32> >(config.GetStringDefault("AiPlayerbot.RandomBotSpellIds", "54197"), randomBotSpellIds);
 	LoadList<std::list<uint32> >(config.GetStringDefault("AiPlayerbot.PvpProhibitedZoneIds", "2255,656,2361,2362,2363,976,35,2268,3425,392,541,1446,3828,3712,3738,3565,3539,3623,4152,3988,4658,4284,4418,4436,4275,4323"), pvpProhibitedZoneIds);
 
-#ifndef MANGOSBOT_ZERO
-    // disable pvp near dark portal if event is active
-    if (sWorldState.GetExpansion() == EXPANSION_NONE)
-        pvpProhibitedZoneIds.insert(pvpProhibitedZoneIds.begin(), 72);
-#endif
 
     LoadList<std::list<uint32> >(config.GetStringDefault("AiPlayerbot.RandomBotQuestIds", "7848,3802,5505,6502,7761,9378"), randomBotQuestIds);
     LoadList<std::list<uint32> >(config.GetStringDefault("AiPlayerbot.ImmuneSpellIds", ""), immuneSpellIds);
@@ -1540,55 +1535,6 @@ void PlayerbotAIConfig::LoadTalentSpecs()
 
 
                         talentPath.talentSpec.push_back(linkSpec);
-                    }
-
-                    {
-                        //Glyphs
-
-                        using GlyphPriority = std::pair<std::string, uint32>;
-                        using GlyphPriorityList = std::vector<GlyphPriority>;
-                        using GlyphPriorityLevelMap = std::unordered_map<uint32, GlyphPriorityList>;
-                        using GlyphPrioritySpecMap = std::unordered_map<uint32, GlyphPriorityLevelMap>;
-
-                        std::ostringstream os; os << "AiPlayerbot.PremadeSpecGlyp." << cls << "." << spec << "." << level;
-
-                        std::string glyphList = config.GetStringDefault(os.str().c_str(), "");
-                        glyphList = glyphList.substr(0, glyphList.find("#", 0));
-                        boost::trim_right(glyphList);
-
-                        if (!glyphList.empty())
-                        {
-                            Tokens premadeSpecGlyphs = Qualified::getMultiQualifiers(glyphList, ",");
-
-                            for (auto& glyph : premadeSpecGlyphs)
-                            {
-                                Tokens tokens = Qualified::getMultiQualifiers(glyph, "|");
-                                std::string glyphName = "Glyph of " + tokens[0];
-                                uint32 talentId = tokens.size() > 1 ? stoi(tokens[1]) : 0;
-
-                                bool glyphFound = false;
-                                for (auto& itemId : sRandomItemMgr.GetGlyphs(1 << (cls - 1)))
-                                {
-                                    ItemPrototype const* proto = sObjectMgr.GetItemPrototype(itemId);
-
-                                    if (!proto)
-                                        continue;
-
-                                    if (proto->Name1 == glyphName)
-                                    {
-                                        glyphPriorityMap[cls][spec][level].push_back(std::make_pair(itemId, talentId));
-                                        glyphFound = true;
-                                        break;
-                                    }
-                                }
-
-                                if (!glyphFound)
-                                {
-                                    sLog.outError("%s is not found for class %d (spec %d level %d)", glyphName.c_str(), cls, spec, level);
-                                }
-
-                            }
-                        }
                     }
                 }
 

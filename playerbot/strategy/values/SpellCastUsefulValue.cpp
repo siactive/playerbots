@@ -3,9 +3,6 @@
 #include "SpellCastUsefulValue.h"
 #include "LastSpellCastValue.h"
 #include "playerbot/ServerFacade.h"
-#ifdef MANGOS
-#include "Spell.h"
-#endif
 
 using namespace ai;
 
@@ -23,12 +20,7 @@ bool SpellCastUsefulValue::Calculate()
 		spellInfo->Attributes & SPELL_ATTR_ON_NEXT_SWING_NO_DAMAGE)
 	{
 		Spell* spell = bot->GetCurrentSpell(CURRENT_MELEE_SPELL);
-#ifdef CMANGOS
 		if (spell && spell->m_spellInfo->Id == spellid && IsNextMeleeSwingSpell(spell->m_spellInfo) && bot->hasUnitState(UNIT_STAT_MELEE_ATTACKING))
-#endif
-#ifdef MANGOS
-		if (spell && spell->m_spellInfo->Id == spellid && spell->IsNextMeleeSwingSpell() && bot->hasUnitState(UNIT_STAT_MELEE_ATTACKING))
-#endif
 			return false;
 	}
 	else

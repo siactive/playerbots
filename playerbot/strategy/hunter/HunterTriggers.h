@@ -103,7 +103,6 @@ namespace ai
     public:
         FreezingTrapTrigger(PlayerbotAI* ai) : HasCcTargetTrigger(ai, "freezing trap") {}
 
-#ifdef MANGOSBOT_ZERO
         bool IsActive() override
         {
             if (!bot->IsInCombat() && sPlayerbotAIConfig.smartRtiAndCc)
@@ -117,7 +116,6 @@ namespace ai
 
             return false;
         }
-#endif
     };
 
     class FrostTrapTrigger : public MeleeLightAoeTrigger
@@ -127,12 +125,10 @@ namespace ai
 
         bool IsActive() override
         {
-#ifdef MANGOSBOT_ZERO
             if (!bot->HasSpell(5384) || !sServerFacade.IsSpellReady(bot, 5384))
             {
                 return false;
             }
-#endif
             uint32 spellId = AI_VALUE2(uint32, "spell id", trapSpell);
             return spellId && sServerFacade.IsSpellReady(bot, spellId) && MeleeLightAoeTrigger::IsActive();
         }
@@ -148,12 +144,10 @@ namespace ai
 
         bool IsActive() override
         {
-#ifdef MANGOSBOT_ZERO
             if (!bot->HasSpell(5384) || !sServerFacade.IsSpellReady(bot, 5384))
             {
                 return false;
             }
-#endif
             uint32 spellId = AI_VALUE2(uint32, "spell id", trapSpell);
             return spellId && sServerFacade.IsSpellReady(bot, spellId) && RangedMediumAoeTrigger::IsActive();
         }
@@ -233,11 +227,7 @@ namespace ai
 
         bool IsActive() override
         {
-#ifdef MANGOSBOT_ZERO
             bool hasAmmo = ai->HasCheat(BotCheatMask::item) || AI_VALUE2(uint32, "item count", "ammo");
-#else
-            bool hasAmmo = ai->HasCheat(BotCheatMask::item) || bot->HasAura(46699) || AI_VALUE2(uint32, "item count", "ammo");
-#endif
             if (!hasAmmo)
                 return false;
 
@@ -260,11 +250,7 @@ namespace ai
         {
             if (bot->IsInCombat() || !ai->HasStrategy("close", BotState::BOT_STATE_COMBAT))
                 return false;
-#ifdef MANGOSBOT_ZERO
             return ai->HasCheat(BotCheatMask::item) || AI_VALUE2(uint32, "item count", "ammo") > 0;
-#else
-            return ai->HasCheat(BotCheatMask::item) || bot->HasAura(46699) || AI_VALUE2(uint32, "item count", "ammo") > 0;
-#endif
         }
     };
 
@@ -275,11 +261,7 @@ namespace ai
 
         bool IsActive() override
         {
-#ifdef MANGOSBOT_ZERO
             bool hasAmmo = ai->HasCheat(BotCheatMask::item) || AI_VALUE2(uint32, "item count", "ammo");
-#else
-            bool hasAmmo = ai->HasCheat(BotCheatMask::item) || bot->HasAura(46699) || AI_VALUE2(uint32, "item count", "ammo");
-#endif
             if (!hasAmmo)
                 return true;
 
@@ -307,11 +289,7 @@ namespace ai
     CAN_CAST_TRIGGER(MultishotCanCastTrigger, "multi-shot");
     CAN_CAST_TRIGGER(SteadyShotCanCastTrigger, "steady shot");
     CAN_CAST_TRIGGER(ArcaneShotTrigger, "arcane shot");
-#ifdef MANGOSBOT_TWO
-    BOOST_TRIGGER(KillCommandBoostTrigger, "kill command");
-#else
     CAN_CAST_TRIGGER(KillCommandBoostTrigger, "kill command");
-#endif
     SNARE_TRIGGER(IntimidationSnareTrigger, "intimidation");
     CAN_CAST_TRIGGER(CounterattackCanCastTrigger, "counterattack");
     SNARE_TRIGGER(WybernStingSnareTrigger, "wyvern sting");

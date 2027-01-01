@@ -39,9 +39,7 @@ PlayerbotHolder::PlayerbotHolder() : PlayerbotAIBase()
     m_holderHandlers["rl"] = &PlayerbotHolder::HandleRaidLeader;
     m_holderHandlers["create"] = &PlayerbotHolder::HandleCreate;
     m_holderHandlers["group"] = &PlayerbotHolder::HandleGroup;
-#ifdef GenerateBotTests
     m_holderHandlers["runtest"] = &PlayerbotHolder::HandleRunTest;
-#endif
 
     m_botCommandHandlers["add"] = &PlayerbotHolder::HandleBotAddLogin;
     m_botCommandHandlers["login"] = &PlayerbotHolder::HandleBotAddLogin;
@@ -78,9 +76,7 @@ PlayerbotHolder::PlayerbotHolder() : PlayerbotAIBase()
     m_botCommandHandlers["c"] = &PlayerbotHolder::HandleBotC;
     m_botCommandHandlers["w"] = &PlayerbotHolder::HandleConsoleWhisper;
     m_botCommandHandlers["cmd"] = &PlayerbotHolder::HandleConsoleCmd;
-#ifdef GenerateBotTests
     m_botCommandHandlers["test"] = &PlayerbotHolder::HandleBotTest;
-#endif
     m_botCommandHandlers["do"] = &PlayerbotHolder::HandleBotDo;
     m_botCommandHandlers["record"] = &PlayerbotHolder::HandleBotRecord;
     m_botCommandHandlers["read"] = &PlayerbotHolder::HandleBotRead;
@@ -354,9 +350,6 @@ void PlayerbotHolder::JoinChatChannels(Player* bot)
         // TODO make action/config
         // Make the bot join the world channel for chat
         WorldPacket pkt(CMSG_JOIN_CHANNEL);
-#ifndef MANGOSBOT_ZERO
-        pkt << uint32(0) << uint8(0) << uint8(0);
-#endif
         pkt << std::string("World");
         pkt << ""; // Pass
         bot->GetSession()->HandleJoinChannelOpcode(pkt);
@@ -383,11 +376,7 @@ void PlayerbotHolder::JoinChatChannels(Player* bot)
                 {
                     char new_channel_name_buf[100];
                     snprintf(new_channel_name_buf, 100, channel->pattern[locale], current_zone_name.c_str());
-#ifdef MANGOSBOT_ZERO
                     new_channel = cMgr->GetJoinChannel(new_channel_name_buf);
-#else
-                    new_channel = cMgr->GetJoinChannel(new_channel_name_buf, channel->ChannelID);
-#endif
                     break;
                 }
                 case ChatChannelId::TRADE:
@@ -405,21 +394,13 @@ void PlayerbotHolder::JoinChatChannels(Player* bot)
                         bot->GetPlayerbotAI()->GetLocalizedAreaName(GetAreaEntryByAreaID(ImportantAreaId::CITY)).c_str()
                     );
 
-#ifdef MANGOSBOT_ZERO
                     new_channel = cMgr->GetJoinChannel(new_channel_name_buf);
-#else
-                    new_channel = cMgr->GetJoinChannel(new_channel_name_buf, channel->ChannelID);
-#endif
                     break;
                 }
                 case ChatChannelId::LOOKING_FOR_GROUP:
                 case ChatChannelId::WORLD_DEFENSE:
                 {
-#ifdef MANGOSBOT_ZERO
                     new_channel = cMgr->GetJoinChannel(channel->pattern[locale]);
-#else
-                    new_channel = cMgr->GetJoinChannel(channel->pattern[locale], channel->ChannelID);
-#endif
                     break;
                 }
                 default:
@@ -552,16 +533,8 @@ void PlayerbotHolder::OnBotLogin(Player * const bot)
     }
 
     if (!bot->HasItemCount(6948, 1)
-#ifdef MANGOSBOT_TWO
-        && !bot->HasItemCount(40582, 1)
-#endif
         )
     {
-#ifdef MANGOSBOT_TWO
-        if (bot->getClass() == CLASS_DEATH_KNIGHT && bot->GetMapId() == 609)
-            bot->StoreNewItemInBestSlots(40582, 1);
-        else
-#endif
             bot->StoreNewItemInBestSlots(6948, 1);
     }
 
@@ -946,9 +919,6 @@ std::string PlayerbotHolder::ListBots(Player* master, const std::string param)
     classNames[CLASS_SHAMAN] = "Shaman";
     classNames[CLASS_WARLOCK] = "Warlock";
     classNames[CLASS_WARRIOR] = "Warrior";
-#ifdef MANGOSBOT_TWO
-    classNames[CLASS_DEATH_KNIGHT] = "DeathKnight";
-#endif
 
     std::map<std::string, std::string> online;
     std::list<std::string> names;
@@ -1624,6 +1594,11 @@ std::string PlayerbotHolder::HandleBotTest(Player* bot, Player* master, const st
 
     return "Test '" + param + "' started for bot " + bot->GetName();
 }
+#else
+std::string PlayerbotHolder::HandleBotTest(Player* /*bot*/, Player* /*master*/, const std::string /*param*/)
+{
+    return "Bot tests are disabled in this build (BUILD_PLAYERBOTS_TESTS=OFF).";
+}
 #endif
 
 std::string PlayerbotHolder::HandleBotDo(Player* bot, Player* master, const std::string param)
@@ -2053,9 +2028,6 @@ void PlayerbotHolder::CreateBot(Player* master, const std::string param, std::li
     }
 
     uint32 maxCharsPerAccount = 9;
-#ifdef MANGOSBOT_TWO
-    maxCharsPerAccount = 10;
-#endif
 
     if (sAccountMgr.GetCharactersCount(accountId) >= maxCharsPerAccount)
     {
@@ -2103,21 +2075,7 @@ void PlayerbotHolder::CreateBot(Player* master, const std::string param, std::li
     RandomPlayerbotFactory::RandomizeAppearance(race, gender, skin, face, hairStyle, hairColor, facialHair);
 
     WorldSession* botSession = new WorldSession(accountId, NULL, SEC_PLAYER,
-#ifdef MANGOSBOT_TWO
-        2,
-        0,
-        LOCALE_enUS,
-        "",
-        0,
-        0,
-        false);
-#endif
-#ifdef MANGOSBOT_ONE
-        2, 0, LOCALE_enUS, "", 0, 0, false);
-#endif
-#ifdef MANGOSBOT_ZERO
         0, LOCALE_enUS, "", 0);
-#endif
 
         botSession->SetNoAnticheat();
 
@@ -2142,11 +2100,7 @@ void PlayerbotHolder::CreateBot(Player* master, const std::string param, std::li
             newBot->SetLevel(level);
             newBot->SetUInt32Value(PLAYER_XP, 0);
             newBot->InitStatsForLevel(true);
-#ifdef MANGOSBOT_ZERO
             newBot->InitTaxiNodes();
-#else
-        newBot->InitTaxiNodesForLevel();
-#endif
             newBot->InitTalentForLevel();
             newBot->InitPrimaryProfessions();
             newBot->learnDefaultSpells();
@@ -2305,7 +2259,6 @@ std::list<std::string> PlayerbotHolder::HandleGroup(Player* master, const std::s
 
         uint8 cls = factory.GetRandomClass(0, role);
 
-#ifdef MANGOSBOT_ZERO
         if (cls == CLASS_PALADIN && team == HORDE)
         {
             continue_race++;
@@ -2316,7 +2269,6 @@ std::list<std::string> PlayerbotHolder::HandleGroup(Player* master, const std::s
             continue_race++;
             continue;
         }
-#endif
 
         if (allowedClassNr[cls].find(role) != allowedClassNr[cls].end() && allowedClassNr[cls][role] == 0)
         {
@@ -2607,9 +2559,6 @@ void PlayerbotHolder::UpdatePendingTests(uint32 elapsed)
             }
 
             uint32 maxCharsPerAccount = 9;
-#ifdef MANGOSBOT_TWO
-            maxCharsPerAccount = 10;
-#endif
             uint32 accountId = sObjectMgr.GetPlayerAccountIdByGUID(master->GetObjectGuid());
             if (accountId == 0)
             {
@@ -2765,6 +2714,11 @@ std::vector<PlayerbotHolder::PendingTest> PlayerbotHolder::TakeTestResultsSince(
 
     seen = testResults.size();
     return fresh;
+}
+#else
+std::list<std::string> PlayerbotHolder::HandleRunTest(Player* /*master*/, const std::string /*param*/, AccountTypes /*security*/)
+{
+    return { "Bot tests are disabled in this build (BUILD_PLAYERBOTS_TESTS=OFF)." };
 }
 #endif
 
@@ -2939,9 +2893,7 @@ std::string PlayerbotHolder::HandleBotGear(Player* bot, Player* master, const st
 
 std::string PlayerbotHolder::HandleBotTrainLearn(Player* bot, Player* master, const std::string param)
 {
-#ifndef MANGOSBOT_ONE
     bot->learnClassLevelSpells();
-#endif
     return "class level spells learned";
 }
 

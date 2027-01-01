@@ -255,11 +255,7 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
     }
 
     auto isOnUseTrigger = [](uint32 trigger) -> bool {
-#ifdef MANGOSBOT_ZERO
         return trigger == ITEM_SPELLTRIGGER_ON_USE || trigger == ITEM_SPELLTRIGGER_ON_NO_DELAY_USE;
-#else
-        return trigger == ITEM_SPELLTRIGGER_ON_USE;
-#endif
     };
 
     for (uint32 id : alcoholItemIds)
@@ -811,7 +807,6 @@ bool UseConsumableAction::FindWeaponEnhancementCandidate(ConsumableCandidate& ou
             return false;
 
         bool allowMainhand = true;
-#ifndef MANGOSBOT_TWO
         if (Group* group = bot->GetGroup())
         {
             for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
@@ -827,7 +822,6 @@ bool UseConsumableAction::FindWeaponEnhancementCandidate(ConsumableCandidate& ou
                 }
             }
         }
-#endif
 
         auto trySlot = [&](uint8 slot) -> bool {
             Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);

@@ -20,13 +20,7 @@ void NearestNonBotPlayersValue::FindUnits(std::list<Unit*> &targets)
 bool NearestNonBotPlayersValue::AcceptUnit(Unit* unit)
 {
     ObjectGuid guid = unit->GetObjectGuid();
-#ifdef MANGOS
-    if (!guid.IsPlayer() || ((Player*)unit)->GetPlayerbotAI() || (((Player*)unit)->isGameMaster() && !((Player*)unit)->isGMVisible()))
-        return false;
-#endif
-#ifdef CMANGOS
     if (!guid.IsPlayer() || ((Player*)unit)->GetPlayerbotAI() || (((Player*)unit)->IsGameMaster() && !((Player*)unit)->isGMVisible()))
         return false;
-#endif
     return !PossibleTargetsValue::IsHiddenFrom(unit, bot);
 }

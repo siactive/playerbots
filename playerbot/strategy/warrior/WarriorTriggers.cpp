@@ -28,7 +28,6 @@ bool ShieldBlockTrigger::IsActive()
     if (!BuffTrigger::IsActive())
         return false;
 
-#ifdef MANGOSBOT_ZERO
     // Tank AI refinement: only block when holding aggro AND either taking damage or sitting on surplus rage,
     // so the 10 rage never starves the opening Sunder Armor.
     if (!AI_VALUE2(bool, "has aggro", "current target"))
@@ -36,9 +35,6 @@ bool ShieldBlockTrigger::IsActive()
 
     return AI_VALUE2(uint8, "health", "self target") < 80 ||
         AI_VALUE2(uint8, "rage", "self target") >= 35;
-#else
-    return true;
-#endif
 }
 
 bool DemoralizingShoutDebuffTrigger::IsActive()
@@ -46,7 +42,6 @@ bool DemoralizingShoutDebuffTrigger::IsActive()
     if (!DebuffTrigger::IsActive())
         return false;
 
-#ifdef MANGOSBOT_ZERO
     // Tank AI refinement: on single-target pulls land the first Sunder Armor before Demoralizing Shout.
     if (ai->IsTank(bot))
     {
@@ -60,7 +55,6 @@ bool DemoralizingShoutDebuffTrigger::IsActive()
 
         return ai->HasAura("sunder armor", target);
     }
-#endif
 
     return true;
 }

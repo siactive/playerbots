@@ -67,7 +67,6 @@ ChatCommandHandlerStrategy::ChatCommandHandlerStrategy(PlayerbotAI* ai) : PassTr
     supported.push_back("emote");
     supported.push_back("buff");
     supported.push_back("help");
-    supported.push_back("gb");
     supported.push_back("bank");
     supported.push_back("invite");
     supported.push_back("join");
@@ -101,8 +100,6 @@ ChatCommandHandlerStrategy::ChatCommandHandlerStrategy(PlayerbotAI* ai) : PassTr
     supported.push_back("wts");
     supported.push_back("hire");
     supported.push_back("craft");
-    supported.push_back("mill");
-    supported.push_back("prospect");
     supported.push_back("flag");
     supported.push_back("range");
     supported.push_back("ra");
@@ -128,7 +125,6 @@ ChatCommandHandlerStrategy::ChatCommandHandlerStrategy(PlayerbotAI* ai) : PassTr
     supported.push_back("skill");
     supported.push_back("faction");
     supported.push_back("set value");
-    supported.push_back("glyph");
     supported.push_back("speak");
 }
 

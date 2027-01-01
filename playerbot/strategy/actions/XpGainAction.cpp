@@ -3,9 +3,6 @@
 #include "XpGainAction.h"
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/TravelMgr.h"
-#ifdef MANGOS
-#include "luaEngine.h"
-#endif
 
 
 

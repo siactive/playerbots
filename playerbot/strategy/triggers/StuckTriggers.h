@@ -124,19 +124,6 @@ namespace ai
                 return true;
             }
 
-#ifdef MANGOSBOT_TWO
-            if (cell.GridX() > 0 && cell.GridY() > 0 && !MMAP::MMapFactory::createOrGetMMapManager()->IsMMapTileLoaded(botPos.getMapId(), 0, cell.GridX(), cell.GridY()))
-            {
-                if (ai::IsInParallelBotSense())
-                    throw ai::SenseDeferredException{};
-                if (!MMAP::MMapFactory::createOrGetMMapManager()->loadMap(sWorld.GetDataPath(), botPos.getMapId(), 0, cell.GridX(), cell.GridY(), 0))
-                {
-                    ai->TellDebug(ai->GetMaster(), "Stuck: In unloaded grid" + std::to_string(grid.x_coord) + "," + std::to_string(grid.y_coord), "debug stuck");
-
-                    return true;
-                }
-            }
-#else
             if (cell.GridX() > 0 && cell.GridY() > 0 && !MMAP::MMapFactory::createOrGetMMapManager()->IsMMapIsLoaded(botPos.getMapId(), cell.GridX(), cell.GridY()))
             {
                 if (ai::IsInParallelBotSense())
@@ -148,7 +135,6 @@ namespace ai
                     return true;
                 }
             }
-#endif
 
             if (AI_VALUE2(uint32, "time since last change", "progress") < 15 * MINUTE)
                 return false;

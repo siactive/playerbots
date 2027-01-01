@@ -5,11 +5,7 @@
 #include "Groups/Group.h"
 #include "strategy/values/MoveStyleValue.h"
 #include "playerbot/ServerFacade.h"
-#ifdef MANGOSBOT_TWO
-#include "Vmap/VMapFactory.h"
-#else
 #include "vmap/VMapFactory.h"
-#endif
 
 using namespace ai;
 

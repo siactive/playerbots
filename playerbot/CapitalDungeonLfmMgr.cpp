@@ -491,7 +491,6 @@ const std::vector<ClassicDungeonSpec>& CapitalDungeonLfmMgr::GetDungeonCatalog()
 {
     static const std::vector<ClassicDungeonSpec> catalog =
     {
-#ifdef MANGOSBOT_ZERO
         { 389, 0, 2437, 15, 20, HORDE,    1, "RFC",        "Ragefire Chasm",                 1637 }, // Orgrimmar
         {  36, 0, 1581, 19, 25, 0,        0, "DM",         "Deadmines",                        40 }, // Westfall
         {  43, 0,  718, 19, 26, 0,        1, "WC",         "Wailing Caverns",                  17 }, // The Barrens
@@ -518,7 +517,6 @@ const std::vector<ClassicDungeonSpec>& CapitalDungeonLfmMgr::GetDungeonCatalog()
         { 289, 0, 2057, 58, 60, 0,        0, "Scholo",     "Scholomance",                      28 }, // Western Plaguelands
         { 329, 1, 2017, 57, 60, 0,        0, "Strat Live", "Stratholme (Live)",               139 }, // Eastern Plaguelands
         { 329, 2, 2017, 57, 60, 0,        0, "Strat UD",   "Stratholme (Undead)",             139 }, // Eastern Plaguelands
-#endif
     };
     return catalog;
 }
@@ -861,11 +859,7 @@ void CapitalDungeonLfmMgr::EnsureCapitalChannels(Player* bot)
                 if (zoneName.empty())
                     continue;
                 std::snprintf(buf, sizeof(buf), entry->pattern[locale], zoneName.c_str());
-#ifdef MANGOSBOT_ZERO
                 ch = cMgr->GetJoinChannel(buf);
-#else
-                ch = cMgr->GetJoinChannel(buf, entry->ChannelID);
-#endif
                 break;
 
             case ChatChannelId::TRADE:
@@ -873,19 +867,11 @@ void CapitalDungeonLfmMgr::EnsureCapitalChannels(Player* bot)
                 if (!IsPlayerInCapitalCity(bot))
                     continue;
                 std::snprintf(buf, sizeof(buf), entry->pattern[locale], cityName.c_str());
-#ifdef MANGOSBOT_ZERO
                 ch = cMgr->GetJoinChannel(buf);
-#else
-                ch = cMgr->GetJoinChannel(buf, entry->ChannelID);
-#endif
                 break;
 
             case ChatChannelId::LOOKING_FOR_GROUP:
-#ifdef MANGOSBOT_ZERO
                 ch = cMgr->GetJoinChannel(entry->pattern[locale]);
-#else
-                ch = cMgr->GetJoinChannel(entry->pattern[locale], entry->ChannelID);
-#endif
                 break;
 
             default:
@@ -977,13 +963,8 @@ void CapitalDungeonLfmMgr::LeaveBattlegroundQueueIfQueued(Player* member)
 
         BattleGroundTypeId bgTypeId = sServerFacade.BgTemplateId(queueTypeId);
         WorldPacket packet(CMSG_BATTLEFIELD_PORT, 20);
-#ifdef MANGOSBOT_ZERO
         uint32 bgMapId = GetBattleGrounMapIdByTypeId(bgTypeId);
         packet << bgMapId << uint8(0);
-#else
-        uint8 arenaType = uint8(sServerFacade.BgArenaType(queueTypeId));
-        packet << arenaType << uint8(0) << uint32(bgTypeId) << uint16(0x1F90) << uint8(0);
-#endif
         member->GetSession()->HandleBattlefieldPortOpcode(packet);
     }
 

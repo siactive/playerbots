@@ -226,15 +226,7 @@ namespace ai
         CastRapidFireAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "rapid fire") {}
     };
 
-#ifdef MANGOSBOT_TWO
-    class CastKillCommandAction : public CastBuffSpellAction
-    {
-    public:
-        CastKillCommandAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "kill command") {}
-    };
-#else
     SPELL_ACTION(CastKillCommandAction, "kill command");
-#endif
 
     class CastBlackArrow : public CastRangedDebuffSpellAction
     {
@@ -354,12 +346,8 @@ namespace ai
     class TrapOnTargetAction : public CastSpellAction
     {
     public:
-#ifdef MANGOSBOT_ZERO
         // For vanilla, bots need to feign death before dropping the trap
         TrapOnTargetAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, "feign death"), trapSpell(spell) {}
-#else
-        TrapOnTargetAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, spell), trapSpell(spell) {}
-#endif
 
     protected:
         // Traps don't really have target for the spell
@@ -377,10 +365,8 @@ namespace ai
 
         NextAction** getPrerequisites() override
         {
-#ifdef MANGOSBOT_ZERO
             if (!bot->IsInCombat() && sPlayerbotAIConfig.smartRtiAndCc)
                 return Action::getPrerequisites();
-#endif
             const std::string reachAction = GetReachActionName();
             const std::string spellName = GetSpellName();
             const std::string targetName = GetTrapTargetName();
@@ -391,7 +377,6 @@ namespace ai
             return NextAction::merge(NextAction::array(0, new NextAction(reachAction + "::" + qualifiersStr), NULL), Action::getPrerequisites());
         }
 
-#ifdef MANGOSBOT_ZERO
         bool isUseful() override
         {
             if (!bot->IsInCombat() && sPlayerbotAIConfig.smartRtiAndCc)
@@ -424,7 +409,6 @@ namespace ai
                 return Action::getContinuers();
             return NextAction::merge(NextAction::array(0, new NextAction(trapSpell, ACTION_PASSTROUGH), NULL), CastSpellAction::getContinuers());
         }
-#endif
 
 private:
         std::string trapSpell;
@@ -452,7 +436,6 @@ private:
         // Traps don't really have target for the spell
         std::string GetTargetName() override { return "self target"; }
 
-#ifdef MANGOSBOT_ZERO
         bool Execute(Event& event) override
         {
             // Cast the trap while still out of combat from Feign Death, then strip Feign Death afterward
@@ -461,7 +444,6 @@ private:
                 ai->RemoveAura("feign death");
             return result;
         }
-#endif
     };
 
     class CastImmolationTrapAction : public CastTrapAction

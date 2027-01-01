@@ -707,11 +707,7 @@ bool MajordomoSummonAction::Execute(Event& event)
         WorldPacket pSelect(CMSG_GOSSIP_SELECT_OPTION);
         pSelect << guid;
         uint32 const optionIndex = 0;
-#ifdef MANGOSBOT_ZERO
         pSelect << optionIndex;
-#else
-        pSelect << bot->GetPlayerMenu()->GetGossipMenu().GetMenuId() << optionIndex;
-#endif
         pSelect << std::string();
         bot->GetSession()->HandleGossipSelectOptionOpcode(pSelect);
     }

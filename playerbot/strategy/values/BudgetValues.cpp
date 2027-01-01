@@ -235,24 +235,16 @@ uint32 MoneyNeededForValue::Calculate()
     {
         //Save deposit needed for all items the bot wants to AH.
         uint32 time;
-#ifdef MANGOSBOT_ZERO
         time = 8 * HOUR;
-#else
-        time = 12 * HOUR;
-#endif
         float totalDeposit = 0;
         for (auto item : AI_VALUE2(std::list<Item*>, "inventory items", "usage " + std::to_string((uint8)ItemUsage::ITEM_USAGE_AH)))
         {
             float deposit = float(item->GetProto()->SellPrice * item->GetCount() * (time / MIN_AUCTION_TIME));
 
-#ifdef MANGOSBOT_ZERO
             if (sPlayerbotAIConfig.professionProgressionFixes)
                 deposit = deposit * 5.0f / 100.0f;
             else
                 deposit = deposit * 15 * 3.0f / 100.0f;
-#else
-            deposit = deposit * 15 * 3.0f / 100.0f;
-#endif
 
             float min_deposit = float(sWorld.getConfig(CONFIG_UINT32_AUCTION_DEPOSIT_MIN));
 
@@ -268,14 +260,10 @@ uint32 MoneyNeededForValue::Calculate()
         {
             float deposit = float(item->GetProto()->SellPrice * item->GetCount() * (time / MIN_AUCTION_TIME));
 
-#ifdef MANGOSBOT_ZERO
             if (sPlayerbotAIConfig.professionProgressionFixes)
                 deposit = deposit * 5.0f / 100.0f;
             else
                 deposit = deposit * 15 * 3.0f / 100.0f;
-#else
-            deposit = deposit * 15 * 3.0f / 100.0f;
-#endif
 
             float min_deposit = float(sWorld.getConfig(CONFIG_UINT32_AUCTION_DEPOSIT_MIN));
 
@@ -331,7 +319,6 @@ uint32 MoneyNeededForValue::Calculate()
             }
         }
 
-#ifdef MANGOSBOT_ZERO
         const uint8 basicRidingLevel = 40;
         const uint8 epicRidingLevel = 60;
         const uint8 basicFlyingRidingLevel = 0;
@@ -363,29 +350,6 @@ uint32 MoneyNeededForValue::Calculate()
             // Progressive savings ramp toward 1000g total (900g Journeyman Riding + 100g mount): 150g @55 -> 750g @59
             moneyWanted += (level - 54u) * (150u * GOLD);
         }
-#else
-        moneyWanted = AI_VALUE2(uint32, "train cost", TRAINER_TYPE_MOUNTS);
-#endif
-#ifdef MANGOSBOT_ONE
-        const uint8 basicRidingLevel = 30;
-        const uint8 epicRidingLevel = 60;
-        const uint8 basicFlyingRidingLevel = 70;
-        const uint8 EpicFlyingRidingLevel = 70;
-        const uint32 basicMountCost = 950 * SILVER;
-        const uint32 epicMountCost = 40 * GOLD;
-        const uint32 flyingMountCost = 100 * GOLD;
-        const uint32 epicFlyingMountCost = 200 * GOLD;
-#endif
-#ifdef MANGOSBOT_TWO
-        const uint8 basicRidingLevel = 20;
-        const uint8 epicRidingLevel = 40;
-        const uint8 basicFlyingRidingLevel = 60;
-        const uint8 EpicFlyingRidingLevel = 70;
-        const uint32 basicMountCost = 90 * SILVER;
-        const uint32 epicMountCost = 9 * GOLD;
-        const uint32 flyingMountCost = 40 * GOLD;
-        const uint32 epicFlyingMountCost = 80 * GOLD;
-#endif
 
         if (level >= basicRidingLevel && maxMountSpeed < 59)
                 moneyWanted += basicMountCost;
@@ -510,10 +474,8 @@ uint32 FreeMoneyForValue::Calculate()
             AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::spells),
             money / 2u);
         uint32 essentialReserve = repairAndAmmo + spellsReserve;
-#ifdef MANGOSBOT_ZERO
         if (bot->GetLevel() >= 32)
             essentialReserve += AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount);
-#endif
         return money > essentialReserve ? (money - essentialReserve) : 0;
     }
 

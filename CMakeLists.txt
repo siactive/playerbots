@@ -21,17 +21,21 @@ set(LIBRARY_NAME playerbots)
 #Add PCH Files
 set(bots_PCH "${CMAKE_CURRENT_SOURCE_DIR}/botpch.h")
 
+option(BUILD_PLAYERBOTS_TESTS "Build PlayerBots unit tests" OFF)
+
 #Base files
 file(GLOB Playerbot_Source ${CMAKE_CURRENT_SOURCE_DIR}/playerbot/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/playerbot/*.h)
+if (NOT BUILD_PLAYERBOTS_TESTS)
+    list(REMOVE_ITEM Playerbot_Source
+        ${CMAKE_CURRENT_SOURCE_DIR}/playerbot/BotTests.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/playerbot/BotTests.h
+    )
+endif()
     source_group("Player Bot" FILES ${Playerbot_Source})
-
-file(GLOB AHbot_Source ${CMAKE_CURRENT_SOURCE_DIR}/ahbot/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/ahbot/*.h)
-    source_group("AH Bot" FILES ${AHbot_Source})
 
 #Define base source library
 set(LIBRARY_SRCS
     ${Playerbot_Source}
-    ${AHbot_Source}
     ${bots_PCH}
     ${CMAKE_CURRENT_SOURCE_DIR}/botpch.cpp
 )
@@ -108,40 +112,22 @@ file(GLOB Playerbot_Warrior ${CMAKE_CURRENT_SOURCE_DIR}/playerbot/strategy/warri
     source_group("Player Bot\\Strategies\\Warrior" FILES ${Playerbot_Warrior})
     LIST(APPEND LIBRARY_SRCS ${Playerbot_Warrior})
 
-#Deathknight AI
-file(GLOB Playerbot_DeathKnight ${CMAKE_CURRENT_SOURCE_DIR}/playerbot/strategy/deathknight/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/playerbot/strategy/deathknight/*.h)
-    source_group("Player Bot\\Strategies\\DeathKnight" FILES ${Playerbot_DeathKnight})
-    LIST(APPEND LIBRARY_SRCS ${Playerbot_DeathKnight})
-
 #Test framework
-file(GLOB Playerbot_Tests ${CMAKE_CURRENT_SOURCE_DIR}/playerbot/strategy/tests/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/playerbot/strategy/tests/*.h)
+if (BUILD_PLAYERBOTS_TESTS)
+    file(GLOB Playerbot_Tests ${CMAKE_CURRENT_SOURCE_DIR}/playerbot/strategy/tests/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/playerbot/strategy/tests/*.h)
     source_group("Player Bot\\Strategies\\Tests" FILES ${Playerbot_Tests})
     LIST(APPEND LIBRARY_SRCS ${Playerbot_Tests})
+    add_definitions(-DGenerateBotTests)
+endif()
 
 # Define ENABLE_PLAYERBOTS if need
 if (BUILD_PLAYERBOTS)
   add_definitions(-DENABLE_PLAYERBOTS)
 endif()
 
-# Define Core
-if ( ${CMAKE_PROJECT_NAME} MATCHES "CMaNGOS")
-  add_definitions(-DCMANGOS)
-else()
-  if ( ${CMAKE_PROJECT_NAME} MATCHES "MaNGOS")
-    add_definitions(-DMANGOS)
-  endif()
-endif()
-
-# Define Expansion
-if ( ${CMAKE_PROJECT_NAME} MATCHES "Classic")
-  add_definitions(-DMANGOSBOT_ZERO)
-endif()
-if ( ${CMAKE_PROJECT_NAME} MATCHES "TBC")
-  add_definitions(-DMANGOSBOT_ONE)
-endif()
-if ( ${CMAKE_PROJECT_NAME} MATCHES "WoTLK")
-  add_definitions(-DMANGOSBOT_TWO)
-endif()
+# Define Core & Expansion (Clean CMaNGOS Vanilla 1.12.1 fork)
+add_definitions(-DCMANGOS)
+add_definitions(-DMANGOSBOT_ZERO)
 
 # Define ENABLE_MODULES if need
 if (BUILD_MODULES)
@@ -176,29 +162,11 @@ target_include_directories(${LIBRARY_NAME}
 )
 
 # Install config files
-if ( ${CMAKE_PROJECT_NAME} MATCHES "Classic")
-	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/playerbot/aiplayerbot.conf.dist.in ${CMAKE_CURRENT_BINARY_DIR}/aiplayerbot.conf.dist)
-endif()	
-if ( ${CMAKE_PROJECT_NAME} MATCHES "TBC")
-	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/playerbot/aiplayerbot.conf.dist.in.tbc ${CMAKE_CURRENT_BINARY_DIR}/aiplayerbot.conf.dist)
-endif()	
-if ( ${CMAKE_PROJECT_NAME} MATCHES "WoTLK")
-	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/playerbot/aiplayerbot.conf.dist.in.wotlk ${CMAKE_CURRENT_BINARY_DIR}/aiplayerbot.conf.dist)
-endif()
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/playerbot/aiplayerbot.conf.dist.in ${CMAKE_CURRENT_BINARY_DIR}/aiplayerbot.conf.dist)
 if (NOT CONF_INSTALL_DIR)
   set(CONF_INSTALL_DIR ${CONF_DIR})
 endif()
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/aiplayerbot.conf.dist DESTINATION ${CONF_INSTALL_DIR})
-
-# The bundled AhBot replaces the core AuctionHouseBot whenever BUILD_AHBOT is
-# off, which is the default for a playerbots build. Its config template was
-# never installed, so AhBotConfig::Initialize() could not find ahbot.conf and
-# AhBot disabled itself on startup. Guarded so it cannot collide with the
-# core's own ahbot.conf.dist when the AuctionHouseBot module is selected.
-if (NOT BUILD_AHBOT)
-	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/ahbot/ahbot.conf.dist.in ${CMAKE_CURRENT_BINARY_DIR}/ahbot.conf.dist)
-	install(FILES ${CMAKE_CURRENT_BINARY_DIR}/ahbot.conf.dist DESTINATION ${CONF_INSTALL_DIR})
-endif()
 
 set_target_properties(${LIBRARY_NAME} PROPERTIES PROJECT_LABEL "PlayerBots")
 

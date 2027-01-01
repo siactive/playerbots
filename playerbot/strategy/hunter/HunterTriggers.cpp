@@ -53,12 +53,10 @@ bool ViperStingOnAttackerTrigger::IsActive()
     Unit* target = GetTarget();
     if (target)
     {
-#ifdef MANGOSBOT_ZERO
         if (!target->IsPlayer() && !ai->HasStrategy("sting viper", BotState::BOT_STATE_COMBAT))
             return false;
         if (!bot->HasSpell(3034))
             return false;
-#endif
         const bool noStings = !ai->HasAura("serpent sting", target) &&
                               !ai->HasAura("scorpid sting", target) &&
                               !ai->HasAura("viper sting", target);
@@ -86,11 +84,7 @@ bool SerpentStingOnAttackerTrigger::IsActive()
                               !ai->HasAura("viper sting", target);
         if (noStings)
         {
-#ifdef MANGOSBOT_ZERO
             if (!target->IsPlayer() || !bot->HasSpell(3034) || target->GetPower(POWER_MANA) < 10 || ai->HasStrategy("sting serpent", BotState::BOT_STATE_COMBAT))
-#else
-            if (target->GetPower(POWER_MANA) < 10 || ai->HasStrategy("sting serpent", BotState::BOT_STATE_COMBAT))
-#endif
             {
                 return DebuffOnAttackerTrigger::IsActive();
             }

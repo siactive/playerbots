@@ -481,9 +481,7 @@ namespace
             for (uint8 effIdx = 0; effIdx < MAX_EFFECT_INDEX; ++effIdx)
             {
                 if (spellInfo->Effect[effIdx] == SPELL_EFFECT_OPEN_LOCK
-#ifndef MANGOSBOT_TWO
                     || spellInfo->Effect[effIdx] == SPELL_EFFECT_OPEN_LOCK_ITEM
-#endif
                     )
                     return spellInfo;
             }
@@ -2758,11 +2756,7 @@ bool ClassicDungeonProgressAction::Execute(Event& event)
             WorldPacket selectPkt;
             std::string code;
             selectPkt << creature->GetObjectGuid();
-#ifdef MANGOSBOT_ZERO
             selectPkt << uint32(0);
-#else
-            selectPkt << bot->GetPlayerMenu()->GetGossipMenu().GetMenuId() << uint32(0);
-#endif
             selectPkt << code;
             bot->GetSession()->HandleGossipSelectOptionOpcode(selectPkt);
         }

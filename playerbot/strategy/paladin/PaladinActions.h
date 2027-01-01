@@ -63,13 +63,11 @@ namespace ai
 	{
 	public:
 		CastHolyShockOnPartyAction(PlayerbotAI* ai) : HealPartyMemberAction(ai, "holy shock", 20, HealingManaEfficiency::LOW) {}
-#ifdef MANGOSBOT_ZERO
 		bool isUseful() override
 		{
 			Unit* target = GetTarget();
 			return target && bot->IsWithinDistInMap(target, 20.0f) && HealPartyMemberAction::isUseful();
 		}
-#endif
 	};
 
 	// consecration
@@ -471,11 +469,7 @@ namespace ai
                 if (target->IsPlayer())
                 {
                     const uint8 playerClass = ((Player*)target)->getClass();
-#ifdef MANGOSBOT_TWO
-                    if (playerClass == CLASS_PALADIN || playerClass == CLASS_WARRIOR || playerClass == CLASS_DRUID || playerClass == CLASS_DEATH_KNIGHT)
-#else
                     if (playerClass == CLASS_PALADIN || playerClass == CLASS_WARRIOR || playerClass == CLASS_DRUID)
-#endif
                     {
                         return false;
                     }
@@ -522,7 +516,6 @@ namespace ai
     {
     public:
         CastLayOnHandsOnPartyAction(PlayerbotAI* ai) : HealPartyMemberAction(ai, "lay on hands") {}
-#ifdef MANGOSBOT_ZERO
         virtual bool isUseful() override
         {
             Unit* target = GetTarget();
@@ -534,7 +527,6 @@ namespace ai
             bool const healerOom = AI_VALUE2(uint8, "mana", "self target") < sPlayerbotAIConfig.lowMana;
             return (dyingTank || healerOom) && HealPartyMemberAction::isUseful();
         }
-#endif
     };
 
 	class CastDivineProtectionAction : public CastBuffSpellAction

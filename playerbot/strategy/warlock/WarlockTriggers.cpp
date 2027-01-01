@@ -106,10 +106,8 @@ bool NoCurseTrigger::IsActive()
 	Unit* target = GetTarget();
 	if (target)
 	{
-#ifdef MANGOSBOT_ZERO
 		if (ai->GetAuras(target, false, false).size() >= 16)
 			return false;
-#endif
 		return !ai->HasAura("curse of agony", target, false, true) &&
 			   !ai->HasAura("curse of doom", target, false, true) &&
 			   !ai->HasAura("curse of recklessness", target, false, true) &&
@@ -132,10 +130,8 @@ bool NoCurseOnAttackerTrigger::IsActive()
         Unit* attacker = ai->GetUnit(*i);
         if (attacker && attacker != currentTarget)
         {
-#ifdef MANGOSBOT_ZERO
 			if (ai->GetAuras(attacker, false, false).size() >= 16)
 				continue;
-#endif
 			if (!ai->HasAura("curse of agony", attacker, false, true) &&
 				!ai->HasAura("curse of doom", attacker, false, true) &&
 				!ai->HasAura("curse of recklessness", attacker, false, true) &&

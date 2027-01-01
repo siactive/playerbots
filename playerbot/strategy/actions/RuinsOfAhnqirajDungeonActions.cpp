@@ -233,11 +233,7 @@ bool Aq20AndorovStartAction::Execute(Event& event)
 
         WorldPacket pSelect(CMSG_GOSSIP_SELECT_OPTION);
         pSelect << guid;
-#ifdef MANGOSBOT_ZERO
         pSelect << selectedIndex;
-#else
-        pSelect << menu.GetMenuId() << selectedIndex;
-#endif
         pSelect << std::string();
         bot->GetSession()->HandleGossipSelectOptionOpcode(pSelect);
         bot->GetPlayerMenu()->CloseGossip();

@@ -380,7 +380,6 @@ const std::vector<ClassicRaidSpec>& CapitalRaidLfmMgr::GetRaidCatalog()
 {
     static const std::vector<ClassicRaidSpec> catalog =
     {
-#ifdef MANGOSBOT_ZERO
         { 249, 40, 25, 3, 4, 8, 10,   15, "Onyxia", "Onyxia's Lair",       1 }, // Dustwallow Marsh
         { 409, 40, 25, 3, 4, 8, 10,   46, "MC",     "Molten Core",         1 }, // Burning Steppes
         { 309, 20, 15, 2, 2, 4,  5,   33, "ZG",     "Zul'Gurub",           2 }, // Stranglethorn Vale
@@ -388,7 +387,6 @@ const std::vector<ClassicRaidSpec>& CapitalRaidLfmMgr::GetRaidCatalog()
         { 509, 20, 15, 2, 2, 4,  5, 1377, "AQ20",   "Ruins of Ahn'Qiraj",  3 }, // Silithus
         { 531, 40, 25, 3, 4, 8, 10, 1377, "AQ40",   "Temple of Ahn'Qiraj", 3 }, // Silithus
         { 533, 40, 25, 3, 4, 8, 10,  139, "Naxx",   "Naxxramas",           4 }, // Eastern Plaguelands
-#endif
     };
     return catalog;
 }
@@ -563,30 +561,18 @@ void CapitalRaidLfmMgr::EnsureCapitalChannels(Player* bot)
                 if (zoneName.empty())
                     continue;
                 std::snprintf(buf, sizeof(buf), entry->pattern[locale], zoneName.c_str());
-#ifdef MANGOSBOT_ZERO
                 ch = cMgr->GetJoinChannel(buf);
-#else
-                ch = cMgr->GetJoinChannel(buf, entry->ChannelID);
-#endif
                 break;
 
             case ChatChannelId::TRADE:
                 if (!IsPlayerInCapitalCity(bot))
                     continue;
                 std::snprintf(buf, sizeof(buf), entry->pattern[locale], cityName.c_str());
-#ifdef MANGOSBOT_ZERO
                 ch = cMgr->GetJoinChannel(buf);
-#else
-                ch = cMgr->GetJoinChannel(buf, entry->ChannelID);
-#endif
                 break;
 
             case ChatChannelId::LOOKING_FOR_GROUP:
-#ifdef MANGOSBOT_ZERO
                 ch = cMgr->GetJoinChannel(entry->pattern[locale]);
-#else
-                ch = cMgr->GetJoinChannel(entry->pattern[locale], entry->ChannelID);
-#endif
                 break;
 
             default:
@@ -641,13 +627,8 @@ void CapitalRaidLfmMgr::LeaveBattlegroundQueueIfQueued(Player* member)
 
         BattleGroundTypeId bgTypeId = sServerFacade.BgTemplateId(queueTypeId);
         WorldPacket packet(CMSG_BATTLEFIELD_PORT, 20);
-#ifdef MANGOSBOT_ZERO
         uint32 bgMapId = GetBattleGrounMapIdByTypeId(bgTypeId);
         packet << bgMapId << uint8(0);
-#else
-        uint8 arenaType = uint8(sServerFacade.BgArenaType(queueTypeId));
-        packet << arenaType << uint8(0) << uint32(bgTypeId) << uint16(0x1F90) << uint8(0);
-#endif
         member->GetSession()->HandleBattlefieldPortOpcode(packet);
     }
 

@@ -97,11 +97,7 @@ namespace ai
                 creators["aoe"] = [](PlayerbotAI* ai) { return new AoePlaceholderStrategy(ai); };
                 creators["buff"] = [](PlayerbotAI* ai) { return new BuffPlaceholderStrategy(ai); };
                 creators["pull"] = [](PlayerbotAI* ai) {
-#ifndef MANGOSBOT_ZERO
-                    return new PullStrategy(ai, "steady shot", "misdirection on party tank");      
-#else 
                     return new PullStrategy(ai, "serpent sting");
-#endif
                 };
                 creators["cc"] = [](PlayerbotAI* ai) { return new CcPlaceholderStrategy(ai); };
                 creators["boost"] = [](PlayerbotAI* ai) { return new BoostPlaceholderStrategy(ai); };

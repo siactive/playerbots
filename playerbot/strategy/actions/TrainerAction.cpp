@@ -20,11 +20,7 @@ bool TrainerAction::IsAllowedInitialPrimaryProfession(Player* bot, TrainerSpell 
         return true;
 
     uint32 learnedSpellId = 0;
-#ifdef MANGOSBOT_ZERO
     learnedSpellId = tSpell->learnedSpell ? tSpell->learnedSpell : tSpell->spell;
-#else
-    learnedSpellId = !tSpell->learnedSpell.empty() ? tSpell->learnedSpell[0] : tSpell->spell;
-#endif
     if (SpellEntry const* teachInfo = sServerFacade.LookupSpellInfo(tSpell->spell))
     {
         for (int j = 0; j < MAX_EFFECT_INDEX; ++j)
@@ -160,7 +156,6 @@ bool TrainerAction::IsAllowedInitialPrimaryProfession(Player* bot, TrainerSpell 
 
 bool TrainerAction::IsArtisanEnchantingProxyTrainer(uint32 trainerEntry)
 {
-#ifdef MANGOSBOT_ZERO
     switch (trainerEntry)
     {
         case 1317:  // Lucan Cordell (Stormwind)
@@ -176,15 +171,10 @@ bool TrainerAction::IsArtisanEnchantingProxyTrainer(uint32 trainerEntry)
         default:
             return false;
     }
-#else
-    (void)trainerEntry;
-    return false;
-#endif
 }
 
 void TrainerAction::AppendArtisanEnchantingProxySpells(Player* bot, uint32 trainerEntry, TrainerSpellMap& trainerSpells)
 {
-#ifdef MANGOSBOT_ZERO
     if (!sPlayerbotAIConfig.professionProgressionFixes || !bot || !IsArtisanEnchantingProxyTrainer(trainerEntry))
         return;
 
@@ -205,16 +195,10 @@ void TrainerAction::AppendArtisanEnchantingProxySpells(Player* bot, uint32 train
         if (tSpell.reqSkill == SKILL_ENCHANTING && tSpell.reqSkillValue >= 200)
             trainerSpells.emplace(kv.first, tSpell);
     }
-#else
-    (void)bot;
-    (void)trainerEntry;
-    (void)trainerSpells;
-#endif
 }
 
 bool TrainerAction::IsDeferredUtilityClassSpellDuringMountSave(Player* bot, TrainerSpell const* tSpell)
 {
-#ifdef MANGOSBOT_ZERO
     if (!sPlayerbotAIConfig.livingEconomyOverhaul || !bot || !tSpell)
         return false;
 
@@ -295,11 +279,6 @@ bool TrainerAction::IsDeferredUtilityClassSpellDuringMountSave(Player* bot, Trai
         default:
             return false;
     }
-#else
-    (void)bot;
-    (void)tSpell;
-    return false;
-#endif
 }
 
 void TrainerAction::Learn(uint32 cost, ObjectGuid trainerGuid, uint32 spellId, TrainerSpell const* tSpell, std::ostringstream& msg, NeedMoneyFor budgetType)
@@ -328,7 +307,6 @@ void TrainerAction::Learn(uint32 cost, ObjectGuid trainerGuid, uint32 spellId, T
             RESET_AI_VALUE2(uint32, "free money for", (uint32)budgetType);
     }
 
-#ifdef MANGOSBOT_ZERO
     if (tSpell->learnedSpell)
     {
         // old code
@@ -347,20 +325,6 @@ void TrainerAction::Learn(uint32 cost, ObjectGuid trainerGuid, uint32 spellId, T
     }
     else
         ai->CastSpell(tSpell->spell, bot);
-#else
-    // From NPCHandler
-    bot->GetSession()->SendPlaySpellVisual(trainerGuid, 0xB3);   // visual effect on trainer
-
-    WorldPacket data(SMSG_PLAY_SPELL_IMPACT, 8 + 4);             // visual effect on player
-    data << bot->GetObjectGuid();
-    data << uint32(0x016A);                                      // index from SpellVisualKit.dbc
-    bot->GetSession()->SendPacket(data);
-
-    if (tSpell->IsCastable())
-        bot->CastSpell(bot, tSpell->spell, TRIGGERED_OLD_TRIGGERED);
-    else
-        bot->learnSpell(spellId, false);
-#endif
 
     sPlayerbotAIConfig.logEvent(ai, "TrainerAction", proto->SpellName[0], std::to_string(proto->Id));
 
@@ -429,7 +393,6 @@ bool TrainerAction::Iterate(Player* requester, Creature* creature, TrainerSpellA
         if (!pSpellInfo)
             continue;
 
-#ifdef MANGOSBOT_ZERO
         if (tSpell->learnedSpell)
         {
             bool learned = true;
@@ -459,42 +422,6 @@ bool TrainerAction::Iterate(Player* requester, Creature* creature, TrainerSpellA
             if (!learned)
                 continue;
         }
-#else
-        if (!tSpell->learnedSpell.empty())
-        {
-            bool anySpellLearned = false;
-            for (auto& learnedSpell : tSpell->learnedSpell)
-            {
-                bool learned = true;
-                if (bot->HasSpell(learnedSpell))
-                {
-                    learned = false;
-                }
-                else
-                {
-                    for (int j = 0; j < 3; ++j)
-                    {
-                        if (pSpellInfo->Effect[j] == SPELL_EFFECT_LEARN_SPELL)
-                        {
-                            learned = false;
-                            uint32 learnedSpell = pSpellInfo->EffectTriggerSpell[j];
-
-                            if (!bot->HasSpell(learnedSpell))
-                            {
-                                learned = true;
-                                hasTrainable = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-                if (learned)
-                    anySpellLearned = true;
-            }
-            if (!anySpellLearned)
-                continue;
-        }
-#endif
 
         if (!spells.empty() && spells.find(tSpell->spell) == spells.end())
             continue;
@@ -543,12 +470,7 @@ bool TrainerAction::Execute(Event& event)
             return false;
     }
 
-#ifdef MANGOS
-    if (!creature || !creature->IsTrainer())
-#endif
-#ifdef CMANGOS
     if (!creature || !creature->isTrainer())
-#endif
         return false;       
             
     if (!creature->IsTrainerOf(bot, false))

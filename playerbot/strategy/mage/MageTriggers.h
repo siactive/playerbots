@@ -77,7 +77,6 @@ namespace ai
     {
     public:
         PyroblastTrigger(PlayerbotAI* ai) : DebuffTrigger(ai, "pyroblast", 10) {}
-#ifdef MANGOSBOT_ZERO
         virtual bool IsActive() override
         {
             if (!DebuffTrigger::IsActive())
@@ -86,7 +85,6 @@ namespace ai
             // Never hard-cast 6s Pyroblast mid-fight; allow only as an opener on an unengaged 100% HP target (PoM has its own trigger).
             return target && target->GetHealthPercent() >= 99.0f && (!target->IsInCombat() || !target->GetVictim());
         }
-#endif
     };
 
     class MissileBarrageTrigger : public HasAuraTrigger 
@@ -286,7 +284,6 @@ namespace ai
 
         virtual bool IsActive() override
         {
-#ifdef MANGOSBOT_ZERO
             // Classic 1.12.1: Cold Snap is 12472 (Ice Block is 11958). IsSpellReady(12472) guarantees GCD is expired & Frost isn't locked.
             if (!bot->HasSpell(12472) || !bot->IsSpellReady(12472))
                 return false;
@@ -303,10 +300,6 @@ namespace ai
                 return true;
 
             return false;
-#else
-            return !bot->IsSpellReady(12472)    //icy veins on cooldown
-                && bot->IsSpellReady(11958);    //cold snap not on cooldown
-#endif
         }
     };
 

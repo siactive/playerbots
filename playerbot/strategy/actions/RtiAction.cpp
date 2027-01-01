@@ -169,11 +169,7 @@ bool MarkRtiAction::Execute(Event& event)
         if (!group)
             return;
 
-#ifndef MANGOSBOT_TWO
         group->SetTargetIcon(index, targetGuid);
-#else
-        group->SetTargetIcon(index, bot->GetObjectGuid(), targetGuid);
-#endif
     });
     return true;
 }

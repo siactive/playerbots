@@ -254,10 +254,6 @@ bool CheckMountStateAction::Execute(Event& event)
 
 bool CheckMountStateAction::isUseful()
 {
-    // do not use on vehicle
-    if (ai->IsInVehicle())
-        return false;
-
     if (bot->IsDead())
         return false;
 
@@ -277,10 +273,6 @@ bool CheckMountStateAction::isUseful()
     if (bot->getClass() == CLASS_DRUID && bot->InBattleGround() && (ai->HasAura("prowl", bot) || ai->HasAura("dash", bot)))
         return false;
 
-#ifndef MANGOSBOT_ZERO
-    if (bot->InArena())
-        return false;
-#endif
 
     if (!bot->GetPlayerbotAI()->HasStrategy("mount", BotState::BOT_STATE_NON_COMBAT) && !bot->IsMounted())
         return false;
@@ -428,20 +420,6 @@ bool CheckMountStateAction::CanFly() const
     if (bot->GetMapId() != 530 && bot->GetMapId() != 571)
         return false;
 
-#ifdef MANGOSBOT_ONE
-    uint32 zone, area;
-    bot->GetZoneAndAreaId(zone, area);
-    uint32 v_map = GetVirtualMapForMapAndZone(bot->GetMapId(), zone);
-    MapEntry const* mapEntry = sMapStore.LookupEntry(v_map);
-    if (!mapEntry || mapEntry->addon < 1 || !mapEntry->IsContinent())
-        return false;
-#endif
-#ifdef MANGOSBOT_TWO
-    uint32 zone, area;
-    bot->GetZoneAndAreaId(zone, area);
-    if (!bot->CanStartFlyInArea(bot->GetMapId(), zone, area, false))
-        return false;
-#endif
 
     for (auto& mount : AI_VALUE(std::vector<MountValue>, "mount list"))
         if (mount.GetSpeed(true))
@@ -461,7 +439,6 @@ bool CheckMountStateAction::CanMountInBg() const
         {
             return false;
         }
-#ifdef MANGOSBOT_ZERO
         //check near A Flag
         uint32 lowguid = 90000;
         uint32 id = 179830;
@@ -479,7 +456,6 @@ bool CheckMountStateAction::CanMountInBg() const
 
         if (bot->IsWithinDistInMap(HordeflagStand, 3.0f))
             return false;
-#endif
     }
     return true;
 }
@@ -505,17 +481,7 @@ float CheckMountStateAction::GetAttackDistance() const
 
 bool CheckMountStateAction::Mount(Player* requester, bool limitSpeedToGroup)
 {
-#ifdef MANGOSBOT_ZERO
     bool canFly = CanFly();
-#else
-    Player* groupMaster = ai->GetGroupMaster();
-
-    // only use a flying mount if master has a flying mount, to avoid laggards on ground (TBC flying is 60% ground speed)
-    bool canFly = groupMaster && groupMaster != bot ? CanFly() && (groupMaster->HasAuraType(SPELL_AURA_FLY) || 
-        groupMaster->HasAuraType(SPELL_AURA_MOD_FLIGHT_SPEED_MOUNTED)) : CanFly();
-    if (ai->HasStrategy("debug mount", BotState::BOT_STATE_NON_COMBAT))
-        ai->TellPlayerNoFacing(requester, canFly ? "I should fly" : "I shouldn't fly");
-#endif
 
     uint32 currentSpeed = AI_VALUE2(uint32, "current mount speed", "self target");
 

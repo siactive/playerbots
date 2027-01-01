@@ -230,11 +230,7 @@ bool AQ40AndorgosShortcutAction::Execute(Event& event)
 
     WorldPacket pSelect(CMSG_GOSSIP_SELECT_OPTION);
     pSelect << guid;
-#ifdef MANGOSBOT_ZERO
     pSelect << chosenIndex;
-#else
-    pSelect << menu.GetMenuId() << chosenIndex;
-#endif
     pSelect << std::string();
     bot->GetSession()->HandleGossipSelectOptionOpcode(pSelect);
     bot->GetPlayerMenu()->ClearMenus();

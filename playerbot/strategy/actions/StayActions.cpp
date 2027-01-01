@@ -14,12 +14,7 @@ bool StayActionBase::Stay(Player* requester)
     //if (!urand(0, 10)) ai->PlaySound(TEXTEMOTE_YAWN);
 
     MotionMaster &mm = *bot->GetMotionMaster();
-#ifdef CMANGOS
 	if (mm.GetCurrentMovementGeneratorType() == TAXI_MOTION_TYPE || bot->IsTaxiFlying())
-#endif
-#ifdef MANGOS
-	if (mm.GetCurrentMovementGeneratorType() == FLIGHT_MOTION_TYPE || bot->IsFlying())
-#endif
 	{
 		if (verbose) ai->TellError(requester, "I can not stay, I'm flying!");
 		return false;

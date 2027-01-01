@@ -88,11 +88,7 @@ namespace ai
         SweepingStrikesTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "sweeping strikes") {}
         bool IsActive() override
         {
-#ifdef MANGOSBOT_ZERO
             return bot->HasSpell(12292) && bot->IsSpellReady(12292) && !bot->HasAura(12292);
-#else
-            return SpellCanBeCastedTrigger::IsActive();
-#endif
         }
     };
 
@@ -102,11 +98,7 @@ namespace ai
         MortalStrikeDebuffTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "mortal strike") {}
         bool IsActive() override
         {
-#ifdef MANGOSBOT_ZERO
             return SpellCanBeCastedTrigger::IsActive() && (AI_VALUE2(uint8, "health", "current target") >= 20 || ai->IsTank(bot));
-#else
-            return SpellCanBeCastedTrigger::IsActive();
-#endif
         }
     };
 
@@ -116,7 +108,6 @@ namespace ai
         OverpowerAvailableTrigger(PlayerbotAI* ai) : Trigger(ai, "overpower") {}
         bool IsActive() override
         {
-#ifdef MANGOSBOT_ZERO
             uint32 spellId = AI_VALUE2(uint32, "spell id", "overpower");
             if (!spellId || !bot->IsSpellReady(spellId))
                 return false;
@@ -132,9 +123,6 @@ namespace ai
             if (bot->HasAura(2457))
                 return true;
             return rage <= 30;
-#else
-            return ai->CanCastSpell("overpower", ai->GetUnit(AI_VALUE(ObjectGuid, "current target")), 0);
-#endif
         }
     };
 
@@ -144,12 +132,8 @@ namespace ai
         CleaveTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "cleave") {}
         bool IsActive() override
         {
-#ifdef MANGOSBOT_ZERO
             uint8 minRage = ai->IsTank(bot) ? 40 : 50;
             return AI_VALUE2(uint8, "rage", "self target") >= minRage && SpellCanBeCastedTrigger::IsActive();
-#else
-            return SpellCanBeCastedTrigger::IsActive();
-#endif
         }
     };
 
@@ -159,14 +143,7 @@ namespace ai
         BloodthirstTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "bloodthirst") {}
         bool IsActive() override
         {
-#ifdef MANGOSBOT_ZERO
             return SpellCanBeCastedTrigger::IsActive() && (AI_VALUE2(uint8, "health", "current target") >= 20 || ai->IsTank(bot));
-#elif MANGOSBOT_ONE
-            return SpellCanBeCastedTrigger::IsActive()
-                && (AI_VALUE2(uint8, "health", "current target") > 20 || AI_VALUE2(uint8, "rage", "self target") >= 40);
-#else
-            return SpellCanBeCastedTrigger::IsActive();
-#endif
 
         }
     };
@@ -179,9 +156,6 @@ namespace ai
         {
             if (AoeCountValue::HasBreakableCCOrCcMarkNearby(ai, bot, 10.0f))
                 return false;
-#ifdef MANGOSBOT_TWO
-            return SpellCanBeCastedTrigger::IsActive();
-#elif defined(MANGOSBOT_ZERO)
             uint32 spellId = AI_VALUE2(uint32, "spell id", "whirlwind");
             if (!spellId || !bot->IsSpellReady(spellId))
                 return false;
@@ -189,9 +163,6 @@ namespace ai
             if (!target || !target->IsAlive() || !bot->CanReachWithMeleeAttack(target))
                 return false;
             return AI_VALUE2(uint8, "rage", "self target") >= 25 && AI_VALUE2(uint8, "health", "current target") >= 20;
-#else
-            return SpellCanBeCastedTrigger::IsActive() && AI_VALUE2(uint8, "health", "current target") > 20;
-#endif
         }
     };
 
@@ -201,15 +172,10 @@ namespace ai
         HeroicStrikeTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "heroic strike") {}
         bool IsActive() override
         {
-#ifdef MANGOSBOT_TWO
-            return SpellCanBeCastedTrigger::IsActive();
-#else
-#ifdef MANGOSBOT_ZERO
             // Tank AI refinement: for tanks Heroic Strike is strictly an excess-rage dump (>= 45 rage) so it
             // never starves Sunder Armor / Revenge or eats the white-swing rage generation.
             if (ai->IsTank(bot))
                 return AI_VALUE2(uint8, "rage", "self target") >= 45 && SpellCanBeCastedTrigger::IsActive();
-#endif
             bool hasTalents = bot->HasSpell(12294) || bot->HasSpell(21551) || bot->HasSpell(21552) || bot->HasSpell(21553) || bot->HasSpell(25248) || bot->HasSpell(30330) || bot->HasSpell(23881) || bot->HasSpell(23892) || bot->HasSpell(23893) || bot->HasSpell(23894) || bot->HasSpell(25251) || bot->HasSpell(30335);
             if ((hasTalents && AI_VALUE2(uint8, "rage", "self target") > 60) || (!hasTalents && AI_VALUE2(uint8, "rage", "self target") >= 15))
             {
@@ -217,7 +183,6 @@ namespace ai
                     && (AI_VALUE2(uint8, "health", "current target") >= 20 || ai->IsTank(bot));
             }
             return false;
-#endif
         }
     };
 

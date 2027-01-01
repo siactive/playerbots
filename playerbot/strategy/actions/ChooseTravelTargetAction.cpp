@@ -590,16 +590,6 @@ TravelPoint ChooseTravelTargetAction::PickBestTarget(Player* bot, Player* reques
                     break;
                 }
 
-#ifdef MANGOSBOT_TWO
-                if (GuidPosition* guidP = static_cast<GuidPosition*>(position))
-                {
-                    if (!bot->InSamePhase(guidP->GetPhaseMask()))
-                    {
-                        botAi->TellDebug(requester, "Not same phase: " + destination->GetTitle() + " " + std::to_string(round(destination->DistanceTo(bot))) + "y", "debug travel");
-                        continue;
-                    }
-                }
-#endif
 
                 if (auto* bossDest = dynamic_cast<BossTravelDestination*>(destination))
                 {

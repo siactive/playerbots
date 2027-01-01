@@ -68,11 +68,7 @@ ObjectGuid EnemyHealerTargetValue::Calculate()
             if (!pet || !sServerFacade.IsAlive(pet) || sServerFacade.GetDistance2d(pet, unit) > 30.0f)
                 continue;
 
-#ifdef CMANGOS
             if (!pet->IsWithinLOSInMap(unit, true))
-#else
-            if (!pet->IsWithinLOSInMap(unit))
-#endif
                 continue;
         }
         else if (isSpecialCcOrBurn)

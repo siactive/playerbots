@@ -44,9 +44,6 @@ namespace ai
             for (uint8 i = 0; i < MAX_EFFECT_INDEX; ++i)
             {
                 if (pSpellInfo->Effect[i] == SPELL_EFFECT_CREATE_ITEM
-#ifdef MANGOSBOT_TWO
-                    || pSpellInfo->Effect[i] == SPELL_EFFECT_CREATE_ITEM_2
-#endif
                     || pSpellInfo->EffectApplyAuraName[i] == SPELL_AURA_BIND_SIGHT
                     || pSpellInfo->EffectApplyAuraName[i] == SPELL_AURA_MOD_POSSESS
                     || pSpellInfo->EffectApplyAuraName[i] == SPELL_AURA_MOD_POSSESS_PET
@@ -79,25 +76,6 @@ namespace ai
         DisenchantRandomItemAction(PlayerbotAI* ai) : CastCustomSpellAction(ai, "disenchant random item")  {}
         virtual bool isUseful() override { return ai->HasSkill(SKILL_ENCHANTING) && !bot->IsInCombat() && AI_VALUE2(uint32, "item count", "usage " + std::to_string((uint8)ItemUsage::ITEM_USAGE_DISENCHANT)) > 0; }
         virtual bool Execute(Event& event) override;
-    };
-
-    class ProcessItemAction : public ChatCommandAction
-    {
-    public:
-        ProcessItemAction(PlayerbotAI* ai, std::string name) : ChatCommandAction(ai, name) {}
-        virtual bool Execute(Event& event) override;
-    };
-
-    class MillItemAction : public ProcessItemAction
-    {
-    public:
-        MillItemAction(PlayerbotAI* ai) : ProcessItemAction(ai, "mill") {}
-    };
-
-    class ProspectItemAction : public ProcessItemAction
-    {
-    public:
-        ProspectItemAction(PlayerbotAI* ai) : ProcessItemAction(ai, "prospect") {}
     };
 
     class EnchantRandomItemAction : public CastRandomSpellAction

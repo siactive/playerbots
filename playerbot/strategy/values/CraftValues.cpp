@@ -56,13 +56,6 @@ std::vector<uint32> CraftSpellsValue::Calculate()
         if (!pSpellInfo)
             continue;
 
-#ifdef MANGOSBOT_TWO
-        if (pSpellInfo->Effect[0] == SPELL_EFFECT_CREATE_ITEM_2 && spellId == 61288 && bot->IsSpellReady(61288)) //Todo handle other item_2 spells
-        {
-            spellIds.push_back(spellId);
-            continue;
-        }
-#endif
 
         if (spellId == 818 && pSpellInfo->Effect[0] == SPELL_EFFECT_TRANS_DOOR) // Basic Campfire
         {
@@ -883,10 +876,6 @@ bool ShouldCraftSpellValue::Calculate()
     if (SpellGivesSkillUp(spellId, bot))
         return true;
 
-#ifdef MANGOSBOT_TWO
-    if (pSpellInfo->Effect[0] == SPELL_EFFECT_CREATE_ITEM_2) //todo proper check what items are created and if they are needed.
-        return true;
-#endif
 
     for (uint8 i = 0; i < MAX_EFFECT_INDEX; i++)
     {

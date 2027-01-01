@@ -149,11 +149,7 @@ bool GossipHelloAction::ProcessGossip(Player* requester, ObjectGuid creatureGuid
     WorldPacket p;
     std::string code;
     p << creatureGuid;
-#ifdef MANGOSBOT_ZERO
     p << actualMenuToSelect;
-#else
-    p << menu.GetMenuId() << actualMenuToSelect;
-#endif
     p << code;
     bot->GetSession()->HandleGossipSelectOptionOpcode(p);
 

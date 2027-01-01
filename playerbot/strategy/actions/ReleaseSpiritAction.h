@@ -84,10 +84,6 @@ namespace ai
             if (bot->GetCorpse())
                 return false;
 
-#ifndef MANGOSBOT_ZERO
-            if (bot->InArena())
-                return false;
-#endif
 
             if (bot->InBattleGround())
                 return !bot->GetCorpse() || !bot->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_GHOST);

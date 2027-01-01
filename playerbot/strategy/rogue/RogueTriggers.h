@@ -93,28 +93,6 @@ namespace ai
         CloakOfShadowsTrigger(PlayerbotAI* ai) : NeedCureTrigger(ai, "cloak of shadows", DISPEL_MAGIC) {}
     };
 
-    /*
-    class TricksOfTheTradeOnTankTrigger : public BuffOnTankTrigger 
-    {
-    public:
-        TricksOfTheTradeOnTankTrigger(PlayerbotAI* ai) : BuffOnTankTrigger(ai, "tricks of the trade", 1) {}
-
-        virtual bool IsActive() override
-        {
-            return BuffOnTankTrigger::IsActive() &&
-                GetTarget() &&
-                !ai->HasAura("tricks of the trade", GetTarget()) &&
-#ifdef MANGOS
-                (ai->GetBot()->IsInSameGroupWith((Player*)GetTarget()) || ai->GetBot()->IsInSameRaidWith((Player*)GetTarget())) &&
-#endif
-#ifdef CMANGOS
-                (ai->GetBot()->IsInGroup((Player*)GetTarget(), true) || ai->GetBot()->IsInGroup((Player*)GetTarget()))
-#endif               
-                ;
-        }
-    };
-    */
-
     class ExposeArmorTrigger : public NoDebuffAndComboPointsAvailableTrigger
     {
     public:
@@ -214,12 +192,6 @@ namespace ai
                 distance += 20;
             }
 
-#ifndef MANGOSBOT_ZERO
-            if (bot->InArena())
-            {
-                distance += 20;
-            }
-#endif
 
             return (target && sServerFacade.GetDistance2d(bot, target) < distance);
         }
@@ -307,7 +279,6 @@ namespace ai
             if (bot->IsInCombat() || bot->IsMounted() || ai->HasAura("stealth", bot) || sServerFacade.isMoving(bot))
                 return false;
 
-#ifndef MANGOSBOT_TWO
             // Leave main hand open for Shaman Windfury Totem when grouped with a Shaman > 32 in same subgroup
             if (mainHand && bot->GetGroup())
             {
@@ -322,7 +293,6 @@ namespace ai
                         return false;
                 }
             }
-#endif
 
             Item* weapon = mainHand ? bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND) : bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
             if (weapon && weapon->GetProto() && weapon->GetProto()->Class == ITEM_CLASS_WEAPON)

@@ -17,7 +17,6 @@
 #include "playerbot/PlayerbotLLMInterface.h"
 #include "playerbot/RandomItemMgr.h"
 #include "BankAction.h"
-#include "GuildBankAction.h"
 #include "Maps/GridMap.h"
 #include <shared_mutex>
 #include <unordered_map>
@@ -438,9 +437,6 @@ bool RpgTaxiAction::Execute(Event& event)
         return false;
     }
 
-#ifdef MANGOSBOT_TWO
-    bot->ResolvePendingMount();
-#endif
 
     sLog.outDetail("Bot #%d <%s> is flying from %s to %s (%zu location available)", bot->GetGUIDLow(), bot->GetName(), nodeFrom->name[0], nodeTo->name[0], nodes.size());
 
@@ -1499,9 +1495,6 @@ bool RpgSpellClickAction::Execute(Event& event)
 
     GuidPosition guidP = rpg->guidP();
 
-#ifdef MANGOSBOT_TWO
-    if (!guidP.IsCreatureOrVehicle())
-#endif
         return false;
    
     bool result = ai->HandleSpellClick(guidP);
@@ -1539,45 +1532,3 @@ bool RpgBankWithdrawAction::Execute(Event& event)
     return result;
 }
 
-#ifndef MANGOSBOT_ZERO
-bool RpgGuildBankDepositAction::Execute(Event& event)
-{
-    rpg->BeforeExecute();
-
-    GuidPosition guidP = rpg->guidP();
-    GameObject* go = guidP.IsGameObject() ? guidP.GetGameObject(bot->GetInstanceId()) : nullptr;
-
-    bool result = false;
-    if (go)
-    {
-        GuildBankAction guildBankAction(ai);
-        result = guildBankAction.AutoDeposit(go);
-    }
-
-    rpg->AfterExecute(result, true);
-    DoDelay();
-    return result;
-}
-
-bool RpgGuildBankWithdrawAction::Execute(Event& event)
-{
-    rpg->BeforeExecute();
-
-    GuidPosition guidP = rpg->guidP();
-    GameObject* go = guidP.IsGameObject() ? guidP.GetGameObject(bot->GetInstanceId()) : nullptr;
-
-    bool result = false;
-    if (go)
-    {
-        GuildBankAction guildBankAction(ai);
-        result = guildBankAction.AutoWithdraw(go);
-
-        if (result)
-            ai->DoSpecificAction("equip upgrades", event, true);
-    }
-
-    rpg->AfterExecute(result, true);
-    DoDelay();
-    return result;
-}
-#endif

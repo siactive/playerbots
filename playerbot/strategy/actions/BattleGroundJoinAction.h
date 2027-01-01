@@ -36,9 +36,6 @@ public:
     virtual bool canJoinBg(Player* player, BattleGroundQueueTypeId queueTypeId, BattleGroundBracketId bracketId);
     virtual bool shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleGroundBracketId bracketId);
     static bool IsBlockedByDungeonRun(Player const* player);
-#ifndef MANGOSBOT_ZERO
-    virtual bool gatherArenaTeam(ArenaType type);
-#endif
 protected:
     bool JoinQueue(uint32 type);
     bool ShouldBalanceHealerQueue(BattleGroundQueueTypeId queueTypeId, BattleGroundBracketId bracketId, uint32 teamId, uint32 teamSize, uint32 minTeamSize, uint32 myTeamTotal, bool needBots, bool hasPlayers);

@@ -15,14 +15,6 @@
 
 using namespace ai;
 
-#ifndef MANGOSBOT_ZERO
-Item* GuildAccess::GetGuildItem(uint8 TabId, uint8 SlotId)
-{
-    if (TabId >= GetPurchasedTabs() || SlotId >= GUILD_BANK_MAX_SLOTS)
-        return nullptr;
-    return m_TabList[TabId].Slots[SlotId];
-}
-#endif
 
 std::string GuildOrderValue::TrimWhitespace(const std::string& str)
 {
@@ -469,9 +461,6 @@ uint8 GuildShareListValue::ParseClassName(const std::string& name)
     if (lower == "mage")     return CLASS_MAGE;
     if (lower == "warlock")  return CLASS_WARLOCK;
     if (lower == "druid")    return CLASS_DRUID;
-#ifdef CLASS_DEATH_KNIGHT
-    if (lower == "deathknight" || lower == "death knight" || lower == "dk") return CLASS_DEATH_KNIGHT;
-#endif
     return 0;
 }
 
@@ -750,11 +739,9 @@ GuildOrder GuildShareFarmOrderValue::Calculate()
     std::unordered_map<uint32, uint32> deficits = CountGuildFinishedItemDeficits(bot, finishedItemIds, shareList);
     std::unordered_map<uint32, uint32> itemRemaining = ComputeRemainingNeeds(ai, finishedItemIds, deficits);
 
-#ifdef MANGOSBOT_ZERO
     // In Classic (MANGOSBOT_ZERO), Guild Banks do not exist and GuildShareItemAction only shares finished
     // share-list items (never raw reagents). Only farm reagents for share items this bot can actually craft.
     std::unordered_map<uint32, uint32> craftSpells = BuildCraftSpellMap(bot, finishedItemIds);
-#endif
 
     std::map<uint32, uint32> reagentNeeds;
 
@@ -772,10 +759,8 @@ GuildOrder GuildShareFarmOrderValue::Calculate()
             continue;
         }
 
-#ifdef MANGOSBOT_ZERO
         if (craftSpells.find(itemId) == craftSpells.end())
             continue;
-#endif
 
         for (const auto& [reagentId, reagentCount] : reagents)
         {
@@ -1172,7 +1157,6 @@ bool NeedsProfessionReagentsValue::IsEssentialProfessionTool(uint32 itemId)
 
 bool NeedsProfessionReagentsValue::IsSecondarySkillBook(uint32 itemId)
 {
-#ifdef MANGOSBOT_ZERO
     if (!sPlayerbotAIConfig.livingEconomyOverhaul)
         return false;
 
@@ -1187,10 +1171,6 @@ bool NeedsProfessionReagentsValue::IsSecondarySkillBook(uint32 itemId)
         default:
             return false;
     }
-#else
-    (void)itemId;
-    return false;
-#endif
 }
 
 uint32 NeedsProfessionReagentsValue::GetSecondarySkillBookBudget(PlayerbotAI* ai)
@@ -1212,7 +1192,6 @@ uint32 NeedsProfessionReagentsValue::GetSecondarySkillBookBudget(PlayerbotAI* ai
         AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
     uint32 const spellNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::spells);
     bool hasEligibleSecondaryBookSkill = false;
-#ifdef MANGOSBOT_ZERO
     static constexpr SkillType kBookSkills[] = { SKILL_FISHING, SKILL_COOKING, SKILL_FIRST_AID };
     for (SkillType sk : kBookSkills)
     {
@@ -1227,21 +1206,17 @@ uint32 NeedsProfessionReagentsValue::GetSecondarySkillBookBudget(PlayerbotAI* ai
             break;
         }
     }
-#endif
     // Reserve actual current repair bill + ammo, and drop spell/mount starvation once eligible (140+/150 or bandage manuals)
     // so 22s-1g permanent secondary rank unlocks are not blocked by 19-slot hypothetical wipe costs or 70g-100g mount targets.
     uint32 reserve = repairAndAmmo + (hasEligibleSecondaryBookSkill ? 0u : std::min<uint32>(spellNeed, rawMoney / 2u));
-#ifdef MANGOSBOT_ZERO
     if (bot->GetLevel() >= 36 && rawMoney < repairAndAmmo + 3 * GOLD)
         reserve += AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount);
-#endif
     return rawMoney > reserve ? (rawMoney - reserve) : 0u;
 }
 
 std::vector<uint32> NeedsProfessionReagentsValue::GetNeededSecondarySkillBooks(PlayerbotAI* ai, bool checkCooldown)
 {
     std::vector<uint32> result;
-#ifdef MANGOSBOT_ZERO
     if (!sPlayerbotAIConfig.livingEconomyOverhaul || !ai)
         return result;
 
@@ -1338,10 +1313,6 @@ std::vector<uint32> NeedsProfessionReagentsValue::GetNeededSecondarySkillBooks(P
 
         result.push_back(b.itemId);
     }
-#else
-    (void)ai;
-    (void)checkCooldown;
-#endif
     return result;
 }
 

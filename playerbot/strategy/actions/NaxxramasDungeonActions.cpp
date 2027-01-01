@@ -1704,15 +1704,8 @@ bool ThaddiusLedgeJumpAction::Execute(Event& event)
     bot->m_movementInfo.jump.cosAngle = std::cos(angle);
     bot->m_movementInfo.jump.sinAngle = std::sin(angle);
     bot->m_movementInfo.jump.xyspeed = hSpeed;
-#ifdef MANGOSBOT_ZERO
     bot->m_movementInfo.AddMovementFlag(MOVEFLAG_JUMPING);
-#else
-    bot->m_movementInfo.AddMovementFlag(MOVEFLAG_FALLING);
-#endif
     WorldPacket jumpPkt(MSG_MOVE_JUMP);
-#ifdef MANGOSBOT_TWO
-    jumpPkt << bot->GetObjectGuid().WriteAsPacked();
-#endif
     jumpPkt << bot->m_movementInfo;
     ai->QueuePacket(jumpPkt);
 

@@ -13,14 +13,6 @@
 #include "Social/SocialMgr.h"
 #include "Guilds/GuildMgr.h"
 
-#ifndef MANGOSBOT_ZERO
-#ifdef CMANGOS
-#include "Arena/ArenaTeam.h"
-#endif
-#ifdef MANGOS
-#include "ArenaTeam.h"
-#endif
-#endif
 
 #include <random>
 #include <set>
@@ -42,16 +34,9 @@ RandomPlayerbotFactory::RandomPlayerbotFactory(uint32 accountId) : accountId(acc
     availableRaces[CLASS_WARRIOR].push_back(RACE_UNDEAD);
     availableRaces[CLASS_WARRIOR].push_back(RACE_TAUREN);
     availableRaces[CLASS_WARRIOR].push_back(RACE_TROLL);
-#ifndef MANGOSBOT_ZERO
-    availableRaces[CLASS_WARRIOR].push_back(RACE_DRAENEI);
-#endif
 
     availableRaces[CLASS_PALADIN].push_back(RACE_HUMAN);
     availableRaces[CLASS_PALADIN].push_back(RACE_DWARF);
-#ifndef MANGOSBOT_ZERO
-    availableRaces[CLASS_PALADIN].push_back(RACE_DRAENEI);
-    availableRaces[CLASS_PALADIN].push_back(RACE_BLOODELF);
-#endif
 
     availableRaces[CLASS_ROGUE].push_back(RACE_HUMAN);
     availableRaces[CLASS_ROGUE].push_back(RACE_DWARF);
@@ -60,80 +45,43 @@ RandomPlayerbotFactory::RandomPlayerbotFactory(uint32 accountId) : accountId(acc
     availableRaces[CLASS_ROGUE].push_back(RACE_ORC);
     availableRaces[CLASS_ROGUE].push_back(RACE_UNDEAD);
     availableRaces[CLASS_ROGUE].push_back(RACE_TROLL);
-#ifndef MANGOSBOT_ZERO
-    availableRaces[CLASS_ROGUE].push_back(RACE_BLOODELF);
-#endif
 
     availableRaces[CLASS_PRIEST].push_back(RACE_HUMAN);
     availableRaces[CLASS_PRIEST].push_back(RACE_DWARF);
     availableRaces[CLASS_PRIEST].push_back(RACE_NIGHTELF);
     availableRaces[CLASS_PRIEST].push_back(RACE_TROLL);
     availableRaces[CLASS_PRIEST].push_back(RACE_UNDEAD);
-#ifndef MANGOSBOT_ZERO
-    availableRaces[CLASS_PRIEST].push_back(RACE_DRAENEI);
-    availableRaces[CLASS_PRIEST].push_back(RACE_BLOODELF);
-#endif
 
     availableRaces[CLASS_MAGE].push_back(RACE_HUMAN);
     availableRaces[CLASS_MAGE].push_back(RACE_GNOME);
     availableRaces[CLASS_MAGE].push_back(RACE_UNDEAD);
     availableRaces[CLASS_MAGE].push_back(RACE_TROLL);
-#ifndef MANGOSBOT_ZERO
-    availableRaces[CLASS_MAGE].push_back(RACE_DRAENEI);
-    availableRaces[CLASS_MAGE].push_back(RACE_BLOODELF);
-#endif
 
     availableRaces[CLASS_WARLOCK].push_back(RACE_HUMAN);
     availableRaces[CLASS_WARLOCK].push_back(RACE_GNOME);
     availableRaces[CLASS_WARLOCK].push_back(RACE_UNDEAD);
     availableRaces[CLASS_WARLOCK].push_back(RACE_ORC);
-#ifndef MANGOSBOT_ZERO
-    availableRaces[CLASS_WARLOCK].push_back(RACE_BLOODELF);
-#endif
 
     availableRaces[CLASS_SHAMAN].push_back(RACE_ORC);
     availableRaces[CLASS_SHAMAN].push_back(RACE_TAUREN);
     availableRaces[CLASS_SHAMAN].push_back(RACE_TROLL);
-#ifndef MANGOSBOT_ZERO
-    availableRaces[CLASS_SHAMAN].push_back(RACE_DRAENEI);
-#endif
 
     availableRaces[CLASS_HUNTER].push_back(RACE_DWARF);
     availableRaces[CLASS_HUNTER].push_back(RACE_NIGHTELF);
     availableRaces[CLASS_HUNTER].push_back(RACE_ORC);
     availableRaces[CLASS_HUNTER].push_back(RACE_TAUREN);
     availableRaces[CLASS_HUNTER].push_back(RACE_TROLL);
-#ifndef MANGOSBOT_ZERO
-    availableRaces[CLASS_HUNTER].push_back(RACE_DRAENEI);
-    availableRaces[CLASS_HUNTER].push_back(RACE_BLOODELF);
-#endif
 
     availableRaces[CLASS_DRUID].push_back(RACE_NIGHTELF);
     availableRaces[CLASS_DRUID].push_back(RACE_TAUREN);
 
-#ifdef MANGOSBOT_TWO
-    availableRaces[CLASS_DEATH_KNIGHT].push_back(RACE_NIGHTELF);
-    availableRaces[CLASS_DEATH_KNIGHT].push_back(RACE_TAUREN);
-    availableRaces[CLASS_DEATH_KNIGHT].push_back(RACE_HUMAN);
-    availableRaces[CLASS_DEATH_KNIGHT].push_back(RACE_ORC);
-    availableRaces[CLASS_DEATH_KNIGHT].push_back(RACE_UNDEAD);
-    availableRaces[CLASS_DEATH_KNIGHT].push_back(RACE_TROLL);
-    availableRaces[CLASS_DEATH_KNIGHT].push_back(RACE_BLOODELF);
-    availableRaces[CLASS_DEATH_KNIGHT].push_back(RACE_DRAENEI);
-    availableRaces[CLASS_DEATH_KNIGHT].push_back(RACE_GNOME);
-    availableRaces[CLASS_DEATH_KNIGHT].push_back(RACE_DWARF);
-#endif
 }
 
 bool RandomPlayerbotFactory::isAvailableRace(uint8 cls, uint8 race)
 {
     if (race == RACE_GOBLIN)
         return false;
-#ifdef MANGOSBOT_TWO
-    else if (cls == 10)
-#else
     else if (cls == 10 || cls == 6)
-#endif
         return false;
 
     return std::find(availableRaces[cls].begin(), availableRaces[cls].end(), race) != availableRaces[cls].end();
@@ -147,9 +95,6 @@ bool RandomPlayerbotFactory::isAvailableRole(uint8 cls, BotRoles role)
     switch (cls)
     {
         case CLASS_WARRIOR:
-#ifdef MANGOSBOT_TWO
-        case CLASS_DEATH_KNIGHT:
-#endif
             return role == BotRoles::BOT_ROLE_TANK || role == BotRoles::BOT_ROLE_DPS;
         case CLASS_PALADIN:
         case CLASS_DRUID:
@@ -269,7 +214,6 @@ bool RandomPlayerbotFactory::RandomizeAppearance(uint8 race, uint8 gender, uint8
         if (entry->Race != race || entry->Gender != gender)
             continue;
 
-#ifndef MANGOSBOT_TWO
         switch (entry->BaseSection)
         {
         case SECTION_TYPE_SKIN:
@@ -285,23 +229,6 @@ bool RandomPlayerbotFactory::RandomizeAppearance(uint8 race, uint8 gender, uint8
             hairs.push_back(std::pair<uint8, uint8>(entry->VariationIndex, entry->ColorIndex));
             break;
         }
-#else
-        switch (entry->BaseSection)
-        {
-        case SECTION_TYPE_SKIN:
-            skinColors.push_back(entry->Color);
-            break;
-        case SECTION_TYPE_FACE:
-            faces.push_back(std::pair<uint8, uint8>(entry->VariationIndex, entry->Color));
-            break;
-        case SECTION_TYPE_FACIAL_HAIR:
-            facialHairTypes.push_back(entry->Color);
-            break;
-        case SECTION_TYPE_HAIR:
-            hairs.push_back(std::pair<uint8, uint8>(entry->VariationIndex, entry->Color));
-            break;
-        }
-#endif
     }
 
     // Keep the caller's defaults if the race/gender has no sections to pick from.
@@ -321,12 +248,7 @@ bool RandomPlayerbotFactory::RandomizeAppearance(uint8 race, uint8 gender, uint8
     hairColor = hairEntry.second;
 
     bool excludeCheck = (race == RACE_TAUREN) || (gender == GENDER_FEMALE && race != RACE_NIGHTELF && race != RACE_UNDEAD);
-#ifndef MANGOSBOT_TWO
     facialHair = (excludeCheck || facialHairTypes.empty()) ? 0 : facialHairTypes[urand(0, facialHairTypes.size() - 1)];
-#else
-    (void)facialHairTypes;
-    facialHair = 0;
-#endif
     return true;
 }
 
@@ -395,15 +317,7 @@ bool RandomPlayerbotFactory::CreateRandomBot(uint8 cls, uint8 inputRace)
 
     WorldSession* session = new WorldSession(accountId, NULL, SEC_PLAYER,
 
-#ifdef MANGOSBOT_TWO
-        2, 0, LOCALE_enUS, "", 0, 0, false);
-#endif
-#ifdef MANGOSBOT_ONE
-		2, 0, LOCALE_enUS, "", 0, 0, false);
-#endif
-#ifdef MANGOSBOT_ZERO
         0, LOCALE_enUS, "", 0);
-#endif
 
     session->SetNoAnticheat();
 
@@ -768,12 +682,7 @@ void RandomPlayerbotFactory::CreateRandomBots()
         else
             password = accountName;
 
-#ifndef MANGOSBOT_ZERO
-        uint8 max_expansion = MAX_EXPANSION;
-        account_creations.push_back(std::async([accountName, password, max_expansion] {sAccountMgr.CreateAccount(accountName, password, max_expansion); }));
-#else
         account_creations.push_back(std::async([accountName, password] {sAccountMgr.CreateAccount(accountName, password); }));
-#endif
 
         sLog.outDebug("Account %s created for random bots", accountName.c_str());
         bar.step();
@@ -790,11 +699,7 @@ void RandomPlayerbotFactory::CreateRandomBots()
 
     int totalRandomBotChars = 0;
     uint32 totalCharCount = sPlayerbotAIConfig.randomBotAccountCount
-#ifdef MANGOSBOT_TWO
-        * 10;
-#else
         * 9;
-#endif
 
     sLog.outString("Using shared freeNames from cache...");
 
@@ -874,11 +779,7 @@ void RandomPlayerbotFactory::CreateRandomBots()
     uint32 botsCreated = 0;
     uint32 botsAttempted = 0;
     BarGoLink bar1(sPlayerbotAIConfig.randomBotAccountCount*
-#ifdef MANGOSBOT_TWO
-        10
-#else
         9
-#endif
     );
 
     // Shallow copy of the fixed config so we can modify it
@@ -899,11 +800,7 @@ void RandomPlayerbotFactory::CreateRandomBots()
         sPlayerbotAIConfig.randomBotAccounts.push_back(accountId);
 
         int count = sAccountMgr.GetCharactersCount(accountId);
-#ifdef MANGOSBOT_TWO
-        if (count >= 10)
-#else
         if (count >= 9)
-#endif
         {
             totalRandomBotChars += count;
             continue;
@@ -912,11 +809,7 @@ void RandomPlayerbotFactory::CreateRandomBots()
 	RandomPlayerbotFactory factory(accountId);
 	if (sPlayerbotAIConfig.useFixedClassRaceCounts)
 	{
-#ifdef MANGOSBOT_TWO
-	    uint32 maxAllowed = 10 - count;
-#else
 	    uint32 maxAllowed = 9 - count;
-#endif
 	    uint32 created = 0;
 	    uint32 fruitlessPasses = 0;
 
@@ -944,13 +837,8 @@ void RandomPlayerbotFactory::CreateRandomBots()
 	            if (!((1 << (cls - 1)) & CLASSMASK_ALL_PLAYABLE) || !sChrClassesStore.LookupEntry(cls))
 	                continue;
 
-#ifdef MANGOSBOT_TWO
-	            if (cls == 10)
-	                continue;
-#else
 	            if (cls == 10 || cls == 6)
 	                continue;
-#endif
 
 	            botsAttempted++;
 	            if (factory.CreateRandomBot(cls, race))
@@ -985,11 +873,7 @@ void RandomPlayerbotFactory::CreateRandomBots()
                 if (!((1 << (cls - 1)) & CLASSMASK_ALL_PLAYABLE) || !sChrClassesStore.LookupEntry(cls))
                     continue;
 
-#ifdef MANGOSBOT_TWO
-                if (cls != 10)
-#else
                 if (cls != 10 && cls != 6)
-#endif
                 {
                     uint8 rclss = factory.GetRandomClass();
                     // Counted only when it actually happened: the increment used to
@@ -1023,11 +907,7 @@ void RandomPlayerbotFactory::CreateRandomBots()
 
 	    sLog.outError(" - Class %u, Race %u: %u bots remaining", cls, race, count);
 	}
-#ifdef MANGOSBOT_TWO
-	uint32 missingAccounts = (totalCount + 9) / 10;
-#else
         uint32 missingAccounts = (totalCount + 8) / 9;
-#endif
 	sLog.outError("You need at least %u additional account(s) to fill the remaining fixed class/race combinations.", missingAccounts);
     }
 
@@ -1250,250 +1130,4 @@ std::string RandomPlayerbotFactory::CreateRandomGuildName()
     return gname;
 }
 
-#ifndef MANGOSBOT_ZERO
-void RandomPlayerbotFactory::CreateRandomArenaTeams()
-{
-    std::vector<uint32> randomBots;
-
-    auto results = CharacterDatabase.PQuery(
-        "select `bot` from ai_playerbot_random_bots where event = 'add'");
-
-    if (results)
-    {
-        do
-        {
-            Field* fields = results->Fetch();
-            uint32 bot = fields[0].GetUInt32();
-            randomBots.push_back(bot);
-        } while (results->NextRow());
-    }
-
-    if (sPlayerbotAIConfig.deleteRandomBotArenaTeams && !sRandomPlayerbotMgr.arenaTeamsDeleted)
-    {
-        sLog.outString("Deleting random bot arena teams...");
-        for (std::vector<uint32>::iterator i = randomBots.begin(); i != randomBots.end(); ++i)
-        {
-            ObjectGuid captain(HIGHGUID_PLAYER, *i);
-            ArenaTeam* arenateam = sObjectMgr.GetArenaTeamByCaptain(captain);
-            if (arenateam)
-                //sObjectMgr.RemoveArenaTeam(arenateam->GetId());
-                arenateam->Disband(NULL);
-        }
-        sLog.outString("Random bot arena teams deleted");
-
-        sRandomPlayerbotMgr.arenaTeamsDeleted = true;
-    }
-
-    uint32 arenaTeamNumber = 0;
-    std::map<uint32, uint32> teamsNumber;
-    std::map<uint32, uint32> maxTeamsNumber;
-    maxTeamsNumber[ARENA_TYPE_2v2] = (uint32)(sPlayerbotAIConfig.randomBotArenaTeamCount * 0.4f);
-    maxTeamsNumber[ARENA_TYPE_3v3] = (uint32)(sPlayerbotAIConfig.randomBotArenaTeamCount * 0.3f);
-    maxTeamsNumber[ARENA_TYPE_5v5] = (uint32)(sPlayerbotAIConfig.randomBotArenaTeamCount * 0.3f);
-    std::vector<ObjectGuid> availableCaptains;
-    for (std::vector<uint32>::iterator i = randomBots.begin(); i != randomBots.end(); ++i)
-    {
-        ObjectGuid captain(HIGHGUID_PLAYER, *i);
-        ArenaTeam* arenateam = sObjectMgr.GetArenaTeamByCaptain(captain);
-        if (arenateam)
-        {
-            teamsNumber[arenateam->GetType()]++;
-            sPlayerbotAIConfig.randomBotArenaTeams.push_back(arenateam->GetId());
-        }
-
-        Player* player = sObjectMgr.GetPlayer(captain);
-        if (player)
-        {
-            if (player->GetLevel() < DEFAULT_MAX_LEVEL)
-                continue;
-
-            uint8 slot = ArenaTeam::GetSlotByType(ArenaType(ARENA_TYPE_2v2));
-            if (player->GetArenaTeamId(slot))
-                continue;
-
-            slot = ArenaTeam::GetSlotByType(ArenaType(ARENA_TYPE_3v3));
-            if (player->GetArenaTeamId(slot))
-                continue;
-
-            slot = ArenaTeam::GetSlotByType(ArenaType(ARENA_TYPE_5v5));
-            if (player->GetArenaTeamId(slot))
-                continue;
-
-            availableCaptains.push_back(captain);
-        }
-    }
-
-    uint32 attempts = 0;
-    for (; arenaTeamNumber < sPlayerbotAIConfig.randomBotArenaTeamCount; ++arenaTeamNumber)
-    {
-        if (attempts > sPlayerbotAIConfig.randomBotArenaTeamCount)
-            break;
-
-        ArenaType randomType = ARENA_TYPE_2v2;
-        switch (urand(0, 2))
-        {
-        case 0:
-            randomType = ARENA_TYPE_2v2;
-            break;
-        case 1:
-            randomType = ARENA_TYPE_3v3;
-            break;
-        case 2:
-            randomType = ARENA_TYPE_5v5;
-            break;
-        }
-
-        std::string arenaTeamName = CreateRandomArenaTeamName();
-        if (arenaTeamName.empty())
-            continue;
-
-        if (availableCaptains.empty())
-        {
-            sLog.outError("No captains for random arena teams available");
-            continue;
-        }
-
-        int index = urand(0, availableCaptains.size() - 1);
-        ObjectGuid captain = availableCaptains[index];
-        Player* player = sObjectMgr.GetPlayer(captain);
-        if (!player)
-        {
-            sLog.outError("Cannot find player for captain %d", player->GetGUIDLow());
-            continue;
-        }
-
-        if (player->GetLevel() < DEFAULT_MAX_LEVEL)
-        {
-            sLog.outError("Bot %d must be level %d to create an arena team", player->GetGUIDLow(), DEFAULT_MAX_LEVEL);
-            continue;
-        }
-
-        auto results = CharacterDatabase.PQuery("SELECT `type` FROM ai_playerbot_arena_team_names WHERE name = '%s'", arenaTeamName.c_str());
-        if (!results)
-        {
-            sLog.outError("No valid types for arena teams");
-            return;
-        }
-
-        Field *fields = results->Fetch();
-        uint8 slot = fields[0].GetUInt32();
-
-        std::string arenaTypeName;
-        ArenaType type = ARENA_TYPE_2v2;
-        switch (slot)
-        {
-        case 2:
-            type = ARENA_TYPE_2v2;
-            arenaTypeName = "2v2";
-            break;
-        case 3:
-            type = ARENA_TYPE_3v3;
-            arenaTypeName = "3v3";
-            break;
-        case 5:
-            type = ARENA_TYPE_5v5;
-            arenaTypeName = "5v5";
-            break;
-        }
-
-        attempts++;
-
-        if (type != randomType)
-            continue;
-
-        if (teamsNumber[type] >= maxTeamsNumber[type])
-            continue;
-
-        if (player->GetArenaTeamId(ArenaTeam::GetSlotByType(type)))
-            continue;
-
-        ArenaTeam* arenateam = new ArenaTeam();
-        if (!arenateam->Create(player->GetObjectGuid(), type, arenaTeamName))
-        {
-            sLog.outError("Error creating arena team %s", arenaTeamName.c_str());
-            continue;
-        }
-        arenateam->SetCaptain(player->GetObjectGuid());
-        sLog.outBasic("Bot #%d %s:%d <%s>: captain of random Arena %s team - %s", player->GetGUIDLow(), player->GetTeam() == ALLIANCE ? "A" : "H", player->GetLevel(), player->GetName(), arenaTypeName.c_str(), arenateam->GetName().c_str());
-        // set random emblem
-        uint32 backgroundColor = urand(0xFF000000, 0xFFFFFFFF), emblemStyle = urand(0, 101), emblemColor = urand(0xFF000000, 0xFFFFFFFF), borderStyle = urand(0, 5), borderColor = urand(0xFF000000, 0xFFFFFFFF);
-        arenateam->SetEmblem(backgroundColor, emblemStyle, emblemColor, borderStyle, borderColor);
-        // set random kills (wip)
-        //arenateam->SetStats(STAT_TYPE_GAMES_WEEK, urand(0, 30));
-        //arenateam->SetStats(STAT_TYPE_WINS_WEEK, urand(0, arenateam->GetStats().games_week));
-        //arenateam->SetStats(STAT_TYPE_GAMES_SEASON, urand(arenateam->GetStats().games_week, arenateam->GetStats().games_week * 5));
-        //arenateam->SetStats(STAT_TYPE_WINS_SEASON, urand(arenateam->GetStats().wins_week, arenateam->GetStats().games_season));
-        sObjectMgr.AddArenaTeam(arenateam);
-        sPlayerbotAIConfig.randomBotArenaTeams.push_back(arenateam->GetId());
-
-        for (uint32 i = 0; i < 10; i++)
-        {
-            if (arenateam->GetMembersSize() >= type)
-                break;
-
-            int index = urand(0, availableCaptains.size() - 1);
-            ObjectGuid possibleMember = availableCaptains[index];
-            if (possibleMember == captain)
-                continue;
-
-            Player* member = sObjectMgr.GetPlayer(possibleMember);
-            if (!member)
-                continue;
-            if (member->GetArenaTeamId(arenateam->GetSlot()))
-                continue;
-            if (member->GetTeam() != player->GetTeam())
-                continue;
-
-            arenateam->AddMember(member->GetObjectGuid());
-            sLog.outBasic("Bot #%d %s:%d <%s>: added to random Arena %s team - %s", member->GetGUIDLow(), member->GetTeam() == ALLIANCE ? "A" : "H", member->GetLevel(), member->GetName(), arenaTypeName.c_str(), arenateam->GetName().c_str());
-
-            /*if (player->GetArenaTeamIdFromDB(possibleMember, type))
-                continue;*/
-
-        }
-
-        if (arenateam->GetMembersSize() < type)
-        {
-            sLog.outBasic("Random Arena team %s %s: failed to get enough members, deleting...", arenaTypeName.c_str(), arenateam->GetName().c_str());
-            arenateam->Disband(nullptr);
-            return;
-        }
-
-        // set random rating
-        arenateam->SetRatingForAll(urand(1500, 2700));
-        arenateam->SaveToDB();
-
-        sLog.outBasic("Random Arena team %s %s: created", arenaTypeName.c_str(), arenateam->GetName().c_str());
-    }
-
-    sLog.outString("%d random bot arena teams available", arenaTeamNumber);
-}
-
-std::string RandomPlayerbotFactory::CreateRandomArenaTeamName()
-{
-    auto result = CharacterDatabase.Query("SELECT MAX(name_id) FROM ai_playerbot_arena_team_names");
-    if (!result)
-    {
-        sLog.outError("No more names left for random arena teams");
-        return "";
-    }
-
-    Field *fields = result->Fetch();
-    uint32 maxId = fields[0].GetUInt32();
-
-    uint32 id = urand(0, maxId);
-    result = CharacterDatabase.PQuery("SELECT n.name FROM ai_playerbot_arena_team_names n "
-        "LEFT OUTER JOIN arena_team e ON e.name = n.name "
-        "WHERE e.arenateamid IS NULL AND n.name_id >= '%u' LIMIT 1", id);
-    if (!result)
-    {
-        sLog.outError("No more names left for random arena teams");
-        return "";
-    }
-
-    fields = result->Fetch();
-    std::string aname = fields[0].GetString();
-    return aname;
-}
-#endif
 

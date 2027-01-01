@@ -29,14 +29,6 @@
 #include "BattleGroundJoinAction.h"
 #include "BattleGroundTactics.h"
 #include "playerbot/strategy/values/MaintenanceValues.h"
-#ifndef MANGOSBOT_ZERO
-#ifdef CMANGOS
-#include "Arena/ArenaTeam.h"
-#endif
-#ifdef MANGOS
-#include "ArenaTeam.h"
-#endif
-#endif
 
 using namespace ai;
 
@@ -64,17 +56,7 @@ bool BGJoinAction::Execute(Event& event)
         if (!bg)
             return false;
 
-#ifndef MANGOSBOT_TWO
         bracketId = sBattleGroundMgr.GetBattleGroundBracketIdFromLevel(bgTypeId, bot->GetLevel());
-#endif
-#ifdef MANGOSBOT_TWO
-        uint32 mapId = bg->GetMapId();
-        PvPDifficultyEntry const* pvpDiff = GetBattlegroundBracketByLevel(mapId, bot->GetLevel());
-        if (!pvpDiff)
-            return false;
-
-        bracketId = pvpDiff->GetBracketId();
-#endif
 
         // Find BattleMaster by Entry
         //uint32 BmEntry = sRandomPlayerbotMgr.GetBattleMasterEntry(bot, bgTypeId, true);
@@ -84,24 +66,6 @@ bool BGJoinAction::Execute(Event& event)
         //    return false;
         //}
 
-#ifndef MANGOSBOT_ZERO
-        if (ArenaType type = sServerFacade.BgArenaType(queueTypeId))
-        {
-            isArena = true;
-
-            std::vector<uint32>::iterator i = find(ratedList.begin(), ratedList.end(), queueTypeId);
-            if (i != ratedList.end())
-                isRated = true;
-
-            if (isRated && !gatherArenaTeam(type))
-            {
-                sLog.outDetail("Team %dv%d, captain #%d <%s>: error making arena group!", uint32(type), uint32(type), bot->GetGUIDLow(), bot->GetName());
-                return false;
-            }
-
-            ai->GetAiObjectContext()->GetValue<uint32>("arena type")->Set(isRated);
-        }
-#endif
 
         // set bg type and bm guid
         //ai->GetAiObjectContext()->GetValue<ObjectGuid>("bg master")->Set(BmGuid);
@@ -119,22 +83,6 @@ bool BGJoinAction::Execute(Event& event)
         case BATTLEGROUND_AB:
             _bgType = "AB";
             break;
-#ifndef MANGOSBOT_ZERO
-        case BATTLEGROUND_EY:
-            _bgType = "EotS";
-            break;
-#endif
-#ifdef MANGOSBOT_TWO
-        case BATTLEGROUND_RB:
-            _bgType = "Random";
-            break;
-        case BATTLEGROUND_SA:
-            _bgType = "SotA";
-            break;
-        case BATTLEGROUND_IC:
-            _bgType = "IoC";
-            break;
-#endif
         default:
             break;
         }
@@ -147,174 +95,6 @@ bool BGJoinAction::Execute(Event& event)
    return JoinQueue(queueType);
 }
 
-#ifndef MANGOSBOT_ZERO
-bool BGJoinAction::gatherArenaTeam(ArenaType type)
-{
-    ArenaTeam* arenateam = nullptr;
-    Group* leaderGroup = nullptr;
-    uint32 needMembers = (uint32)type;
-    //if (bot->GetGroup() && bot->GetGroup()->IsLeader(bot->GetObjectGuid()))
-    //    leaderGroup = bot->GetGroup();
-
-    for (uint32 arena_slot = 0; arena_slot < MAX_ARENA_SLOT; ++arena_slot)
-    {
-        ArenaTeam* temp = sObjectMgr.GetArenaTeamById(bot->GetArenaTeamId(arena_slot));
-        if (!temp)
-            continue;
-
-        if (temp->GetCaptainGuid() != bot->GetObjectGuid())
-            continue;
-
-        if (temp->GetType() != type)
-            continue;
-
-        //if ((int)temp->GetMembersSize() < (int)needMembers)
-        //    continue;
-
-        arenateam = temp;
-    }
-    if (!arenateam)
-    {
-        sLog.outDetail("Bot #%d <%s>: No proper arena team found!", bot->GetGUIDLow(), bot->GetName());
-        return false;
-    }
-
-    std::vector<uint32> members;
-
-    // search for arena team members and make them online
-    for (ArenaTeam::MemberList::iterator itr = arenateam->GetMembers().begin(); itr != arenateam->GetMembers().end(); ++itr)
-    {
-        if ((int)members.size() >= (int)needMembers)
-            break;
-
-        bool offline = false;
-        Player* member = sObjectMgr.GetPlayer(itr->guid);
-        if (!member)
-        {
-            offline = true;
-        }
-        //if (!member && !sObjectMgr.GetPlayerAccountIdByGUID(itr->guid))
-        //    continue;
-
-        if (offline)
-        {
-            if (!sRandomPlayerbotMgr.AddRandomBot(itr->guid.GetCounter()))
-            {
-                sLog.outDetail("Team #%d <%s>: error logging in an offline member!", arenateam->GetId(), arenateam->GetName().c_str());
-                return false;
-            }
-            else
-                continue;
-        }
-
-        //member = sObjectMgr.GetPlayer(itr->guid);
-
-        if (member)
-        {
-            if (!member->GetPlayerbotAI())
-                continue;
-
-            if (member->GetGroup() && member->GetPlayerbotAI()->HasRealPlayerMaster())
-                continue;
-
-            if (!sPlayerbotAIConfig.IsInRandomAccountList(member->GetSession()->GetAccountId()))
-                continue;
-
-            if (member->GetObjectGuid() == bot->GetObjectGuid())
-                continue;
-
-            if (member->GetGroup() && member->GetGroup() != leaderGroup)
-                member->GetGroup()->RemoveMember(member->GetObjectGuid(), 0);
-
-            // No gather teleport: the arena queue only needs group/team membership (no distance
-            // check), and the battleground system ports everyone in on the world thread when the
-            // match starts. Members can queue from wherever they are. The member is also not
-            // reset or taken out of combat here (it can be on another map, updated by another
-            // thread): the port into the arena stops combat and resets the bot AI.
-        }
-
-        if (member)
-            members.push_back(member->GetGUIDLow());
-    }
-
-    if (!members.size() || (int)members.size() < (int)(needMembers - 1))
-    {
-        sLog.outDetail("Team #%d <%s> has not enough members for match", arenateam->GetId(), arenateam->GetName().c_str());
-        return false;
-    }
-
-    if (!leaderGroup)
-    {
-#ifndef MANGOSBOT_TWO
-        Group* group = new Group();
-#else
-        Group* group = new Group();//Group* group = new Group(GROUPTYPE_NORMAL);
-#endif
-        uint32 count = 1;
-
-        // disband leaders group
-        if (bot->GetGroup())
-            bot->GetGroup()->RemoveMember(bot->GetObjectGuid(), 0);
-
-        if (!group->Create(bot->GetObjectGuid(), bot->GetName()))
-        {
-            sLog.outDetail("Team #%d <%s>: Can't create group for arena queue", arenateam->GetId(), arenateam->GetName().c_str());
-            delete group;
-            return false;
-        }
-        else
-        {
-            sObjectMgr.AddGroup(group);
-            leaderGroup = group;
-        }
-    }
-
-    sLog.outDetail("Bot #%d <%s>: Leader of <%s>", bot->GetGUIDLow(), bot->GetName(), arenateam->GetName().c_str());
-
-    for (auto i = begin(members); i != end(members); ++i)
-    {
-        if (*i == bot->GetGUIDLow())
-            continue;
-
-        //if (count >= (int)arenateam->GetType())
-        //    break;
-
-        if (leaderGroup->GetMembersCount() >= needMembers)
-            break;
-
-        Player* member = sObjectMgr.GetPlayer(ObjectGuid(HIGHGUID_PLAYER, *i));
-        if (!member)
-            continue;
-
-        if (member->GetLevel() < DEFAULT_MAX_LEVEL)
-            continue;
-
-        if (!member->GetPlayerbotAI())
-            continue;
-
-        if (member->GetGroup() == leaderGroup)
-            continue;
-
-        if (!leaderGroup->AddMember(ObjectGuid(HIGHGUID_PLAYER, *i), member->GetName()))
-            continue;
-
-        sLog.outDetail("Bot #%d <%s>: Member of <%s>", member->GetGUIDLow(), member->GetName(), arenateam->GetName().c_str());
-    }
-
-    if (leaderGroup && leaderGroup->GetMembersCount() >= needMembers)
-    {
-        sLog.outDetail("Team #%d <%s>: Group is ready for match", arenateam->GetId(), arenateam->GetName().c_str());
-        return true;
-    }
-    else if (leaderGroup && leaderGroup->GetMembersCount() < needMembers)
-    {
-        sLog.outDetail("Team #%d <%s>: Group is not ready for match (not enough members)", arenateam->GetId(), arenateam->GetName().c_str());
-        leaderGroup->Disband();
-        return false;
-    }
-    return false;
-}
-#endif
 
 bool BGJoinAction::IsBlockedByDungeonRun(Player const* player)
 {
@@ -388,22 +168,8 @@ bool BGJoinAction::canJoinBg(Player* player, BattleGroundQueueTypeId queueTypeId
         return false;
 
     // check bracket
-#ifndef MANGOSBOT_TWO
     if (sBattleGroundMgr.GetBattleGroundBracketIdFromLevel(bgTypeId, player->GetLevel()) != bracketId)
         return false;
-#endif
-#ifdef MANGOSBOT_TWO
-    BattleGround* bg = sBattleGroundMgr.GetBattleGroundTemplate(bgTypeId);
-    uint32 mapId = bg->GetMapId();
-    PvPDifficultyEntry const* pvpDiff = GetBattlegroundBracketByLevel(mapId, player->GetLevel());
-    if (!pvpDiff)
-        return false;
-
-    BattleGroundBracketId bracket_temp = pvpDiff->GetBracketId();
-
-    if (bracket_temp != bracketId)
-        return false;
-#endif
     return true;
 }
 
@@ -427,22 +193,6 @@ bool BGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleGroun
         noLag = true;
     }
 
-#ifndef MANGOSBOT_ZERO
-    ArenaType type = sServerFacade.BgArenaType(queueTypeId);
-    if (type != ARENA_TYPE_NONE)
-        isArena = true;
-
-    for (uint8 i = 0; i < MAX_ARENA_SLOT; ++i)
-    {
-        if (uint32 a_id = bot->GetArenaTeamId(i))
-        {
-            hasTeam = true;
-            break;
-        }
-    }
-
-    isTeamLead = sObjectMgr.GetArenaTeamByCaptain(bot->GetObjectGuid());
-#endif
     bool hasPlayers = (sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 0) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 1)) > 0;
     bool hasBots = (sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 0) + sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 1)) >= bg->GetMinPlayersPerTeam();
     if (!sPlayerbotAIConfig.randomBotAutoJoinBG && !hasPlayers)
@@ -454,21 +204,7 @@ bool BGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleGroun
     if (ai->HasRealPlayerMaster())
         return false;
 
-#ifndef MANGOSBOT_ZERO
-    if (!hasPlayers && isArena && !hasTeam)
-        return false;
 
-    if (!hasPlayers && !isArena && hasTeam)
-        return false;
-#endif
-
-#ifdef MANGOSBOT_TWO
-    if (!hasPlayers && bgTypeId == BATTLEGROUND_RB)
-        return false;
-
-    if (!hasPlayers && bgTypeId == BATTLEGROUND_SA)
-        return false;
-#endif
 
     uint32 BracketSize = bg->GetMaxPlayers();
     uint32 TeamSize = bg->GetMaxPlayersPerTeam();
@@ -493,58 +229,6 @@ bool BGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleGroun
     //        return false;
     //}
 
-#ifndef MANGOSBOT_ZERO
-    if (isArena)
-    {
-        uint32 rated_players = sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 1);
-        if (rated_players)
-        {
-            isRated = true;
-        }
-        if (!hasPlayers && isTeamLead)
-            isRated = true;
-
-        // do not queue skirmish without real players
-        if (!hasPlayers && !(isTeamLead || isRated))
-            return false;
-
-        isArena = true;
-        BracketSize = (uint32)(type * 2);
-        TeamSize = type;
-        ACount = sRandomPlayerbotMgr.GetArenaBotsCount(queueTypeId, bracketId, isRated, 0);
-        HCount = sRandomPlayerbotMgr.GetArenaBotsCount(queueTypeId, bracketId, isRated, 1);
-        BgCount = sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, isRated) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, isRated);
-        SCount = sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 0) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 0);
-        RCount = sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 1) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 1);
-    }
-
-    // do not try if not a captain of arena team
-
-    if (isRated)
-    {
-        if (!isTeamLead)
-            return false;
-
-        // check if bot has correct team
-        ArenaTeam* arenateam = nullptr;
-        for (uint32 arena_slot = 0; arena_slot < MAX_ARENA_SLOT; ++arena_slot)
-        {
-            ArenaTeam* temp = sObjectMgr.GetArenaTeamById(bot->GetArenaTeamId(arena_slot));
-            if (!temp)
-                continue;
-
-            if (temp->GetType() != type)
-                continue;
-
-            arenateam = temp;
-        }
-
-        if (!arenateam)
-            return false;
-
-        ratedList.push_back(queueTypeId);
-    }
-#endif
 
     // hack fix crash in queue remove event
     if (!isArena && bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->GetObjectGuid()))
@@ -662,10 +346,6 @@ bool BGJoinAction::isUseful()
     if (bot->GetLevel() < 10)
         return false;
 
-#ifdef MANGOSBOT_TWO
-    if (bot->getClass() == CLASS_DEATH_KNIGHT && bot->GetLevel() < 60)
-        return false;
-#endif
 
     // do not try if with player master or in combat/group
     if (bot->GetPlayerbotAI()->HasActivePlayerMaster())
@@ -761,17 +441,7 @@ bool BGJoinAction::JoinQueue(uint32 type)
     if (!bg)
         return false;
 
-#ifdef MANGOSBOT_TWO
-    uint32 mapId = bg->GetMapId();
-    PvPDifficultyEntry const* pvpDiff = GetBattlegroundBracketByLevel(mapId, bot->GetLevel());
-    if (!pvpDiff)
-        return false;
-
-    bracketId = pvpDiff->GetBracketId();
-#endif
-#ifndef MANGOSBOT_TWO
     bracketId = sBattleGroundMgr.GetBattleGroundBracketIdFromLevel(bgTypeId, bot->GetLevel());
-#endif
 
     uint32 BracketSize = bg->GetMaxPlayers();
     uint32 TeamSize = bg->GetMaxPlayersPerTeam();
@@ -804,11 +474,7 @@ bool BGJoinAction::JoinQueue(uint32 type)
     }*/
 
    // get BG MapId
-#ifdef MANGOSBOT_ZERO
    uint32 mapId = GetBattleGrounMapIdByTypeId(bgTypeId);
-#else
-   uint32 bgTypeId_ = bgTypeId;
-#endif
    uint32 instanceId = 0; // 0 = First Available
    uint8 joinAsGroup = bot->GetGroup() && bot->GetGroup()->IsLeader(bot->GetObjectGuid());
    bool isPremade = false;
@@ -819,29 +485,16 @@ bool BGJoinAction::JoinQueue(uint32 type)
    std::string _bgType;
 
 // check if arena
-#ifndef MANGOSBOT_ZERO
-   ArenaType arenaType = sServerFacade.BgArenaType(queueTypeId);
-   if (arenaType != ARENA_TYPE_NONE)
-       isArena = true;
-#endif
 
    // get battlemaster
    Unit* unit = ai->GetUnit(AI_VALUE2(CreatureDataPair const*, "bg master", bgTypeId));
-#ifndef MANGOSBOT_TWO
    if (!unit)
-#else
-   if (!unit && isArena)
-#endif
    {
        sLog.outDetail("Bot %d could not find Battlemaster to join", bot->GetGUIDLow());
        return false;
    }
 // in wotlk only arena requires battlemaster guid
-#ifndef MANGOSBOT_TWO
    ObjectGuid guid = unit->GetObjectGuid();
-#else
-   ObjectGuid guid = isArena ? unit->GetObjectGuid() : bot->GetObjectGuid();
-#endif
 
    switch (bgTypeId)
    {
@@ -854,56 +507,10 @@ bool BGJoinAction::JoinQueue(uint32 type)
    case BATTLEGROUND_AB:
        _bgType = "AB";
        break;
-#ifndef MANGOSBOT_ZERO
-   case BATTLEGROUND_EY:
-       _bgType = "EotS";
-       break;
-#endif
-#ifdef MANGOSBOT_TWO
-   case BATTLEGROUND_RB:
-       _bgType = "Random";
-       break;
-   case BATTLEGROUND_SA:
-       _bgType = "SotA";
-       break;
-   case BATTLEGROUND_IC:
-       _bgType = "IoC";
-       break;
-#endif
    default:
        break;
 }
 
-#ifndef MANGOSBOT_ZERO
-   if (isArena)
-   {
-       isArena = true;
-       BracketSize = type * 2;
-       TeamSize = type;
-       isRated = ai->GetAiObjectContext()->GetValue<uint32>("arena type")->Get();
-
-       if (joinAsGroup)
-           asGroup = true;
-
-       switch (arenaType)
-       {
-       case ARENA_TYPE_2v2:
-           arenaslot = 0;
-           _bgType = "2v2";
-           break;
-       case ARENA_TYPE_3v3:
-           arenaslot = 1;
-           _bgType = "3v3";
-           break;
-       case ARENA_TYPE_5v5:
-           arenaslot = 2;
-           _bgType = "5v5";
-           break;
-       default:
-           break;
-       }
-   }
-#endif
 
    // refresh food/regs
    sRandomPlayerbotMgr.Refresh(bot);
@@ -946,24 +553,8 @@ bool BGJoinAction::JoinQueue(uint32 type)
    ai->GetAiObjectContext()->GetValue<uint32>("bg type")->Set(0);
 
    WorldPacket packet(CMSG_BATTLEMASTER_JOIN, 20);
-#ifdef MANGOSBOT_ZERO
    packet << unit->GetObjectGuid() << mapId << instanceId << joinAsGroup;
    sLog.outDetail("Bot #%d %s:%d <%s> queued %s", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), _bgType.c_str());
-#else
-   sLog.outDetail("Bot #%d %s:%d <%s> queued %s %s", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), _bgType.c_str(), isRated ? "Rated Arena" : isArena ? "Arena" :
-                                                                                                                                                                                                      "");
-   if (!isArena)
-   {
-       packet << guid << bgTypeId_ << instanceId << joinAsGroup;
-   }
-   else
-   {
-       WorldPacket arena_packet(CMSG_BATTLEMASTER_JOIN_ARENA, 20);
-       arena_packet << guid << arenaslot << asGroup << uint8(isRated);
-       bot->GetSession()->HandleBattlemasterJoinArena(arena_packet);
-       return true;
-   }
-#endif
 
    ai->QueuePacket(packet);
    return true;
@@ -989,20 +580,6 @@ bool FreeBGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleG
         noLag = true;
     }
 
-#ifndef MANGOSBOT_ZERO
-    ArenaType type = sServerFacade.BgArenaType(queueTypeId);
-    if (type != ARENA_TYPE_NONE)
-        isArena = true;
-
-    for (uint8 i = 0; i < MAX_ARENA_SLOT; ++i)
-    {
-        if (uint32 a_id = bot->GetArenaTeamId(i))
-        {
-            hasTeam = true;
-            break;
-        }
-    }
-#endif
 
     bool hasPlayers = (sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 0) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 1)) > 0;
     bool hasBots = (sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 0) + sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 1)) >= bg->GetMinPlayersPerTeam();
@@ -1010,21 +587,7 @@ bool FreeBGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleG
     if (!hasPlayers && !noLag && !(isArena && hasTeam))
         return false;
 
-#ifndef MANGOSBOT_ZERO
-    if (!hasPlayers && isArena && !hasTeam)
-        return false;
 
-    if (!hasPlayers && !isArena && hasTeam)
-        return false;
-#endif
-
-#ifdef MANGOSBOT_TWO
-    if (!hasPlayers && bgTypeId == BATTLEGROUND_RB)
-        return false;
-
-    if (!hasPlayers && bgTypeId == BATTLEGROUND_SA)
-        return false;
-#endif
 
     uint32 BracketSize = bg->GetMaxPlayers();
     uint32 TeamSize = bg->GetMaxPlayersPerTeam();
@@ -1043,51 +606,6 @@ bool FreeBGJoinAction::shouldJoinBg(BattleGroundQueueTypeId queueTypeId, BattleG
 
     uint32 TeamId = bot->GetTeam() == ALLIANCE ? 0 : 1;
 
-#ifndef MANGOSBOT_ZERO
-    if (isArena)
-    {
-        uint32 rated_players = sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 1);
-        if (rated_players)
-        {
-            isRated = true;
-        }
-        isArena = true;
-        BracketSize = (uint32)(type * 2);
-        TeamSize = type;
-        ACount = sRandomPlayerbotMgr.GetArenaBotsCount(queueTypeId, bracketId, isRated, 0);
-        HCount = sRandomPlayerbotMgr.GetArenaBotsCount(queueTypeId, bracketId, isRated, 1);
-        BgCount = sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, isRated) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, isRated);
-        SCount = sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 0) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 0);
-        RCount = sRandomPlayerbotMgr.GetBgBotsCount(queueTypeId, bracketId, 1) + sRandomPlayerbotMgr.GetBgPlayersCount(queueTypeId, bracketId, 1);
-    }
-
-    // do not try if not a captain of arena team
-
-    if (isRated)
-    {
-        if (!sObjectMgr.GetArenaTeamByCaptain(bot->GetObjectGuid()))
-            return false;
-
-        // check if bot has correct team
-        ArenaTeam* arenateam = nullptr;
-        for (uint32 arena_slot = 0; arena_slot < MAX_ARENA_SLOT; ++arena_slot)
-        {
-            ArenaTeam* temp = sObjectMgr.GetArenaTeamById(bot->GetArenaTeamId(arena_slot));
-            if (!temp)
-                continue;
-
-            if (temp->GetType() != type)
-                continue;
-
-            arenateam = temp;
-        }
-
-        if (!arenateam)
-            return false;
-
-        ratedList.push_back(queueTypeId);
-    }
-#endif
 
     // hack fix crash in queue remove event
     //if (bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->GetObjectGuid()))
@@ -1158,25 +676,13 @@ bool BGLeaveAction::Execute(Event& event)
     bool isArena = false;
     bool IsRandomBot = sRandomPlayerbotMgr.IsRandomBot(bot);
 
-#ifndef MANGOSBOT_ZERO
-    ArenaType arenaType = sServerFacade.BgArenaType(queueTypeId);
-    if (arenaType != ARENA_TYPE_NONE)
-    {
-        isArena = true;
-        type = arenaType;
-    }
-#endif
 
     if (bot->InBattleGround())
     {
         sLog.outDetail("Bot #%d %s:%d <%s> leaves %s", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), isArena ? "Arena" : "BG");
 
         WorldPacket leave(CMSG_LEAVE_BATTLEFIELD);
-#ifdef MANGOSBOT_ZERO
         leave << uint32(bot->GetMapId());
-#else
-        leave << uint8(0) << uint8(0) << uint32(0) << uint16(0);
-#endif
         bot->GetSession()->HandleLeaveBattlefieldOpcode(leave);
 
         if (sRandomPlayerbotMgr.IsFreeBot(bot))
@@ -1202,12 +708,8 @@ bool BGLeaveAction::Execute(Event& event)
     sLog.outDetail("Bot #%d %s:%d <%s> leaves %s queue", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), isArena ? "Arena" : "BG");
 
     WorldPacket packet(CMSG_BATTLEFIELD_PORT, 20);
-#ifdef MANGOSBOT_ZERO
     uint32 mapId = GetBattleGrounMapIdByTypeId(_bgTypeId);
     packet << mapId << uint8(0);
-#else
-    packet << type << unk2 << (uint32)_bgTypeId << unk << uint8(0);
-#endif
 
     bot->GetSession()->HandleBattlefieldPortOpcode(packet);
 
@@ -1245,67 +747,12 @@ bool BGStatusAction::Execute(Event& event)
     std::string _bgType;
     uint8 isRated = 0;
 
-#ifndef MANGOSBOT_ZERO
-    //uint64 arenatype;
-    uint64 arenaByte;
-    uint8 arenaTeam;
-    //uint64 x1f90;
-    //uint64 bgTypeId;
-    //uint32 battleId;
-#else
     uint8 unk1;
-#endif
 
-#ifdef MANGOSBOT_TWO
-    uint64 unk0;
-    uint8 minlevel;
-    uint8 maxlevel;
-#endif
 
     WorldPacket p(event.getPacket());
     p.rpos(0);
     statusid = 0;
-#ifndef MANGOSBOT_ZERO
-    p >> QueueSlot; // queue id (0...2) - player can be in 3 queues in time
-    p >> arenaByte;
-    if (arenaByte == 0)
-        return false;
-#ifdef MANGOSBOT_TWO
-    p >> minlevel;
-    p >> maxlevel;
-#endif
-    p >> instanceId;
-    p >> isRated;
-    p >> statusid;
-
-    // check status
-    switch (statusid)
-    {
-    case STATUS_WAIT_QUEUE:                  // status_in_queue
-        p >> Time1;                         // average wait time, milliseconds
-        p >> Time2;                        // time in queue, updated every minute!, milliseconds
-        break;
-    case STATUS_WAIT_JOIN:                   // status_invite
-        p >> mapId;                         // map id
-#ifdef MANGOSBOT_TWO
-        p >> unk0;
-#endif
-        p >> Time1;                            // time to remove from queue, milliseconds
-        break;
-    case STATUS_IN_PROGRESS:                  // status_in_progress
-        p >> mapId;                          // map id
-#ifdef MANGOSBOT_TWO
-        p >> unk0;
-#endif
-        p >> Time1;                         // time to bg auto leave, 0 at bg start, 120000 after bg end, milliseconds
-        p >> Time2;                        // time from bg start, milliseconds
-        p >> arenaTeam;
-        break;
-    default:
-        sLog.outError("Unknown BG status!");
-        break;
-    }
-#else
     p >> QueueSlot; // queue id (0...2) - player can be in 3 queues in time
     p >> mapId;     // MapID
     if (mapId == 0)
@@ -1332,38 +779,19 @@ bool BGStatusAction::Execute(Event& event)
         sLog.outError("Unknown BG status!");
         break;
     }
-#endif
 
     bool IsRandomBot = sRandomPlayerbotMgr.IsRandomBot(bot);
     BattleGroundQueueTypeId queueTypeId = bot->GetBattleGroundQueueTypeId(QueueSlot);
     BattleGroundTypeId _bgTypeId = sServerFacade.BgTemplateId(queueTypeId);
     BattleGroundBracketId bracketId;
-#ifndef MANGOSBOT_ZERO    
-    BattleGroundTypeId bgTypeId = BattleGroundTypeId((arenaByte >> 16) & 0xFFFFFFFF);    
-    _bgTypeId = bgTypeId;
-#endif
 
     if (!queueTypeId)
         return false;
 
-#ifndef MANGOSBOT_TWO
     BattleGround* bg = sBattleGroundMgr.GetBattleGroundTemplate(_bgTypeId);
     if (!bg)
         return false;
     bracketId = sBattleGroundMgr.GetBattleGroundBracketIdFromLevel(_bgTypeId, bot->GetLevel());
-#endif
-#ifdef MANGOSBOT_TWO
-    BattleGround* bg = sBattleGroundMgr.GetBattleGroundTemplate(_bgTypeId);
-    if (!bg)
-        return false;
-
-    mapId = bg->GetMapId();
-    PvPDifficultyEntry const* pvpDiff = GetBattlegroundBracketByLevel(mapId, bot->GetLevel());
-    if (!pvpDiff)
-        return false;
-
-    bracketId = pvpDiff->GetBracketId();
-#endif
 
     bool isArena = false;
     uint8 type = false;
@@ -1371,14 +799,6 @@ bool BGStatusAction::Execute(Event& event)
     uint8 unk2 = 0x0;
     uint8 action = 0x1;
 
-#ifndef MANGOSBOT_ZERO
-    ArenaType arenaType = sServerFacade.BgArenaType(queueTypeId);
-    if (arenaType != ARENA_TYPE_NONE)
-    {
-        isArena = true;
-        type = arenaType;
-    }
-#endif
 
     switch (_bgTypeId)
     {
@@ -1391,42 +811,10 @@ bool BGStatusAction::Execute(Event& event)
     case BATTLEGROUND_AB:
         _bgType = "AB";
         break;
-#ifndef MANGOSBOT_ZERO
-    case BATTLEGROUND_EY:
-        _bgType = "EotS";
-        break;
-#endif
-#ifdef MANGOSBOT_TWO
-    case BATTLEGROUND_RB:
-        _bgType = "Random";
-        break;
-    case BATTLEGROUND_SA:
-        _bgType = "SotA";
-        break;
-    case BATTLEGROUND_IC:
-        _bgType = "IoC";
-        break;
-#endif
     default:
         break;
     }
 
-#ifndef MANGOSBOT_ZERO
-    switch (arenaType)
-    {
-    case ARENA_TYPE_2v2:
-        _bgType = "2v2";
-        break;
-    case ARENA_TYPE_3v3:
-        _bgType = "3v3";
-        break;
-    case ARENA_TYPE_5v5:
-        _bgType = "5v5";
-        break;
-    default:
-        break;
-    }
-#endif
 
     if (Time1 == TIME_TO_AUTOREMOVE) //battleground is over, bot needs to leave
     {
@@ -1435,13 +823,6 @@ bool BGStatusAction::Execute(Event& event)
         if (bg)
         {
             uint32 TeamId = bot->GetTeam() == ALLIANCE ? 0 : 1;
-#ifndef MANGOSBOT_ZERO
-            if (isArena)
-            {
-                sRandomPlayerbotMgr.AdjustArenaBots(queueTypeId, bracketId, isRated, TeamId, -1);
-                TeamId = isRated ? 1 : 0;
-            }
-#endif
             sRandomPlayerbotMgr.AdjustBgBots(queueTypeId, bracketId, TeamId, -1);
             if (!isArena && PlayerbotAI::IsHeal(bot))
                 sRandomPlayerbotMgr.AdjustBgHealers(queueTypeId, bracketId, TeamId, -1);
@@ -1469,14 +850,7 @@ bool BGStatusAction::Execute(Event& event)
         sLog.outDetail("Bot #%d %s:%d <%s> leaves %s - %s", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), isArena ? "Arena" : "BG", _bgType.c_str());
 
         WorldPacket packet(CMSG_LEAVE_BATTLEFIELD);
-#ifdef MANGOSBOT_ZERO
         packet << uint32(bot->GetMapId());
-#else
-        packet << uint8(0);
-        packet << uint8(0);                           // BattleGroundTypeId-1 ?
-        packet << uint32(0);
-        packet << uint16(0);
-#endif
         bot->GetSession()->HandleLeaveBattlefieldOpcode(packet);
         BGTactics::ClearBotObjective(bot->GetGUIDLow());
         ai->ResetStrategies();
@@ -1511,11 +885,7 @@ bool BGStatusAction::Execute(Event& event)
                 isArena ? "Arena" : "BG", _bgType.c_str());
 
             WorldPacket declinePkt(CMSG_BATTLEFIELD_PORT, 20);
-#ifdef MANGOSBOT_ZERO
             declinePkt << mapId << uint8(0);
-#else
-            declinePkt << type << unk2 << (uint32)_bgTypeId << unk << uint8(0);
-#endif
             bot->GetSession()->HandleBattlefieldPortOpcode(declinePkt);
             ai->GetAiObjectContext()->GetValue<uint32>("bg type")->Set(0);
             ai->GetAiObjectContext()->GetValue<uint32>("bg role")->Set(0);
@@ -1534,11 +904,7 @@ bool BGStatusAction::Execute(Event& event)
                         isArena ? "Arena" : "BG", _bgType.c_str());
 
                     WorldPacket declinePkt(CMSG_BATTLEFIELD_PORT, 20);
-#ifdef MANGOSBOT_ZERO
                     declinePkt << mapId << uint8(0);
-#else
-                    declinePkt << type << unk2 << (uint32)_bgTypeId << unk << uint8(0);
-#endif
                     bot->GetSession()->HandleBattlefieldPortOpcode(declinePkt);
                     return true;
                 }
@@ -1546,33 +912,6 @@ bool BGStatusAction::Execute(Event& event)
         }
 
         sLog.outDetail("Bot #%u %s:%d <%s>: Received BG status WAIT_JOIN for %s %s", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), isArena ? "Arena" : "BG", _bgType.c_str());
-#ifndef MANGOSBOT_ZERO
-        if (isArena)
-        {
-#ifdef MANGOSBOT_TWOx
-            isArena = true;
-            BattleGroundQueue& bgQueue = sServerFacade.bgQueue(queueTypeId);
-            GroupQueueInfo ginfo;
-            if (!bgQueue.GetPlayerGroupInfoData(bot->GetObjectGuid(), &ginfo))
-            {
-                sLog.outError("Bot #%u %s:%d <%s>: Missing QueueInfo for %s %s", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), isArena ? "Arena" : "BG", _bgType.c_str());
-                return false;
-            }
-
-            if (ginfo.isInvitedToBgInstanceGuid)
-            {
-                BattleGround* bg = sBattleGroundMgr.GetBattleGround(ginfo.isInvitedToBgInstanceGuid, BATTLEGROUND_TYPE_NONE);
-                if (!bg)
-                {
-                    sLog.outError("Bot #%u %s:%d <%s>: Missing QueueInfo for %s %s", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), isArena ? "Arena" : "BG", _bgType.c_str());
-                    return false;
-                }
-
-                _bgTypeId = bg->GetTypeId();
-            }
-#endif
-        }
-#endif
 
         ai->Unmount();
 
@@ -1581,15 +920,10 @@ bool BGStatusAction::Execute(Event& event)
         sRandomPlayerbotMgr.SetNeedBotsFlag(queueTypeId, bracketId, isArena ? isRated : GetTeamIndexByTeamId(bot->GetTeam()), false);
 
         WorldPacket packet(CMSG_BATTLEFIELD_PORT, 20);
-#ifdef MANGOSBOT_ZERO
         packet << mapId << action;
-#else
-        packet << type << unk2 << (uint32)_bgTypeId << unk << action;
-#endif
 
         if (bot->InBattleGround() && bot->GetBattleGroundTypeId() != _bgTypeId)
         {
-#ifdef MANGOSBOT_ZERO
             // Only leave explicitly if the current BG has already ended; otherwise
             // HandleBattlefieldPortOpcode removes the player from the old BG cleanly without Deserter.
             if (BattleGround* currentBg = bot->GetBattleGround())
@@ -1602,28 +936,9 @@ bool BGStatusAction::Execute(Event& event)
                     return true;
                 }
             }
-#else
-            //We are already in a BG. Joining a new one directly causes a crash when SetBattleGroundId is reset during leave right before teleporting in the new one.
-            //Here we leave the current BG proper so we can join the next fresh.
-            WorldPacket leave(CMSG_LEAVE_BATTLEFIELD);
-            leave << uint8(0) << uint8(0) << uint32(0) << uint16(0);
-            bot->GetSession()->HandleLeaveBattlefieldOpcode(leave);
-            //Queue the event again to try to join next tick.
-            //ai->HandleBotOutgoingPacket(event.getPacket());
-            return true;
-#endif
         }
 
-#ifdef MANGOSBOT_ZERO
         sLog.outDetail("Bot #%d <%s> (%u %s) joined BG (%s)", bot->GetGUIDLow(), bot->GetName(), bot->GetLevel(), bot->GetTeam() == ALLIANCE ? "A" : "H", _bgType.c_str());
-#else
-        sLog.outDetail("Bot #%d %s:%d <%s> joined %s - %s", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), isArena ? "Arena" : "BG", _bgType.c_str());
-
-        if (bgTypeId == BATTLEGROUND_AA)
-        {
-            return false;
-        }
-#endif
         bot->GetSession()->HandleBattlefieldPortOpcode(packet);
 
         ai->ResetStrategies(false);

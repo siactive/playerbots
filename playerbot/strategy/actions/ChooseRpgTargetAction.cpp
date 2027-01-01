@@ -261,7 +261,6 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
     Player* curBot = bot;
     auto isNeededSkillBookVendor = [curBot, skillBookBudget](uint32 entry) -> bool
     {
-#ifdef MANGOSBOT_ZERO
         if (!skillBookBudget || !curBot)
             return false;
         auto needsBook = [curBot, skillBookBudget](uint32 itemId, uint16 skillId, uint32 spellId, uint16 minSkill, bool reqMax150, uint32 price) -> bool
@@ -287,12 +286,6 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
             default:
                 return false;
         }
-#else
-        (void)curBot;
-        (void)skillBookBudget;
-        (void)entry;
-        return false;
-#endif
     };
     bool const wantsHomeBind = sPlayerbotAIConfig.safeTravelAndGraduation && !ai->HasRealPlayerMaster() &&
         RpgHomeBindTrigger::IsCurrentHomeBindStale(bot);

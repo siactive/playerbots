@@ -77,8 +77,6 @@ namespace ai
             creators["emote"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "emote"); };
             creators["buff"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "buff"); };
             creators["help"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "help"); };
-            creators["gb"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "gb"); };
-            creators["gbank"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "gb"); };
             creators["bank"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "bank"); };
             creators["follow"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "follow"); };
             creators["wander"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "wander"); };
@@ -131,8 +129,6 @@ namespace ai
             creators["wts"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "wts"); };
             creators["hire"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "hire"); };
             creators["craft"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "craft"); };
-            creators["mill"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "mill"); };
-            creators["prospect"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "prospect"); };
             creators["flag"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "flag"); };
             creators["range"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "range"); };
             creators["ra"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "ra"); };
@@ -156,7 +152,6 @@ namespace ai
             creators["skill"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "skill");  };
             creators["faction"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "faction");  };
             creators["set value"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "set value");  };
-            creators["glyph"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "glyph");  };
             creators["speak"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "speak"); };
         }
     };

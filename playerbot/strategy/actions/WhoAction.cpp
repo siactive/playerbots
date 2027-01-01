@@ -99,12 +99,7 @@ std::string WhoAction::QuerySkill(std::string text)
     std::string skillName = chat->getSkillName(skill);
     uint32 spellId = AI_VALUE2(uint32, "spell id", skillName);
     uint16 value = bot->GetSkillValue(skill);
-#ifdef MANGOS
-    uint16 maxSkill = bot->GetMaxSkillValue(skill);
-#endif
-#ifdef CMANGOS
     uint16 maxSkill = bot->GetSkillMax(skill);
-#endif
     ObjectGuid guid = bot->GetObjectGuid();
     std::string data = "0";
     out << "|cFFFFFF00|Htrade:" << spellId << ":" << value << ":" << maxSkill << ":"

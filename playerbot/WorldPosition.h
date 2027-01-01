@@ -17,11 +17,7 @@ namespace G3D
 
 namespace ai
 {
-#if defined(MANGOSBOT_TWO) || MAX_EXPANSION == 2
-    inline uint32 UnitPhaseMask(const WorldObject* unit) { return unit ? unit->GetPhaseMask() : 0; }
-#else
     inline uint32 UnitPhaseMask(const WorldObject*) { return 0; }
-#endif
 
     //Constructor types for WorldPosition
     enum WorldPositionConst
@@ -234,18 +230,6 @@ namespace ai
         float getVisibilityDistance() { return getMap(0) ? getMap(0)->GetVisibilityDistance() : (isOverworld() ? World::GetMaxVisibleDistanceOnContinents() : World::GetMaxVisibleDistanceInInstances()); }
 
         bool IsInStaticLineOfSight(WorldPosition pos, float heightMod = 0.5f) const;
-#if defined(MANGOSBOT_TWO) || MAX_EXPANSION == 2
-        bool IsInLineOfSight(WorldPosition pos, float heightMod = 0.5f, uint32 phaseMask = 0) const
-        {
-            if (!isFinite() || !pos.isFinite()) { logNonFinite("IsInLineOfSight", *this, &pos); return false; }
-            return mapid == pos.mapid && getMap(getFirstInstanceId()) && getMap(getFirstInstanceId())->IsInLineOfSight(coord_x, coord_y, coord_z + heightMod, pos.coord_x, pos.coord_y, pos.coord_z + heightMod, phaseMask, true);
-        }
-        bool GetHitPosition(WorldPosition& pos, uint32 phaseMask = 0) const
-        {
-            if (!isFinite() || !pos.isFinite()) { logNonFinite("GetHitPosition", *this, &pos); return false; }
-            return getMap(getFirstInstanceId())->GetHitPosition(coord_x, coord_y, coord_z, pos.coord_x, pos.coord_y, pos.coord_z, phaseMask, 0.0f);
-        }
-#else
         bool IsInLineOfSight(WorldPosition pos, float heightMod = 0.5f, uint32 phaseMask = 0) const
         {
             (void)phaseMask;
@@ -258,19 +242,13 @@ namespace ai
             if (!isFinite() || !pos.isFinite()) { logNonFinite("GetHitPosition", *this, &pos); return false; }
             return getMap(getFirstInstanceId())->GetHitPosition(coord_x, coord_y, coord_z, pos.coord_x, pos.coord_y, pos.coord_z, 0.0f);
         }
-#endif
 
 
         bool isOutside() const { WorldPosition high(*this); high.setZ(coord_z + 500.0f); return IsInLineOfSight(high); }
         bool canFly() const;
 
-#if defined(MANGOSBOT_TWO) || MAX_EXPANSION == 2
-        const float getHeight(bool swim = false) const { if(getMap(getFirstInstanceId())) return getMap(getFirstInstanceId())->GetHeight(0, coord_x, coord_y, coord_z, swim); return 0.0;}
-        float GetHeightInRange(float maxSearchDist = 4.0f) const { float z = coord_z;  return getMap(getFirstInstanceId()) ? (getMap(getFirstInstanceId())->GetHeightInRange(0, coord_x, coord_y, z, maxSearchDist) ? z : coord_z) : coord_z; }
-#else
         float getHeight(bool swim = false) const { return getMap(getFirstInstanceId()) ? getMap(getFirstInstanceId())->GetHeight(coord_x, coord_y, coord_z, swim) : coord_z; }
         float GetHeightInRange(float maxSearchDist = 4.0f) const { float z = coord_z;  return getMap(getFirstInstanceId()) ? (getMap(getFirstInstanceId())->GetHeightInRange(coord_x, coord_y, z, maxSearchDist) ? z : coord_z) : coord_z; }
-#endif
 
         float currentHeight() const { return coord_z - getHeight(); }
 

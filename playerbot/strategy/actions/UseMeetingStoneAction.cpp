@@ -210,12 +210,7 @@ bool SummonAction::SummonUsingNpcs(Player* requester, Player *summoner, Player *
             if (!spellInfo)
                 return false;
             Spell spell(player, spellInfo,
-#ifdef MANGOS
-                    0
-#endif
-#ifdef CMANGOS
                     TRIGGERED_OLD_TRIGGERED
-#endif
                     );
             spell.SendSpellCooldown();
 
@@ -338,9 +333,6 @@ bool AcceptSummonAction::Execute(Event& event)
 
     WorldPacket response(CMSG_SUMMON_RESPONSE);
     response << summonerGuid;
-#if defined(MANGOSBOT_ONE) || defined(MANGOSBOT_TWO)
-    response << uint8(1);
-#endif
     bot->GetSession()->HandleSummonResponseOpcode(response);
     
     return true;

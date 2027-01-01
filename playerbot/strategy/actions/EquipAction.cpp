@@ -102,11 +102,7 @@ void EquipAction::ListItems(Player* requester)
 bool EquipAction::IsEnchantable(Item* item, uint32 spellid)
 {
 
-#ifdef MANGOS
-   SpellEntry const* spellInfo = sSpellStore.LookupEntry(spellid);
-#else
    SpellEntry const* spellInfo = sSpellTemplate.LookupEntry<SpellEntry>(spellid);
-#endif
    if (!spellInfo)
       return false;
 
@@ -560,24 +556,18 @@ bool EquipUpgradesAction::Execute(Event& event)
 
     Item* oldMainhand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
     Item* oldOffhand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
-#ifdef MANGOSBOT_ZERO
     // Weapon equip fix: remember the old weapons by guid (UAF-safe) so we can roll back if nothing replaces them.
     const ObjectGuid oldMainhandGuid = oldMainhand ? oldMainhand->GetObjectGuid() : ObjectGuid();
     const ObjectGuid oldOffhandGuid = oldOffhand ? oldOffhand->GetObjectGuid() : ObjectGuid();
-#endif
         
     if (oldMainhand)
         UnequipAction::UnequipItem(ai, bot, oldMainhand, true);
     if (oldOffhand)
         UnequipAction::UnequipItem(ai, bot, oldOffhand, true);
 
-#ifdef MANGOSBOT_ZERO
     // Weapon equip fix: flush ALL cached item usage. Entries younger than 10s were computed against the weapons we
     // just unequipped and would otherwise make every bag weapon look useless, leaving the bot bare-handed.
     context->ClearValues("item usage");
-#else
-    context->ClearExpiredValues("item usage", 10); //Clear old item usage.
-#endif
 
     std::list<Item*> items;
 
@@ -606,11 +596,7 @@ bool EquipUpgradesAction::Execute(Event& event)
 
         auto isSpecAllowedItem = [&](ItemPrototype const* proto) -> bool
         {
-#ifdef MANGOSBOT_ZERO
             return sRandomItemMgr.ShouldEquipWeaponForPlayer(bot, specId, proto);
-#else
-            return sRandomItemMgr.ShouldEquipWeaponForSpec(bot->getClass(), specId, proto);
-#endif
         };
 
         struct SortInfo
@@ -732,10 +718,6 @@ bool EquipUpgradesAction::Execute(Event& event)
 
     for (auto& item : items)
     {
-#ifdef MANGOSBOT_TWO
-        if (item->GetProto()->Class == ITEM_CLASS_GLYPH)
-            continue;
-#endif
 
         ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", ItemQualifier(item).GetQualifier());
         if (usage == ItemUsage::ITEM_USAGE_EQUIP || usage == ItemUsage::ITEM_USAGE_BAD_EQUIP)
@@ -752,7 +734,6 @@ bool EquipUpgradesAction::Execute(Event& event)
         }
     }
 
-#ifdef MANGOSBOT_ZERO
     // Weapon equip fix: safety rollback - never walk away bare-handed if no replacement was equipped.
     // Fishing poles are never restored into a combat slot (FishAction equips them on demand).
     if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND) && !oldMainhandGuid.IsEmpty())
@@ -781,7 +762,6 @@ bool EquipUpgradesAction::Execute(Event& event)
               !ItemUsageValue::MustEquipForQuest(restoreOh->GetProto(), bot)))
             EquipItem(ai, GetMaster(), restoreOh, true);
     }
-#endif
 
     // Check if main-hand has higher top-end damage than off-hand
     if (didEquip && bot->CanDualWield())

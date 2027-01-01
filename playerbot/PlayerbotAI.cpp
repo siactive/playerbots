@@ -56,13 +56,8 @@
 #include <cstring>
 #include <sstream>
 
-#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
 #include "BattleGround/BattleGroundAV.h"
-#endif
 
-#ifdef MANGOSBOT_TWO
-#include "Entities/Vehicle.h"
-#endif
 
 #ifdef BUILD_ELUNA
 #include "LuaEngine/LuaEngine.h"
@@ -204,29 +199,6 @@ PlayerbotAI::PlayerbotAI(Player* bot) :
 
     currentEngine = engines[(uint8)BotState::BOT_STATE_NON_COMBAT];
     currentState = BotState::BOT_STATE_NON_COMBAT;
-    
-    masterIncomingPacketHandlers.AddHandler(CMSG_GAMEOBJ_USE, "use game object");
-    masterIncomingPacketHandlers.AddHandler(CMSG_AREATRIGGER, "area trigger");
-    masterIncomingPacketHandlers.AddHandler(CMSG_LOOT_ROLL, "loot roll", true);
-    masterIncomingPacketHandlers.AddHandler(CMSG_GOSSIP_HELLO, "gossip hello");
-    masterIncomingPacketHandlers.AddHandler(CMSG_QUESTGIVER_HELLO, "gossip hello");
-    masterIncomingPacketHandlers.AddHandler(CMSG_QUESTGIVER_COMPLETE_QUEST, "complete quest");
-    masterIncomingPacketHandlers.AddHandler(CMSG_QUESTGIVER_ACCEPT_QUEST, "accept quest");
-    masterIncomingPacketHandlers.AddHandler(CMSG_QUEST_CONFIRM_ACCEPT, "confirm quest");
-    masterIncomingPacketHandlers.AddHandler(CMSG_ACTIVATETAXI, "activate taxi");
-    masterIncomingPacketHandlers.AddHandler(CMSG_ACTIVATETAXIEXPRESS, "activate taxi");
-    masterIncomingPacketHandlers.AddHandler(CMSG_TAXICLEARALLNODES, "taxi done");
-    masterIncomingPacketHandlers.AddHandler(CMSG_TAXICLEARNODE, "taxi done");
-    masterIncomingPacketHandlers.AddHandler(CMSG_GROUP_UNINVITE, "uninvite");
-    masterIncomingPacketHandlers.AddHandler(CMSG_GROUP_UNINVITE_GUID, "uninvite guid");
-    masterIncomingPacketHandlers.AddHandler(CMSG_PUSHQUESTTOPARTY, "quest share");
-    masterIncomingPacketHandlers.AddHandler(CMSG_CAST_SPELL, "see spell");
-    masterIncomingPacketHandlers.AddHandler(CMSG_REPOP_REQUEST, "release spirit");
-    masterIncomingPacketHandlers.AddHandler(CMSG_RECLAIM_CORPSE, "revive from corpse");
-
-#ifdef MANGOSBOT_TWO
-    masterIncomingPacketHandlers.AddHandler(CMSG_LFG_TELEPORT, "lfg teleport");
-#endif
 
     botOutgoingPacketHandlers.AddHandler(SMSG_PETITION_SHOW_SIGNATURES, "petition offer");
     botOutgoingPacketHandlers.AddHandler(SMSG_BATTLEFIELD_STATUS, "bg status");
@@ -243,11 +215,7 @@ PlayerbotAI::PlayerbotAI(Player* bot) :
     botOutgoingPacketHandlers.AddHandler(SMSG_TRADE_STATUS, "trade status");
     botOutgoingPacketHandlers.AddHandler(SMSG_LOOT_RESPONSE, "loot response", true);
     botOutgoingPacketHandlers.AddHandler(SMSG_QUESTUPDATE_ADD_KILL, "quest update add kill", true);
-#ifndef MANGOSBOT_TWO
     botOutgoingPacketHandlers.AddHandler(SMSG_QUESTUPDATE_ADD_ITEM, "quest update add item", true);
-#else
-    botOutgoingPacketHandlers.AddHandler(SMSG_QUESTUPDATE_ADD_ITEM_OBSOLETE, "quest update add item", true);
-#endif
     botOutgoingPacketHandlers.AddHandler(SMSG_QUESTUPDATE_FAILED, "quest update failed", true);
     botOutgoingPacketHandlers.AddHandler(SMSG_QUESTUPDATE_FAILEDTIMER, "quest update failed timer", true);
     botOutgoingPacketHandlers.AddHandler(SMSG_QUESTUPDATE_COMPLETE, "quest update complete", true);
@@ -265,22 +233,10 @@ PlayerbotAI::PlayerbotAI(Player* bot) :
     botOutgoingPacketHandlers.AddHandler(SMSG_QUEST_CONFIRM_ACCEPT, "confirm quest");
     botOutgoingPacketHandlers.AddHandler(SMSG_QUESTGIVER_QUEST_DETAILS, "quest details");   
 
-#ifndef MANGOSBOT_ZERO
-    botOutgoingPacketHandlers.AddHandler(SMSG_ARENA_TEAM_INVITE, "arena team invite");
-#endif
-#ifdef MANGOSBOT_TWO
-    botOutgoingPacketHandlers.AddHandler(SMSG_LFG_ROLE_CHECK_UPDATE, "lfg role check");
-    botOutgoingPacketHandlers.AddHandler(SMSG_LFG_PROPOSAL_UPDATE, "lfg proposal");
-#endif
 
     botOutgoingPacketHandlers.AddHandler(SMSG_CAST_RESULT, "cast failed");
     botOutgoingPacketHandlers.AddHandler(SMSG_DUEL_REQUESTED, "duel requested");
     botOutgoingPacketHandlers.AddHandler(SMSG_INVENTORY_CHANGE_FAILURE, "inventory change failure");
-
-    masterOutgoingPacketHandlers.AddHandler(SMSG_PARTY_COMMAND_RESULT, "party command");
-#ifndef MANGOSBOT_ZERO
-    masterOutgoingPacketHandlers.AddHandler(MSG_RAID_READY_CHECK_FINISHED, "ready check finished");
-#endif
 
     if (!HasRealPlayerMaster() && bot->GetFreeTalentPoints() > 0)
     {
@@ -303,9 +259,39 @@ PlayerbotAI::~PlayerbotAI()
         delete aiObjectContext;
 }
 
+void PlayerbotAI::EnsureMasterPacketHandlersInitialized()
+{
+    std::call_once(m_masterPacketHandlersOnce, [this]()
+    {
+        masterIncomingPacketHandlers.AddHandler(CMSG_GAMEOBJ_USE, "use game object");
+        masterIncomingPacketHandlers.AddHandler(CMSG_AREATRIGGER, "area trigger");
+        masterIncomingPacketHandlers.AddHandler(CMSG_LOOT_ROLL, "loot roll", true);
+        masterIncomingPacketHandlers.AddHandler(CMSG_GOSSIP_HELLO, "gossip hello");
+        masterIncomingPacketHandlers.AddHandler(CMSG_QUESTGIVER_HELLO, "gossip hello");
+        masterIncomingPacketHandlers.AddHandler(CMSG_QUESTGIVER_COMPLETE_QUEST, "complete quest");
+        masterIncomingPacketHandlers.AddHandler(CMSG_QUESTGIVER_ACCEPT_QUEST, "accept quest");
+        masterIncomingPacketHandlers.AddHandler(CMSG_QUEST_CONFIRM_ACCEPT, "confirm quest");
+        masterIncomingPacketHandlers.AddHandler(CMSG_ACTIVATETAXI, "activate taxi");
+        masterIncomingPacketHandlers.AddHandler(CMSG_ACTIVATETAXIEXPRESS, "activate taxi");
+        masterIncomingPacketHandlers.AddHandler(CMSG_TAXICLEARALLNODES, "taxi done");
+        masterIncomingPacketHandlers.AddHandler(CMSG_TAXICLEARNODE, "taxi done");
+        masterIncomingPacketHandlers.AddHandler(CMSG_GROUP_UNINVITE, "uninvite");
+        masterIncomingPacketHandlers.AddHandler(CMSG_GROUP_UNINVITE_GUID, "uninvite guid");
+        masterIncomingPacketHandlers.AddHandler(CMSG_PUSHQUESTTOPARTY, "quest share");
+        masterIncomingPacketHandlers.AddHandler(CMSG_CAST_SPELL, "see spell");
+        masterIncomingPacketHandlers.AddHandler(CMSG_REPOP_REQUEST, "release spirit");
+        masterIncomingPacketHandlers.AddHandler(CMSG_RECLAIM_CORPSE, "revive from corpse");
+
+        masterOutgoingPacketHandlers.AddHandler(SMSG_PARTY_COMMAND_RESULT, "party command");
+        m_masterPacketHandlersInit.store(true, std::memory_order_release);
+    });
+}
+
 void PlayerbotAI::SetMaster(Player* master)
 {
     this->master = master;
+    if (HasRealPlayerMaster())
+        EnsureMasterPacketHandlersInitialized();
     uint32 newGuid = master ? master->GetGUIDLow() : 0;
     if (indexedMasterGuid != newGuid && bot)
     {
@@ -562,12 +548,6 @@ void PlayerbotAI::RunPreEngineMaintenance(uint32 elapsed, bool minimal)
         isMoving = false;
     }
 
-#ifdef MANGOSBOT_TWO
-    if (bot->IsPendingDismount())
-        bot->ResolvePendingUnmount();
-    else
-        bot->ResolvePendingMount();
-#endif
 
     // wake up if in combat
     bool isCasting = bot->IsNonMeleeSpellCasted(true);
@@ -594,11 +574,7 @@ void PlayerbotAI::RunPreEngineMaintenance(uint32 elapsed, bool minimal)
     }
 
     // force stop if moving but should not
-#ifndef MANGOSBOT_TWO
     if (!bot->IsStopped() && !IsJumping() && !CanMove() && !bot->IsTaxiFlying() && !bot->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_FLEEING) && !bot->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_CONFUSED))
-#else
-    if (!bot->IsStopped() && !IsJumping() && !CanMove() && !bot->m_movementInfo.HasMovementFlag(MOVEFLAG_FALLING) && !bot->IsTaxiFlying() && !bot->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_FLEEING) && !bot->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_CONFUSED) && !bot->IsFreeFlying())
-#endif
     {
         StopMoving();
     }
@@ -617,16 +593,9 @@ void PlayerbotAI::RunPreEngineMaintenance(uint32 elapsed, bool minimal)
 
         if (!fallAfterJump)
         {
-#ifdef MANGOSBOT_ZERO
             bot->m_movementInfo.AddMovementFlag(MOVEFLAG_FALLINGFAR);
-#else
-            bot->m_movementInfo.AddMovementFlag(MOVEFLAG_PENDINGSTOP);
-#endif
 
             WorldPacket stop(MSG_MOVE_STOP);
-#ifdef MANGOSBOT_TWO
-            stop << bot->GetObjectGuid().WriteAsPacked();
-#endif
             stop << bot->m_movementInfo;
             QueuePacket(stop);
 
@@ -634,9 +603,6 @@ void PlayerbotAI::RunPreEngineMaintenance(uint32 elapsed, bool minimal)
             bot->m_movementInfo.jump = MovementInfo::JumpInfo();
 
             WorldPacket land(MSG_MOVE_FALL_LAND);
-#ifdef MANGOSBOT_TWO
-            land << bot->GetObjectGuid().WriteAsPacked();
-#endif
             land << bot->m_movementInfo;
             QueuePacket(land);
             sLog.outDetail("%s: Jump: Landed, landTime: %u", bot->GetName(), curTime);
@@ -649,11 +615,7 @@ void PlayerbotAI::RunPreEngineMaintenance(uint32 elapsed, bool minimal)
         }
         else
         {
-#ifdef MANGOSBOT_ZERO
             bot->m_movementInfo.AddMovementFlag(MOVEFLAG_JUMPING);
-#else
-            bot->m_movementInfo.AddMovementFlag(MOVEFLAG_FALLING);
-#endif
             static bool useMoveFall = false;
             if (useMoveFall && bot->GetMotionMaster()->MoveFall())
             {
@@ -743,22 +705,12 @@ void PlayerbotAI::RunPreEngineMaintenance(uint32 elapsed, bool minimal)
                             }
                             else if (ammoCount == 0)
                             {
-#ifndef MANGOSBOT_ZERO
-                                if (!bot->HasAura(46699)) // Thori'dal
-                                    PlayerbotFactory(bot, bot->GetLevel(), 0).InitAmmo();
-#else
                                 PlayerbotFactory(bot, bot->GetLevel(), 0).InitAmmo();
-#endif
                             }
                         }
                         else
                         {
-#ifndef MANGOSBOT_ZERO
-                            if (!bot->HasAura(46699)) // Thori'dal
-                                PlayerbotFactory(bot, bot->GetLevel(), 0).InitAmmo();
-#else
                             PlayerbotFactory(bot, bot->GetLevel(), 0).InitAmmo();
-#endif
                         }
                     }
                 }
@@ -931,8 +883,11 @@ bool PlayerbotAI::PrepareInternalAIUpdate(bool& outMainMinimal)
 
     // Drain packet queues serially so external triggers are armed before Stage A
     botOutgoingPacketHandlers.Handle(helper);
-    masterIncomingPacketHandlers.Handle(helper);
-    masterOutgoingPacketHandlers.Handle(helper);
+    if (m_masterPacketHandlersInit.load(std::memory_order_acquire))
+    {
+        masterIncomingPacketHandlers.Handle(helper);
+        masterOutgoingPacketHandlers.Handle(helper);
+    }
 
     if (!bot->IsInWorld() || bot->IsBeingTeleported() || (GetMaster() && GetMaster()->IsBeingTeleported()))
     {
@@ -1502,9 +1457,6 @@ bool PlayerbotAI::IsInPvp()
         {
             const bool inBattleground = bot->InBattleGround();
             bool inArena = false;
-#ifndef MANGOSBOT_ZERO
-            inArena = bot->InArena();
-#endif
             if (!inBattleground && !inArena)
             {
                 AiObjectContext* context = aiObjectContext;
@@ -1607,7 +1559,6 @@ bool PlayerbotAI::CanEnterArea(const AreaTrigger* area)
     if (!area || !World::IsMapUnlockedByContentPhase(area->target_mapId))
         return false;
 
-#ifdef MANGOSBOT_ZERO
     // Champions' Hall (map 449, AT 2532) and Hall of Legends (map 450, AT 2527) require CURRENT visualRank >= ENTER_HALL_RANK (6).
     // Enforce here so random bots cannot bypass Player::GetAreaTriggerLockStatus's PvP rank gate.
     if (area->entry == 2532 || area->target_mapId == 449)
@@ -1620,7 +1571,6 @@ bool PlayerbotAI::CanEnterArea(const AreaTrigger* area)
         if (bot->GetTeam() != HORDE || bot->GetHonorRankInfo().visualRank < ENTER_HALL_RANK)
             return false;
     }
-#endif
 
     if (sRandomPlayerbotMgr.IsRandomBot(GetBot()))
     {
@@ -1629,13 +1579,7 @@ bool PlayerbotAI::CanEnterArea(const AreaTrigger* area)
         const MapEntry* mapEntry = sMapStore.LookupEntry(area->target_mapId);
 
         // check if this account try to abuse reseting instance
-#ifdef MANGOSBOT_ZERO
         if (mapEntry->IsNonRaidDungeon())
-#elif MANGOSBOT_ONE
-        if (mapEntry->IsNonRaidDungeon() && ((map && map->GetDifficulty() == DUNGEON_DIFFICULTY_NORMAL) || (bot->GetDifficulty() == DUNGEON_DIFFICULTY_NORMAL)))
-#else
-        if (mapEntry->IsNonRaidDungeon() && ((map && map->GetDifficulty() == DUNGEON_DIFFICULTY_NORMAL) || (bot->GetDifficulty(false) == DUNGEON_DIFFICULTY_NORMAL)))
-#endif
         {
             if (!bot->CanEnterNewInstance(state ? state->GetInstanceId() : 0))
             {
@@ -1661,13 +1605,7 @@ bool PlayerbotAI::CanEnterArea(const AreaTrigger* area)
                 }
 
                 // Bind Checks
-#ifdef MANGOSBOT_ZERO
                 InstancePlayerBind* pBind = bot->GetBoundInstance(area->target_mapId);
-#elif MANGOSBOT_ONE
-                InstancePlayerBind* pBind = bot->GetBoundInstance(area->target_mapId, bot->GetDifficulty());
-#else
-                InstancePlayerBind* pBind = bot->GetBoundInstance(area->target_mapId, bot->GetDifficulty(mapEntry->IsRaid()));
-#endif
                 if (pBind && pBind->perm && pBind->state != state)
                 {
                     return false;
@@ -2106,12 +2044,7 @@ bool PlayerbotAI::SendResurrectRequest(Player* summoner, Player* target, uint32 
 
     // The caster is a player, so ResurrectUsingRequestDataInit teleports the target to the stored
     // location before resurrecting it. The target accepts and applies both on its own map thread.
-#ifdef MANGOSBOT_TWO
-    target->AddResurrectRequest(summoner->GetObjectGuid(), spellInfo, Position(x, y, z, 0.0f), mapId,
-        target->GetMaxHealth(), target->GetMaxPower(POWER_MANA), false, "", false);
-#else
     target->AddResurrectRequest(summoner->GetObjectGuid(), spellInfo, Position(x, y, z, 0.0f), mapId, target->GetMaxHealth(), target->GetMaxPower(POWER_MANA), false, "");
-#endif
     return true;
 }
 
@@ -2372,8 +2305,11 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
     }
 
     botOutgoingPacketHandlers.Handle(helper);
-    masterIncomingPacketHandlers.Handle(helper);
-    masterOutgoingPacketHandlers.Handle(helper);
+    if (m_masterPacketHandlersInit.load(std::memory_order_acquire))
+    {
+        masterIncomingPacketHandlers.Handle(helper);
+        masterOutgoingPacketHandlers.Handle(helper);
+    }
 
 	DoNextAction(minimal);
     LogKillEvents();
@@ -2381,20 +2317,7 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
 
 bool PlayerbotAI::IsDrivingVehicle(Player* player)
 {
-#ifdef MANGOSBOT_TWO
-    TransportInfo* transportInfo = player->GetTransportInfo();
-    if (!transportInfo || !transportInfo->IsOnVehicle())
-        return false;
-
-    VehicleInfo* vehicleInfo = static_cast<Unit*>(transportInfo->GetTransport())->GetVehicleInfo();
-    if (!vehicleInfo)
-        return false;
-
-    VehicleSeatEntry const* seat = vehicleInfo->GetSeatForPassenger(player);
-    return seat && seat->HasFlag(SEAT_FLAG_CAN_CONTROL);
-#else
     return false;
-#endif
 }
 
 bool PlayerbotAI::NeedsVehicleDetach(Player* player)
@@ -2402,65 +2325,12 @@ bool PlayerbotAI::NeedsVehicleDetach(Player* player)
     if (!IsDrivingVehicle(player))
         return false;
 
-#ifdef MANGOSBOT_TWO
-    return !static_cast<Unit*>(player->GetTransportInfo()->GetTransport())->GetCharmInfo();
-#else
     return false;
-#endif
 }
 
 bool PlayerbotAI::DetachFromVehicle(Player* player)
 {
-#ifdef MANGOSBOT_TWO
-    TransportInfo* transportInfo = player->GetTransportInfo();
-    if (!transportInfo || !transportInfo->IsOnVehicle())
-        return false;
-
-    Unit* vehicle = static_cast<Unit*>(transportInfo->GetTransport());
-    if (!vehicle)
-        return false;
-
-    VehicleInfo* vehicleInfo = vehicle->GetVehicleInfo();
-    if (!vehicleInfo || !vehicleInfo->GetSeatForPassenger(player))
-        return false;
-
-    bool const charmInfoMissing = !vehicle->GetCharmInfo();
-    uint32 const vehicleFlags = vehicle->GetUInt32Value(UNIT_FIELD_FLAGS);
-    uint8 const vehiclePvpFlag = vehicle->GetByteValue(UNIT_FIELD_BYTES_2, UNIT_BYTES_2_OFFSET_PVP_FLAG);
-    bool const vehicleWalking = vehicle->IsWalking();
-
-    if (charmInfoMissing)
-        vehicle->InitCharmInfo(vehicle);
-
-    vehicleInfo->UnBoard(player, false);
-    vehicle->RemoveSpellsCausingAura(SPELL_AURA_CONTROL_VEHICLE, player->GetObjectGuid());
-    player->RemoveSpellsCausingAura(SPELL_AURA_CONTROL_VEHICLE);
-
-    if (!charmInfoMissing)
-        return true;
-
-    auto restoreFlag = [vehicle, vehicleFlags](uint32 flag)
-    {
-        if (vehicleFlags & flag)
-            vehicle->SetFlag(UNIT_FIELD_FLAGS, flag);
-        else
-            vehicle->RemoveFlag(UNIT_FIELD_FLAGS, flag);
-    };
-
-    restoreFlag(UNIT_FLAG_PLAYER_CONTROLLED);
-    restoreFlag(UNIT_FLAG_IMMUNE_TO_PLAYER);
-    restoreFlag(UNIT_FLAG_IMMUNE_TO_NPC);
-
-    vehicle->SetByteValue(UNIT_FIELD_BYTES_2, UNIT_BYTES_2_OFFSET_PVP_FLAG, vehiclePvpFlag);
-
-    if (vehicle->IsCreature() && vehicle->IsWalking() != vehicleWalking)
-        static_cast<Creature*>(vehicle)->SetWalk(vehicleWalking, true);
-
-    vehicle->DeleteCharmInfo();
-    return true;
-#else
     return false;
-#endif
 }
 
 bool PlayerbotAI::TeleportSafe(Player* who, uint32 mapId, float x, float y, float z, float o, uint32 options)
@@ -2514,11 +2384,7 @@ void PlayerbotAI::HandleTeleportAck()
         bot->Relocate(dest.coord_x, dest.coord_y, dest.coord_z, dest.orientation);*/
 
         WorldPacket p = WorldPacket(MSG_MOVE_TELEPORT_ACK, 8 + 4 + 4);
-#ifdef MANGOSBOT_TWO
-        p << bot->GetObjectGuid().WriteAsPacked();
-#else
         p << bot->GetObjectGuid();
-#endif
         p << (uint32) 0; // supposed to be flags? not used currently
         p << (uint32) time(0); // time - not currently used
         bot->GetSession()->HandleMoveTeleportAckOpcode(p);
@@ -2649,9 +2515,6 @@ void PlayerbotAI::Reset(bool full)
 
     if (bot->IsTaxiFlying())
     {
-#ifdef MANGOS
-        bot->m_taxi.ClearTaxiDestinations();
-#endif
         bot->OnTaxiFlightEject(true);
     }
 
@@ -2881,9 +2744,6 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
     case MSG_CHANNEL_UPDATE:
     case SMSG_SPELL_DELAYED:
     case SMSG_MESSAGECHAT:
-#ifndef MANGOSBOT_ZERO
-    case SMSG_GM_MESSAGECHAT:
-#endif
     {
         std::lock_guard<std::mutex> guard(m_deferredOutgoingMutex);
         m_deferredOutgoingPackets.emplace_back(packet);
@@ -2961,13 +2821,8 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
 
 
         // add moveflags
-#ifdef MANGOSBOT_ZERO
         bot->m_movementInfo.SetMovementFlags(MOVEFLAG_JUMPING);
         bot->m_movementInfo.AddMovementFlag(MOVEFLAG_BACKWARD);
-#else
-        bot->m_movementInfo.SetMovementFlags(MOVEFLAG_FALLING);
-        bot->m_movementInfo.AddMovementFlag(MOVEFLAG_BACKWARD);
-#endif
 
         // send ack
         WorldPacket ack(CMSG_MOVE_KNOCK_BACK_ACK);
@@ -2975,11 +2830,7 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
         bot->m_movementInfo.jump.sinAngle = vsin;
         bot->m_movementInfo.jump.zspeed = -verticalSpeed;
         bot->m_movementInfo.jump.xyspeed = horizontalSpeed;
-#ifdef MANGOSBOT_TWO
-        ack << bot->GetObjectGuid().WriteAsPacked();
-#else
         ack << bot->GetObjectGuid();
-#endif
         ack << uint32(0);
         ack << bot->m_movementInfo;
         bot->GetSession()->HandleMoveKnockBackAck(ack);
@@ -3032,12 +2883,6 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
     {
         WorldPacket p(packet);
         p.rpos(0);
-#ifndef MANGOSBOT_ZERO
-        ObjectGuid casterGuid;
-        p >> casterGuid.ReadAsPacked();
-        if (casterGuid != bot->GetObjectGuid())
-            return;
-#endif
 
         uint32 timeLeft;
         p >> timeLeft;
@@ -3065,19 +2910,12 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
 		return;
 	}
     case SMSG_MESSAGECHAT: // do not react to self or if not ready to reply
-#ifndef MANGOSBOT_ZERO
-    case SMSG_GM_MESSAGECHAT:
-#endif
     {
         if (!AllowActivity())
             return;
 
         WorldPacket p(packet);
-#ifndef MANGOSBOT_ZERO
-        if (!p.empty() && (p.GetOpcode() == SMSG_MESSAGECHAT || p.GetOpcode() == SMSG_GM_MESSAGECHAT))
-#else
         if (!p.empty() && p.GetOpcode() == SMSG_MESSAGECHAT)
-#endif
         {
             p.rpos(0);
             uint8 msgtype, chatTag;
@@ -3092,9 +2930,6 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
             case CHAT_MSG_CHANNEL:
             case CHAT_MSG_SAY:
             case CHAT_MSG_PARTY:
-#ifdef MANGOSBOT_TWO
-            case CHAT_MSG_PARTY_LEADER:
-#endif
             case CHAT_MSG_YELL:
             case CHAT_MSG_WHISPER:
             case CHAT_MSG_GUILD:
@@ -3112,7 +2947,6 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
                 break;
             }
 
-#ifdef MANGOSBOT_ZERO
             switch (msgtype)
             {
             case CHAT_MSG_SAY:
@@ -3132,73 +2966,10 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
                 return;
 
             p >> textLen >> message >> chatTag;
-#endif
-#ifdef MANGOSBOT_ONE
-            p >> guid1 >> unused;
-            if (guid1.IsEmpty() || p.size() > 0x1000)
-                return;
-
-            switch (msgtype)
-            {
-            case CHAT_MSG_CHANNEL:
-                p >> chanName;
-                [[fallthrough]];
-            case CHAT_MSG_SAY:
-            case CHAT_MSG_PARTY:
-            case CHAT_MSG_YELL:
-            case CHAT_MSG_WHISPER:
-            case CHAT_MSG_GUILD:
-            case CHAT_MSG_RAID:
-            case CHAT_MSG_RAID_LEADER:
-            case CHAT_MSG_RAID_WARNING:
-            case CHAT_MSG_BATTLEGROUND:
-            case CHAT_MSG_BATTLEGROUND_LEADER:
-                p >> guid2;
-                p >> textLen >> message >> chatTag;
-                break;
-            default:
-                break;
-            }
-#endif
-#ifdef MANGOSBOT_TWO
-            p >> guid1 >> unused;
-            if (guid1.IsEmpty() || p.size() > 0x1000)
-                return;
-
-            if (p.GetOpcode() == SMSG_GM_MESSAGECHAT)
-            {
-                p >> textLen;
-                p >> name;
-            }
-
-            switch (msgtype)
-            {
-            case CHAT_MSG_CHANNEL:
-                p >> chanName;
-                [[fallthrough]];
-            case CHAT_MSG_SAY:
-            case CHAT_MSG_PARTY:
-            case CHAT_MSG_PARTY_LEADER:
-            case CHAT_MSG_YELL:
-            case CHAT_MSG_WHISPER:
-            case CHAT_MSG_GUILD:
-            case CHAT_MSG_RAID:
-            case CHAT_MSG_RAID_LEADER:
-            case CHAT_MSG_RAID_WARNING:
-            case CHAT_MSG_BATTLEGROUND:
-            case CHAT_MSG_BATTLEGROUND_LEADER:
-                p >> guid2;
-                p >> textLen >> message >> chatTag;
-                break;
-            default:
-                break;
-            }
-#endif
 
             if (message.empty())
                 return;
 
-#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
             // Phase 5 Epic AV: Real-player /bg, /rw & /raid tactical keyword nudges (120s team-scoped, deduped in core)
             if (sPlayerbotAIConfig.avEpicTactics && lang != LANG_ADDON && bot->InBattleGround() &&
                 (msgtype == CHAT_MSG_BATTLEGROUND || msgtype == CHAT_MSG_BATTLEGROUND_LEADER ||
@@ -3265,7 +3036,6 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
 
             if (msgtype == CHAT_MSG_RAID_WARNING)
                 return;
-#endif
 
             bool isAiChat = sPlayerbotAIConfig.llmEnabled > 0 && (HasStrategy("ai chat", BotState::BOT_STATE_NON_COMBAT) || sPlayerbotAIConfig.llmEnabled == 3);
 
@@ -3291,11 +3061,6 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
                     case CHAT_MSG_PARTY:
                         recievedChatType = "party";
                         break;
-#ifdef MANGOSBOT_TWO
-                    case CHAT_MSG_PARTY_LEADER:
-                        recievedChatType = "party leader";
-                        break;
-#endif
                     case CHAT_MSG_GUILD:
                         recievedChatType = "guild";
                         break;
@@ -3349,9 +3114,6 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
 
                 ChatChannelSource chatChannelSource = GetChatChannelSource(bot, msgtype, chanName);
                 bool const isPartyOrRaidChat = (msgtype == CHAT_MSG_PARTY || msgtype == CHAT_MSG_RAID || msgtype == CHAT_MSG_RAID_LEADER
-#ifdef MANGOSBOT_TWO
-                    || msgtype == CHAT_MSG_PARTY_LEADER
-#endif
                     );
 
                 bool isFromBot = isFromFreeBot;
@@ -3573,11 +3335,13 @@ int32 PlayerbotAI::CalculateGlobalCooldown(uint32 spellid)
 
 void PlayerbotAI::HandleMasterIncomingPacket(const WorldPacket& packet)
 {
+    EnsureMasterPacketHandlersInitialized();
     masterIncomingPacketHandlers.AddPacket(packet);
 }
 
 void PlayerbotAI::HandleMasterOutgoingPacket(const WorldPacket& packet)
 {
+    EnsureMasterPacketHandlersInitialized();
     masterOutgoingPacketHandlers.AddPacket(packet);
 }
 
@@ -3770,10 +3534,6 @@ void PlayerbotAI::RunPostDoNextActionCleanup(bool minimal)
 
                     // follow real player only if he has more honor/arena points
                     bool isArena = false;
-#ifndef MANGOSBOT_ZERO
-                    if (bot->GetBattleGround()->IsArena())
-                        isArena = true;
-#endif
                     if (isArena)
                     {
                         if (group->IsLeader(member->GetObjectGuid()))
@@ -3786,14 +3546,8 @@ void PlayerbotAI::RunPostDoNextActionCleanup(bool minimal)
                     }
                     else
                     {
-#ifndef MANGOSBOT_ZERO
-                        uint32 honorpts = member->GetHonorPoints();
-                        if (bot->GetHonorPoints() && honorpts < bot->GetHonorPoints())
-                            continue;
-#else
                         if (bot->GetHonorRankInfo().rank >= member->GetHonorRankInfo().rank)
                             continue;
-#endif
                     }
 
                     playerMaster = member;
@@ -3839,7 +3593,6 @@ void PlayerbotAI::RunPostDoNextActionCleanup(bool minimal)
     }
 
     // fix bots in BG not having proper strategies
-#ifdef MANGOSBOT_ZERO
     bool const needsBgReset = bot->InBattleGround() &&
         (!HasStrategy("battleground", BotState::BOT_STATE_NON_COMBAT) ||
          (sPlayerbotAIConfig.pvpTacticsOverhaul && !HasActivePlayerMaster() &&
@@ -3849,13 +3602,6 @@ void PlayerbotAI::RunPostDoNextActionCleanup(bool minimal)
         lastTickResetStrategies = time(NULL);
         ResetStrategies();
     }
-#else
-    if (((bot->InBattleGround() && (!bot->IsBeingTeleported() && !bot->InArena()) && !HasStrategy("battleground", BotState::BOT_STATE_NON_COMBAT)) || ((!bot->IsBeingTeleported()&&bot->InArena()) && !HasStrategy("arena", BotState::BOT_STATE_NON_COMBAT))) && time(NULL) - lastTickResetStrategies >= 2)
-    {
-        lastTickResetStrategies = time(NULL);
-        ResetStrategies();
-    }
-#endif
 
     if (master && master->IsInWorld())
 	{
@@ -3878,17 +3624,6 @@ void PlayerbotAI::RunPostDoNextActionCleanup(bool minimal)
 	else if (bot->m_movementInfo.HasMovementFlag(MOVEFLAG_WALK_MODE)) bot->m_movementInfo.RemoveMovementFlag(MOVEFLAG_WALK_MODE);
     else if ((aiInternalUpdateDelay < 1000) && bot->IsSitState()) bot->SetStandState(UNIT_STAND_STATE_STAND);
 
-#ifndef MANGOSBOT_ZERO
-    if (bot->IsFlying() && !bot->IsFreeFlying())
-    {
-        if (bot->m_movementInfo.HasMovementFlag(MOVEFLAG_FLYING))
-            bot->m_movementInfo.RemoveMovementFlag(MOVEFLAG_FLYING);
-        if (bot->m_movementInfo.HasMovementFlag(MOVEFLAG_CAN_FLY))
-            bot->m_movementInfo.RemoveMovementFlag(MOVEFLAG_CAN_FLY);
-        if (bot->m_movementInfo.HasMovementFlag(MOVEFLAG_LEVITATING))
-            bot->m_movementInfo.RemoveMovementFlag(MOVEFLAG_LEVITATING);
-    }
-#endif
 
     if (bot->IsTaxiFlying())
     {
@@ -4231,7 +3966,7 @@ void PlayerbotAI::ResetStrategies(bool autoLoad)
             stanceValue->Load("near");
     }
 
-    if (autoLoad && HasPlayerRelation() && !(sPlayerbotAIConfig.pvpTacticsOverhaul && bot->InBattleGround()))
+    if (autoLoad && (HasRealPlayerMaster() || !sRandomPlayerbotMgr.IsRandomBot(bot)) && !(sPlayerbotAIConfig.pvpTacticsOverhaul && bot->InBattleGround()))
         sPlayerbotDbStore.Load(this);
 
 #ifdef GenerateBotTests
@@ -4264,9 +3999,6 @@ bool PlayerbotAI::IsRanged(Player* player, bool inGroup)
     case CLASS_PALADIN:
     case CLASS_WARRIOR:
     case CLASS_ROGUE:
-#ifdef MANGOSBOT_TWO
-    case CLASS_DEATH_KNIGHT:
-#endif
         return false;
     case CLASS_DRUID:
         return !HasAnyAuraOf(player, "cat form", "bear form", "dire bear form", NULL);
@@ -4758,9 +4490,6 @@ ChatChannelSource PlayerbotAI::GetChatChannelSource(Player* bot, uint32 type, st
             return ChatChannelSource::SRC_GUILD;
         }
         case CHAT_MSG_PARTY:
-#ifdef MANGOSBOT_TWO
-        case CHAT_MSG_PARTY_LEADER:
-#endif
         {
             return ChatChannelSource::SRC_PARTY;
         }
@@ -4792,7 +4521,6 @@ ChatChannelSource PlayerbotAI::GetChatChannelSource(Player* bot, uint32 type, st
 
 std::string PlayerbotAI::BuildAvBattleContextPrompt(Player const* bot)
 {
-#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
     if (!bot || !bot->InBattleGround() || !sPlayerbotAIConfig.avEpicTactics)
         return "";
 
@@ -4888,10 +4616,6 @@ std::string PlayerbotAI::BuildAvBattleContextPrompt(Player const* bot)
     }
     oss << ".";
     return oss.str();
-#else
-    (void)bot;
-    return "";
-#endif
 }
 
 bool PlayerbotAI::GuildHasOnlineRealPlayer(uint32 guildId)
@@ -5297,14 +5021,6 @@ bool PlayerbotAI::SayToTrade(std::string msg)
         return false;
     }
 
-#ifndef MANGOSBOT_ZERO
-    //Workaround for TBC - just reroute to General chat (if bot is in city)
-    //Trade and GuildRecruitment channels are broken in TBC
-    //Currently in magons TBC, if you switch zones, then you join "Trade - <zone>" and "GuildRecruitment - <zone>"
-    //which is a core bug, should be "Trade - City" and "GuildRecruitment - City" in both 1.12 and TBC
-    //but if you (actual player) logout in a city and log back in - you join "City" versions
-    return SayToGeneral(msg);
-#else
     for (auto const& [key, channel] : cMgr->GetChannels())
     {
         if (channel && channel->GetChannelId() == ChatChannelId::TRADE
@@ -5316,7 +5032,6 @@ bool PlayerbotAI::SayToTrade(std::string msg)
     }
 
     return false;
-#endif
 }
 
 bool PlayerbotAI::SayToLFG(std::string msg)
@@ -5332,11 +5047,6 @@ bool PlayerbotAI::SayToLFG(std::string msg)
         return false;
     }
 
-#ifndef MANGOSBOT_ZERO
-    //Workaround for TBC - just reroute to General chat
-    //LFG requires to be joined in LFG queue, so no point in using it
-    return SayToGeneral(msg);
-#else
     for (auto const& [key, channel] : cMgr->GetChannels())
     {
         //check for current zone
@@ -5348,7 +5058,6 @@ bool PlayerbotAI::SayToLFG(std::string msg)
     }
 
     return false;
-#endif
 }
 
 bool PlayerbotAI::SayToLocalDefense(std::string msg)
@@ -5386,13 +5095,11 @@ bool PlayerbotAI::SayToLocalDefense(std::string msg)
 
 bool PlayerbotAI::SayToWorldDefense(std::string msg)
 {
-#ifdef MANGOSBOT_ZERO
     //check if 11 honor rank
     if (bot->GetHonorRankInfo().rank < 11)
     {
         return false;
     }
-#endif
     if (msg.empty())
     {
         return false;
@@ -5436,14 +5143,6 @@ bool PlayerbotAI::SayToGuildRecruitment(std::string msg)
         return false;
     }
 
-#ifndef MANGOSBOT_ZERO
-    //Workaround for TBC - just reroute to General chat (if bot is in city)
-    //Trade and GuildRecruitment channels are broken in TBC
-    //Currently in magons TBC, if you switch zones, then you join "Trade - <zone>" and "GuildRecruitment - <zone>"
-    //which is a core bug, should be "Trade - City" and "GuildRecruitment - City" in both 1.12 and TBC
-    //but if you (actual player) logout in a city and log back in - you join "City" versions
-    return SayToGeneral(msg);
-#else
     for (auto const& [key, channel] : cMgr->GetChannels())
     {
         //check for current zone (can only be used in major cities)
@@ -5456,7 +5155,6 @@ bool PlayerbotAI::SayToGuildRecruitment(std::string msg)
     }
 
     return false;
-#endif
 }
 
 bool PlayerbotAI::SayToParty(std::string msg, bool likePlayer)
@@ -6853,11 +6551,6 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
 
         float ox, oy, oz;
         bot->GetPosition(ox, oy, oz);
-//#ifdef MANGOSBOT_TWO
-//        bot->GetMap()->GetHitPosition(ox, oy, oz + max_height, fx, fy, fz, bot->GetPhaseMask(), -0.5f);
-//#else
-//        bot->GetMap()->GetHitPosition(ox, oy, oz + 2.0f, fx, fy, fz, -0.5f);
-//#endif
         bot->UpdateAllowedPositionZ(fx, fy, fz);
         targets.setDestination(fx, fy, fz);
     }
@@ -7077,11 +6770,6 @@ bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarg
 
         float ox, oy, oz;
         bot->GetPosition(ox, oy, oz);
-        //#ifdef MANGOSBOT_TWO
-        //        bot->GetMap()->GetHitPosition(ox, oy, oz + max_height, fx, fy, fz, bot->GetPhaseMask(), -0.5f);
-        //#else
-        //        bot->GetMap()->GetHitPosition(ox, oy, oz + 2.0f, fx, fy, fz, -0.5f);
-        //#endif
         bot->UpdateAllowedPositionZ(fx, fy, fz);
         targets.setDestination(fx, fy, fz);
     }
@@ -7337,313 +7025,16 @@ bool PlayerbotAI::CastPetSpell(uint32 spellId, Unit* target)
 
 bool PlayerbotAI::CanCastVehicleSpell(uint32 spellId, Unit* target)
 {
-#ifdef MANGOSBOT_TWO
-    if (!spellId)
-        return false;
-
-    TransportInfo* transportInfo = bot->GetTransportInfo();
-    if (!transportInfo || !transportInfo->IsOnVehicle())
-        return false;
-
-    Unit* vehicle = (Unit*)transportInfo->GetTransport();
-
-    // do not allow if no spells
-    VehicleSeatEntry const* seat = transportInfo ? vehicle->GetVehicleInfo()->GetSeatEntry(transportInfo->GetTransportSeat()) : nullptr;
-    if (seat && !seat->HasFlag(SEAT_FLAG_CAN_CAST))
-        return false;
-
-    bool canControl = seat ? (seat->HasFlag(SEAT_FLAG_CAN_CONTROL)) : false;
-
-    if (!vehicle)
-        return false;
-
-    Unit* spellTarget = target;
-
-    if (!spellTarget)
-        spellTarget = vehicle;
-
-    if (!spellTarget)
-        return false;
-
-#ifdef MANGOS
-    if (vehicle->HasSpellCooldown(spellId))
-        return false;
-#endif
-#ifdef CMANGOS
-    if (!vehicle->IsSpellReady(spellId))
-        return false;
-#endif
-
-    SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(spellId);
-    if (!spellInfo)
-        return false;
-
-    // check BG siege position set in BG Tactics
-    PositionEntry siegePos = GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get()["bg siege"];
-
-    // do not cast spell on self if spell is location based
-    if (!(siegePos.isSet() || spellTarget != vehicle) && spellInfo->Targets & TARGET_FLAG_DEST_LOCATION)
-        return false;
-
-    uint32 CastingTime = !IsChanneledSpell(spellInfo) ? GetSpellCastTime(spellInfo, vehicle) : GetSpellDuration(spellInfo);
-
-    if (CastingTime && vehicle->IsMoving())
-        return false;
-
-    if (vehicle != spellTarget && sServerFacade.GetDistance2d(vehicle, spellTarget) > 120.0f)
-        return false;
-
-    if (!target && siegePos.isSet())
-    {
-        if (sServerFacade.GetDistance2d(vehicle, siegePos.x, siegePos.y) > 120.0f)
-            return false;
-    }
-
-    Spell* spell = new Spell(vehicle, spellInfo, false);
-
-    WorldLocation dest;
-    if (siegePos.isSet())
-        dest = WorldLocation(bot->GetMapId(), siegePos.x, siegePos.y, siegePos.z, 0);
-    else if (spellTarget != vehicle)
-        dest = WorldLocation(spellTarget->GetMapId(), spellTarget->GetPosition());
-
-    if (spellInfo->Targets & TARGET_FLAG_DEST_LOCATION)
-        spell->m_targets.setDestination(dest.coord_x, dest.coord_y, dest.coord_z);
-    else if (spellTarget != vehicle)
-    {
-        spell->m_targets.setUnitTarget(spellTarget);
-    }
-
-    SpellCastResult result = spell->CheckCast(true);
-    delete spell;
-
-    switch (result)
-    {
-    case SPELL_FAILED_NOT_INFRONT:
-    case SPELL_FAILED_NOT_STANDING:
-    case SPELL_FAILED_UNIT_NOT_INFRONT:
-    case SPELL_FAILED_MOVING:
-    case SPELL_FAILED_TRY_AGAIN:
-    case SPELL_CAST_OK:
-        return true;
-    default:
-        return false;
-    }
-#endif
     return false;
 }
 
 bool PlayerbotAI::CastVehicleSpell(uint32 spellId, Unit* target, float projectileSpeed, bool needTurn)
 {
-#ifdef MANGOSBOT_TWO
-    if (!spellId)
-        return false;
-
-    TransportInfo* transportInfo = bot->GetTransportInfo();
-    if (!transportInfo || !transportInfo->IsOnVehicle())
-        return false;
-
-    Unit* vehicle = (Unit*)transportInfo->GetTransport();
-
-    // do not allow if no spells
-    VehicleSeatEntry const* seat = transportInfo ? vehicle->GetVehicleInfo()->GetSeatEntry(transportInfo->GetTransportSeat()) : nullptr;
-    if (!seat->HasFlag(SEAT_FLAG_CAN_CAST))
-        return false;
-
-    bool canControl = seat ? (seat->HasFlag(SEAT_FLAG_CAN_CONTROL)) : false;
-    bool canTurn = seat ? (seat->HasFlag(SEAT_FLAG_ALLOW_TURNING)) : false;
-
-    if (!vehicle)
-        return false;
-
-    Unit* spellTarget = target;
-
-    if (!spellTarget)
-        spellTarget = vehicle;
-
-    if (!spellTarget)
-        return false;
-
-    SpellEntry const* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
-
-    // check BG siege position set in BG Tactics
-    PositionEntry siegePos = GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get()["bg siege"];
-    if (!target && siegePos.isSet())
-    {
-        if (sServerFacade.GetDistance2d(vehicle, siegePos.x, siegePos.y) > 120.0f)
-            return false;
-    }
-
-    // do not cast spell on self if spell is location based
-    if (!(siegePos.isSet() || spellTarget != vehicle) && pSpellInfo->Targets & TARGET_FLAG_DEST_LOCATION)
-        return false;
-
-    if (canControl)
-    {
-        //aiObjectContext->GetValue<LastMovement&>("last movement")->Get().Set(NULL);
-        //aiObjectContext->GetValue<time_t>("stay time")->Set(0);
-    }
-
-    MotionMaster& mm = *vehicle->GetMotionMaster();
-
-    //bot->clearUnitState(UNIT_STAT_CHASE);
-    //bot->clearUnitState(UNIT_STAT_FOLLOW);
-
-    //ObjectGuid oldSel = bot->GetSelectionGuid();
-    //bot->SetSelectionGuid(target->GetObjectGuid());
-
-    // turn vehicle if target is not in front
-    bool failWithDelay = false;
-    if (spellTarget != vehicle && (canControl || canTurn) && needTurn)
-    {
-        if (!sServerFacade.IsInFront(vehicle, spellTarget, 100.0f, CAST_ANGLE_IN_FRONT))
-        {
-            vehicle->SetFacingToObject(spellTarget);
-            failWithDelay = true;
-        }
-    }
-
-    if (siegePos.isSet() && (canControl || canTurn))
-    {
-        vehicle->SetFacingTo(vehicle->GetAngle(siegePos.x, siegePos.y));
-    }
-
-    if (failWithDelay)
-    {
-        SetAIInternalUpdateDelay(sPlayerbotAIConfig.globalCoolDown);
-        return false;
-    }
-
-    Spell* spell = new Spell(vehicle, pSpellInfo, false);
-
-    SpellCastTargets targets;
-    if ((spellTarget != vehicle || siegePos.isSet()) && pSpellInfo->Targets & TARGET_FLAG_DEST_LOCATION)
-    {
-        WorldLocation dest;
-        if (spellTarget != vehicle)
-            dest = WorldLocation(spellTarget->GetMapId(), spellTarget->GetPosition());
-        else if (siegePos.isSet())
-            dest = WorldLocation(bot->GetMapId(), siegePos.x + frand(-5.0f, 5.0f), siegePos.y + frand(-5.0f, 5.0f), siegePos.z, 0.0f);
-        else
-            return false;
-
-        targets.setDestination(dest.coord_x, dest.coord_y, dest.coord_z);
-        targets.setSpeed(projectileSpeed);
-        float distanceToDest = sqrt(vehicle->GetPosition().GetDistance(Position(dest.coord_x, dest.coord_y, dest.coord_z, 0.0f)));
-        float elev = 0.01f;
-        if (distanceToDest < 25.0f)
-            elev = 0.04f;
-        else if (distanceToDest < 55.0f)
-            elev = 0.22f;
-        else if (distanceToDest < 85.0f)
-            elev = 0.42f;
-        else if (distanceToDest < 95.0f)
-            elev = 0.70f;
-        else if (distanceToDest < 110.0f)
-            elev = 0.88f;
-        else
-            elev = 1.0f;
-
-        targets.setElevation(elev);
-    }
-    if (pSpellInfo->Targets & TARGET_FLAG_SOURCE_LOCATION)
-    {
-        targets.setSource(vehicle->GetPositionX(), vehicle->GetPositionY(), vehicle->GetPositionZ());
-    }
-
-    if (target && !(pSpellInfo->Targets & TARGET_FLAG_DEST_LOCATION))
-    {
-        targets.setUnitTarget(spellTarget);
-    }
-
-#ifdef MANGOS
-    spell->prepare(&targets);
-#endif
-#ifdef CMANGOS
-    spell->SpellStart(&targets);
-#endif
-
-    if (canControl && !vehicle->IsStopped() && spell->GetCastTime())
-    {
-        vehicle->StopMoving();
-        SetAIInternalUpdateDelay(sPlayerbotAIConfig.globalCoolDown);
-        spell->cancel();
-        //delete spell;
-        return false;
-    }
-
-    WaitForSpellCast(spell);
-
-    //aiObjectContext->GetValue<LastSpellCast&>("last spell cast")->Get().Set(spellId, target->GetObjectGuid(), time(0));
-    //aiObjectContext->GetValue<ai::PositionMap&>("position")->Get()["random"].Reset();
-
-    if (HasStrategy("debug spell", BotState::BOT_STATE_NON_COMBAT))
-    {
-        std::ostringstream out;
-        out << "Casting " << ChatHelper::formatSpell(pSpellInfo) << " spellid " << pSpellInfo->Id;
-        TellPlayerNoFacing(GetMaster() ? GetMaster() : bot, out);
-    }
-
-    return true;
-#endif
     return false;
 }
 
 bool PlayerbotAI::IsInVehicle(bool canControl, bool canCast, bool canAttack, bool canTurn, bool fixed, std::string vehicleName)
 {
-#ifdef MANGOSBOT_TWO
-    TransportInfo* transportInfo = bot->GetTransportInfo();
-    if (!transportInfo || !transportInfo->GetTransport() || !transportInfo->IsOnVehicle())
-        return false;
-
-    // get vehicle
-    Unit* vehicle = (Unit*)transportInfo->GetTransport();
-    if (!vehicle || !vehicle->IsAlive())
-        return false;
-
-    if (!vehicleName.empty())
-    {
-        std::wstring wnamepart;
-
-        if (!Utf8toWStr(vehicleName, wnamepart))
-            return 0;
-
-        wstrToLower(wnamepart);
-        char firstSymbol = tolower(vehicleName[0]);
-        int spellLength = wnamepart.length();
-
-        const char* name = vehicle->GetName();
-        if (tolower(name[0]) != firstSymbol || strlen(name) != spellLength || !Utf8FitTo(name, wnamepart))
-            return false;
-    }
-
-    if (!vehicle->GetVehicleInfo())
-        return false;
-
-    // get seat
-    VehicleSeatEntry const* seat = vehicle->GetVehicleInfo()->GetSeatEntry(transportInfo->GetTransportSeat());
-    if (!seat)
-        return false;
-
-    if (!(canControl || canCast || canAttack || canTurn || fixed))
-        return true;
-
-    if (canControl)
-        return seat->HasFlag(SEAT_FLAG_CAN_CONTROL) && (vehicle->GetVehicleInfo()->GetVehicleEntry()->m_flags & VEHICLE_FLAG_FIXED_POSITION) == 0;
-
-    if (canCast)
-        return seat->HasFlag(SEAT_FLAG_CAN_CAST);
-
-    if (canAttack)
-        return seat->HasFlag(SEAT_FLAG_CAN_ATTACK);
-
-    if (canTurn)
-        return seat->HasFlag(SEAT_FLAG_ALLOW_TURNING);
-
-    if (fixed)
-        return vehicle->GetVehicleInfo()->GetVehicleEntry()->m_flags & VEHICLE_FLAG_FIXED_POSITION;
-
-#endif
     return false;
 }
 
@@ -8096,11 +7487,7 @@ void PlayerbotAI::DurabilityLoss(Item* item, double percent)
             else if (pCurrDurability < pMaxDurability)
             {
                 // Repair if broken
-#ifdef MANGOSBOT_ZERO
                 bot->DurabilityRepair(item->GetPos(), false, 0.0f);
-#else
-                bot->DurabilityRepair(item->GetPos(), false, 0.0f, false);
-#endif
             }
         }
     }
@@ -8109,9 +7496,6 @@ void PlayerbotAI::DurabilityLoss(Item* item, double percent)
 bool IsAlliance(uint8 race)
 {
     return race == RACE_HUMAN || race == RACE_DWARF || race == RACE_NIGHTELF ||
-#ifndef MANGOSBOT_ZERO
-           race == RACE_DRAENEI ||
-#endif
            race == RACE_GNOME;
 }
 
@@ -8168,13 +7552,8 @@ GrouperType PlayerbotAI::GetGrouperType()
         return GrouperType::LEADER_4;
     if (grouperNumber <= 95 || level < 9 || level < 58)
         return GrouperType::LEADER_5;
-#ifdef MANGOSBOT_ZERO
     if (grouperNumber <= 97)
         return GrouperType::RAIDER_20;
-#else
-    if (grouperNumber <= 97)
-        return GrouperType::RAIDER_10;
-#endif
    return GrouperType::RAIDER_MAX;
 }
 
@@ -8442,19 +7821,6 @@ ActivePiorityType PlayerbotAI::GetPriorityType()
         return ActivePiorityType::IN_BG_QUEUE;
 
     bool isLFG = false;
-#ifdef MANGOSBOT_TWO
-    /*if (group)
-    {
-    if (sLFGMgr.GetQueueInfo(group->GetObjectGuid()))
-    {
-    isLFG = true;
-    }
-    }
-    if (sLFGMgr.GetQueueInfo(bot->GetObjectGuid()))
-    {
-    isLFG = true;
-    }*/
-#endif
 
     if (isLFG)
         return ActivePiorityType::IN_LFG;
@@ -9211,12 +8577,6 @@ bool ChatHandler::HandleRandomPlayerbotCommand(char* args)
     return RandomPlayerbotMgr::HandlePlayerbotConsoleCommand(this, args);
 }
 
-//Dummy handler until Chat.h can be modified.
-bool ChatHandler::HandleAhBotCommand(char* args)
-{
-    return false;
-}
-
 float PlayerbotAI::GetRange(std::string type)
 {
     float val = 0;
@@ -9795,11 +9155,6 @@ void PlayerbotAI::InventoryTellItems(Player* player, std::map<uint32, int> itemM
             case ITEM_CLASS_WEAPON:
                 TellPlayer(player, "--- weapon ---");
                 break;
-#ifndef MANGOSBOT_ZERO
-            case ITEM_CLASS_GEM:
-                TellPlayer(player, "--- gems ---");
-                break;
-#endif
             case ITEM_CLASS_ARMOR:
                 TellPlayer(player, "--- armor ---");
                 break;
@@ -10355,23 +9710,13 @@ void PlayerbotAI::Ping(float x, float y)
     if (bot->GetGroup())
     {
         bot->GetGroup()->BroadcastPacket(
-#ifdef MANGOS
-            & data,
-#endif
-#ifdef CMANGOS
             data,
-#endif
             true, -1, bot->GetObjectGuid());
     }
     else
     {
         bot->GetSession()->SendPacket(
-#ifdef MANGOS
-            & data
-#endif
-#ifdef CMANGOS
             data
-#endif
             );
     }
 }
@@ -10481,14 +9826,10 @@ Item* PlayerbotAI::FindBandage() const
    auto isBandage = [](const ItemPrototype* pItemProto) -> bool {
       if (pItemProto->Class != ITEM_CLASS_CONSUMABLE)
          return false;
-#ifdef MANGOSBOT_ZERO
       // ClassicDB stores bandages with SubClass == ITEM_SUBCLASS_FOOD (5) and SpellCategory == 150 (First Aid),
       // while Hyjal Nectar also uses SubClass == 5 (SpellCategory == 59); accept ITEM_SUBCLASS_BANDAGE (7) too.
       return pItemProto->SubClass == ITEM_SUBCLASS_BANDAGE ||
          (pItemProto->SubClass == ITEM_SUBCLASS_FOOD && pItemProto->Spells[0].SpellCategory == 150);
-#else
-      return pItemProto->SubClass == ITEM_SUBCLASS_BANDAGE;
-#endif
    };
 
    // list out items in main backpack
@@ -10661,11 +10002,7 @@ void PlayerbotAI::ImbueItem(Item* item, uint8 targetInventorySlot)
 }
 
 // generic item use method
-#ifdef MANGOSBOT_ZERO
 void PlayerbotAI::ImbueItem(Item* item, uint16 targetFlag, ObjectGuid targetGUID)
-#else
-void PlayerbotAI::ImbueItem(Item* item, uint32 targetFlag, ObjectGuid targetGUID)
-#endif
 {
    if (!item)
       return;
@@ -10687,43 +10024,17 @@ void PlayerbotAI::ImbueItem(Item* item, uint32 targetFlag, ObjectGuid targetGUID
       }
    }
 
-#ifdef CMANGOS
    std::unique_ptr<WorldPacket> packet(new WorldPacket(CMSG_USE_ITEM, 20));
-#endif
-#ifdef MANGOS
-   WorldPacket* packet = new WorldPacket(CMSG_USE_ITEM);
-#endif
 
    *packet << bagIndex;
    *packet << slot;
    *packet << spell_index;
-#ifdef MANGOSBOT_ZERO
    *packet << targetFlag;
-#endif
-#ifdef MANGOSBOT_ONE
-   *packet << cast_count;
-   *packet << item_guid;
-   *packet << targetFlag;
-#endif
-#ifdef MANGOSBOT_TWO
-   *packet << spellId << item_guid << uint32(0) << uint8(0);
-   *packet << targetFlag;
-#endif
 
-#ifdef CMANGOS
    if (targetFlag & (TARGET_FLAG_UNIT | TARGET_FLAG_ITEM | TARGET_FLAG_GAMEOBJECT))
-#endif
-#ifdef MANGOS
-   if (targetFlag & (TARGET_FLAG_UNIT | TARGET_FLAG_ITEM | TARGET_FLAG_OBJECT))
-#endif
       *packet << targetGUID.WriteAsPacked();
 
-#ifdef CMANGOS
    bot->GetSession()->QueuePacket(std::move(packet));
-#endif
-#ifdef MANGOS
-   bot->GetSession()->QueuePacket(packet);
-#endif
 }
 
 void PlayerbotAI::EnchantItemT(uint32 spellid, uint8 slot, Item* item)
@@ -10740,16 +10051,10 @@ void PlayerbotAI::EnchantItemT(uint32 spellid, uint8 slot, Item* item)
    if (pItem->GetSlot() != slot)
        return;
 
-#ifdef CMANGOS
    if (pItem->GetOwner() == nullptr)
        return;
-#endif
 
-#ifdef MANGOS
-   SpellEntry const* spellInfo = sSpellStore.LookupEntry(spellid);
-#else
    SpellEntry const* spellInfo = sSpellTemplate.LookupEntry<SpellEntry>(spellid);
-#endif
    if (!spellInfo)
       return;
 
@@ -10775,11 +10080,7 @@ void PlayerbotAI::EnchantItemT(uint32 spellid, uint8 slot, Item* item)
       return;
    }
 
-#ifdef MANGOSBOT_TWO
-   EnchantmentSlot enchantSlot = spellInfo->Effect[0] == SPELL_EFFECT_ENCHANT_ITEM_PRISMATIC ? PRISMATIC_ENCHANTMENT_SLOT : PERM_ENCHANTMENT_SLOT;
-#else
    EnchantmentSlot enchantSlot = PERM_ENCHANTMENT_SLOT;
-#endif
 
    bot->ApplyEnchantment(pItem, enchantSlot, false);
    pItem->SetEnchantment(enchantSlot, enchantid, 0, 0);
@@ -10882,7 +10183,6 @@ bool PlayerbotAI::CanMove()
     MotionMaster& mm = *bot->GetMotionMaster();
     MovementGeneratorType currentMotion = mm.GetCurrentMovementGeneratorType();
     
-#ifdef CMANGOS
     if (currentMotion == TAXI_MOTION_TYPE)
     {
         return false;
@@ -10891,13 +10191,6 @@ bool PlayerbotAI::CanMove()
     {
         return false;
     }
-#endif
-#ifdef MANGOS
-    if (currentMotion == FLIGHT_MOTION_TYPE)
-    {
-        return false;
-    }
-#endif
     return true;
 }
 
@@ -10916,12 +10209,7 @@ void PlayerbotAI::StopMoving()
         bot->m_movementInfo.SetMovementFlags(MOVEFLAG_ONTRANSPORT);
     else
     {
-#ifndef MANGOSBOT_ZERO
-        if (!bot->IsFlying())
-            bot->m_movementInfo.SetMovementFlags(MOVEFLAG_NONE);
-#else
         bot->m_movementInfo.SetMovementFlags(MOVEFLAG_NONE);
-#endif        
     }
     
     bot->InterruptMoving(true);
@@ -10944,9 +10232,6 @@ void PlayerbotAI::StopMoving()
     MovementInfo mInfo = bot->m_movementInfo;
     mInfo.ChangePosition(pos.x, pos.y, pos.z, pos.o);
     WorldPacket data(MSG_MOVE_STOP);
-#ifdef MANGOSBOT_TWO
-    data << bot->GetObjectGuid().WriteAsPacked();
-#endif
     data << mInfo;
     bot->GetSession()->HandleMovementOpcodes(data);
 
@@ -11058,124 +10343,20 @@ float PlayerbotAI::GetLevelFloat() const
 
 bool PlayerbotAI::CanSpellClick(Player* bot, uint32 entry)
 {
-#ifdef MANGOSBOT_TWO
-    SpellClickInfoMapBounds clickPair = sObjectMgr.GetSpellClickInfoMapBounds(entry);
-
-    if (clickPair.first != clickPair.second)
-    {
-        for (SpellClickInfoMap::const_iterator itr = clickPair.first; itr != clickPair.second; ++itr)
-        {
-            if (itr->second.questStart)
-            {
-                // not in expected required quest state
-                if (!bot || ((!itr->second.questStartCanActive || !bot->IsActiveQuest(itr->second.questStart)) && !bot->GetQuestRewardStatus(itr->second.questStart)))
-                    return false;
-            }
-
-            if (itr->second.questEnd)
-            {
-                // not in expected forbidden quest state
-                if (!bot || bot->GetQuestRewardStatus(itr->second.questEnd))
-                    return false;
-            }
-
-            return true;
-        }
-    }
-#endif
     return false;
 }
 
 bool PlayerbotAI::CanSpellClick(ObjectGuid guid) const
 {
-#ifdef MANGOSBOT_TWO
-    if (!guid.IsCreatureOrVehicle())
-        return false;
-
-    Creature* creature = GetAnyTypeCreature(guid);
-
-    if (!creature)
-        return CanSpellClick(bot, guid.GetEntry());
-
-    // Check if there are spell click entries for this creature
-    SpellClickInfoMapBounds clickPair = sObjectMgr.GetSpellClickInfoMapBounds(guid.GetEntry());
-    if (clickPair.first == clickPair.second)
-        return false;
-
-    // Check if any of the spell click entries fit the requirements for this bot
-    for (SpellClickInfoMap::const_iterator itr = clickPair.first; itr != clickPair.second; ++itr)
-    {
-        if (itr->second.IsFitToRequirements(bot, creature))
-        {
-            return true;
-        }
-    }
-#endif
     return false;
 }
 
 bool PlayerbotAI::HandleSpellClick(uint32 entry) 
 {
-#ifdef MANGOSBOT_TWO
-    SpellClickInfoMapBounds clickPair = sObjectMgr.GetSpellClickInfoMapBounds(entry);
-
-    if (clickPair.first == clickPair.second)
-        return false;
-
-    Creature* creature = nullptr;
-
-    AiObjectContext* context = aiObjectContext;
-    std::list<ObjectGuid> guids = AI_VALUE(std::list<ObjectGuid>, "nearest npcs");
-    for (auto& guid : guids)
-    {
-        if (!guid.IsCreatureOrVehicle())
-            continue;
-
-        if (guid.GetEntry() != entry)
-            continue;
-
-        return HandleSpellClick(guid);
-
-        break;
-    }  
-#endif
     return false;
 }
 
 bool PlayerbotAI::HandleSpellClick(ObjectGuid guid)
 {
-#ifdef MANGOSBOT_TWO
-    SpellClickInfoMapBounds clickPair = sObjectMgr.GetSpellClickInfoMapBounds(guid.GetEntry());
-
-    if (clickPair.first == clickPair.second)
-        return false;
-
-    Creature* creature = nullptr;
-
-    creature = GetAnyTypeCreature(guid);
-
-    if (!creature)
-        return false;
-
-    for (SpellClickInfoMap::const_iterator itr = clickPair.first; itr != clickPair.second; ++itr)
-    {
-        if (itr->second.IsFitToRequirements(bot, creature))
-        {
-            if (sScriptDevAIMgr.OnNpcSpellClick(bot, creature, itr->second.spellId))
-                return true;
-
-            Unit* caster = (itr->second.castFlags & 0x1) ? (Unit*)bot : (Unit*)creature;
-            Unit* target = (itr->second.castFlags & 0x2) ? (Unit*)bot : (Unit*)creature;
-
-            if (itr->second.spellId)
-            {
-                caster->CastSpell(target, itr->second.spellId, TRIGGERED_OLD_TRIGGERED);
-                return true;
-            }
-            else
-                sLog.outError("WorldSession::HandleSpellClick: npc_spell_click with entry %u has 0 in spell_id. Not handled custom case?", creature->GetEntry());
-        }
-    }
-#endif
     return false;
 }

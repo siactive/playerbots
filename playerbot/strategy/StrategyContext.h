@@ -62,9 +62,7 @@
 #include "generic/ZulGurubDungeonStrategies.h"
 #include "generic/RuinsOfAhnqirajDungeonStrategies.h"
 #include "generic/TempleOfAhnqirajDungeonStrategies.h"
-#include "generic/KarazhanDungeonStrategies.h"
 #include "generic/NaxxramasDungeonStrategies.h"
-#include "generic/MechanarDungeonStrategies.h"
 
 namespace ai
 {
@@ -132,9 +130,6 @@ namespace ai
             creators["warsong"] = [](PlayerbotAI* ai) { return new WarsongStrategy(ai); };
             creators["alterac"] = [](PlayerbotAI* ai) { return new AlteracStrategy(ai); };
             creators["arathi"] = [](PlayerbotAI* ai) { return new ArathiStrategy(ai); };
-            creators["eye"] = [](PlayerbotAI* ai) { return new EyeStrategy(ai); };
-            creators["isle"] = [](PlayerbotAI* ai) { return new IsleStrategy(ai); };
-            creators["arena"] = [](PlayerbotAI* ai) { return new ArenaStrategy(ai); };
             creators["mount"] = [](PlayerbotAI* ai) { return new MountStrategy(ai); };
             creators["attack tagged"] = [](PlayerbotAI* ai) { return new AttackTaggedStrategy(ai); };
             creators["debug"] = [](PlayerbotAI* ai) { return new DebugStrategy(ai); };
@@ -173,7 +168,6 @@ namespace ai
             creators["wbuff travel"] = [](PlayerbotAI* ai) { return new WorldBuffTravelStrategy(ai); };
             creators["silent"] = [](PlayerbotAI* ai) { return new SilentStrategy(ai); };
             creators["nowar"] = [](PlayerbotAI* ai) { return new NoWarStrategy(ai); };
-            creators["glyph"] = [](PlayerbotAI* ai) { return new GlyphStrategy(ai); };
             creators["ai chat"] = [](PlayerbotAI* ai) { return new AIChatStrategy(ai); };
 
             // Dungeon Strategies
@@ -283,9 +277,7 @@ namespace ai
             creators["zulgurub"] = [](PlayerbotAI* ai) { return new ZulGurubDungeonStrategy(ai); };
             creators["ruins of ahnqiraj"] = [](PlayerbotAI* ai) { return new RuinsOfAhnqirajDungeonStrategy(ai); };
             creators["temple of ahnqiraj"] = [](PlayerbotAI* ai) { return new TempleOfAhnqirajDungeonStrategy(ai); };
-            creators["karazhan"] = [](PlayerbotAI* ai) { return new KarazhanDungeonStrategy(ai); };
             creators["naxxramas"] = [](PlayerbotAI* ai) { return new NaxxramasDungeonStrategy(ai); };
-            creators["mechanar"] = [](PlayerbotAI* ai) { return new MechanarDungeonStrategy(ai); };
 
             // Dungeon Boss Strategies
             creators["onyxia"] = [](PlayerbotAI* ai) { return new OnyxiaFightStrategy(ai); };
@@ -362,10 +354,6 @@ namespace ai
             creators["twin emperors"] = [](PlayerbotAI* ai) { return new TwinEmperorsFightStrategy(ai); };
             creators["ouro"] = [](PlayerbotAI* ai) { return new OuroFightStrategy(ai); };
             creators["cthun"] = [](PlayerbotAI* ai) { return new CthunFightStrategy(ai); };
-            creators["netherspite"] = [](PlayerbotAI* ai) { return new NetherspiteFightStrategy(ai); };
-            creators["shade of aran"] = [](PlayerbotAI* ai) { return new ShadeOfAranFightStrategy(ai); };
-            creators["big bad wolf"] = [](PlayerbotAI* ai) { return new BigBadWolfFightStrategy(ai); };
-            creators["prince malchezaar"] = [](PlayerbotAI* ai) { return new PrinceMalchezaarFightStrategy(ai); };
             creators["anubrekhan"] = [](PlayerbotAI* ai) { return new AnubRekhanFightStrategy(ai); };
             creators["faerlina"] = [](PlayerbotAI* ai) { return new FaerlinaFightStrategy(ai); };
             creators["maexxna"] = [](PlayerbotAI* ai) { return new MaexxnaFightStrategy(ai); };
@@ -381,7 +369,6 @@ namespace ai
             creators["thaddius"] = [](PlayerbotAI* ai) { return new ThaddiusFightStrategy(ai); };
             creators["sapphiron"] = [](PlayerbotAI* ai) { return new SapphironFightStrategy(ai); };
             creators["kelthuzad"] = [](PlayerbotAI* ai) { return new KelThuzadFightStrategy(ai); };
-            creators["nethermancer sepethrea"] = [](PlayerbotAI* ai) { return new NethermancerSepethreaFightStrategy(ai); };
 
 #ifdef GenerateBotTests
             creators["test"] = [](PlayerbotAI* ai) { return new TestStrategy(ai); };

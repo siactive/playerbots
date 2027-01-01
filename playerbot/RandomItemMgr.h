@@ -4,12 +4,7 @@
 #include "Common.h"
 #include "PlayerbotAIBase.h"
 #include "playerbot/AiFactory.h"
-#ifdef CMANGOS
 #include "Entities/Player.h"
-#endif
-#ifdef MANGOS
-#include "Object/Player.h"
-#endif
 #include "strategy/values/ItemUsageValue.h"
 
 enum RandomItemType
@@ -173,14 +168,11 @@ class RandomItemMgr
         uint32 GetRandomFood(uint32 level, uint32 category);
         uint32 GetFood(uint32 level, uint32 category);
         uint32 GetRandomTrade(uint32 level);
-        std::vector<uint32> GetGemsList();
 
         uint32 CalculateRandomEnchantId(uint8 playerclass, uint8 spec, ItemPrototype const* proto);
         uint32 CalculateBestRandomEnchantId(uint8 playerclass, uint8 spec, uint32 itemId);
         uint32 CalculateEnchantWeight(uint8 playerclass, uint8 spec, uint32 enchantId);
         uint32 CalculateRandomPropertyWeight(uint8 playerclass, uint8 spec, int32 randomPropertyId);
-        uint32 CalculateGemWeight(uint8 playerclass, uint8 spec, uint32 gemId);
-        uint32 CalculateSocketWeight(uint8 playerclass, ItemQualifier& qualifier, uint8 spec);
 
         uint32 CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPrototype const* proto, ItemSpecType &itSpec);
         uint32 ItemStatWeight(Player* player, ItemQualifier& qualifier);
@@ -199,7 +191,6 @@ class RandomItemMgr
         std::vector<uint32> GetQuestIdsForItem(uint32 itemId);
         std::string GetPlayerSpecName(Player* player);
         uint32 GetPlayerSpecId(Player* player);
-        std::vector<uint32> GetGlyphs(uint8 playerClass) { return glyphCache.at(playerClass); }
 
         static ItemResistanceValues GetItemResistances(ItemPrototype const* proto, int32 randomPropertyId = 0, uint32 enchantId = 0);
         static uint32 GetSchoolResistance(ItemResistanceValues const& res, SpellSchools school);
@@ -215,7 +206,6 @@ class RandomItemMgr
         void BuildPotionCache();
         void BuildTradeCache();
         void BuildRarityCache();
-        void BuildGlyphCache();
         void LoadRandomEnchantments();
         bool CanEquipItem(BotEquipKey key, ItemPrototype const* proto);
         bool CanEquipItemNew(ItemPrototype const* proto);
@@ -235,10 +225,8 @@ class RandomItemMgr
         std::map<uint32, WeightScale> m_weightScales;
         std::map<std::string, uint32 > weightStatLink;
         std::map<uint32, std::string > ItemStatLink;
-        std::map<std::string, uint32 > weightRatingLink;
         std::map<uint32, ItemInfoEntry*> itemInfoCache;
         std::map<uint32, std::vector<uint32> > randomEnchantsCache;
-        std::map<uint8, std::vector<uint32>> glyphCache;
 };
 
 #define sRandomItemMgr RandomItemMgr::instance()

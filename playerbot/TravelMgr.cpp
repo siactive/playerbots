@@ -722,13 +722,6 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
     //Check mob level
     if (GetEntry() > 0)
     {
-#ifdef MANGOSBOT_TWO
-        switch (GetQuestId())
-        {
-            case 12779: //An End To All Things
-                skipShouldGrindCheck = true;
-        }
-#endif
     }
 
     if (IsOverWorld(info.GetPosition()) &&
@@ -758,17 +751,6 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
     //Check mob level
     if (GetEntry() > 0)
     {
-#ifdef MANGOSBOT_TWO        
-        switch (GetQuestId()) {
-        case 12680: //Grand Theft Palomino
-        case 12687: //Into the Realm of Shadows
-        case 12698: //The Gift That Keeps On Giving
-        case 12779: //An End To All Things
-        case 12801: //The Light of Dawn
-        case 12701: //Massacre At Light's Point
-            skipKillableCheck = true;
-        }
-#endif
 
         CreatureInfo const* cInfo = GetCreatureInfo();
 
@@ -833,51 +815,6 @@ bool QuestObjectiveTravelDestination::IsActive(Player* bot, const PlayerTravelIn
 
     if (GetEntry() > 0)
     {
-#ifdef MANGOSBOT_TWO
-        switch (GetQuestId())
-        {
-            case 12848: //The Endless Hunger
-                skipKillableCheck = true;
-                break;
-            case 12680: //Grand Theft Palomino
-                switch (GetEntry())
-                {
-                    case 28605: //Havenshire horse
-                    case 28606:
-                    case 28607: return !AI_VALUE2(bool, "trigger active", "in vehicle") && ai->CanSpellClick(bot, GetEntry()); break;
-                    case 28653: //Salanar the Horseman
-                        return true;
-                        break;
-                }
-                break;
-            case 12687: //Into the Realm of Shadows
-                switch (GetEntry())
-                {
-                    case 28768: //Dark Rider of Acherus
-                    case 28909:
-                    case 28782: //Acherus Deathcharger
-                        return !AI_VALUE2(bool, "trigger active", "in vehicle");
-                    case 29501: //Scourge Gryphon (return to hand in)
-                        return AI_VALUE2(bool, "trigger active", "in vehicle");
-                }
-                break;
-            case 12698: //The Gift That Keeps On Giving
-                switch (GetEntry())
-                {
-                    case 28819: //Scarlet Miner
-                        return !bot->FindGuardianWithEntry(28845);
-                    case 28658: //Gothic the Harvester
-                        return bot->FindGuardianWithEntry(28845);
-                }
-                break;
-            case 12701: //Massacre At Light's Point
-                switch (GetEntry())
-                {
-                    case 28833: //Scarlet Cannon
-                        return DistanceTo(bot) < 30.0f;
-                }
-        }
-#endif
 
         CreatureInfo const* cInfo = GetCreatureInfo();
 
@@ -987,12 +924,10 @@ bool RpgTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) c
     if (!IsPossible(info))
         return false;   
 
-#ifdef MANGOSBOT_ZERO
     // Champions' Hall (449) and Hall of Legends (450) require CURRENT visualRank >= ENTER_HALL_RANK (6).
     const uint32 closestMap = ClosestMapId(info.GetPosition());
     if ((closestMap == 449 || closestMap == 450) && bot->GetHonorRankInfo().visualRank < ENTER_HALL_RANK)
         return false;
-#endif
 
     //Once the target rpged with it is added to the ignore list. We can now move on.
     std::set<ObjectGuid>& ignoreList = AI_VALUE(std::set<ObjectGuid>&,"ignore rpg target");
@@ -1117,10 +1052,6 @@ bool GrindTravelDestination::IsPossible(const PlayerTravelInfo& info) const
 
     CreatureInfo const* cInfo = GetCreatureInfo();
 
-#ifdef MANGOSBOT_TWO
-    if (cInfo->Rank == CREATURE_ELITE_NORMAL && cInfo->MinLootGold == 0 && info.GetPosition().getMapId() == 609)
-        return true;
-#endif
 
     int32 botLevel = info.GetLevel();
 
@@ -2194,14 +2125,10 @@ TravelState TravelTarget::GetTravelState() {
 
 void TravelMgr::Clear()
 {
-#ifndef MANGOSBOT_ZERO
-    sObjectAccessor.ExecuteOnAllPlayers([this](Player* plr) { TravelMgr::SetNullTravelTarget(plr); });
-#else
     HashMapHolder<Player>::ReadGuard g(HashMapHolder<Player>::GetLock());
     HashMapHolder<Player>::MapType& m = sObjectAccessor.GetPlayers();
     for (HashMapHolder<Player>::MapType::iterator itr = m.begin(); itr != m.end(); ++itr)
         TravelMgr::SetNullTravelTarget(itr->second);
-#endif
     for (auto& [purpose, entries] : destinationMap)
         for (auto& [id, dests] : entries)
             for (auto& dest : dests)
@@ -2780,17 +2707,7 @@ void TravelMgr::LoadQuestTravelTable()
         out << "avarageLevel30-39,";
         out << "avarageLevel40-49,";
         out << "avarageLevel50-59,";
-#ifdef MANGOSBOT_ZERO
         out << "avarageLevel60,";
-#else
-        out << "avarageLevel60-69,";
-#ifdef MANGOSBOT_ONE
-        out << "avarageLevel70,";
-#else
-        out << "avarageLevel70-79,";
-        out << "avarageLevel80,";
-#endif
-#endif
 
         out << "totalGold,";
         out << "avarageGold,";
@@ -2857,13 +2774,7 @@ void TravelMgr::LoadQuestTravelTable()
         utcTm.tm_isdst = localTm.tm_isdst;
         int32 utcOffsetMin = int32(difftime(mktime(&localTm), mktime(&utcTm)) / 60);
 
-#ifdef MANGOSBOT_ZERO
         std::string core = "vanilla";
-#elif defined(MANGOSBOT_ONE)
-        std::string core = "tbc";
-#else
-        std::string core = "wotlk";
-#endif
 #ifdef GenerateBotTests
         bool testBuild = true;
 #else
@@ -3596,22 +3507,7 @@ void TravelMgr::LoadQuestTravelTable()
         }
     }
 
-#ifndef MANGOSBOT_TWO    
     sTerrainMgr.Update(60 * 60 * 24);
-#else
-    for (uint32 i = 0; i < sMapStore.GetNumRows(); ++i)
-    {
-        if (!sMapStore.LookupEntry(i))
-            continue;
-
-        uint32 mapId = sMapStore.LookupEntry(i)->MapID;
-
-        if (WorldPosition(mapId, 0, 0).getMap(0))
-            continue;
-
-        WorldPosition::unloadMapAndVMaps(mapId);
-    }
-#endif     
 }
 
 void TravelMgr::GetPopulatedGrids()
@@ -4153,12 +4049,10 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
     if (position.getMapId() == 571 && info.GetLevel() < 68) //Northrend
         return false;
 
-#ifdef MANGOSBOT_ZERO
     // Champions' Hall (449) and Hall of Legends (450) are safe capital PvP barracks whose AreaTable entries
     // have no mob-derived area level (-1 / 0); rank and faction access are gated separately.
     if (position.getMapId() == 449 || position.getMapId() == 450)
         return true;
-#endif
 
     if (position.isOverworld() || info.HasRealPlayer())
     {
@@ -4367,7 +4261,6 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
 
         bool bypassAreaLevelForBookVendor = false;
         bool bypassAreaLevelForArtisanTrainer = false;
-#ifdef MANGOSBOT_ZERO
         if (sPlayerbotAIConfig.livingEconomyOverhaul &&
             purposeFlag == static_cast<uint32>(TravelDestinationPurpose::Vendor) &&
             !entries.empty())
@@ -4423,7 +4316,6 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
                     break;
             }
         }
-#endif
 
         std::pair<uint32, std::vector<WorldPosition*>> pointRange = dest->GetClosestPartition(center, distancePartitions);
 

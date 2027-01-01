@@ -498,7 +498,6 @@ namespace ai
         {
             if (!BuffTrigger::IsActive())
                 return false;
-#ifdef MANGOSBOT_ZERO
             if (ai->ContainsStrategy(STRATEGY_TYPE_HEAL))
             {
                 uint8 selfHp = AI_VALUE2(uint8, "health", "self target");
@@ -506,7 +505,6 @@ namespace ai
                 uint8 partyHp = partyTarget ? uint8(partyTarget->GetHealthPercent()) : 100;
                 return selfHp < sPlayerbotAIConfig.lowHealth || partyHp < sPlayerbotAIConfig.lowHealth;
             }
-#endif
             return true;
         }
     };

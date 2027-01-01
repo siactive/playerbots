@@ -62,7 +62,6 @@ namespace ai
             creators["revive from corpse"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "revive from corpse"); };
             creators["receive emote"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "receive emote"); };
             creators["receive text emote"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "receive text emote"); };
-            creators["arena team invite"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "arena team invite"); };
             creators["summon request"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "summon request"); };
         }
     };

@@ -6,10 +6,6 @@ using namespace ai;
 
 void RacialsStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
 {
-	triggers.push_back(new TriggerNode(
-		"low health", 
-		NextAction::array(0, new NextAction("gift of the naaru", 71.0f), NULL)));
-
     triggers.push_back(new TriggerNode(
         "melee medium aoe",
         NextAction::array(0, new NextAction("war stomp", 71.0f), NULL)));
@@ -49,14 +45,6 @@ void RacialsStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
     triggers.push_back(new TriggerNode(
         "stoneform",
         NextAction::array(0, new NextAction("stoneform", 71.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "mana tap",
-        NextAction::array(0, new NextAction("mana tap", 71.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "arcane torrent",
-        NextAction::array(0, new NextAction("arcane torrent", 71.0f), NULL)));
 }
 
 void RacialsStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

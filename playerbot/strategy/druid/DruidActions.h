@@ -25,9 +25,7 @@ namespace ai
 	{
 	public:
 		CastRegrowthAction(PlayerbotAI* ai) : CastHealingSpellAction(ai, "regrowth", 35, HealingManaEfficiency::LOW) {}
-#ifdef MANGOSBOT_ZERO
         bool isUseful() override { return !bot->HasAura(17116) && CastHealingSpellAction::isUseful(); } // save Nature's Swiftness for Healing Touch
-#endif
 	};
 
     class CastSwiftmendAction : public CastHealingSpellAction 
@@ -56,9 +54,7 @@ namespace ai
     {
     public:
         CastRegrowthOnPartyAction(PlayerbotAI* ai) : HealHotPartyMemberAction(ai, "regrowth", 35, HealingManaEfficiency::LOW) {}
-#ifdef MANGOSBOT_ZERO
         bool isUseful() override { return !bot->HasAura(17116) && HealHotPartyMemberAction::isUseful(); } // save Nature's Swiftness for Healing Touch
-#endif
     };
 
     class CastSwiftmendOnPartyAction : public HealPartyMemberAction
@@ -352,15 +348,7 @@ namespace ai
 		virtual bool isUseful()
 		{
 			bool firstmount = bot->GetLevel() >=
-#ifdef MANGOSBOT_ZERO
 				40
-#else
-#ifdef MANGOSBOT_ONE
-				30
-#else
-				20
-#endif
-#endif
 				;
 
 			// useful if no mount or with wsg flag
@@ -659,11 +647,7 @@ namespace ai
     {
     public:
         CastFeralChargeBearAction(PlayerbotAI* ai) 
-#ifdef MANGOSBOT_TWO
-        : CastReachTargetSpellAction(ai, "feral charge - bear", 1.5f) {}
-#else
         : CastReachTargetSpellAction(ai, "feral charge", 1.5f) {}
-#endif
         virtual bool isUseful() override
         {
             if (sPlayerbotAIConfig.pvpTacticsOverhaul)
@@ -722,11 +706,7 @@ namespace ai
     class CastSwipeBearAction : public CastMeleeSpellAction
     {
     public:
-#ifdef MANGOSBOT_TWO
-        CastSwipeBearAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "swipe (bear)") {}
-#else
         CastSwipeBearAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "swipe") {}
-#endif
     };
 
     class CastLacerateAction : public CastMeleeSpellAction

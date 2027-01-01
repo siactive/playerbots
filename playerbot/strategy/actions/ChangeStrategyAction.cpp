@@ -6,7 +6,6 @@
 
 using namespace ai;
 
-#ifdef MANGOSBOT_ZERO
 // Tank AI refinement: when a bot becomes a tank (e.g. "co +protection" on a former DPS warrior), drop any stale
 // melee-DPS "behind" positioning and immediately swap weapons/shield if the bot toggled tank role.
 static void SyncTankRoleChange(PlayerbotAI* ai, Player* bot, bool wasTank, Event& event)
@@ -27,7 +26,6 @@ static void SyncTankRoleChange(PlayerbotAI* ai, Player* bot, bool wasTank, Event
         ai->DoSpecificAction("equip upgrades", event, true);
     }
 }
-#endif
 
 bool ChangeCombatStrategyAction::Execute(Event& event)
 {
@@ -71,13 +69,9 @@ bool ChangeCombatStrategyAction::Execute(Event& event)
             else
                 ai->ChangeStrategy("-tank,-heal,-offheal,-dps assist,-passive", BotState::BOT_STATE_COMBAT);
 
-#ifdef MANGOSBOT_ZERO
             bool const wasTank = PlayerbotAI::IsTank(bot);
-#endif
             ai->ChangeStrategy(order, BotState::BOT_STATE_COMBAT);
-#ifdef MANGOSBOT_ZERO
             SyncTankRoleChange(ai, bot, wasTank, event);
-#endif
             const size_t nameStart = order.find_first_not_of('+');
             ai->TellPlayerNoFacing(requester, "Combat order set: " + order.substr(nameStart == std::string::npos ? 0 : nameStart));
         }
@@ -98,13 +92,9 @@ bool ChangeCombatStrategyAction::Execute(Event& event)
         return true;
     }
 
-#ifdef MANGOSBOT_ZERO
     bool const wasTank = PlayerbotAI::IsTank(bot);
-#endif
     ai->ChangeStrategy(text, BotState::BOT_STATE_COMBAT);
-#ifdef MANGOSBOT_ZERO
     SyncTankRoleChange(ai, bot, wasTank, event);
-#endif
 
     if (!sPlayerbotAIConfig.bExplicitDbStoreSave)
     {

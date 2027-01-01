@@ -17,12 +17,7 @@ bool RepairAllAction::Execute(Event& event)
         if (!unit)
             continue;
 
-#ifdef MANGOS
-        if(bot->hasUnitState(UNIT_STAT_DIED))
-#endif
-#ifdef CMANGOS
         if (bot->hasUnitState(UNIT_STAT_FEIGN_DEATH))
-#endif
             bot->RemoveSpellsCausingAura(SPELL_AURA_FEIGN_DEATH);
 
         sServerFacade.SetFacingTo(bot, unit);
@@ -39,27 +34,15 @@ bool RepairAllAction::Execute(Event& event)
 
         //Repair weapons first.
         uint32 totalCost = bot->DurabilityRepair((INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_MAINHAND, true, discountMod
-#ifndef MANGOSBOT_ZERO
-            , false
-#endif
         );
 
         totalCost += bot->DurabilityRepair((INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_RANGED, true, discountMod
-#ifndef MANGOSBOT_ZERO
-            , false
-#endif
         );
 
         totalCost += bot->DurabilityRepair((INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_OFFHAND, true, discountMod
-#ifndef MANGOSBOT_ZERO
-            , false
-#endif
         );
 
         totalCost += bot->DurabilityRepairAll(true, discountMod
-#ifndef MANGOSBOT_ZERO
-            , false
-#endif
         );
 
         if (ai->HasCheat(BotCheatMask::gold))
@@ -92,9 +75,6 @@ bool RepairAllAction::Execute(Event& event)
                 if (wItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY) > 0 && wItem->GetUInt32Value(ITEM_FIELD_DURABILITY) == 0)
                 {
                     bot->DurabilityRepair((INVENTORY_SLOT_BAG_0 << 8) | slot, false, 1.0f
-#ifndef MANGOSBOT_ZERO
-                        , false
-#endif
                     );
                     emergencyWeaponRepaired = true;
                 }

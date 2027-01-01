@@ -7,7 +7,6 @@
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/RandomPlayerbotMgr.h"
 #include "playerbot/TravelMgr.h"
-#include "playerbot/strategy/deathknight/DKActions.h"
 #include "playerbot/ServerFacade.h"
 #include "Server/SQLStorages.h"
 #include "Grids/GridNotifiers.h"
@@ -94,43 +93,6 @@ EntryQuestRelationMap EntryQuestRelationMapValue::Calculate()
 	}
 
 	//Hard coded:
-#ifdef MANGOSBOT_TWO
-	rMap[28406][12733] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[Death Knight Initiate][Death's Challenge]
-	rMap[28605][12680] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[Havenshire Stallion][Grand Theft Palomino]
-	rMap[28606][12680] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[Havenshire Mare][Grand Theft Palomino]
-	rMap[28607][12680] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[Havenshire Cotl][Grand Theft Palomino]
-	rMap[28653][12680] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[Salanar the Horseman][Grand Theft Palomino]	
-
-	rMap[28909][12687] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[Dark Rider of Acherus][Into the Realm of Shadows]	
-	rMap[28782][12687] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[Acherus Deathcharger][Into the Realm of Shadows]	
-	rMap[29501][12687] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[Scourge Gryphon][Into the Realm of Shadows]	
-	
-	rMap[28577][12678] |= (uint8)TravelDestinationPurpose::QuestObjective2; //[Citizen of Havenshire][If Chaos Drives, Let Suffering Hold The Reins]
-	rMap[28576][12678] |= (uint8)TravelDestinationPurpose::QuestObjective2; //[Citizen of Havenshire][If Chaos Drives, Let Suffering Hold The Reins]
-
-	rMap[28658][12698] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[Gothic the Harvester][The Gift That Keeps On Giving]	
-	rMap[28819][12698] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[Scarlet Miner][The Gift That Keeps On Giving]	
-
-	rMap[-190767][12701] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[Inconspicuous mine car][Massacre At Light's Point]	
-	rMap[28833][12701] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[Scarlet Cannon][Massacre At Light's Point]	
-
-	rMap[28941][12722] |= (uint8)TravelDestinationPurpose::QuestObjective2; //[Citizen of New Avalon][Lambs To The Slaughter]
-    rMap[28942][12722] |= (uint8)TravelDestinationPurpose::QuestObjective2; //[Citizen of Havenshire][Lambs To The Slaughter]
-
-	rMap[28912][12727] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[Koltira Deathweaver][Bloody Breakout]
-
-	rMap[28936][12754] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[Scarlet Commander][Ambush At The Overlook]
-    rMap[29076][12754] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[Scarlet Courier][Ambush At The Overlook]    
-
-
-	rMap[29102][12779] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[HearthglenCrusader][An End To All Things]    
-	rMap[29103][12779] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[Tirisfal Crusader][An End To All Things]    
-	rMap[29104][12779] |= (uint8)TravelDestinationPurpose::QuestObjective2; //[Scarlet Ballista][An End To All Things]    
-
-	rMap[29173][12801] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[Highlord Darion Mograine][The Light of Dawn]    
-	rMap[29175][12801] |= (uint8)TravelDestinationPurpose::QuestObjective1; //[Highlord Tirion Fordring][The Light of Dawn]    
-	
-#endif
 	return rMap;
 }
 
@@ -585,13 +547,6 @@ namespace
 		case TARGET_LOCATION_CASTER_BACK_LEFT:
 		case TARGET_LOCATION_CASTER_FRONT_LEFT:
 		case TARGET_LOCATION_CASTER_FRONT_LEAP:
-#ifndef MANGOSBOT_ZERO
-		case TARGET_LOCATION_CASTER_RANDOM_SIDE:
-		case TARGET_LOCATION_CASTER_RANDOM_CIRCUMFERENCE:
-		case TARGET_LOCATION_RANDOM_SIDE:
-		case TARGET_LOCATION_CURRENT_REFERENCE:
-		case TARGET_LOCATION_RANDOM_CIRCUMFERENCE:
-#endif
 		case TARGET_LOCATION_UNIT_POSITION:
 		case TARGET_LOCATION_CASTER_TARGET_POSITION:
 			return true;
@@ -741,11 +696,7 @@ CanUseItemOn::ItemUse CanUseItemOn::GetQuestItemUse(PlayerbotAI* ai)
 		if (!spellId)
 			continue;
 
-#ifdef MANGOSBOT_ZERO
 		if (proto->Spells[0].SpellTrigger != ITEM_SPELLTRIGGER_ON_USE && proto->Spells[0].SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
-#else
-		if (proto->Spells[0].SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
-#endif
 			continue;
 
 		SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(spellId);
@@ -1010,11 +961,7 @@ uint32 DialogStatusValue::getDialogStatus(Player* bot, int32 questgiver, uint32 
 					}
 					else
 					{
-#ifndef MANGOSBOT_TWO
 						dialogStatusNew = DIALOG_STATUS_CHAT;
-#else
-						dialogStatusNew = DIALOG_STATUS_LOW_LEVEL_AVAILABLE;
-#endif
 					}
 				}
 				else
@@ -1318,7 +1265,6 @@ bool NeedQuestRewardValue::ShouldAutonomousBotSkipQuest(Player const* bot, Quest
     if (qLvl > 0 && botLvl < 57 && static_cast<uint32>(qLvl) >= botLvl + 4u)
         return true;
 
-#ifdef MANGOSBOT_ZERO
     // 2. Uncompletable Classic scripted RP / Lockpicking / Pickpocketing / invisible-manifestation traps (0% bot completion).
     switch (qId)
     {
@@ -1427,7 +1373,6 @@ bool NeedQuestRewardValue::ShouldAutonomousBotSkipQuest(Player const* bot, Quest
             }
         }
     }
-#endif
 
     return false;
 }
@@ -1470,12 +1415,6 @@ bool NeedQuestObjectiveValue::Calculate()
 	if (getQualifier().find(",") == std::string::npos) //Status of entire quest.
 		return true;
 
-#ifdef MANGOSBOT_TWO        
-		switch (questId) {
-		case 12687: //Into the Realm of Shadows
-			return true; //No objectives for this quest.
-		}
-#endif
 
 	Quest const* pQuest = sObjectMgr.GetQuestTemplate(questId);
 
@@ -1517,23 +1456,6 @@ bool CanUseItemOn::CanUse(PlayerbotAI* ai, uint32 itemId, GuidPosition const& gu
     {
         case 17117:                                                                                                                 //Rat Catcher's Flute
             return guidP.IsCreature() && guidP.GetEntry() == 13016;                                                                 //Deeprun Rat
-        case 52566:                                                                                                                 //Motivate-a-Tron (currently broken?)
-            return guidP.IsCreature() && guidP.GetEntry() == 39623;                                                                 //Gnome Citizen
-        case 38607:                                                                                                                 //Battle-worn Sword
-            return guidP.IsGameObject() && (std::find(RUNEFORGES.begin(), RUNEFORGES.end(), guidP.GetEntry()) != RUNEFORGES.end()); //Runeforge
-        case 39253:                                                                                                                 //Gift of the Harester
-            return guidP.IsCreature() && guidP.GetEntry() == 28819;                                                                 //Scarlet Miner
-        case 39645:                                                                                                                 //Makeshift Cover
-            return guidP.IsCreature() && guidP.GetEntry() == 28936;                                                                 //Scarlet Commander
-            /*        case 39700:                                                                                                                 //Horn of the Frostbrood
-        
-			switch (AI_VALUE(TravelTarget*, "travel target")->GetEntry())
-            case 29102: //HearthglenCrusader
-            case 29103: //Tirisfal Crusader
-            case 29104: //Scarlet Ballista
-		
-            return !AI_VALUE2(bool, "trigger active", "in vehicle") && AI_VALUE2(bool, "need quest objective", "12779"); //Mount up!
-		*/
     }
 
 	if (guidP.IsUnit())

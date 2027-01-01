@@ -214,12 +214,7 @@ bool AcceptQuestShareAction::Execute(Event& event)
         if( qInfo->GetSrcSpell() > 0 )
         {
             bot->CastSpell( bot, qInfo->GetSrcSpell(),
-#ifdef MANGOS
-                    true
-#endif
-#ifdef CMANGOS
                     (uint32)0
-#endif
             );
         }
 
@@ -268,12 +263,7 @@ bool ConfirmQuestAction::Execute(Event& event)
         if( qInfo->GetSrcSpell() > 0 )
         {
             bot->CastSpell( bot, qInfo->GetSrcSpell(),
-#ifdef MANGOS
-                    true
-#endif
-#ifdef CMANGOS
                     (uint32)0
-#endif
             );
         }
 
@@ -319,12 +309,7 @@ bool QuestDetailsAction::Execute(Event& event)
         if (qInfo->GetSrcSpell() > 0)
         {
             bot->CastSpell(bot, qInfo->GetSrcSpell(),
-#ifdef MANGOS
-                true
-#endif
-#ifdef CMANGOS
                 (uint32)0
-#endif
             );
         }
 

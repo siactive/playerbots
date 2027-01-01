@@ -22,7 +22,6 @@ bool ImbueWithStoneAction::Execute(Event& event)
 
     bool allowMainhand = true;
 
-#ifndef MANGOSBOT_TWO
     // Check if shaman +30 lvl (non-WOTLK)
 
     if (bot->getClass() == CLASS_SHAMAN && bot->GetLevel() > 30)
@@ -44,7 +43,6 @@ bool ImbueWithStoneAction::Execute(Event& event)
             }
         }
     }
-#endif
 
     // Mainhand
     if (allowMainhand)
@@ -92,7 +90,6 @@ bool ImbueWithStoneAction::isUseful()
         ai->HasAura("food", bot) || ai->HasAura("drink", bot) || bot->GetLevel() > 70)
         return false;
 
-#ifndef MANGOSBOT_TWO
     // Deny mainhand stone use if bot is a Shaman over 30 or grouped with one over 32 (TBC/Vanilla only)
     if (bot->getClass() == CLASS_SHAMAN && bot->GetLevel() > 30)
         allowMainhand = false;
@@ -113,7 +110,6 @@ bool ImbueWithStoneAction::isUseful()
             }
         }
     }
-#endif
 
     // Check Offhand always
     Item* secondaryWeapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);

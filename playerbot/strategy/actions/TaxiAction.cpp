@@ -99,9 +99,6 @@ bool TaxiAction::Execute(Event& event)
             ai->RemoveShapeshift();
 
             bool didTaxi = bot->ActivateTaxiPathTo({ entry->from, entry->to }, npc, 0, freeFlight);
-#ifdef MANGOSBOT_TWO
-            bot->ResolvePendingMount();
-#endif
             return didTaxi;
         }
 
@@ -123,9 +120,6 @@ bool TaxiAction::Execute(Event& event)
             }
         }
 
-#ifdef MANGOSBOT_TWO
-        bot->ResolvePendingMount();
-#endif
 
         return true;
     }

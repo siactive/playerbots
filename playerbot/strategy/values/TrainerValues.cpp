@@ -60,11 +60,7 @@ trainableSpellMap* TrainableSpellMapValue::Calculate()
                     reqValue = trainerSpell.reqSkill;
                 else
                 {
-#ifdef MANGOSBOT_ZERO
                     uint32 targetSpellId = trainerSpell.learnedSpell;
-#else
-                    uint32 targetSpellId = trainerSpell.learnedSpell[0];
-#endif
                     SpellEntry const* spell = targetSpellId ? sSpellTemplate.LookupEntry<SpellEntry>(targetSpellId) : nullptr;
                     if (!spell)
                     {
@@ -104,11 +100,7 @@ trainableSpellMap* TrainableSpellMapValue::Calculate()
                 if (otherTrainerSpell->reqLevel != trainerSpell.reqLevel)
                     continue;
 
-#ifndef MANGOSBOT_TWO
                 if (otherTrainerSpell->learnedSpell != trainerSpell.learnedSpell)
-#else
-                if (otherTrainerSpell->learnedSpell[0] != trainerSpell.learnedSpell[0])
-#endif
                     continue;
 
                 if (otherTrainerSpell->conditionId != trainerSpell.conditionId)
@@ -165,11 +157,7 @@ std::vector<TrainerSpell const*> TrainableSpellsValue::Calculate()
                     continue;
 
                 //Skip initial profession training.
-#ifdef MANGOSBOT_ZERO
                 uint32 learnedSpellId = trainerSpell->learnedSpell;
-#else
-                uint32 learnedSpellId = trainerSpell->learnedSpell[0];
-#endif
                 if (!learnedSpellId)
                 {
                     if (SpellEntry const* castSpell = sSpellTemplate.LookupEntry<SpellEntry>(trainerSpell->spell))
@@ -210,7 +198,6 @@ std::string TrainableSpellsValue::Format()
 
 std::vector<int32> AvailableTrainersValue::Calculate()
 {
-#ifdef MANGOSBOT_ZERO
     // True when the trainer spell grants a weapon skill (Weapon Master proficiencies).
     auto TeachesWeaponSkill = [](TrainerSpell const* tSpell) -> bool
     {
@@ -239,15 +226,12 @@ std::vector<int32> AvailableTrainersValue::Calculate()
         }
         return false;
     };
-#endif
 
     std::vector<TrainerSpell const*> trainableSpells = AI_VALUE2(std::vector<TrainerSpell const*>, "trainable spells", getQualifier());;
     std::vector<int32> retTrainers;
     std::vector<int32> cappedSkillTrainers;
     std::vector<int32> primaryProfessionTrainers;
-#ifdef MANGOSBOT_ZERO
     std::vector<int32> weaponSkillTrainers;
-#endif
 
     int8 qualifierType = getQualifier().empty() ? -1 : stoi(getQualifier());
 
@@ -296,7 +280,6 @@ std::vector<int32> AvailableTrainersValue::Calculate()
                 {
                     auto emitTrainer = [&](int32 candidateEntry)
                     {
-#ifdef MANGOSBOT_ZERO
                         // Skip lvl-1 starter-valley class trainers once bots leave the starter zone (lvl 10+).
                         if (trainerType == TRAINER_TYPE_CLASS &&
                             sPlayerbotAIConfig.safeTravelAndGraduation &&
@@ -332,7 +315,6 @@ std::vector<int32> AvailableTrainersValue::Calculate()
                                     return;
                             }
                         }
-#endif
                         if (isCappedSkillRankUp &&
                             std::find(cappedSkillTrainers.begin(), cappedSkillTrainers.end(), candidateEntry) == cappedSkillTrainers.end())
                             cappedSkillTrainers.push_back(candidateEntry);
@@ -341,17 +323,14 @@ std::vector<int32> AvailableTrainersValue::Calculate()
                             std::find(primaryProfessionTrainers.begin(), primaryProfessionTrainers.end(), candidateEntry) == primaryProfessionTrainers.end())
                             primaryProfessionTrainers.push_back(candidateEntry);
 
-#ifdef MANGOSBOT_ZERO
                         if (filterAffordableTradeskills && TeachesWeaponSkill(trainerSpell) &&
                             std::find(weaponSkillTrainers.begin(), weaponSkillTrainers.end(), candidateEntry) == weaponSkillTrainers.end())
                             weaponSkillTrainers.push_back(candidateEntry);
-#endif
 
                         if (std::find(retTrainers.begin(), retTrainers.end(), candidateEntry) == retTrainers.end())
                             retTrainers.push_back(candidateEntry);
                     };
 
-#ifdef MANGOSBOT_ZERO
                     // Annora (11073) only exists inside Uldaman (map 70). For autonomous bots, proxy her
                     // 200+ Enchanting spells to their faction's capital/overworld Enchanting trainers.
                     if (trainer == 11073 && trainerType == TRAINER_TYPE_TRADESKILLS &&
@@ -372,7 +351,6 @@ std::vector<int32> AvailableTrainersValue::Calculate()
                         }
                         continue;
                     }
-#endif
                     emitTrainer(trainer);
                 }
             }
@@ -381,12 +359,10 @@ std::vector<int32> AvailableTrainersValue::Calculate()
 
     if (!cappedSkillTrainers.empty())
     {
-#ifdef MANGOSBOT_ZERO
         // Weapon equip fix: capped profession trainers must not hide Weapon Masters with affordable, unlearned weapon skills.
         for (int32 trainer : weaponSkillTrainers)
             if (std::find(cappedSkillTrainers.begin(), cappedSkillTrainers.end(), trainer) == cappedSkillTrainers.end())
                 cappedSkillTrainers.push_back(trainer);
-#endif
         return cappedSkillTrainers;
     }
 
@@ -395,11 +371,9 @@ std::vector<int32> AvailableTrainersValue::Calculate()
         !primaryProfessionTrainers.empty() &&
         !WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL))
     {
-#ifdef MANGOSBOT_ZERO
         for (int32 trainer : weaponSkillTrainers)
             if (std::find(primaryProfessionTrainers.begin(), primaryProfessionTrainers.end(), trainer) == primaryProfessionTrainers.end())
                 primaryProfessionTrainers.push_back(trainer);
-#endif
         return primaryProfessionTrainers;
     }
 

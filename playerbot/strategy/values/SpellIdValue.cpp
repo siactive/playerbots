@@ -8,17 +8,10 @@
 #include "playerbot/ServerFacade.h"
 #include "Spells/Spell.h"
 #include "Spells/SpellMgr.h"
-#ifdef MANGOSBOT_TWO
-#include "Entities/Vehicle.h"
-#endif
 
 using namespace ai;
 
 SpellIdValue::SpellIdValue(PlayerbotAI* ai) : CalculatedValue<uint32>(ai, "spell id", 10), Qualified()
-{
-}
-
-VehicleSpellIdValue::VehicleSpellIdValue(PlayerbotAI* ai) : CalculatedValue<uint32>(ai, "vehicle spell id"), Qualified()
 {
 }
 
@@ -236,71 +229,6 @@ uint32 SpellIdValue::Calculate()
     return saveMana > 1 && !isBuff ? lowestSpellId : highestSpellId;
 }
 
-uint32 VehicleSpellIdValue::Calculate()
-{
-#ifdef MANGOSBOT_TWO
-    TransportInfo* transportInfo = bot->GetTransportInfo();
-    if (!transportInfo || !transportInfo->IsOnVehicle())
-        return 0;
-
-    Unit* vehicle = (Unit*)transportInfo->GetTransport();
-    if (!vehicle || !vehicle->IsAlive())
-        return 0;
-
-    // do not allow if no spells
-    VehicleSeatEntry const* seat = vehicle->GetVehicleInfo()->GetSeatEntry(transportInfo->GetTransportSeat());
-    if (!seat || !seat->HasFlag(SEAT_FLAG_CAN_CAST))
-        return 0;
-
-    std::string namepart = qualifier;
-
-    PlayerbotChatHandler handler(bot);
-    uint32 extractedSpellId = handler.extractSpellId(namepart);
-    if (extractedSpellId)
-    {
-        const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(extractedSpellId);
-        if (pSpellInfo) namepart = pSpellInfo->SpellName[0];
-    }
-
-    std::wstring wnamepart;
-
-    if (!Utf8toWStr(namepart, wnamepart))
-        return 0;
-
-    wstrToLower(wnamepart);
-    char firstSymbol = tolower(namepart[0]);
-    int spellLength = wnamepart.length();
-
-    int loc = bot->GetSession()->GetSessionDbcLocale();
-
-    //Creature* creature = static_cast<Creature*>(vehicle);
-    std::vector<uint32> spells = vehicle->GetCharmSpells();
-    for (uint32 x = 0; x < CREATURE_MAX_SPELLS; ++x)
-    {
-        uint32 spellId = spells[x];
-
-        if (spellId == 2)
-            continue;
-        if (IsPassiveSpell(spellId))
-            continue;
-        else
-        {
-            const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
-            if (!pSpellInfo)
-                continue;
-
-            char* spellName = pSpellInfo->SpellName[loc];
-            if (tolower(spellName[0]) != firstSymbol || strlen(spellName) != spellLength || !Utf8FitTo(spellName, wnamepart))
-                continue;
-
-            return spellId;
-        }
-    }
-#endif
-
-    return 0;
-}
-
 namespace
 {
     int ParseSpellRankNumber(uint32 spellId)
@@ -390,7 +318,6 @@ namespace
         return highestSpellId;
     }
 
-#ifdef MANGOSBOT_ZERO
     SpellEntry const* ResolvePaladinHealCoeffSpell(SpellEntry const* spellInfo, bool& outIsHolyLight, bool& outIsFlashOfLight)
     {
         outIsHolyLight = false;
@@ -420,7 +347,6 @@ namespace
         }
         return spellInfo;
     }
-#endif
 }
 
 bool ai::IsDownrankableHealSpell(SpellEntry const* spellInfo, const std::string& lowerSpellName)
@@ -513,7 +439,6 @@ uint32 ai::EstimateSpellHealAmount(Player* caster, Unit* target, SpellEntry cons
     bool isHolyLight = false;
     bool isFlashOfLight = false;
     SpellEntry const* coeffSpellInfo = spellInfo;
-#ifdef MANGOSBOT_ZERO
     coeffSpellInfo = ResolvePaladinHealCoeffSpell(spellInfo, isHolyLight, isFlashOfLight);
     if (target && (isHolyLight || isFlashOfLight))
     {
@@ -530,7 +455,6 @@ uint32 ai::EstimateSpellHealAmount(Player* caster, Unit* target, SpellEntry cons
         }
         takenFlat += bestBol;
     }
-#endif
 
     uint32 directHeal = 0;
     uint32 hotTotal = 0;
@@ -600,7 +524,6 @@ uint32 ai::SelectBestHealSpellId(PlayerbotAI* ai, Player* bot, Unit* target, con
 
     // Build candidate pool. On Vanilla Priests, treat Lesser Heal / Heal / Greater Heal as one rank ladder.
     std::set<uint32> candidateIds = primaryIds;
-#ifdef MANGOSBOT_ZERO
     if (lowerName == "greater heal")
     {
         CollectKnownSpellRanks(ai, bot, "heal", candidateIds);
@@ -610,7 +533,6 @@ uint32 ai::SelectBestHealSpellId(PlayerbotAI* ai, Player* bot, Unit* target, con
     {
         CollectKnownSpellRanks(ai, bot, "lesser heal", candidateIds);
     }
-#endif
 
     // Respect manual `savemana <N>` override if explicitly set > 1
     int saveMana = static_cast<int>(std::round(ai->GetAiObjectContext()->GetValue<double>("mana save level")->Get()));

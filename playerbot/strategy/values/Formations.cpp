@@ -77,45 +77,6 @@ WorldLocation MoveAheadFormation::GetLocation()
     WorldLocation loc = GetLocationInternal();
 
     return loc;
-
-    /*
-    if (Formation::IsNullLocation(loc))
-        return loc;
-
-    float x = loc.coord_x;
-    float y = loc.coord_y;
-    float z = loc.coord_z;
-
-    if (sServerFacade.isMoving(master)) {
-        float ori = master->GetOrientation();
-
-        float aheadDistance = sPlayerbotAIConfig.tooCloseDistance;//std::min(std::max(sPlayerbotAIConfig.tooCloseDistance,sqrt(WorldPosition(0, x, y, z).sqDistance2d(bot))), sPlayerbotAIConfig.sightDistance);
-
-        float x1 = x + aheadDistance * cos(ori);
-        float y1 = y + aheadDistance * sin(ori);
-#ifdef MANGOSBOT_TWO
-        float ground = master->GetMap()->GetHeight(master->GetPhaseMask(), x1, y1, z);
-#else
-        float ground = master->GetMap()->GetHeight(x1, y1, z);
-#endif
-        if (ground > INVALID_HEIGHT)
-        {
-            x = x1;
-            y = y1;
-        }
-    }
-#ifdef MANGOSBOT_TWO
-    float ground = master->GetMap()->GetHeight(master->GetPhaseMask(), x, y, z);
-#else
-    float ground = master->GetMap()->GetHeight(x, y, z);
-#endif
-    if (ground <= INVALID_HEIGHT)
-        return Formation::NullLocation;
-
-    //z += CONTACT_DISTANCE;
-    //bot->UpdateAllowedPositionZ(x, y, z);
-    return WorldLocation(master->GetMapId(), x, y, z);
-    */
 }
 
 namespace ai
@@ -158,11 +119,7 @@ namespace ai
             followTarget->GetPosition(ox, oy, oz);
             if (std::isfinite(ox) && std::isfinite(oy) && std::isfinite(oz) && std::isfinite(x) && std::isfinite(y) && std::isfinite(z))
             {
-#ifdef MANGOSBOT_TWO
-                followTarget->GetMap()->GetHitPosition(ox, oy, oz + bot->GetCollisionHeight(), x, y, z, bot->GetPhaseMask(), -0.5f);
-#else
                 followTarget->GetMap()->GetHitPosition(ox, oy, oz + bot->GetCollisionHeight(), x, y, z, -0.5f);
-#endif
             }
             else
                 WorldPosition::logNonFinite("Formations::GetHitPosition", WorldPosition(followTarget->GetMapId(), ox, oy, oz), nullptr);
@@ -205,11 +162,7 @@ namespace ai
             float x = followTarget->GetPositionX() + cos(angle) * range + dx;
             float y = followTarget->GetPositionY() + sin(angle) * range + dy;
             float z = followTarget->GetPositionZ();
-#ifdef MANGOSBOT_TWO
-            float ground = followTarget->GetMap()->GetHeight(followTarget->GetPhaseMask(), x, y, z);
-#else
             float ground = followTarget->GetMap()->GetHeight(x, y, z);
-#endif
             //if (ground <= INVALID_HEIGHT)
             //    return Formation::NullLocation;
 
@@ -249,11 +202,7 @@ namespace ai
             float x = target->GetPositionX() + cos(angle) * range;
             float y = target->GetPositionY() + sin(angle) * range;
             float z = target->GetPositionZ();
-#ifdef MANGOSBOT_TWO
-            float ground = target->GetMap()->GetHeight(target->GetPhaseMask(), x, y, z);
-#else
             float ground = target->GetMap()->GetHeight(x, y, z);
-#endif
             if (ground <= INVALID_HEIGHT)
                 return Formation::NullLocation;
 
@@ -685,11 +634,7 @@ WorldLocation MoveFormation::MoveSingleLine(std::vector<Player*> line, float dif
             float lx = x + cos(angle) * radius;
             float ly = y + sin(angle) * radius;
             float lz = cz;
-#ifdef MANGOSBOT_TWO
-            float ground = bot->GetMap()->GetHeight(bot->GetPhaseMask(), lx, ly, lz);
-#else
             float ground = bot->GetMap()->GetHeight(lx, ly, lz);
-#endif
             if (ground <= INVALID_HEIGHT)
                 return Formation::NullLocation;
 

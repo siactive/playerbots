@@ -154,9 +154,6 @@ bool FollowAction::isUseful()
     }
 
     bool use3d = inDungeon;
-#ifndef MANGOSBOT_ZERO
-    use3d = use3d || bot->IsFreeFlying() || bot->IsFlying() || bot->IsSwimming();
-#endif
 
     float targetZ = bot->GetPositionZ();
     if (followTarget)

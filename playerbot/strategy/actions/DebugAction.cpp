@@ -16,11 +16,7 @@
 #include "playerbot/TransportTrace.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 
-#ifdef MANGOSBOT_TWO
-#include "Vmap/VMapFactory.h"
-#else
 #include "vmap/VMapFactory.h"
-#endif
 
 #include "Grids/GridNotifiers.h"
 #include "Grids/GridNotifiersImpl.h"
@@ -1719,18 +1715,7 @@ bool DebugAction::HandleTransportInfo(Player* requester, const std::string& para
             continue;
         }
 
-#if defined(MANGOSBOT_TWO) || MAX_EXPANSION == 2
-        Position pos;
-        uint32 pathProgress = 0;
-        transport->GetCurrentPathState(pos, pathProgress);
-
-        std::ostringstream elevator;
-        elevator << std::fixed << std::setprecision(2);
-        elevator << "  progress:" << pathProgress << " pos:" << pos.x << "," << pos.y << "," << pos.z;
-        ai->TellPlayer(requester, elevator.str());
-#else
         ai->TellPlayer(requester, "  path state not available on this core");
-#endif
     }
 
     return true;
@@ -2051,11 +2036,7 @@ bool DebugAction::HandleOnTrans(Event& event, Player* requester, const std::stri
     bot->GetMotionMaster()->Clear();
 
     std::vector<G3D::Vector3> pointPath = transPos.toPointsArray(path);
-#ifndef MANGOSBOT_TWO
     bot->GetMotionMaster()->MovePath(pointPath, FORCED_MOVEMENT_RUN, false, false);
-#else
-    bot->GetMotionMaster()->MovePath(pointPath, FORCED_MOVEMENT_RUN, false);
-#endif  
 
     return true;
 }
@@ -2094,11 +2075,7 @@ bool DebugAction::HandleOffTrans(Event& event, Player* requester, const std::str
 
     std::vector<G3D::Vector3> pointPath = exitPos.toPointsArray(path);
 
-#ifndef MANGOSBOT_TWO
     bot->GetMotionMaster()->MovePath(pointPath, FORCED_MOVEMENT_RUN, false, false);
-#else
-    bot->GetMotionMaster()->MovePath(pointPath, FORCED_MOVEMENT_RUN, false);
-#endif  
 
     return true;
 }
@@ -2470,11 +2447,7 @@ bool DebugAction::HandleQuest(Event& event, Player* requester, const std::string
                 uint32 curRep = bot->GetReputationMgr().GetReputation(repFaction);
                 if (curRep < repValue)
                 {
-#ifndef MANGOSBOT_ONE
                     if (FactionEntry const* factionEntry = sFactionStore.LookupEntry(repFaction))
-#else
-                    if (FactionEntry const* factionEntry = sFactionStore.LookupEntry<FactionEntry>(repFaction))
-#endif
                         bot->GetReputationMgr().SetReputation(factionEntry, repValue);
                 }
             }
@@ -3494,10 +3467,8 @@ bool DebugAction::HandleNPC(Event& event, Player* requester, const std::string& 
         ai->TellPlayerNoFacing(requester, "UNIT_NPC_FLAG_STABLEMASTER");
     if (guidP.HasNpcFlag(UNIT_NPC_FLAG_REPAIR))
         ai->TellPlayerNoFacing(requester, "UNIT_NPC_FLAG_REPAIR");
-#ifdef MANGOSBOT_ZERO
     if (guidP.HasNpcFlag(UNIT_NPC_FLAG_OUTDOORPVP))
         ai->TellPlayerNoFacing(requester, "UNIT_NPC_FLAG_OUTDOORPVP");
-#endif
 
 
     std::ostringstream out2;
@@ -3628,9 +3599,7 @@ bool DebugAction::HandleGO(Event& event, Player* requester, const std::string& t
     types[GAMEOBJECT_TYPE_FISHINGNODE] = "GAMEOBJECT_TYPE_FISHINGNODE";
     types[GAMEOBJECT_TYPE_SUMMONING_RITUAL] = "GAMEOBJECT_TYPE_SUMMONING_RITUAL";
     types[GAMEOBJECT_TYPE_MAILBOX] = "GAMEOBJECT_TYPE_MAILBOX";
-#ifndef MANGOSBOT_TWO
     types[GAMEOBJECT_TYPE_AUCTIONHOUSE] = "GAMEOBJECT_TYPE_AUCTIONHOUSE";
-#endif
     types[GAMEOBJECT_TYPE_GUARDPOST] = "GAMEOBJECT_TYPE_GUARDPOST";
     types[GAMEOBJECT_TYPE_SPELLCASTER] = "GAMEOBJECT_TYPE_SPELLCASTER";
     types[GAMEOBJECT_TYPE_MEETINGSTONE] = "GAMEOBJECT_TYPE_MEETINGSTONE";
@@ -3638,18 +3607,9 @@ bool DebugAction::HandleGO(Event& event, Player* requester, const std::string& t
     types[GAMEOBJECT_TYPE_FISHINGHOLE] = "GAMEOBJECT_TYPE_FISHINGHOLE";
     types[GAMEOBJECT_TYPE_FLAGDROP] = "GAMEOBJECT_TYPE_FLAGDROP";
     types[GAMEOBJECT_TYPE_MINI_GAME] = "GAMEOBJECT_TYPE_MINI_GAME";
-#ifndef MANGOSBOT_TWO
     types[GAMEOBJECT_TYPE_LOTTERY_KIOSK] = "GAMEOBJECT_TYPE_LOTTERY_KIOSK";
-#endif
     types[GAMEOBJECT_TYPE_CAPTURE_POINT] = "GAMEOBJECT_TYPE_CAPTURE_POINT";
     types[GAMEOBJECT_TYPE_AURA_GENERATOR] = "GAMEOBJECT_TYPE_AURA_GENERATOR";
-#ifdef MANGOSBOT_TWO
-    types[GAMEOBJECT_TYPE_DUNGEON_DIFFICULTY] = "GAMEOBJECT_TYPE_DUNGEON_DIFFICULTY";
-    types[GAMEOBJECT_TYPE_BARBER_CHAIR] = "GAMEOBJECT_TYPE_BARBER_CHAIR";
-    types[GAMEOBJECT_TYPE_DESTRUCTIBLE_BUILDING] = "GAMEOBJECT_TYPE_DESTRUCTIBLE_BUILDING";
-    types[GAMEOBJECT_TYPE_GUILD_BANK] = "GAMEOBJECT_TYPE_GUILD_BANK";
-    types[GAMEOBJECT_TYPE_TRAPDOOR] = "GAMEOBJECT_TYPE_TRAPDOOR";
-#endif
 
     ai->TellPlayerNoFacing(requester, types[guidP.GetGameObjectInfo()->type]);
 
@@ -3796,9 +3756,6 @@ bool DebugAction::HandleItem(Event& event, Player* requester, const std::string&
         { ITEM_CLASS_KEY, "Key" },
         { ITEM_CLASS_PERMANENT, "Permanent" },
         { ITEM_CLASS_MISC, "Miscellaneous" },
-#ifdef MANGOSBOT_TWO
-        { ITEM_CLASS_GLYPH, "Glyph" }
-#endif
     };
 
     static const std::unordered_map<uint32, std::unordered_map<uint32, std::string>> itemSubclassNames = {
@@ -3863,13 +3820,6 @@ bool DebugAction::HandleItem(Event& event, Player* requester, const std::string&
         { ITEM_CLASS_MISC, {
             { 0, "Junk" }, { 1, "Reagent" }, { 2, "Pet" }, { 3, "Holiday" }, { 4, "Other" }, { 5, "Mount" }
         }},
-#ifdef MANGOSBOT_TWO
-        { ITEM_CLASS_GLYPH, {
-            { 1, "Glyph Warrior" }, { 2, "Glyph Paladin" }, { 3, "Glyph Hunter" }, { 4, "Glyph Rogue" },
-            { 5, "Glyph Priest" }, { 6, "Glyph Death Knight" }, { 7, "Glyph Shaman" }, { 8, "Glyph Mage" },
-            { 9, "Glyph Warlock" }, { 11, "Glyph Druid" }
-        }}
-#endif
     };
 
 
@@ -6208,11 +6158,7 @@ bool DebugAction::HandleTransanal(Event& event, Player* requester, const std::st
 
                             float hx = x, hy = y, hz = z - 50;
 
-#ifndef MANGOSBOT_TWO
                             bool hasHit = map->GetHitPosition(testPos.getX(), testPos.getY(), testPos.getZ(), hx, hy, hz, 0.0f);
-#else
-                            bool hasHit = map->GetHitPosition(testPos.getX(), testPos.getY(), testPos.getZ(), hx, hy, hz, 0, 0.0f);
-#endif
 
                             if (!hasHit)
                                 continue;
@@ -6238,21 +6184,7 @@ bool DebugAction::HandleTransanal(Event& event, Player* requester, const std::st
                     continue;
 
                 WorldSession* session = new WorldSession(0, NULL, SEC_PLAYER,
-#ifdef MANGOSBOT_TWO
-                    2,
-                    0,
-                    LOCALE_enUS,
-                    "",
-                    0,
-                    0,
-                    false);
-#endif
-#ifdef MANGOSBOT_ONE
-                    2, 0, LOCALE_enUS, "", 0, 0, false);
-#endif
-#ifdef MANGOSBOT_ZERO
                     0, LOCALE_enUS, "", 0);
-#endif
 
                     session->SetNoAnticheat();
 
@@ -6475,11 +6407,7 @@ bool DebugAction::HandleUpdownspace(Event& event, Player* requester, const std::
     VMAP::VMapFactory::createOrGetVMapManager()->getObjectHitPos(bot->GetMapId(), botX, botY, startZ, destX_down, destY_down, destZ_down, vmapDestX_down, vmapDestY_down, vmapDestZ_down, 0);
     bool vmapHitDown = (vmapDestX_down != botX || vmapDestY_down != botY || fabs(vmapDestZ_down - (startZ - 50.0f)) > 0.1f);
 
-#ifndef MANGOSBOT_TWO
     bool combinedHitDown = bot->GetMap()->GetHitPosition(botX, botY, startZ, destX_down, destY_down, destZ_down, 0);
-#else
-    bool combinedHitDown = bot->GetMap()->GetHitPosition(botX, botY, startZ, destX_down, destY_down, destZ_down, bot->GetPhaseMask(), 0);
-#endif
 
     if (vmapHitDown)
         out << "VMAP DOWN hit at z: " << vmapDestZ_down << "\n";
@@ -6501,11 +6429,7 @@ bool DebugAction::HandleUpdownspace(Event& event, Player* requester, const std::
     VMAP::VMapFactory::createOrGetVMapManager()->getObjectHitPos(bot->GetMapId(), botX, botY, startZ, destX_up, destY_up, destZ_up, vmapDestX_up, vmapDestY_up, vmapDestZ_up, 0);
     bool vmapHitUp = (vmapDestX_up != botX || vmapDestY_up != botY || fabs(vmapDestZ_up - (startZ + 50.0f)) > 0.1f);
 
-#ifndef MANGOSBOT_TWO
     bool combinedHitUp = bot->GetMap()->GetHitPosition(botX, botY, startZ, destX_up, destY_up, destZ_up, 0);
-#else
-    bool combinedHitUp = bot->GetMap()->GetHitPosition(botX, botY, startZ, destX_up, destY_up, destZ_up, bot->GetPhaseMask(), 0);
-#endif
 
     if (vmapHitUp)
         out << "VMAP UP hit at z: " << vmapDestZ_up << "\n";

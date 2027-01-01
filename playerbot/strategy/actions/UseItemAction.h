@@ -55,9 +55,6 @@ namespace ai
         bool UseItemInternal(Player* requester, uint32 itemId, Unit* target, GameObject* gameObjectTarget, Item* itemTarget);
         bool UseQuestGiverItem(Player* requester, Item* item);
         bool OpenItem(Player* requester, Item* item);
-#ifndef MANGOSBOT_ZERO
-        bool UseGemItem(Player* requester, Item* item, Item* gem, bool replace = false);
-#endif
     };
 
     class UseItemIdAction : public UseAction
@@ -122,11 +119,7 @@ namespace ai
         bool Execute(Event& event) override
         {
             // Check the chance of using a potion (only in pvp)
-#ifdef MANGOSBOT_ZERO
             const bool shouldUsePotion = !ai->IsInPvp() || frand(0.0f, 1.0f) < sPlayerbotAIConfig.usePotionChance;
-#else
-            const bool shouldUsePotion = !bot->InArena() && (!ai->IsInPvp() || frand(0.0f, 1.0f) < sPlayerbotAIConfig.usePotionChance);
-#endif
             if (shouldUsePotion)
             {
                 return UseItemIdAction::Execute(event);
@@ -143,11 +136,7 @@ namespace ai
                         if (spellData.SpellId)
                         {
                             // wrong triggering type
-#ifdef MANGOSBOT_ZERO
                             if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE && spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
-#else
-                            if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
-#endif
                             {
                                 continue;
                             }
@@ -271,11 +260,7 @@ namespace ai
                         if (spellData.SpellId)
                         {
                             // wrong triggering type
-#ifdef MANGOSBOT_ZERO
                             if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE && spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
-#else
-                            if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
-#endif
                             {
                                 continue;
                             }
@@ -387,10 +372,6 @@ namespace ai
 
         virtual uint32 GetItemId() override
         { 
-#ifndef MANGOSBOT_ZERO
-            if (bot->InArena())
-                return false;
-#endif
             return (bot->GetLevel() >= 68) ? 23827 : 10646; 
         }
     };
@@ -403,10 +384,6 @@ namespace ai
         bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreePotions; }
         virtual bool isUseful() override
         {
-#ifndef MANGOSBOT_ZERO
-            if (bot->InArena())
-                return false;
-#endif
             return UseItemIdAction::isUseful() && bot->GetLevel() >= 31 && !ai->HasAura(11350, bot);
         }
 
@@ -421,10 +398,6 @@ namespace ai
         bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreePotions; }
         virtual bool isUseful() override
         {
-#ifndef MANGOSBOT_ZERO
-            if (bot->InArena())
-                return false;
-#endif
             return UseItemIdAction::isUseful() && bot->GetLevel() >= 46 && !ai->HasAura(17540, bot);
         }
 
@@ -537,14 +510,6 @@ namespace ai
         {
             int firstAidSkillValue = bot->GetSkillValue(129);
             static constexpr std::pair<int, uint32> kBandages[] = {
-#ifdef MANGOSBOT_TWO
-                { 400, 34722 },
-                { 350, 34721 },
-#endif
-#ifndef MANGOSBOT_ZERO
-                { 325, 21991 },
-                { 300, 21990 },
-#endif
                 { 225, 14530 },
                 { 200, 14529 },
                 { 175, 8545 },
@@ -590,10 +555,6 @@ namespace ai
 
         virtual bool isUseful() override
         {
-#ifndef MANGOSBOT_ZERO
-            if (bot->InArena())
-                return false;
-#endif
 
             Unit* target = GetTarget();
             if (!target)
@@ -616,10 +577,6 @@ namespace ai
             int engSkill = bot->GetSkillValue(202);
             if (!sPlayerbotAIConfig.cheatFreePotions)
             {
-#ifndef MANGOSBOT_ZERO
-                if (engSkill >= 325 && bot->HasItemCount(23737, 1))
-                    return 23737;
-#endif
                 if (engSkill >= 260 && bot->HasItemCount(15993, 1))
                     return 15993;
                 if (engSkill >= 175 && bot->HasItemCount(4390, 1))
@@ -646,10 +603,6 @@ namespace ai
             if(!UseItemIdAction::isUseful())
                 return false;
 
-#ifndef MANGOSBOT_ZERO
-            if (bot->InArena())
-                return false;
-#endif
 
             if (bot->getClass() == CLASS_MAGE) // mage should use mana gem, shares cd with dark rune
                 return false;

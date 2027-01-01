@@ -12,7 +12,6 @@
 #include "strategy/druid/DruidAiObjectContext.h"
 #include "strategy/hunter/HunterAiObjectContext.h"
 #include "strategy/rogue/RogueAiObjectContext.h"
-#include "strategy/deathknight/DKAiObjectContext.h"
 #include "Entities/Player.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomPlayerbotMgr.h"
@@ -40,10 +39,6 @@ AiObjectContext* AiFactory::createAiObjectContext(Player* player, PlayerbotAI* a
             return new HunterAiObjectContext(ai);
         case CLASS_ROGUE:
             return new RogueAiObjectContext(ai);
-#ifdef MANGOSBOT_TWO
-        case CLASS_DEATH_KNIGHT:
-            return new DKAiObjectContext(ai);
-#endif
     }
     
     return new AiObjectContext(ai);
@@ -214,24 +209,6 @@ BotRoles AiFactory::GetPlayerRoles(uint8 cls, uint8 tab)
             break;
         }
 
-#ifdef MANGOSBOT_TWO
-        case CLASS_DEATH_KNIGHT: {
-            if (tab == 0)
-            {
-                role = BOT_ROLE_TANK;
-            }
-            else if (tab == 1)
-            {
-                role = (BotRoles)(BOT_ROLE_TANK | BOT_ROLE_DPS);
-            }
-            else if (tab == 2)
-            {
-                role = BOT_ROLE_DPS;
-            }
-
-            break;
-        }
-#endif
         default: {
             role = BOT_ROLE_DPS;
             break;
@@ -278,16 +255,6 @@ BotRoles AiFactory::GetPlayerRoles(const Player* player)
             break;
         }
 
-#ifdef MANGOSBOT_TWO
-        case CLASS_DEATH_KNIGHT: {
-            if (player->HasAura(48263)) // Frost presence
-            {
-                role = BOT_ROLE_TANK;
-            }
-
-            break;
-        }
-#endif
         default: {
             role = GetPlayerRoles(cls,tab);
             break;
@@ -511,26 +478,6 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
             break;
         }
 
-#ifdef MANGOSBOT_TWO
-        case CLASS_DEATH_KNIGHT:
-        {
-            if (tab == 0)
-            {
-                combatEngine->addStrategies("blood", "tank assist", "pull", "pull back", NULL);
-            }
-            else if (tab == 1)
-            {
-                combatEngine->addStrategies("frost", "frost aoe", "dps assist", NULL);
-            }
-            else
-            {
-                combatEngine->addStrategies("unholy", "unholy aoe", "dps assist", NULL);
-            }
-
-            combatEngine->addStrategies("dksquest", "dps assist", "flee", "close", "cc", NULL);
-            break;
-        }
-#endif
     }
 
     auto addConserveMana = [&]()
@@ -622,17 +569,6 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
     {
         BattleGroundTypeId bgType = player->GetBattleGroundTypeId();
 
-#ifdef MANGOSBOT_TWO
-        if (bgType == BATTLEGROUND_RB)
-        {
-            bgType = player->GetBattleGround()->GetTypeId(true);
-        }
-
-        if (bgType == BATTLEGROUND_IC)
-        {
-            combatEngine->addStrategy("isle");
-        }
-#endif
 
         if (bgType == BATTLEGROUND_WS)
         {
@@ -649,19 +585,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
             combatEngine->addStrategy("alterac");
         }
 
-#ifndef MANGOSBOT_ZERO
-        if (bgType == BATTLEGROUND_EY)
-        {
-            combatEngine->addStrategy("eye");
-        }
-#endif
 
-#ifndef MANGOSBOT_ZERO
-        if (!player->IsBeingTeleported() && player->InArena())
-        {
-            combatEngine->addStrategy("arena");
-        }
-#endif
         combatEngine->addStrategies("boost", "racials", "default", "aoe", "dps assist", "pvp", NULL);
         combatEngine->removeStrategy("custom::say");
         combatEngine->removeStrategy("flee");
@@ -881,24 +805,6 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
             break;
         }
 
-#ifdef MANGOSBOT_TWO
-        case CLASS_DEATH_KNIGHT:
-        {
-            if (tab == 0)
-            {
-                nonCombatEngine->addStrategy("tank assist");
-            }
-            else
-            {
-                nonCombatEngine->addStrategy("dps assist");
-            }
-
-            if (!sPlayerbotAIConfig.IsPartyBotOnly() || !facade->HasRealPlayerMaster())
-                nonCombatEngine->addStrategy("dksquest");
-
-            break;
-        }
-#endif
 
         default:
         {
@@ -914,26 +820,25 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
     if(sPlayerbotAIConfig.llmEnabled == 2)
         nonCombatEngine->addStrategy("ai chat");
 
+    bool hasFollowTarget = false;
     if (!player->InBattleGround())
     {
         PlayerbotAI* ai = player->GetPlayerbotAI();
         Player* master = ai ? ai->GetMaster() : nullptr;
+        const bool hasRealMaster = facade->HasRealPlayerMaster();
+        hasFollowTarget = (master && master != player) || (player->GetGroup() && !facade->IsGroupLeader());
 
-        if (master && !master->GetPlayerbotAI())
+        if (hasFollowTarget)
         {
             const char* wanderFollow = sPlayerbotAIConfig.useWanderAsDefaultFollowStrategy ? "wander" : "follow";
-            if (sPlayerbotAIConfig.IsPartyBotOnly() && facade->HasRealPlayerMaster())
+            if (sPlayerbotAIConfig.IsPartyBotOnly() && hasRealMaster)
                 nonCombatEngine->addStrategies("racials", "nc", "food", "consumables", wanderFollow, "default", "quest", "loot", "collision", "buff", "mount", NULL);
             else
                 nonCombatEngine->addStrategies("racials", "nc", "food", "consumables", wanderFollow, "default", "quest", "loot", "gather", "duel", "emote", "buff", "mount", NULL);
         }
         else
         {
-            const char* wanderFollow = sPlayerbotAIConfig.useWanderAsDefaultFollowStrategy ? "wander" : "follow";
-            if (sPlayerbotAIConfig.IsPartyBotOnly() && facade->HasRealPlayerMaster())
-                nonCombatEngine->addStrategies("racials", "nc", "food", "consumables", wanderFollow, "default", "quest", "loot", "collision", "buff", "mount", NULL);
-            else
-                nonCombatEngine->addStrategies("racials", "nc", "food", "consumables", wanderFollow, "default", "quest", "loot", "gather", "duel", "emote", "buff", "mount", NULL);
+            nonCombatEngine->addStrategies("racials", "nc", "food", "consumables", "default", "quest", "loot", "gather", "duel", "emote", "buff", "mount", NULL);
         }
     }
 
@@ -947,7 +852,7 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         }
     }
 
-    if (!player->InBattleGround() && sPlayerbotAIConfig.jumpFollow)
+    if (hasFollowTarget && sPlayerbotAIConfig.jumpFollow)
         nonCombatEngine->addStrategy("follow jump");
 
     const bool partyBotMaster = sPlayerbotAIConfig.IsPartyBotOnly() && facade->HasRealPlayerMaster();
@@ -957,9 +862,6 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         Player* master = facade->GetMaster();
 
         nonCombatEngine->addStrategy("roll");
-#ifdef MANGOSBOT_TWO
-        nonCombatEngine->addStrategy("glyph");
-#endif
 
         // let 25% of free bots start duels.
         if (!urand(0, 3))
@@ -1055,21 +957,9 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         nonCombatEngine->removeStrategy("grind");
 
         BattleGroundTypeId bgType = player->GetBattleGroundTypeId();
-#ifdef MANGOSBOT_TWO
-        if (bgType == BATTLEGROUND_RB)
-        {
-            bgType = player->GetBattleGround()->GetTypeId(true);
-        }
-#endif
 
         bool isArena = false;
 
-#ifndef MANGOSBOT_ZERO
-        if (!player->IsBeingTeleported() && player->InArena())
-        {
-            isArena = true;
-        }
-#endif
         if (isArena)
         {
             nonCombatEngine->addStrategy("arena");
@@ -1077,24 +967,10 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         }
         else
         {
-#ifndef MANGOSBOT_ZERO
-#ifdef MANGOSBOT_TWO
-            if (bgType <= BATTLEGROUND_EY || bgType == BATTLEGROUND_IC) // do not add for not supported bg
-            {
-                nonCombatEngine->addStrategy("battleground");
-            }
-#else
-            if (bgType <= BATTLEGROUND_EY) // do not add for not supported bg
-            {
-                nonCombatEngine->addStrategy("battleground");
-            }
-#endif
-#else
             if (bgType <= BATTLEGROUND_AB) // do not add for not supported bg
             {
                 nonCombatEngine->addStrategy("battleground");
             }
-#endif
 
             if (bgType == BATTLEGROUND_WS)
             {
@@ -1111,18 +987,6 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
                 nonCombatEngine->addStrategy("arathi");
             }
 
-#ifndef MANGOSBOT_ZERO
-            if (bgType == BATTLEGROUND_EY)
-            {
-                nonCombatEngine->addStrategy("eye");
-            }
-#endif
-#ifdef MANGOSBOT_TWO
-            if (bgType == BATTLEGROUND_IC)
-            {
-                nonCombatEngine->addStrategy("isle");
-            }
-#endif
         }
     }
 }

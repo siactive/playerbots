@@ -26,7 +26,6 @@ bool InnerFocusTrigger::IsActive()
     if (!BoostTrigger::IsActive() || !bot->IsSpellReady(14751))
         return false;
 
-#ifdef MANGOSBOT_ZERO
     if (ai->ContainsStrategy(STRATEGY_TYPE_HEAL))
     {
         uint8 selfHp = AI_VALUE2(uint8, "health", "self target");
@@ -35,7 +34,6 @@ bool InnerFocusTrigger::IsActive()
         return selfHp < sPlayerbotAIConfig.lowHealth || partyHp < sPlayerbotAIConfig.lowHealth ||
             AI_VALUE2(uint8, "aoe heal", "medium") >= 2;
     }
-#endif
 
     return true;
 }

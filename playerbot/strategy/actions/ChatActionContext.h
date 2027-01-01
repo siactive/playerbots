@@ -37,7 +37,6 @@
 #include "BuffAction.h"
 #include "AttackAction.h"
 #include "HelpAction.h"
-#include "GuildBankAction.h"
 #include "ChatShortcutActions.h"
 #include "GossipHelloAction.h"
 #include "CastCustomSpellAction.h"
@@ -83,7 +82,6 @@
 #include "SkillAction.h"
 #include "FactionAction.h"
 #include "SetValueAction.h"
-#include "GlyphAction.h"
 #include "SayAction.h"
 #include "PullActions.h"
 
@@ -155,7 +153,6 @@ namespace ai
             creators["reset ai soft"] = [](PlayerbotAI* ai) { return new ResetAiAction(ai, false); };
             creators["buff"] = [](PlayerbotAI* ai) { return new BuffAction(ai); };
             creators["help"] = [](PlayerbotAI* ai) { return new HelpAction(ai); };
-            creators["gb"] = [](PlayerbotAI* ai) { return new GuildBankAction(ai); };
             creators["bank"] = [](PlayerbotAI* ai) { return new BankAction(ai); };
             creators["follow chat shortcut"] = [](PlayerbotAI* ai) { return new FollowChatShortcutAction(ai); };
             creators["stay chat shortcut"] = [](PlayerbotAI* ai) { return new StayChatShortcutAction(ai); };
@@ -205,8 +202,6 @@ namespace ai
             creators["wts"] = [](PlayerbotAI* ai) { return new WtsAction(ai); };
             creators["hire"] = [](PlayerbotAI* ai) { return new HireAction(ai); };
             creators["craft"] = [](PlayerbotAI* ai) { return new SetCraftAction(ai); };
-            creators["mill"] = [](PlayerbotAI* ai) { return new MillItemAction(ai); };
-            creators["prospect"] = [](PlayerbotAI* ai) { return new ProspectItemAction(ai); };
             creators["guild craft order"] = [](PlayerbotAI* ai) { return new GuildCraftOrderAction(ai); };
             creators["flag"] = [](PlayerbotAI* ai) { return new FlagAction(ai); };
             creators["give leader"] = [](PlayerbotAI* ai) { return new GiveLeaderAction(ai); };
@@ -243,7 +238,6 @@ namespace ai
             creators["skill"] = [](PlayerbotAI* ai) { return new SkillAction(ai); };
             creators["faction"] = [](PlayerbotAI* ai) { return new FactionAction(ai); };
             creators["set value"] = [](PlayerbotAI* ai) { return new SetValueAction(ai); };
-            creators["glyph"] = [](PlayerbotAI* ai) { return new GlyphAction(ai); };
             creators["speak"] = [](PlayerbotAI* ai) { return new SpeakAction(ai); };
        }
     };

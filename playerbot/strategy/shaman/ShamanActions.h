@@ -11,18 +11,14 @@ namespace ai
     {
     public:
         CastLesserHealingWaveAction(PlayerbotAI* ai) : CastHealingSpellAction(ai, "lesser healing wave", 25, HealingManaEfficiency::LOW) {}
-#ifdef MANGOSBOT_ZERO
         bool isUseful() override { return !bot->HasAura(16188) && CastHealingSpellAction::isUseful(); } // save Nature's Swiftness for Healing Wave
-#endif
     };
 
     class CastLesserHealingWaveOnPartyAction : public HealPartyMemberAction
     {
     public:
         CastLesserHealingWaveOnPartyAction(PlayerbotAI* ai) : HealPartyMemberAction(ai, "lesser healing wave", 25, HealingManaEfficiency::LOW) {}
-#ifdef MANGOSBOT_ZERO
         bool isUseful() override { return !bot->HasAura(16188) && HealPartyMemberAction::isUseful(); } // save Nature's Swiftness for Healing Wave
-#endif
     };
 
     class CastHealingWaveAction : public CastHealingSpellAction 
@@ -89,9 +85,7 @@ namespace ai
     {
     public:
         CastRockbiterWeaponAction(PlayerbotAI* ai) : CastEnchantItemAction(ai, "rockbiter weapon") {}
-#ifdef MANGOSBOT_ZERO
         virtual bool isUseful() override { return !bot->GetGroup() && CastEnchantItemAction::isUseful(); }
-#endif
     };
 
     class CastFlametongueWeaponAction : public CastEnchantItemAction 
@@ -319,13 +313,9 @@ namespace ai
 
         virtual bool isUseful() override
         {
-#ifdef MANGOSBOT_ZERO
             return (!bot->GetGroup() || !bot->HasSpell(8512) || ai->HasStrategy("totem air grace", BotState::BOT_STATE_COMBAT)) &&
                 !AI_VALUE2(bool, "has totem", "windfury totem") &&
                 CastTotemAction::isUseful();
-#else
-            return (!bot->GetGroup() || ai->HasStrategy("totem air grace", BotState::BOT_STATE_COMBAT)) && CastTotemAction::isUseful();
-#endif
         }
     };
 
@@ -368,13 +358,9 @@ namespace ai
     class CastFireNovaAction : public CastSpellAction 
     {
     public:
-#ifdef MANGOSBOT_ZERO
         CastFireNovaAction(PlayerbotAI* ai) : CastSpellAction(ai, "fire nova totem") {}
         virtual std::string GetTargetName() override { return "self target"; }
         virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_AOE; }
-#else
-        CastFireNovaAction(PlayerbotAI* ai) : CastSpellAction(ai, "fire nova") {}
-#endif
     };
 
     class CastWindShearAction : public CastSpellAction 
@@ -501,7 +487,6 @@ namespace ai
     {
     public:
         CastEarthShockAction(PlayerbotAI* ai) : CastRangedDebuffSpellAction(ai, "earth shock") {}
-#ifdef MANGOSBOT_ZERO
         // Earth Shock generates 2x threat in Vanilla; once Flame Shock (8050) is learned, reserve Earth Shock for interrupts in groups.
         virtual bool isUseful() override
         {
@@ -509,7 +494,6 @@ namespace ai
                 return false;
             return CastRangedDebuffSpellAction::isUseful();
         }
-#endif
     };
 
     class CastFrostShockAction : public CastSnareSpellAction
@@ -605,11 +589,7 @@ namespace ai
     class CastTotemicRecall : public CastBuffSpellAction
     {
     public:
-#ifdef MANGOSBOT_ONE
-        CastTotemicRecall(PlayerbotAI* ai) : CastBuffSpellAction(ai, "totemic call") {}
-#else
         CastTotemicRecall(PlayerbotAI* ai) : CastBuffSpellAction(ai, "totemic recall") {}
-#endif
     };
 
     class CastEarthShieldOnPartyTankAction : public BuffOnTankAction
@@ -623,49 +603,6 @@ namespace ai
     public:
         SetTotemBars(PlayerbotAI* ai) : Action(ai, "setup shaman totembar")
         {
-#ifdef MANGOSBOT_TWO
-            //This sets the totems in the proper actions bars (the totem bars)
-            //Fire totems
-            uint32 totem_of_wrath_id = AI_VALUE2(uint32, "spell id", "totem of wrath");
-            uint32 searing_totem_id = AI_VALUE2(uint32, "spell id", "searing totem");
-            uint32 magma_totem_id = AI_VALUE2(uint32, "spell id", "magma totem");
-
-            //Earth totems
-            uint32 strength_of_earth_totem_id = AI_VALUE2(uint32, "spell id", "strength of earth totem");
-            uint32 stoneskin_totem_id = AI_VALUE2(uint32, "spell id", "stoneskin totem");
-
-            //Air totems
-            uint32 windfury_totem_id = AI_VALUE2(uint32, "spell id", "windfury totem");
-            uint32 wrath_of_air_totem_id = AI_VALUE2(uint32, "spell id", "wrath of air totem");
-
-            //Water totems
-            uint32 healing_stream_totem_id = AI_VALUE2(uint32, "spell id", "healing stream totem");
-            uint32 mana_spring_totem_id = AI_VALUE2(uint32, "spell id", "mana spring totem");
-
-            Player* bot = ai->GetBot();
-            // Call of the elements - Melee focus
-            if (magma_totem_id)
-                bot->addActionButton(bot->GetActiveSpec(), ACTION_BUTTON_SHAMAN_TOTEMS_BAR, magma_totem_id, ACTION_BUTTON_SPELL);
-            if (strength_of_earth_totem_id)
-                bot->addActionButton(bot->GetActiveSpec(), ACTION_BUTTON_SHAMAN_TOTEMS_BAR + 1, strength_of_earth_totem_id, ACTION_BUTTON_SPELL);
-            if (windfury_totem_id)
-                bot->addActionButton(bot->GetActiveSpec(), ACTION_BUTTON_SHAMAN_TOTEMS_BAR + 2, windfury_totem_id, ACTION_BUTTON_SPELL);
-            if (healing_stream_totem_id)
-                bot->addActionButton(bot->GetActiveSpec(), ACTION_BUTTON_SHAMAN_TOTEMS_BAR + 3, healing_stream_totem_id, ACTION_BUTTON_SPELL);
-
-            // Call of the Ancestors - Caster focus
-            if (totem_of_wrath_id)
-                bot->addActionButton(bot->GetActiveSpec(), ACTION_BUTTON_SHAMAN_TOTEMS_BAR + 4, totem_of_wrath_id, ACTION_BUTTON_SPELL);
-            else if (searing_totem_id)
-                bot->addActionButton(bot->GetActiveSpec(), ACTION_BUTTON_SHAMAN_TOTEMS_BAR + 4, searing_totem_id, ACTION_BUTTON_SPELL);
-
-            if (stoneskin_totem_id)
-                bot->addActionButton(bot->GetActiveSpec(), ACTION_BUTTON_SHAMAN_TOTEMS_BAR + 5, stoneskin_totem_id, ACTION_BUTTON_SPELL);
-            if (wrath_of_air_totem_id)
-                bot->addActionButton(bot->GetActiveSpec(), ACTION_BUTTON_SHAMAN_TOTEMS_BAR + 6, wrath_of_air_totem_id, ACTION_BUTTON_SPELL);
-            if (mana_spring_totem_id)
-                bot->addActionButton(bot->GetActiveSpec(), ACTION_BUTTON_SHAMAN_TOTEMS_BAR + 7, mana_spring_totem_id, ACTION_BUTTON_SPELL);
-#endif
         }
     };
 

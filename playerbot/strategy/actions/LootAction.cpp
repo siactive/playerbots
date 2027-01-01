@@ -465,9 +465,6 @@ bool StoreLootAction::Execute(Event& event)
         ItemQualifier itemQualifier(itemid, ((int32)randomPropertyId));
 
 		if (lootslot_type != LOOT_SLOT_NORMAL
-#ifndef MANGOSBOT_ZERO
-		        && lootslot_type != LOOT_SLOT_OWNER
-#endif
             )
 			continue;
 

@@ -223,7 +223,6 @@ uint32 VendorHasUsefulItemValue::GetSpecialTradeskillVendorBudget(PlayerbotAI* a
     uint32 const baseReserve = AI_VALUE(uint32, "max repair cost") +
         AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
     uint32 reserve = baseReserve;
-#ifdef MANGOSBOT_ZERO
     if (lvl >= 30u)
     {
         uint32 const mountNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount);
@@ -242,7 +241,6 @@ uint32 VendorHasUsefulItemValue::GetSpecialTradeskillVendorBudget(PlayerbotAI* a
             reserve += mountNeed;
         }
     }
-#endif
     if (rawMoney <= reserve)
         return freeTradeskillMoney;
 
@@ -307,10 +305,8 @@ bool VendorHasUsefulItemValue::CanBotBuyVendorItem(Player* bot, CreatureInfo con
     if (!bot || !proto)
         return false;
 
-#ifdef MANGOSBOT_ZERO
     if (!World::IsVendorItemUnlockedByContentPhase(proto))
         return false;
-#endif
 
     // Class restriction (skip only for BoP items, matching Player::CanSeeVendorItem)
     if ((proto->AllowableClass & bot->getClassMask()) == 0 && proto->Bonding == BIND_WHEN_PICKED_UP)
@@ -334,13 +330,11 @@ bool VendorHasUsefulItemValue::CanBotBuyVendorItem(Player* bot, CreatureInfo con
             return false;
     }
 
-#ifdef MANGOSBOT_ZERO
     // Honor rank + level requirement (matching Player::BuyItemFromVendor)
     if (proto->RequiredHonorRank &&
         (bot->GetHonorHighestRankInfo().rank < static_cast<uint8>(proto->RequiredHonorRank) ||
          bot->GetLevel() < proto->RequiredLevel))
         return false;
-#endif
 
     // Unique item cap: skip items the bot already owns at MaxCount (equipped, bags, or bank)
     if (proto->MaxCount > 0 && bot->HasItemCount(proto->ItemId, proto->MaxCount, true))
@@ -400,10 +394,6 @@ bool VendorHasUsefulItemValue::HasUsefulEquipUpgrade(PlayerbotAI* ai, uint32 ven
             if (!vendorItem)
                 continue;
 
-#ifndef MANGOSBOT_ZERO
-            if (vendorItem->ExtendedCost)
-                continue;
-#endif
 
             ItemPrototype const* proto = sObjectMgr.GetItemPrototype(vendorItem->item);
             if (!proto)
@@ -483,10 +473,6 @@ bool VendorHasUsefulItemValue::Calculate()
             if (!vendorItem)
                 continue;
 
-#ifndef MANGOSBOT_ZERO
-            if (vendorItem->ExtendedCost) //Needs to be replaced with check if bot has (free) currency for this item.
-                continue;
-#endif
 
             ItemPrototype const* proto = sObjectMgr.GetItemPrototype(vendorItem->item);
             if (!CanBotBuyVendorItem(bot, cInfo, vendorItem, proto))

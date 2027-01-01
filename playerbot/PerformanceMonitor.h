@@ -38,9 +38,7 @@ private:
     PerformanceData& data;
     std::string name;
     PerformanceStack* stack;
-#ifdef CMANGOS
     std::chrono::milliseconds started;
-#endif
 };
 
 struct VectorStringHash

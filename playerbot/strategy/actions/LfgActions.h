@@ -4,15 +4,9 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/RandomPlayerbotMgr.h"
-#ifdef MANGOSBOT_ZERO
 #include "LFG/LFGMgr.h"
 #include "LFG/LFGDefines.h"
 #include "LFG/LFGQueue.h"
-#endif
-#ifdef MANGOSBOT_TWO
-#include "LFG/LFGMgr.h"
-#include "LFG/LFG.h"
-#endif
 #include "BattleGround/BattleGround.h"
 #include "BattleGround/BattleGroundMgr.h"
 #include "BattleGround/BattleGroundWS.h"
@@ -33,9 +27,6 @@ namespace ai
     protected:
         bool JoinLFG();
         bool SetRoles();
-#ifdef MANGOSBOT_TWO
-        LfgRoles GetRoles();
-#endif
     };
 
     class LfgAcceptAction : public LfgJoinAction

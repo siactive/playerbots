@@ -71,14 +71,7 @@ namespace ai
                         continue;
 
                     WorldPacket leavePkt(CMSG_BATTLEFIELD_PORT, 20);
-#ifdef MANGOSBOT_ZERO
                     leavePkt << uint32(bg->GetMapId()) << uint8(0);
-#else
-                    uint8 type = 0;
-                    uint8 unk2 = 0;
-                    uint16 unk = 0x1F90;
-                    leavePkt << type << unk2 << uint32(bgTypeId) << unk << uint8(0);
-#endif
                     bot->GetSession()->HandleBattlefieldPortOpcode(leavePkt);
                 }
 

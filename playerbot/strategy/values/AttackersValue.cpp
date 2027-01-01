@@ -407,9 +407,6 @@ bool AttackersValue::IgnoreTarget(Unit* target, Player* playerToCheckAgainst)
 #define TRAINING_DUMMY_NPC_ENTRY3 190015
 #define THERAMORE_COMBAT_DUMMY 4952
 #define NAXXRAMAS_COMBAT_DUMMY 16211
-#ifdef MANGOSBOT_TWO  
-#define INITATES_TRAINING_DUMMY 32541
-#endif
 
         switch (entry)
         {
@@ -418,9 +415,6 @@ bool AttackersValue::IgnoreTarget(Unit* target, Player* playerToCheckAgainst)
         case TRAINING_DUMMY_NPC_ENTRY3:
         case THERAMORE_COMBAT_DUMMY:
         case NAXXRAMAS_COMBAT_DUMMY:
-#ifdef MANGOSBOT_TWO     
-        case INITATES_TRAINING_DUMMY:
-#endif
             isDummy = true;
         }
 

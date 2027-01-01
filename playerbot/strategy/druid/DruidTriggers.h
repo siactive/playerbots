@@ -110,7 +110,6 @@ namespace ai
             if (!DebuffTrigger::IsActive() || ai->HasAura("demoralizing shout", GetTarget()))
                 return false;
 
-#ifdef MANGOSBOT_ZERO
             // Tank AI refinement: bears only roar once aggro is locked or on packs, so it never delays the first Maul
             if (ai->IsTank(bot))
             {
@@ -120,7 +119,6 @@ namespace ai
                 Trigger* aoe = ai->GetAiObjectContext()->GetTrigger("melee light aoe");
                 return aoe && aoe->IsActive();
             }
-#endif
             return true;
         }
     };
@@ -248,7 +246,6 @@ namespace ai
         {
             if (!BuffTrigger::IsActive())
                 return false;
-#ifdef MANGOSBOT_ZERO
             if (ai->ContainsStrategy(STRATEGY_TYPE_HEAL))
             {
                 uint8 selfHp = AI_VALUE2(uint8, "health", "self target");
@@ -256,7 +253,6 @@ namespace ai
                 uint8 partyHp = partyTarget ? uint8(partyTarget->GetHealthPercent()) : 100;
                 return selfHp < sPlayerbotAIConfig.criticalHealth || partyHp < sPlayerbotAIConfig.criticalHealth;
             }
-#endif
             return true;
         }
     };
@@ -373,12 +369,6 @@ namespace ai
                 distance += 20;
             }
 
-#ifndef MANGOSBOT_ZERO
-            if (bot->InArena())
-            {
-                distance += 20;
-            }
-#endif
 
             return (target && sServerFacade.GetDistance2d(bot, target) < distance);
         }

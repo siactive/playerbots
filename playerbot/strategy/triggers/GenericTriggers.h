@@ -1141,30 +1141,6 @@ namespace ai
         }
     };
 
-    class ManaTapTrigger : public Trigger
-    {
-    public:
-        ManaTapTrigger(PlayerbotAI* ai) : Trigger(ai, "mana tap") {}
-
-        virtual bool IsActive() override
-        {
-            Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
-            return target && AI_VALUE2(bool, "has mana", "current target");
-        }
-    };
-
-    class ArcanetorrentTrigger : public InterruptSpellTrigger
-    {
-    public:
-        ArcanetorrentTrigger(PlayerbotAI* ai) : InterruptSpellTrigger(ai, "arcane torrent") {}
-
-        virtual bool IsActive() override
-        {
-            Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
-            return InterruptSpellTrigger::IsActive() && target && AI_VALUE2(float, "distance", "current target") <= 8.0f;
-        }
-    };
-
     class WarStompTrigger : public Trigger
     {
     public:

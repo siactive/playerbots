@@ -711,9 +711,6 @@ bool ItemUsageValue::IsPureMiner(PlayerbotAI* ai)
     return ai->HasSkill(SKILL_MINING) &&
         !ai->HasSkill(SKILL_BLACKSMITHING) &&
         !ai->HasSkill(SKILL_ENGINEERING)
-#ifndef MANGOSBOT_ZERO
-        && !ai->HasSkill(SKILL_JEWELCRAFTING)
-#endif
         ;
 }
 
@@ -739,11 +736,7 @@ ItemQualifier::ItemQualifier(std::string qualifier, bool linkQualifier) : itemId
 
     itemId = stoi(numbers[0]);
 
-#ifdef MANGOSBOT_ZERO
     uint32 propertyPosition = linkQualifier ? 2 : 6;
-#else
-    uint32 propertyPosition = linkQualifier ? 6 : 6;
-#endif
 
     if (numbers.size() > 1 && !numbers[1].empty())
         enchantId = stoi(numbers[1]);
@@ -751,35 +744,11 @@ ItemQualifier::ItemQualifier(std::string qualifier, bool linkQualifier) : itemId
     if (numbers.size() > propertyPosition && !numbers[propertyPosition].empty())
         randomPropertyId = stoi(numbers[propertyPosition]);
 
-#ifndef MANGOSBOT_ZERO
-    uint8 gemPosition = linkQualifier ? 2 : 2;
-
-    if (numbers.size() > gemPosition + 3)
-    {
-        if (!numbers[gemPosition].empty())
-            gem1 = stoi(numbers[gemPosition]);
-        if (!numbers[gemPosition + 1].empty())
-            gem2 = stoi(numbers[gemPosition + 1]);
-        if (!numbers[gemPosition + 2].empty())
-            gem3 = stoi(numbers[gemPosition + 2]);
-        if (!numbers[gemPosition + 3].empty())
-            gem4 = stoi(numbers[gemPosition + 3]);
-    }
-#endif
 }
 
 uint32 ItemQualifier::GemId(Item* item, uint8 gemSlot)
 {
-#ifdef MANGOSBOT_ZERO
     return 0;
-#else
-    uint32 enchantId = item->GetEnchantmentId(EnchantmentSlot(SOCK_ENCHANTMENT_SLOT + gemSlot));
-
-    if (!enchantId)
-        return 0;
-
-    return enchantId;
-#endif
 }
 
 ItemUsage ItemUsageValue::Calculate()
@@ -850,7 +819,6 @@ ItemUsage ItemUsageValue::Calculate()
                             // In Classic (MANGOSBOT_ZERO) Guild Banks do not exist and GuildShareItemAction only shares
                             // finished share-list items, not raw reagents. Only keep reagents on bots whose professions
                             // can actually use them, and cap at 2 stacks to prevent bag bloat.
-#ifdef MANGOSBOT_ZERO
                             bool const skipFirstAidClothLock = sPlayerbotAIConfig.livingEconomyOverhaul &&
                                 IsVanillaCloth(itemId) && !ai->HasSkill(SKILL_TAILORING);
                             bool const skipPureMinerOreLock = sPlayerbotAIConfig.livingEconomyOverhaul &&
@@ -860,10 +828,6 @@ ItemUsage ItemUsageValue::Calculate()
                             if (!skipFirstAidClothLock && !skipPureMinerOreLock && !skipUnlimitedVendorLock &&
                                 IsItemUsefulForSkill(proto) && CurrentStacks(ai, proto) < 2.0f)
                                 return ItemUsage::ITEM_USAGE_KEEP;
-#else
-                            if (CurrentStacks(ai, proto) < 2.0f)
-                                return ItemUsage::ITEM_USAGE_KEEP;
-#endif
                         }
                     }
                 }
@@ -888,12 +852,10 @@ ItemUsage ItemUsageValue::Calculate()
     if (proto->ItemId == 17333 || proto->ItemId == 22754)
         return ItemUsage::ITEM_USAGE_KEEP;
 
-#ifdef MANGOSBOT_ZERO
     //KEEP BG MARKS OF HONOR FOR TURN-IN AT BRIGADIER GENERAL / WARBRINGER
     if (sPlayerbotAIConfig.livingEconomyOverhaul &&
         (proto->ItemId == 20558 || proto->ItemId == 20559 || proto->ItemId == 20560))
         return ItemUsage::ITEM_USAGE_KEEP;
-#endif
 
     //KEEP AV WAR-CHEST TURN-IN ITEMS AND RECALL TRINKETS WHILE IN BATTLEGROUND
     if (bot->InBattleGround() && (IsAvWarChestItem(proto->ItemId) || IsAvRecallTrinket(proto->ItemId)))
@@ -1368,11 +1330,6 @@ ItemUsage ItemUsageValue::Calculate()
             return ItemUsage::ITEM_USAGE_KEEP;
     }
 
-#ifdef MANGOSBOT_TWO
-    if (proto->Class == ITEM_CLASS_GLYPH)
-        if (!ai->HasCheat(BotCheatMask::glyph) && AI_VALUE2(bool, "glyph is upgrade", itemId))
-            return ItemUsage::ITEM_USAGE_EQUIP;
-#endif
 
     if (forceUsage == ForceItemUsage::FORCE_USAGE_EQUIP)
         return ItemUsage::ITEM_USAGE_KEEP;
@@ -1390,12 +1347,6 @@ ItemUsage ItemUsageValue::Calculate()
         ai->HasSkill(SKILL_ENCHANTING) && allowAutoDisenchant && proto->DisenchantID &&
         !IsNeededForQuest(bot, itemId, true))
     {
-#ifndef MANGOSBOT_ZERO
-        // 2.0.x addon: Check player enchanting level against the item disenchanting requirements
-        int32 item_disenchantskilllevel = proto->RequiredDisenchantSkill;
-        if (item_disenchantskilllevel <= int32(bot->GetSkillValue(SKILL_ENCHANTING)))
-        {
-#endif
             Item* item = CurrentItem(proto, bot);
 
             // Never treat unseen vendor-sold BoP gear as a disenchant purchase target.
@@ -1418,9 +1369,6 @@ ItemUsage ItemUsageValue::Calculate()
                     return ItemUsage::ITEM_USAGE_DISENCHANT;
             }
 
-#ifndef MANGOSBOT_ZERO
-        }
-#endif
     }
 
     //QUEST
@@ -1530,12 +1478,6 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
     if (proto->Class == ItemClass::ITEM_CLASS_CONSUMABLE)
     {
         uint8 maxExpansionCharacterLevel = 60;
-#ifdef MANGOSBOT_ONE
-        maxExpansionCharacterLevel = 70;
-#endif
-#ifdef MANGOSBOT_TWO
-        maxExpansionCharacterLevel = 80;
-#endif
 
         //keep relevant class consumables (e.g. rogue poisons)
         if ((proto->AllowableClass & CLASSMASK_ALL_PLAYABLE) != CLASSMASK_ALL_PLAYABLE &&
@@ -1582,10 +1524,6 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
                 sellUsage = ItemUsage::ITEM_USAGE_NONE;
         }
 
-#ifdef MANGOSBOT_TWO
-        if(bot->GetMapId() == 609)
-            return sellUsage;
-#endif
 
         //if item value is significantly higher than its vendor sell price and we actually have money to place the item on ah.
         uint32 ahMoney = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::ah);
@@ -2161,12 +2099,10 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
 
     bool shouldEquip = false;
 
-#ifdef MANGOSBOT_ZERO
     // Weapon equip fix: auto-equip never puts a Fishing Pole into a combat slot (FishAction equips poles directly
     // while actively fishing). Keep poles in the bags of bots that can fish.
     if (itemProto->Class == ITEM_CLASS_WEAPON && itemProto->SubClass == ITEM_SUBCLASS_WEAPON_FISHING_POLE)
         return ai->HasSkill(SKILL_FISHING) ? ItemUsage::ITEM_USAGE_KEEP : ItemUsage::ITEM_USAGE_NONE;
-#endif
 
     if (sPlayerbotAIConfig.livingEconomyOverhaul)
     {
@@ -2184,21 +2120,13 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
 
     auto isAllowedForSpec = [&](ItemPrototype const* proto) -> bool {
         if (proto->Class == ITEM_CLASS_WEAPON)
-#ifdef MANGOSBOT_ZERO
             return sRandomItemMgr.ShouldEquipWeaponForPlayer(bot, specId, proto);
-#else
-            return sRandomItemMgr.ShouldEquipWeaponForSpec(bot->getClass(), specId, proto);
-#endif
 
         if (proto->Class == ITEM_CLASS_ARMOR)
         {
             if (proto->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD ||
                 (proto->SubClass == ITEM_SUBCLASS_ARMOR_MISC && proto->InventoryType == INVTYPE_HOLDABLE))
-#ifdef MANGOSBOT_ZERO
                 return sRandomItemMgr.ShouldEquipWeaponForPlayer(bot, specId, proto);
-#else
-                return sRandomItemMgr.ShouldEquipWeaponForSpec(bot->getClass(), specId, proto);
-#endif
 
             switch (proto->InventoryType)
             {
@@ -2253,11 +2181,9 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     Item* oldItem = bot->GetItemByPos(dest);
     uint8 slot = dest & 255;
 
-#ifdef MANGOSBOT_ZERO
     // Weapon equip fix: a Fishing Pole in the main hand counts as an empty slot for any real weapon.
     if (oldItem && oldItem->GetProto()->Class == ITEM_CLASS_WEAPON && oldItem->GetProto()->SubClass == ITEM_SUBCLASS_WEAPON_FISHING_POLE)
         oldItem = nullptr;
-#endif
 
     if (oldItem && sPlayerbotAIConfig.livingEconomyOverhaul)
     {
@@ -2300,16 +2226,8 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
 
     ai->TellDebug(ai->GetMaster(), "Checking equip: " + chat->formatItem(itemProto) + " to " + chat->formatSlot(slot) + " vs " + (oldItem ? chat->formatItem(oldItem->GetProto()) : "empty"), "debug equip");
 
-#ifndef MANGOSBOT_ZERO
-    if (itemProto->Class == ITEM_CLASS_WEAPON && !newAllowedForSpec)
-    {
-        if (oldItem)
-            return ItemUsage::ITEM_USAGE_NONE;
-    }
-#endif
 
 
-#ifdef MANGOSBOT_ZERO
     // Warriors need any usable ranged/thrown weapon for pulling even when white vendor items have 0 statWeight.
     if (!oldItem && bot->getClass() == CLASS_WARRIOR && newAllowedForSpec &&
         itemProto->Class == ITEM_CLASS_WEAPON && itemProto->Quality >= ITEM_QUALITY_NORMAL &&
@@ -2320,7 +2238,6 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     {
         shouldEquip = true;
     }
-#endif
 
     if (sPlayerbotAIConfig.livingEconomyOverhaul &&
         !oldItem &&
@@ -2432,7 +2349,6 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     }
     bool oldAllowedForSpec = isAllowedForSpec(oldItemProto);
 
-#ifdef MANGOSBOT_ZERO
     // Weapon equip fix: an off-spec weapon may replace junk / off-spec / badly outleveled gear (as BAD_EQUIP, so loot
     // rolls still respect RollBadItemsWithPlayer), but never a real spec weapon of similar level.
     if (itemProto->Class == ITEM_CLASS_WEAPON && !newAllowedForSpec)
@@ -2472,7 +2388,6 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
 
         return ItemUsage::ITEM_USAGE_BAD_EQUIP;
     }
-#endif
 
     if (!newAllowedForSpec)
     {
@@ -2510,7 +2425,6 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         isBetter = true;
 
     // Allow lvl 40+ Plate wearers (Warrior, Prot/Ret Paladin) to upgrade non-Plate armor into Plate.
-#ifdef MANGOSBOT_ZERO
     // Weapon equip fix: finally found a spec-preferred weapon while holding an off-spec one - switch as long as it is
     // level-appropriate (within 5 item levels), so a lvl 19 doesn't trade an iLvl 19 1H for a lvl 1 white 2H.
     if (itemProto->Class == ITEM_CLASS_WEAPON && newAllowedForSpec && !oldAllowedForSpec &&
@@ -2520,7 +2434,6 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         shouldEquip = true;
         isBetter = true;
     }
-#endif
     bool const isPlateTank = bot->GetLevel() >= 40 &&
         ((bot->getClass() == CLASS_WARRIOR && specId == 3) ||
          (bot->getClass() == CLASS_PALADIN && specId == 5));
@@ -2684,22 +2597,14 @@ std::string ItemUsageValue::ReasonForNeed(ItemUsage usage, ItemQualifier qualifi
 uint32 ItemUsageValue::GetAhDepositCost(ItemPrototype const* proto, uint32 count)
 {
     uint32 time;
-#ifdef MANGOSBOT_ZERO
     time = 8 * HOUR;
-#else
-    time = 12 * HOUR;
-#endif
 
     float deposit = float(proto->SellPrice * count * (time / MIN_AUCTION_TIME));
 
-#ifdef MANGOSBOT_ZERO
     if (sPlayerbotAIConfig.professionProgressionFixes)
         deposit = deposit * 5.0f / 100.0f; // AuctionHouse.dbc faction depositPercent = 5 (20% for 8h)
     else
         deposit = deposit * 15 * 3.0f / 100.0f;
-#else
-    deposit = deposit * 15 * 3.0f / 100.0f;
-#endif
 
     float min_deposit = float(sWorld.getConfig(CONFIG_UINT32_AUCTION_DEPOSIT_MIN));
 
@@ -2821,17 +2726,10 @@ bool ItemUsageValue::IsItemUsefulForSkill(ItemPrototype const* proto)
             return true;
         if (ai->HasSkill(SKILL_COOKING) && IsItemUsedBySkill(proto, SKILL_COOKING))
             return true;
-#ifndef MANGOSBOT_ZERO
-        if (ai->HasSkill(SKILL_JEWELCRAFTING) && IsItemUsedBySkill(proto, SKILL_JEWELCRAFTING))
-            return true;
-#endif
         if (ai->HasSkill(SKILL_MINING) &&
             (
                 IsItemUsedBySkill(proto, SKILL_MINING)// ||
                 //IsItemUsedBySkill(proto, SKILL_BLACKSMITHING) ||
-#ifndef MANGOSBOT_ZERO
-                //IsItemUsedBySkill(proto, SKILL_JEWELCRAFTING) ||
-#endif
                 //IsItemUsedBySkill(proto, SKILL_ENGINEERING)
                 ))
             return true;
@@ -3212,12 +3110,8 @@ bool ItemUsageValue::IsBandage(ItemPrototype const* proto)
     if (proto->Class != ItemClass::ITEM_CLASS_CONSUMABLE)
         return false;
 
-#ifdef MANGOSBOT_ZERO
     return proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_BANDAGE ||
         (proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD && proto->Spells[0].SpellCategory == 150);
-#else
-    return proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_BANDAGE;
-#endif
 }
 
 bool ItemUsageValue::IsAntiVenom(ItemPrototype const* proto)
@@ -3389,10 +3283,6 @@ bool ItemUsageValue::IsUsefulElixirForBot(ItemPrototype const* proto, Player* bo
 
 uint32 ItemUsageValue::GetRecipeSpell(ItemPrototype const* proto)
 {
-#ifndef MANGOSBOT_ZERO
-    if (proto->Spells[0].SpellId == SPELL_ID_GENERIC_LEARN && proto->Spells[1].SpellTrigger == ITEM_SPELLTRIGGER_LEARN_SPELL_ID)
-        return proto->Spells[1].SpellId;
-#endif
 
     if (proto->Spells[2].SpellId)
         return proto->Spells[2].SpellId;

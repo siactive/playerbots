@@ -8,10 +8,6 @@ using namespace ai;
 
 bool MeleeAction::isUseful()
 {
-    // do not allow if can't attack from vehicle
-    if (ai->IsInVehicle() && !ai->IsInVehicle(false, false, true))
-        return false;
-
     Unit* target = GetTarget();
 
     if (target)
@@ -207,7 +203,6 @@ bool InitializePetAction::isUseful()
             return !hasTamedPet;
         }
 // Warlock pets should auto learn spells in WOTLK
-#ifndef MANGOSBOT_TWO
         else if (bot->getClass() == CLASS_WARLOCK)
         {
             // Only initialize if warlock has the pet summoned
@@ -402,7 +397,6 @@ bool InitializePetAction::isUseful()
                 }
             }
         }
-#endif
     }
 
     return false;

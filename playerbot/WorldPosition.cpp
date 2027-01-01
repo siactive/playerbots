@@ -16,11 +16,7 @@
 
 #include "MotionGenerators/MoveMap.h"
 
-#ifdef MANGOSBOT_TWO
-#include "Vmap/VMapFactory.h"
-#else
 #include "vmap/VMapFactory.h"
-#endif
 
 #include <atomic>
 #include <numeric>
@@ -35,12 +31,8 @@ namespace
 {
     uint32 TransportPhaseMask(GenericTransport* transport)
     {
-#if defined(MANGOSBOT_TWO) || MAX_EXPANSION == 2
-        return transport ? transport->GetPhaseMask() : 0;
-#else
         (void)transport;
         return 0;
-#endif
     }
 
     bool MapHitPosition(Map* map, const WorldPosition& start, const WorldPosition& end, uint32 phaseMask, WorldPosition& hit)
@@ -52,12 +44,8 @@ namespace
         float y = end.getY();
         float z = end.getZ();
 
-#if defined(MANGOSBOT_TWO) || MAX_EXPANSION == 2
-        const bool result = map->GetHitPosition(start.getX(), start.getY(), start.getZ(), x, y, z, phaseMask, 0.0f);
-#else
         (void)phaseMask;
         const bool result = map->GetHitPosition(start.getX(), start.getY(), start.getZ(), x, y, z, 0.0f);
-#endif
 
         if (!result)
             return false;
@@ -156,9 +144,6 @@ void WorldPosition::set(const ObjectGuid& guid, const uint32 mapId, const uint32
         break;
     }
     case HIGHGUID_UNIT:
-#ifdef MANGOSBOT_TWO
-    case HIGHGUID_VEHICLE:
-#endif
     {
         setMapId(mapId);
         setX(1); //Pretend to know so map can be loaded.
@@ -451,37 +436,7 @@ bool WorldPosition::IsInStaticLineOfSight(WorldPosition pos, float heightMod) co
 
 bool WorldPosition::canFly() const
 {
-#ifdef MANGOSBOT_ZERO
     return false;
-#endif
-    if (!getTerrain())
-        return false;
-
-    uint32 zoneid, areaid;
-    getTerrain()->GetZoneAndAreaId(zoneid, areaid, getX(), getY(), getZ());
-
-#ifdef MANGOSBOT_ONE  
-    uint32 v_map = GetVirtualMapForMapAndZone(getMapId(), zoneid);
-    MapEntry const* mapEntry = sMapStore.LookupEntry(v_map);
-    if (!mapEntry || mapEntry->addon < 1 || !mapEntry->IsContinent())
-        return false;
-#endif
-#ifdef MANGOSBOT_TWO
-    // Disallow mounting in wintergrasp when battle is in progress
-    Map* opvpMap = getMap(0);
-    if (OutdoorPvP* outdoorPvP = opvpMap ? opvpMap->GetOutdoorPvPMgr().GetScript(zoneid) : nullptr)
-    {
-        if (outdoorPvP->IsBattlefield())
-            return ((Battlefield*)outdoorPvP)->GetBattlefieldStatus() != BF_STATUS_IN_PROGRESS;
-    }
-
-    // don't allow flying in Dalaran restricted areas
-    // (no other zones currently has areas with AREA_FLAG_CANNOT_FLY)
-    if (AreaTableEntry const* atEntry = GetAreaEntryByAreaID(areaid))
-        return (!(atEntry->flags & AREA_FLAG_CANNOT_FLY));
-#endif
-
-    return true;
 }
 
 float WorldPosition::projectOnSegment(const WorldPosition& p1, const WorldPosition& p2) const
@@ -991,11 +946,7 @@ bool WorldPosition::isVmapLoaded(uint32 mapId, int x, int y)
 
 bool WorldPosition::isMmapLoaded(uint32 mapId, uint32 instanceId, int x, int y)
 {
-#ifndef MANGOSBOT_TWO
     return MMAP::MMapFactory::createOrGetMMapManager()->IsMMapIsLoaded(mapId, x, y);
-#else
-    return MMAP::MMapFactory::createOrGetMMapManager()->IsMMapTileLoaded(mapId, instanceId, x, y);
-#endif
 }
 
 bool WorldPosition::loadMapAndVMap(uint32 mapId, uint32 instanceId, int x, int y)
@@ -1021,7 +972,6 @@ bool WorldPosition::loadMapAndVMap(uint32 mapId, uint32 instanceId, int x, int y
 
     if (!hasMmap)
     {
-#ifndef MANGOSBOT_TWO
         if (isSharedNavmeshMap(mapId))
             isLoaded = MMAP::MMapFactory::createOrGetMMapManager()->loadMap(sWorld.GetDataPath(), mapId, x, y);
         else
@@ -1029,22 +979,6 @@ bool WorldPosition::loadMapAndVMap(uint32 mapId, uint32 instanceId, int x, int y
             MMAP::MMapFactory::createOrGetMMapManager()->loadMapInstance(sWorld.GetDataPath(), mapId, instanceId);
             isLoaded = MMAP::MMapFactory::createOrGetMMapManager()->loadMap(sWorld.GetDataPath(), mapId, x, y);
         }
-#else
-        if (isSharedNavmeshMap(mapId))
-        {
-            isLoaded = MMAP::MMapFactory::createOrGetMMapManager()->loadMap(sWorld.GetDataPath(), mapId, 0, x, y, 0);
-        }
-        else
-        {
-            bool loadedMap = MMAP::MMapFactory::createOrGetMMapManager()->GetNavMesh(mapId, instanceId);
-
-            if (!loadedMap)
-                loadedMap = MMAP::MMapFactory::createOrGetMMapManager()->loadMapInstance(sWorld.GetDataPath(), mapId, instanceId);
-
-            if (loadedMap)
-                isLoaded = MMAP::MMapFactory::createOrGetMMapManager()->loadMap(sWorld.GetDataPath(), mapId, instanceId, x, y, 0);
-        }
-#endif
 
 
         //if (!isLoaded)
@@ -1078,10 +1012,8 @@ void WorldPosition::loadMapAndVMaps(const WorldPosition& secondPos, uint32 insta
 
 void WorldPosition::unloadMapAndVMaps(uint32 mapId)
 {
-#ifndef MANGOSBOT_TWO
     //TerrainInfoAccess* terrain = reinterpret_cast<TerrainInfoAccess*>(const_cast<TerrainInfo*>(sTerrainMgr.LoadTerrain(mapId)));
     //terrain->UnLoadUnused();
-#endif
 }
 
 bool WorldPosition::loadVMap(uint32 mapId, int x, int y)
@@ -1095,7 +1027,6 @@ bool WorldPosition::loadVMap(uint32 mapId, int x, int y)
     if (x < 0 || x >= MAX_NUMBER_OF_GRIDS || y < 0 || y >= MAX_NUMBER_OF_GRIDS)
         return false;
 
-#ifndef MANGOSBOT_TWO
     // TerrainInfo::GetAreaFlag -> GetAreaInfo -> GetGrid -> LoadMapAndVMap invokes MMapManager::loadMap(),
     // which asserts loadedMMaps contains mapId. Initialize mmap metadata before loading a VMap tile.
     if (!MMAP::MMapFactory::createOrGetMMapManager()->GetNavMesh(mapId))
@@ -1103,7 +1034,6 @@ bool WorldPosition::loadVMap(uint32 mapId, int x, int y)
         if (!MMAP::MMapFactory::createOrGetMMapManager()->loadMapInstance(sWorld.GetDataPath(), mapId, 0))
             return false;
     }
-#endif
 
     std::string const vmapPath = sWorld.GetDataPath() + "vmaps";
     return VMAP::VMapFactory::createOrGetVMapManager()->loadMap(vmapPath.c_str(), mapId, x, y) == VMAP::VMAP_LOAD_RESULT_OK;
@@ -1336,11 +1266,7 @@ bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 
 
 bool WorldPosition::GetReachableRandomPointOnGround(const Player* bot, const float radius, const bool randomRange) 
 {
-#ifndef MANGOSBOT_TWO         
     return getMap(bot ? bot->GetInstanceId() : getFirstInstanceId())->GetReachableRandomPointOnGround(coord_x, coord_y, coord_z, radius, randomRange);
-#else
-    return getMap(bot ? bot->GetInstanceId() : getFirstInstanceId())->GetReachableRandomPointOnGround(bot->GetPhaseMask(), coord_x, coord_y, coord_z, radius, randomRange);
-#endif
 }
 
 bool WorldPosition::isUnderground() const

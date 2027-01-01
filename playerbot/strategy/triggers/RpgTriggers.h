@@ -288,19 +288,4 @@ namespace ai
         virtual bool IsActive() override;
     };
 
-#ifndef MANGOSBOT_ZERO
-    class RpgGuildBankDepositTrigger : public RpgTrigger
-    {
-    public:
-        RpgGuildBankDepositTrigger(PlayerbotAI* ai, std::string name = "rpg guild bank deposit") : RpgTrigger(ai, name) {}
-        virtual bool IsActive() override;
-    };
-
-    class RpgGuildBankWithdrawTrigger : public RpgTrigger
-    {
-    public:
-        RpgGuildBankWithdrawTrigger(PlayerbotAI* ai, std::string name = "rpg guild bank withdraw") : RpgTrigger(ai, name) {}
-        virtual bool IsActive() override;
-    };
-#endif
 }

@@ -9,7 +9,9 @@
 #include "PlayerbotTextMgr.h"
 #include "BotState.h"
 #include "PlayerTalentSpec.h"
+#include <atomic>
 #include <bitset>
+#include <mutex>
 #include <stack>
 #include <deque>
 #include <functional>
@@ -187,12 +189,8 @@ enum ChatChannelId
     TRADE = 2,
     LOCAL_DEFENSE = 22,
     WORLD_DEFENSE = 23,
-#ifdef MANGOSBOT_ZERO
     //Yes, for 1.12 it is 24
     LOOKING_FOR_GROUP = 24,
-#else
-    LOOKING_FOR_GROUP = 26,
-#endif
     GUILD_RECRUITMENT = 25,
 };
 
@@ -250,11 +248,7 @@ enum RoguePoisonDisplayId
    CRIPPLING_POISON_DISPLAYID_II = 2947,
    MIND_POISON_DISPLAYID = 13709,
    INSTANT_POISON_DISPLAYID = 13710,
-#ifdef MANGOSBOT_ZERO
    WOUND_POISON_DISPLAYID = 13708
-#else
-   WOUND_POISON_DISPLAYID = 37278
-#endif
 };
 
 enum SharpeningStoneDisplayId
@@ -281,7 +275,6 @@ enum WeightStoneDisplayId
    ADAMANTITE_WEIGHTSTONE_DISPLAYID = 39549,
 };
 
-#ifdef MANGOSBOT_ZERO
 // m_zero
 enum WizardOilDisplayId
 {
@@ -300,25 +293,6 @@ enum ManaOilDisplayId
     BRILLIANT_MANA_OIL = 33455,
     SUPERIOR_MANA_OIL = 36862,
 };
-#else
-enum WizardOilDisplayId
-{
-   MINOR_WIZARD_OIL     = 9731,
-   LESSER_WIZARD_OIL    = 47903,
-   BRILLIANT_WIZARD_OIL = 47901,
-   WIZARD_OIL           = 47905,
-   SUPERIOR_WIZARD_OIL  = 47904,
-  /// Blessed Wizard Oil = 26865,//scourge inv
-};
-
-enum ManaOilDisplayId
-{
-   MINOR_MANA_OIL       = 34492,
-   LESSER_MANA_OIL      = 47902,
-   BRILLIANT_MANA_OIL   = 41488,
-   SUPERIOR_MANA_OIL    = 36862,
-};
-#endif
 
 enum ShieldWardDisplayId
 {
@@ -346,13 +320,8 @@ enum class GrouperType : uint8
     LEADER_3 = 3,
     LEADER_4 = 4,
     LEADER_5 = 5,
-#ifndef MANGOSBOT_ZERO
-    RAIDER_10 = 10,
-    RAIDER_MAX = 25
-#else
     RAIDER_20 = 20,
     RAIDER_MAX = 40
-#endif
 };
 
 enum class GuilderType : uint8
@@ -608,11 +577,7 @@ public:
     Item * FindBandage() const;
     Item* FindStoneFor(Item* weapon) const;
     Item* FindOilFor(Item* weapon) const;
-#ifdef MANGOSBOT_ZERO
     void ImbueItem(Item* item, uint16 targetFlag, ObjectGuid targetGUID);
-#else
-    void ImbueItem(Item* item, uint32 targetFlag, ObjectGuid targetGUID);
-#endif
     void ImbueItem(Item* item, uint8 targetInventorySlot);
     void ImbueItem(Item* item, Unit* target);
     void ImbueItem(Item* item);
@@ -873,6 +838,7 @@ private:
     bool TryMountWithGroupMaster(Group const& group);
     bool CountProgressKill(ObjectGuid guid);
     void ProcessDeferredOutgoingPacket(const WorldPacket& packet);
+    void EnsureMasterPacketHandlersInitialized();
 
 protected:
 	Player* bot;
@@ -906,6 +872,8 @@ protected:
     PacketHandlingHelper botOutgoingPacketHandlers;
     PacketHandlingHelper masterIncomingPacketHandlers;
     PacketHandlingHelper masterOutgoingPacketHandlers;
+    std::once_flag m_masterPacketHandlersOnce;
+    std::atomic<bool> m_masterPacketHandlersInit{ false };
     CompositeChatFilter chatFilter;
     PlayerbotSecurity security;
     std::map<std::string, time_t> whispers;

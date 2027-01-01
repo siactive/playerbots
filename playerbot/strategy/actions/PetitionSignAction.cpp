@@ -1,14 +1,6 @@
 
 #include "playerbot/playerbot.h"
 #include "PetitionSignAction.h"
-#ifndef MANGOSBOT_ZERO
-#ifdef CMANGOS
-#include "Arena/ArenaTeam.h"
-#endif
-#ifdef MANGOS
-#include "ArenaTeam.h"
-#endif
-#endif
 
 using namespace ai;
 
@@ -24,37 +16,16 @@ bool PetitionSignAction::Execute(Event& event)
     p >> petitionGuid >> inviter;
     uint32 type = 9;
 
-#ifdef MANGOSBOT_ZERO
     auto result = CharacterDatabase.PQuery("SELECT `ownerguid` FROM `petition` WHERE `petitionguid` = '%u'", petitionGuid.GetCounter());
     if (!result)
     {
         return false;
     }
-#else
-    auto result = CharacterDatabase.PQuery("SELECT `type` FROM `petition` WHERE `petitionguid` = '%u'", petitionGuid.GetCounter());
-    if (!result)
-    {
-        return false;
-    }
-
-    Field* fields = result->Fetch();
-    type = fields[0].GetUInt32();
-#endif
 
     bool accept = true;
 
     if (type != 9)
     {
-#ifndef MANGOSBOT_ZERO
-        isArena = true;
-        uint8 slot = ArenaTeam::GetSlotByType(ArenaType(type));
-        if (bot->GetArenaTeamId(slot))
-        {
-            // player is already in an arena team
-            ai->TellError(requester, "Sorry, I am already in such team");
-            accept = false;
-        }
-#endif
     }
     else
     {

@@ -23,13 +23,8 @@
 #include "Maps/BotSenseState.h"
 #include "MotionGenerators/MoveMap.h"
 
-#ifdef MANGOSBOT_TWO
-#include "Vmap/VMapFactory.h"
-#include "Vmap/VMapManager2.h"
-#else
 #include "vmap/VMapFactory.h"
 #include "vmap/VMapManager2.h"
-#endif
 
 #include "Grids/GridNotifiersImpl.h"
 #include "Grids/CellImpl.h"
@@ -38,9 +33,7 @@
 
 #include "BattleGround/BattleGround.h"
 #include "BattleGround/BattleGroundMgr.h"
-#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
 #include "BattleGround/BattleGroundAV.h"
-#endif
 
 #ifdef GenerateBotTests
 #include "strategy/tests/TestRegistry.h"
@@ -53,14 +46,6 @@
 #include "PlayerbotLoginMgr.h"
 #include "Entities/Transports.h"
 
-#ifndef MANGOSBOT_ZERO
-#ifdef CMANGOS
-#include "Arena/ArenaTeam.h"
-#endif
-#ifdef MANGOS
-#include "ArenaTeam.h"
-#endif
-#endif
 
 #include "playerbot/TravelMgr.h"
 #include "playerbot/PlayerbotLLMInterface.h"
@@ -80,112 +65,50 @@ using namespace MaNGOS;
 
 INSTANTIATE_SINGLETON_1(RandomPlayerbotMgr);
 
-#ifdef CMANGOS
 #include <boost/thread/thread.hpp>
-#endif
 
-#ifdef MANGOS
-class PrintStatsThread: public ACE_Task <ACE_MT_SYNCH>
-{
-public:
-    int svc(void) { sRandomPlayerbotMgr.PrintStats(); return 0; }
-};
-#endif
-#ifdef CMANGOS
 void PrintStatsThread(uint32 requesterGuid)
 {
     sRandomPlayerbotMgr.PrintStats(requesterGuid);
 }
-#endif
 
 void activatePrintStatsThread(uint32 requesterGuid)
 {
-#ifdef MANGOS
-    PrintStatsThread *thread = new PrintStatsThread();
-    thread->activate();
-#endif
-#ifdef CMANGOS
     boost::thread t(PrintStatsThread, requesterGuid);
     t.detach();
-#endif
 }
 
-#ifdef MANGOS
-class CheckBgQueueThread : public ACE_Task <ACE_MT_SYNCH>
-{
-public:
-    int svc(void) { sRandomPlayerbotMgr.CheckBgQueue(); return 0; }
-};
-#endif
-#ifdef CMANGOS
 void CheckBgQueueThread()
 {
     sRandomPlayerbotMgr.CheckBgQueue();
 }
-#endif
 
 void activateCheckBgQueueThread()
 {
-#ifdef MANGOS
-    CheckBgQueueThread *thread = new CheckBgQueueThread();
-    thread->activate();
-#endif
-#ifdef CMANGOS
     boost::thread t(CheckBgQueueThread);
     t.detach();
-#endif
 }
 
-#ifdef MANGOS
-class CheckLfgQueueThread : public ACE_Task <ACE_MT_SYNCH>
-{
-public:
-    int svc(void) { sRandomPlayerbotMgr.CheckLfgQueue(); return 0; }
-};
-#endif
-#ifdef CMANGOS
 void CheckLfgQueueThread()
 {
     sRandomPlayerbotMgr.CheckLfgQueue();
 }
-#endif
 
 void activateCheckLfgQueueThread()
 {
-#ifdef MANGOS
-    CheckLfgQueueThread *thread = new CheckLfgQueueThread();
-    thread->activate();
-#endif
-#ifdef CMANGOS
     boost::thread t(CheckLfgQueueThread);
     t.detach();
-#endif
 }
 
-#ifdef MANGOS
-class CheckPlayersThread : public ACE_Task <ACE_MT_SYNCH>
-{
-public:
-    int svc(void) { sRandomPlayerbotMgr.CheckPlayers(); return 0; }
-};
-#endif
-#ifdef CMANGOS
 void CheckPlayersThread()
 {
     sRandomPlayerbotMgr.CheckPlayers();
 }
-#endif
 
 void activateCheckPlayersThread()
 {
-#ifdef MANGOS
-    CheckPlayersThread *thread = new CheckPlayersThread();
-    thread->activate();
-#endif
-#ifdef CMANGOS
     boost::thread t(CheckPlayersThread);
     t.detach();
-#endif
 }
 
 class botPIDImpl
@@ -338,20 +261,6 @@ RandomPlayerbotMgr::RandomPlayerbotMgr()
                 SetEventValue(bot, "login", 0, 0);
         }
 
-#ifndef MANGOSBOT_ZERO
-        // load random bot team members
-        auto results = CharacterDatabase.PQuery("SELECT guid FROM arena_team_member");
-        if (results)
-        {
-            sLog.outString("Loading arena team bot members...");
-            do
-            {
-                Field* fields = results->Fetch();
-                uint32 lowguid = fields[0].GetUInt32();
-                arenaTeamMembers.push_back(lowguid);
-            } while (results->NextRow());
-        }
-#endif
         // sync event timers
         SyncEventTimers();
 
@@ -1341,7 +1250,6 @@ void RandomPlayerbotMgr::ProcessAmbientGeneralChat()
 
 void RandomPlayerbotMgr::ProcessAmbientAvChat()
 {
-#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
     if (!sPlayerbotAIConfig.llmEnabled || !sPlayerbotAIConfig.llmAmbientGeneralMinSec || !sPlayerbotAIConfig.avEpicTactics)
         return;
 
@@ -1502,7 +1410,6 @@ void RandomPlayerbotMgr::ProcessAmbientAvChat()
 
         PlayerbotAI::SendDelayedPacket(speaker->GetGUIDLow(), std::move(futPackets));
     }
-#endif
 }
 
 void RandomPlayerbotMgr::ProcessAmbientGuildChat()
@@ -3680,11 +3587,7 @@ uint32 RandomPlayerbotMgr::AddRandomBots()
             currentAllowedBotCount = std::max(int64(GetEventValue(0, "bot_count")) - int64(currentBots.size()), int64(0));
 
         if(currentAllowedBotCount && sPlayerbotAIConfig.randomBotAutoCreate && !sPlayerbotAIConfig.useFixedClassRaceCounts)
-#ifdef MANGOSBOT_TWO
-            sLog.outError("Not enough random bot accounts available. Need %d more!!", (uint32)ceil(currentAllowedBotCount / 10.0));
-#else
             sLog.outError("Not enough random bot accounts available. Need %d more!!", (uint32)ceil(currentAllowedBotCount / 9.0));
-#endif
       
     }
 
@@ -3724,23 +3627,9 @@ void RandomPlayerbotMgr::LoadBattleMastersCache()
         if (!bmaster)
             continue;
 
-#ifdef MANGOS
-        FactionTemplateEntry const* bmFaction = sFactionTemplateStore.LookupEntry(bmaster->FactionAlliance);
-#endif
-#ifdef CMANGOS
         FactionTemplateEntry const* bmFaction = sFactionTemplateStore.LookupEntry(bmaster->Faction);
-#endif
         uint32 bmFactionId = bmFaction->faction;
-#ifdef MANGOS
         FactionEntry const* bmParentFaction = sFactionStore.LookupEntry(bmFactionId);
-#endif
-#ifdef CMANGOS
-#ifdef MANGOSBOT_ONE
-        FactionEntry const* bmParentFaction = sFactionStore.LookupEntry<FactionEntry>(bmFactionId);
-#else
-        FactionEntry const* bmParentFaction = sFactionStore.LookupEntry(bmFactionId);
-#endif
-#endif
         uint32 bmParentTeam = bmParentFaction->team;
         Team bmTeam = TEAM_BOTH_ALLOWED;
         if (bmParentTeam == 891)
@@ -3952,101 +3841,7 @@ void RandomPlayerbotMgr::CheckBgQueue()
             uint32 TeamId = player->GetTeam() == ALLIANCE ? 0 : 1;
 
             BattleGroundTypeId bgTypeId = sServerFacade.BgTemplateId(queueTypeId);
-#ifndef MANGOSBOT_TWO
             BattleGroundBracketId bracketId = sBattleGroundMgr.GetBattleGroundBracketIdFromLevel(bgTypeId, player->GetLevel());
-#endif
-#ifdef MANGOSBOT_TWO
-            BattleGround* bg = sBattleGroundMgr.GetBattleGroundTemplate(bgTypeId);
-            uint32 mapId = bg->GetMapId();
-            PvPDifficultyEntry const* pvpDiff = GetBattlegroundBracketByLevel(mapId, player->GetLevel());
-            if (!pvpDiff)
-                continue;
-
-            BattleGroundBracketId bracketId = pvpDiff->GetBracketId();
-#endif
-#ifdef MANGOSBOT_TWO
-            /* to fix
-            if (ArenaType arenaType = sServerFacade.BgArenaType(queueTypeId))
-            {
-                BattleGroundQueue& bgQueue = sServerFacade.bgQueue(queueTypeId);
-                GroupQueueInfo ginfo;
-                uint32 tempT = TeamId;
-
-                if (bgQueue.GetPlayerGroupInfoData(player->GetObjectGuid(), &ginfo))
-                {
-                    if (ginfo.isRated)
-                    {
-                        for (uint32 arena_slot = 0; arena_slot < MAX_ARENA_SLOT; ++arena_slot)
-                        {
-                            uint32 arena_team_id = player->GetArenaTeamId(arena_slot);
-                            ArenaTeam* arenateam = sObjectMgr.GetArenaTeamById(arena_team_id);
-                            if (!arenateam)
-                                continue;
-                            if (arenateam->GetType() != arenaType)
-                                continue;
-
-                            Rating[queueTypeId][bracketId][1] = arenateam->GetRating();
-                        }
-                    }
-                    TeamId = ginfo.isRated ? 1 : 0;
-                }
-                if (player->InArena())
-                {
-                    if (player->GetBattleGround()->IsRated())
-                        TeamId = 1;
-                    else
-                        TeamId = 0;
-                }
-                ArenaBots[queueTypeId][bracketId][TeamId][tempT]++;
-            }
-         */
-#endif
-#ifdef MANGOSBOT_ONE
-            if (ArenaType arenaType = sServerFacade.BgArenaType(queueTypeId))
-            {
-                sWorld.GetBGQueue().GetMessager().AddMessage([queueTypeId, playerId = player->GetObjectGuid(), arenaType = arenaType, bracketId = bracketId, tempT = TeamId](BattleGroundQueue* bgQueue)
-                    {
-                        uint32 TeamId;
-                        GroupQueueInfo ginfo;
-
-                        BattleGroundQueueItem* queueItem = &bgQueue->GetBattleGroundQueue(queueTypeId);
-                        Player *player = RandomPlayerbotMgr::instance().GetPlayer(playerId);
-
-                        if (!player)
-                            return;
-
-                        if (queueItem->GetPlayerGroupInfoData(player->GetObjectGuid(), &ginfo))
-                        {
-                            if (ginfo.isRated)
-                            {
-                                for (uint32 arena_slot = 0; arena_slot < MAX_ARENA_SLOT; ++arena_slot)
-                                {
-                                    uint32 arena_team_id = player->GetArenaTeamId(arena_slot);
-                                    ArenaTeam* arenateam = sObjectMgr.GetArenaTeamById(arena_team_id);
-                                    if (!arenateam)
-                                        continue;
-                                    if (arenateam->GetType() != arenaType)
-                                        continue;
-
-                                    std::unique_lock<std::shared_mutex> lock(sRandomPlayerbotMgr.m_bgStatsMutex);
-                                    sRandomPlayerbotMgr.Rating[queueTypeId][bracketId][1] = arenateam->GetRating();
-                                }
-                            }
-                            TeamId = ginfo.isRated ? 1 : 0;
-                        }
-                        if (player->InArena())
-                        {
-                            if (player->GetBattleGround()->IsRated()/* && (ginfo.isRated && ginfo.arenaTeamId && ginfo.arenaTeamRating && ginfo.opponentsTeamRating)*/)
-                                TeamId = 1;
-                            else
-                                TeamId = 0;
-                        }
-                        sRandomPlayerbotMgr.AdjustArenaBots(queueTypeId, bracketId, TeamId, tempT, 1);
-
-                    }
-                );
-            }
-#endif
             {
                 std::unique_lock<std::shared_mutex> lock(m_bgStatsMutex);
                 if (player->GetPlayerbotAI())
@@ -4066,20 +3861,8 @@ void RandomPlayerbotMgr::CheckBgQueue()
 
                 if (!player->IsInvitedForBattleGroundQueueType(queueTypeId) && (!player->InBattleGround() || player->GetBattleGround()->GetTypeId() != sServerFacade.BgTemplateId(queueTypeId)))
                 {
-#ifndef MANGOSBOT_ZERO
-                    if (ArenaType arenaType = sServerFacade.BgArenaType(queueTypeId))
-                    {
-                        NeedBots[queueTypeId][bracketId][TeamId] = true;
-                    }
-                    else
-                    {
-                        NeedBots[queueTypeId][bracketId][0] = true;
-                        NeedBots[queueTypeId][bracketId][1] = true;
-                    }
-#else
                     NeedBots[queueTypeId][bracketId][0] = true;
                     NeedBots[queueTypeId][bracketId][1] = true;
-#endif
                 }
             }
         }
@@ -4109,75 +3892,7 @@ void RandomPlayerbotMgr::CheckBgQueue()
 
             BattleGroundTypeId bgTypeId = sServerFacade.BgTemplateId(queueTypeId);
 
-#ifndef MANGOSBOT_TWO
             BattleGroundBracketId bracketId = sBattleGroundMgr.GetBattleGroundBracketIdFromLevel(bgTypeId, bot->GetLevel());;
-#endif
-#ifdef MANGOSBOT_TWO
-            BattleGround* bg = sBattleGroundMgr.GetBattleGroundTemplate(bgTypeId);
-            uint32 mapId = bg->GetMapId();
-            PvPDifficultyEntry const* pvpDiff = GetBattlegroundBracketByLevel(mapId, bot->GetLevel());
-            if (!pvpDiff)
-                continue;
-
-            BattleGroundBracketId bracketId = pvpDiff->GetBracketId();
-#endif
-#ifdef MANGOSBOT_TWO
-            /* to fix
-            ArenaType arenaType = sServerFacade.BgArenaType(queueTypeId);
-            if (arenaType != ARENA_TYPE_NONE)
-            {
-                BattleGroundQueue& bgQueue = sServerFacade.bgQueue(queueTypeId);
-                GroupQueueInfo ginfo;
-                uint32 tempT = TeamId;
-                if (bgQueue.GetPlayerGroupInfoData(bot->GetObjectGuid(), &ginfo))
-                {
-                    TeamId = ginfo.isRated ? 1 : 0;
-                }
-                if (bot->InArena())
-                {
-                    if (bot->GetBattleGround()->IsRated())
-                        TeamId = 1;
-                    else
-                        TeamId = 0;
-                }
-                ArenaBots[queueTypeId][bracketId][TeamId][tempT]++;
-            }
-        */
-#endif
-#ifdef MANGOSBOT_ONE
-            ArenaType arenaType = sServerFacade.BgArenaType(queueTypeId);
-            if (arenaType != ARENA_TYPE_NONE)
-            {
-                sWorld.GetBGQueue().GetMessager().AddMessage([queueTypeId, botId = bot->GetObjectGuid(), arenaType = arenaType, bracketId = bracketId, tempT = TeamId](BattleGroundQueue* bgQueue)
-                    {
-                        uint32 TeamId;
-                        GroupQueueInfo ginfo;
-
-                        BattleGroundQueueItem* queueItem = &bgQueue->GetBattleGroundQueue(queueTypeId);
-                        Player *bot = RandomPlayerbotMgr::instance().GetPlayer(botId);
-                        if (!bot)
-                            return;
-
-                        if (queueItem->GetPlayerGroupInfoData(bot->GetObjectGuid(), &ginfo))
-                        {
-                            TeamId = ginfo.isRated ? 1 : 0;
-                        }
-                        if (bot->InArena())
-                        {
-                            if (bot->GetBattleGround()->IsRated()/* && (ginfo.isRated && ginfo.arenaTeamId && ginfo.arenaTeamRating && ginfo.opponentsTeamRating)*/)
-                                TeamId = 1;
-                            else
-                                TeamId = 0;
-                        }
-
-                        
-
-                        sRandomPlayerbotMgr.AdjustArenaBots(queueTypeId, bracketId, TeamId, tempT, 1);
-
-                    }
-                );
-            }
-#endif
             AdjustBgBots(queueTypeId, bracketId, TeamId, 1);
             if (PlayerbotAI::IsHeal(bot))
                 AdjustBgHealers(queueTypeId, bracketId, TeamId, 1);
@@ -4195,22 +3910,6 @@ void RandomPlayerbotMgr::CheckBgQueue()
                 if ((BgPlayers[j][i][0] + BgBots[j][i][0] + BgPlayers[j][i][1] + BgBots[j][i][1]) == 0)
                     continue;
 
-#ifndef MANGOSBOT_ZERO
-                if (ArenaType type = sServerFacade.BgArenaType(queueTypeId))
-                {
-                    sLog.outDetail("ARENA:%s %s: Plr (Skirmish:%d, Rated:%d) Bot (Skirmish:%d, Rated:%d) Total (Skirmish:%d Rated:%d)",
-                        type == ARENA_TYPE_2v2 ? "2v2" : type == ARENA_TYPE_3v3 ? "3v3" : "5v5",
-                        i == 0 ? "10-19" : i == 1 ? "20-29" : i == 2 ? "30-39" : i == 3 ? "40-49" : i == 4 ? "50-59" : (i == 5 && MAX_BATTLEGROUND_BRACKETS == 6) ? "60" : (i == 5 && MAX_BATTLEGROUND_BRACKETS == 7) ? "60-69" : i == 6 ? (i == 6 && MAX_BATTLEGROUND_BRACKETS == 16) ? "70-79" : "70" : "80",
-                        BgPlayers[j][i][0],
-                        BgPlayers[j][i][1],
-                        BgBots[j][i][0],
-                        BgBots[j][i][1],
-                        BgPlayers[j][i][0] + BgBots[j][i][0],
-                        BgPlayers[j][i][1] + BgBots[j][i][1]
-                    );
-                    continue;
-                }
-#endif
                 BattleGroundTypeId bgTypeId = sServerFacade.BgTemplateId(queueTypeId);
                 std::string _bgType;
                 switch (bgTypeId)
@@ -4224,22 +3923,6 @@ void RandomPlayerbotMgr::CheckBgQueue()
                 case BATTLEGROUND_AB:
                     _bgType = "AB";
                     break;
-#ifndef MANGOSBOT_ZERO
-                case BATTLEGROUND_EY:
-                    _bgType = "EotS";
-                    break;
-#endif
-#ifdef MANGOSBOT_TWO
-                case BATTLEGROUND_RB:
-                    _bgType = "Random";
-                    break;
-                case BATTLEGROUND_SA:
-                    _bgType = "SotA";
-                    break;
-                case BATTLEGROUND_IC:
-                    _bgType = "IoC";
-                    break;
-#endif
                 default:
                     _bgType = "Other";
                     break;
@@ -4286,7 +3969,6 @@ void RandomPlayerbotMgr::CheckLfgQueue()
 
         bool isLFG = false;
 
-#ifdef MANGOSBOT_ZERO
         WorldSafeLocsEntry const* ClosestGrave = player->GetMap()->GetGraveyardManager().GetClosestGraveYard(player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), player->GetMapId(), player->GetTeam());
         uint32 zoneId = ClosestGrave ? ClosestGrave->ID : 0;
 
@@ -4313,81 +3995,8 @@ void RandomPlayerbotMgr::CheckLfgQueue()
                 newLfg[player->GetTeam()].push_back(lfgType);
             }
         }
-#endif
 
-#ifdef MANGOSBOT_ONE
-        /* todo: Fix with new system
-        WorldSafeLocsEntry const* ClosestGrave = player->GetMap()->GetGraveyardManager().GetClosestGraveYard(player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), player->GetMapId(), player->GetTeam());
-        uint32 zoneId = ClosestGrave ? ClosestGrave->ID : 0;
 
-        Group* group = player->GetGroup();
-        if (group && !group->IsFull())
-        {
-            if (group->IsLeader(player->GetObjectGuid()))
-            {
-                if (player->GetSession()->m_lfgInfo.queued && player->GetSession()->LookingForGroup_auto_add && player->m_lookingForGroup.more.isAuto())
-                {
-                    uint32 lfgType = (zoneId << 16) | ((1 << 8) | uint8(player->m_lookingForGroup.more.entry));
-                    newLfg[player->GetTeam()].push_back(lfgType);
-                    isLFG = true;
-                }
-            }
-        }
-        else if (!group)
-        {
-            for (int i = 0; i < MAX_LOOKING_FOR_GROUP_SLOT; ++i)
-                if (!player->m_lookingForGroup.group[i].empty() && player->GetSession()->LookingForGroup_auto_join && player->m_lookingForGroup.group[i].isAuto())
-                {
-                    isLFG = true;
-                    uint32 lfgType = (zoneId << 16) | ((0 << 8) | uint8(player->m_lookingForGroup.group[i].entry));
-                    newLfg[player->GetTeam()].push_back(lfgType);
-                }
-
-            if (!player->m_lookingForGroup.more.empty() && player->GetSession()->LookingForGroup_auto_add && player->m_lookingForGroup.more.isAuto())
-            {
-                uint32 lfgType = (zoneId << 16) | ((1 << 8) | uint8(player->m_lookingForGroup.more.entry));
-                newLfg[player->GetTeam()].push_back(lfgType);
-                isLFG = true;
-            }
-        }
-        */
-#endif
-
-#ifdef MANGOSBOT_TWO
-        Group* group = player->GetGroup();
-        if (group)
-        {
-            if (group->IsLFGGroup())
-            {
-                isLFG = true;
-                LFGQueueData& lfgData = sWorld.GetLFGQueue().GetQueueData(group->GetObjectGuid());
-                if (lfgData.GetState() != LFG_STATE_NONE && lfgData.GetState() < LFG_STATE_DUNGEON)
-                {
-                    LfgDungeonSet dList = lfgData.GetDungeons();
-                    for (auto dungeon : dList)
-                    {
-                        newLfg[player->GetTeam()].push_back(dungeon);
-                    }
-                }
-            }
-        }
-        else
-        {
-            if (player->GetLfgData().GetState() != LFG_STATE_NONE)
-            {
-                LFGQueueData& lfgData = sWorld.GetLFGQueue().GetQueueData(player->GetObjectGuid());
-                isLFG = true;
-                if (lfgData.GetState() < LFG_STATE_DUNGEON)
-                {
-                    LfgDungeonSet dList = lfgData.GetDungeons();
-                    for (auto dungeon : dList)
-                    {
-                        newLfg[player->GetTeam()].push_back(dungeon);
-                    }
-                }
-            }
-        }
-#endif
     }
 
     {
@@ -4395,42 +4004,6 @@ void RandomPlayerbotMgr::CheckLfgQueue()
         LfgDungeons.swap(newLfg);
     }
 
-#ifdef MANGOSBOT_ONE
-    /* todo: Fix with new system
-    ForEachPlayerbot([&](Player* bot)
-    {
-        if (!bot || !bot->IsInWorld())
-            return;
-
-        if (LfgDungeons[bot->GetTeam()].empty())
-            return;
-
-        WorldSafeLocsEntry const* ClosestGrave = bot->GetMap()->GetGraveyardManager().GetClosestGraveYard(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId(), bot->GetTeam());
-        uint32 zoneId = ClosestGrave ? ClosestGrave->ID : 0;
-
-        Group* group = bot->GetGroup();
-        if (group && !group->IsFull())
-        {
-            if (group->IsLeader(bot->GetObjectGuid()))
-            {
-                if (bot->GetSession()->m_lfgInfo.queued && bot->GetSession()->m_lfgInfo.autofill)
-                {
-                    uint32 lfgType = (zoneId << 16) | ((1 << 8) | uint8(bot->m_lookingForGroup.more.entry));
-                    LfgDungeons[bot->GetTeam()].push_back(lfgType);
-                }
-            }
-        }
-        else if (!group)
-        {
-            if (!bot->m_lookingForGroup.more.empty() && bot->GetSession()->LookingForGroup_auto_add && bot->m_lookingForGroup.more.isAuto())
-            {
-                uint32 lfgType = (zoneId << 16) | ((1 << 8) | uint8(bot->m_lookingForGroup.more.entry));
-                LfgDungeons[bot->GetTeam()].push_back(lfgType);
-            }
-        }
-    });
-    */
-#endif
 
     if (sPlayerbotAIConfig.logRandomBotJoinLfg)
     {
@@ -4981,16 +4554,6 @@ void RandomPlayerbotMgr::RandomTeleport(Player* bot, std::vector<WorldLocation>&
         {
             WorldLocation loc = tlocs[i];
 
-#ifdef MANGOSBOT_ONE
-            // Teleport to Dark Portal area if event is in progress
-            if (sWorldState.GetExpansion() == EXPANSION_NONE && bot->GetLevel() > 54 && urand(0, 100) > 20)
-            {
-                if (urand(0, 1))
-                    loc = WorldLocation(uint32(0), -11772.43f, -3272.84f, -17.9f, 3.32447f);
-                else
-                    loc = WorldLocation(uint32(0), -11741.70f, -3130.3f, -11.7936f, 3.32447f);
-            }
-#endif
 
             float x = loc.coord_x + (attemtps > 0 ? urand(0, sPlayerbotAIConfig.grindDistance) - sPlayerbotAIConfig.grindDistance / 2 : 0);
             float y = loc.coord_y + (attemtps > 0 ? urand(0, sPlayerbotAIConfig.grindDistance) - sPlayerbotAIConfig.grindDistance / 2 : 0);
@@ -5071,12 +4634,6 @@ void RandomPlayerbotMgr::RandomTeleport(Player* bot, std::vector<WorldLocation>&
                         continue;
                     if ((zoneId == 44 || zoneId == 10) && bot->GetTeam() != ALLIANCE)
                         continue;
-#ifndef MANGOSBOT_ZERO
-                    if ((zoneId == 3524 || zoneId == 3525) && bot->getRace() != RACE_DRAENEI)
-                        continue;
-                    if ((zoneId == 3430 || zoneId == 3433) && bot->getRace() != RACE_BLOODELF)
-                        continue;
-#endif
                 }
             }
 
@@ -5095,17 +4652,8 @@ void RandomPlayerbotMgr::RandomTeleport(Player* bot, std::vector<WorldLocation>&
             if (isEnemyArea && bot->GetLevel() < 21)
                 continue;
 
-#ifndef MANGOSBOT_ZERO
-            // Do not teleport to outland before portal opening (allow new races zones)
-            if (sWorldState.GetExpansion() == EXPANSION_NONE && (loc.mapid == 571 || (loc.mapid == 530 && area->team != 2 && area->team != 4)))
-                continue;
-#endif
 
-#ifdef MANGOSBOT_TWO
-            float ground = map->GetHeight(bot->GetPhaseMask(), x, y, z + 0.5f);
-#else
             float ground = map->GetHeight(x, y, z + 0.5f);
-#endif
             if (ground <= INVALID_HEIGHT)
                 continue;
 
@@ -5496,10 +5044,6 @@ void RandomPlayerbotMgr::Randomize(Player* bot)
     bool initialRandom = false;
     if (bot->GetLevel() <= sPlayerbotAIConfig.randombotStartingLevel)
         initialRandom = true;
-#ifdef MANGOSBOT_TWO
-    else if (bot->GetLevel() < 60 && bot->getClass() == CLASS_DEATH_KNIGHT)
-        initialRandom = true;
-#endif
 
     // give bot random level if is above or below level sync
     if (!initialRandom && players.size() && sPlayerbotAIConfig.syncLevelWithPlayers)
@@ -5563,28 +5107,11 @@ void RandomPlayerbotMgr::RandomizeFirst(Player* bot)
     auto pmo = sPerformanceMonitor.start(PERF_MON_RNDBOT, "RandomizeFirst");
     uint32 level = urand(std::max(uint32(sWorld.getConfig(CONFIG_UINT32_START_PLAYER_LEVEL)), sPlayerbotAIConfig.randomBotMinLevel), maxLevel);
 
-#ifdef MANGOSBOT_TWO
-    if (bot->getClass() == CLASS_DEATH_KNIGHT)
-        level = urand(std::max(bot->GetLevel(), sWorld.getConfig(CONFIG_UINT32_START_HEROIC_PLAYER_LEVEL)), std::max(sWorld.getConfig(CONFIG_UINT32_START_HEROIC_PLAYER_LEVEL), maxLevel));
-#endif
 
     if (urand(0, 100) < 100 * sPlayerbotAIConfig.randomBotMaxLevelChance && level < maxLevel)
         level = maxLevel;
 
-#ifndef MANGOSBOT_ZERO
-    if (sWorldState.GetExpansion() == EXPANSION_NONE && level > 60)
-        level = 60;
-#endif
 
-#ifdef MANGOSBOT_TWO
-    // do not allow level down death knights
-    if (bot->getClass() == CLASS_DEATH_KNIGHT && level < sWorld.getConfig(CONFIG_UINT32_START_HEROIC_PLAYER_LEVEL))
-        return;
-
-    // only randomise death knights to min lvl 60
-    if (bot->getClass() == CLASS_DEATH_KNIGHT && level < 60)
-        level = 60;
-#endif
 
     if (level == sWorld.getConfig(CONFIG_UINT32_START_PLAYER_LEVEL))
         return;
@@ -5655,9 +5182,6 @@ void RandomPlayerbotMgr::Refresh(Player* bot)
     bot->GetPlayerbotAI()->Reset();
 
     bot->DurabilityRepairAll(false, 1.0f
-#ifndef MANGOSBOT_ZERO
-        , false
-#endif
     );
 	bot->SetHealthPercent(100);
 	bot->SetPvP(true);
@@ -6293,14 +5817,6 @@ RandomPlayerbotMgr::BotStats RandomPlayerbotMgr::GatherBotStats()
             else
                 stats.roleDps++;
             break;
-#ifdef MANGOSBOT_TWO
-        case CLASS_DEATH_KNIGHT:
-            if (spec == 0)
-                stats.roleTank++;
-            else
-                stats.roleDps++;
-            break;
-#endif
         default:
             stats.roleDps++;
             break;
@@ -7980,9 +7496,6 @@ std::list<std::string> RandomPlayerbotMgr::HandleConsoleLoginDebug(std::string p
 uint32 RandomPlayerbotMgr::GetOrCreateAccount(Player* master, std::string& error)
 {
     uint32 maxCharsPerAccount = 9;
-#ifdef MANGOSBOT_TWO
-    maxCharsPerAccount = 10;
-#endif
 
     auto accountNrQr = LoginDatabase.PQuery("SELECT max(replace(lower(username), lower('%s'), '') + 1 - 1) maxAccountNr FROM account WHERE replace(lower(username), lower('%s'), '') != 0", sPlayerbotAIConfig.randomBotAccountPrefix.c_str(), sPlayerbotAIConfig.randomBotAccountPrefix.c_str());
 
@@ -8016,12 +7529,7 @@ uint32 RandomPlayerbotMgr::GetOrCreateAccount(Player* master, std::string& error
                 password = accountName;
 
             LoginDatabase.BeginTransaction();
-#ifndef MANGOSBOT_ZERO
-            uint8 max_expansion = MAX_EXPANSION;
-            AccountOpResult result = sAccountMgr.CreateAccount(accountName, password, max_expansion);
-#else
             AccountOpResult result = sAccountMgr.CreateAccount(accountName, password);
-#endif
             LoginDatabase.CommitTransactionDirect();
 
             if (result == AOR_OK)
@@ -8061,9 +7569,6 @@ void RandomPlayerbotMgr::OnBotDeleted(uint32 botGuid, uint32 accountId)
     if (accountId > 0 && sPlayerbotAIConfig.IsInRandomAccountList(accountId))
     {
         uint32 maxCharsPerAccount = 9;
-    #ifdef MANGOSBOT_TWO
-        maxCharsPerAccount = 10;
-    #endif
     
         if (sAccountMgr.GetCharactersCount(accountId) == 0)
         {

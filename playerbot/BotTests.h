@@ -8,6 +8,7 @@ namespace ai
         //Constructors
         LogAnalysis() {};
 
+#ifdef GenerateBotTests
         static void RunAnalysis();
 
         static void AnalysePid();
@@ -15,5 +16,14 @@ namespace ai
         static void AnalyseQuests();
         static void AnalyseCounts();
         static void AnalyseTestResults();
-    };    
+#else
+        static void RunAnalysis() {}
+
+        static void AnalysePid() {}
+        static void AnalyseEvents() {}
+        static void AnalyseQuests() {}
+        static void AnalyseCounts() {}
+        static void AnalyseTestResults() {}
+#endif
+    };
 }

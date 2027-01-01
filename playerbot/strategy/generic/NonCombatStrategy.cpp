@@ -15,19 +15,6 @@ void NonCombatStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         "seldom",
         NextAction::array(0, new NextAction("check values", 1.0f), NULL)));
 
-    triggers.push_back(new TriggerNode(
-        "near dark portal",
-        NextAction::array(0, new NextAction("move to dark portal", 1.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "at dark portal azeroth",
-        NextAction::array(0, new NextAction("use dark portal azeroth", 1.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "at dark portal outland",
-        NextAction::array(0, new NextAction("move from dark portal", 1.0f), NULL)));
-
-#ifdef MANGOSBOT_ZERO
     // Weapon equip fix: swap a leftover Fishing Pole back to a real weapon even after the fish strategy is gone.
     triggers.push_back(new TriggerNode(
         "val::done fishing",
@@ -36,7 +23,6 @@ void NonCombatStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "val::needs mainhand weapon",
         NextAction::array(0, new NextAction("equip upgrades", 6.0f), NULL)));
-#endif
 
     /*
     triggers.push_back(new TriggerNode(
@@ -99,13 +85,6 @@ void NoWarStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "at war",
         NextAction::array(0, new NextAction("faction", 1.0f), NULL)));
-}
-
-void GlyphStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
-{
-    triggers.push_back(new TriggerNode(
-        "apply glyphs",
-        NextAction::array(0, new NextAction("auto set glyph", 1.0f), NULL)));
 }
 
 void FishStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

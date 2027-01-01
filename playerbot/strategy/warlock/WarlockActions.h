@@ -567,7 +567,6 @@ namespace ai
 	public:
 		CastCreateHealthstoneAction(PlayerbotAI* ai) : CastSpellAction(ai, "create healthstone") {}
         std::string GetTargetName() override { return "self target"; }
-#ifdef MANGOSBOT_ZERO
         uint32 FindBestSpell() const
         {
             static const uint32 ids[] = { 11730, 11729, 5699, 6202, 6201 };
@@ -579,7 +578,6 @@ namespace ai
         bool isUseful() override { return FindBestSpell() != 0; }
         bool isPossible() override { uint32 id = FindBestSpell(); return id && ai->CanCastSpell(id, bot, 0); }
         bool Execute(Event& event) override { uint32 id = FindBestSpell(); return id && ai->CastSpell(id, bot); }
-#endif
 	};
 
     class CastCreateSoulstoneAction : public CastSpellAction
@@ -587,7 +585,6 @@ namespace ai
     public:
         CastCreateSoulstoneAction(PlayerbotAI* ai) : CastSpellAction(ai, "create soulstone") {}
         std::string GetTargetName() override { return "self target"; }
-#ifdef MANGOSBOT_ZERO
         uint32 FindBestSpell() const
         {
             static const uint32 ids[] = { 20757, 20756, 20755, 20752, 693 };
@@ -599,7 +596,6 @@ namespace ai
         bool isUseful() override { return FindBestSpell() != 0; }
         bool isPossible() override { uint32 id = FindBestSpell(); return id && ai->CanCastSpell(id, bot, 0); }
         bool Execute(Event& event) override { uint32 id = FindBestSpell(); return id && ai->CastSpell(id, bot); }
-#endif
     };
 
 	class CastCreateFirestoneAction : public CastSpellAction

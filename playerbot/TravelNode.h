@@ -62,9 +62,7 @@ namespace ai
         uint32 groupSize = 1;
         uint32 currentGold = 0;
         uint32 deathCount = 0;
-#ifdef MANGOSBOT_ZERO
         uint32 honorVisualRank = 0;
-#endif
         uint8 naxxWingPortalsDoneMask = 0;
         FactionTemplateEntry const* factionTemplate = nullptr;
         Team team = ALLIANCE;

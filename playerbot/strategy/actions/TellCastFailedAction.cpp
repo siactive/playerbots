@@ -45,9 +45,7 @@ bool TellCastFailedAction::Execute(Event& event)
         out << "cannot cast";
     }
     int32 castTime = GetSpellCastTime(pSpellInfo
-#ifdef CMANGOS
             , bot
-#endif
     );
     if (castTime >= 2000)
         ai->TellError(requester, out.str());

@@ -3,9 +3,6 @@
 #include "PvpValues.h"
 #include "BattleGround/BattleGroundWS.h"
 #include "playerbot/ServerFacade.h"
-#ifndef MANGOSBOT_ZERO
-#include "BattleGround/BattleGroundEY.h"
-#endif
 #include "playerbot/TravelMgr.h"
 #include "SharedValueContext.h"
 
@@ -187,38 +184,6 @@ ObjectGuid FlagCarrierValue::Calculate()
                     return ObjectGuid();
             }
         }
-#ifndef MANGOSBOT_ZERO
-        if (ai->GetBot()->GetBattleGroundTypeId() == BattleGroundTypeId::BATTLEGROUND_EY)
-        {
-            BattleGroundEY* bg = (BattleGroundEY*)ai->GetBot()->GetBattleGround();
-
-            if (!bg)
-                return ObjectGuid();
-
-            if (bg->GetFlagCarrierGuid().IsEmpty())
-                return ObjectGuid();
-
-            Player* fc = bg->GetBgMap()->GetPlayer(bg->GetFlagCarrierGuid());
-            if (!fc)
-                return ObjectGuid();
-
-            if (!sameTeam && (fc->GetTeam() != bot->GetTeam()))
-                carrier = fc;
-
-            if (sameTeam && (fc->GetTeam() == bot->GetTeam()))
-                carrier = fc;
-
-            if (carrier)
-            {
-                if (ignoreRange || bot->IsWithinDistInMap(carrier, sPlayerbotAIConfig.sightDistance))
-                {
-                    return carrier ? carrier->GetObjectGuid() : ObjectGuid();
-                }
-                else
-                    return ObjectGuid();
-            }
-        }
-#endif
     }
     return carrier ? carrier->GetObjectGuid() : ObjectGuid();
 }

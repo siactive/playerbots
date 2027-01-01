@@ -4,13 +4,6 @@
 
 namespace ai
 {
-#ifndef MANGOSBOT_ZERO
-    class GuildAccess : public Guild
-    {
-    public:
-        Item* GetGuildItem(uint8 TabId, uint8 SlotId);
-    };
-#endif
 
     enum class GuildOrderType : uint8
     {

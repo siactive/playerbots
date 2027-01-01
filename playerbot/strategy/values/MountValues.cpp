@@ -16,10 +16,8 @@ bool MountValue::IsMountCast(Spell const* spell)
 
 uint32 MountValue::GetSpeed(uint32 spellId, bool canFly)
 {
-#ifdef MANGOSBOT_ZERO
     if (canFly)
         return 0;
-#endif
 
     const SpellEntry* const spellInfo = sSpellTemplate.LookupEntry<SpellEntry>(spellId);
 
@@ -59,25 +57,8 @@ uint32 MountValue::GetSpeed(uint32 spellId, bool canFly)
     if(!isMount)
         return 0;
 
-#ifndef MANGOSBOT_ZERO
-    //This part stops bots from mounting flying mounts when they can't fly. This should be tweaked if bots ever are able to normally ride flying mounts in the old-world.
-    if (isMount && !canFly)
-    {
-        for (int i = 0; i < 3; i++)
-        {
-            if (spellInfo->EffectApplyAuraName[i] == SPELL_AURA_MOD_FLIGHT_SPEED_MOUNTED)
-            {
-                return 0;
-            }
-        }
-    }
-#endif
 
-#ifdef MANGOSBOT_ZERO
     uint32 effect = SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED;
-#else
-    uint32 effect = canFly ? SPELL_AURA_MOD_FLIGHT_SPEED_MOUNTED : SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED; //If we can fly only look at flight speed. Normal mounts then don't get any speed.
-#endif
 
     if (isMount)
     {
@@ -120,20 +101,6 @@ bool MountValue::IsValidLocation(Player* bot)
         if (bot->GetMapId() != 530 && bot->GetMapId() != 571)
             return false;
 
-#ifdef MANGOSBOT_ONE
-        uint32 zone, area;
-        bot->GetZoneAndAreaId(zone, area);
-        uint32 v_map = GetVirtualMapForMapAndZone(bot->GetMapId(), zone);
-        MapEntry const* mapEntry = sMapStore.LookupEntry(v_map);
-        if (!mapEntry || mapEntry->addon < 1 || !mapEntry->IsContinent())
-            return false;
-#endif
-#ifdef MANGOSBOT_TWO
-        uint32 zone, area;
-        bot->GetZoneAndAreaId(zone, area);
-        if (!bot->CanStartFlyInArea(bot->GetMapId(), zone, area, false))
-            return false;
-#endif
     }
 
     const SpellEntry* const spellInfo = sSpellTemplate.LookupEntry<SpellEntry>(spellId);
@@ -304,7 +271,6 @@ std::vector<int32> AvailableMountVendors::Calculate()
     std::vector<int32> mountVendors;
     std::vector<MountValue> mountList = GAI_VALUE(std::vector<MountValue>, "full mount list");
 
-#ifdef MANGOSBOT_ZERO
     auto isRacialOrAllowedClassicMountVendor = [this](int32 vendorEntry, CreatureInfo const* cInfo) -> bool
     {
         if (!cInfo)
@@ -338,7 +304,6 @@ std::vector<int32> AvailableMountVendors::Calculate()
             default:             return true; // PvP/special vendors filtered by CanBotBuyVendorItem below
         }
     };
-#endif
 
     for (auto& mount : mountList)
     {
@@ -358,7 +323,6 @@ std::vector<int32> AvailableMountVendors::Calculate()
 
         for (auto& vendor : GAI_VALUE2(std::list<int32>, "item vendor list", itemId))
         {
-#ifdef MANGOSBOT_ZERO
             if (sPlayerbotAIConfig.livingEconomyOverhaul)
             {
                 CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(vendor);
@@ -387,7 +351,6 @@ std::vector<int32> AvailableMountVendors::Calculate()
                 if (!matchedItem || !VendorHasUsefulItemValue::CanBotBuyVendorItem(bot, cInfo, matchedItem, proto))
                     continue;
             }
-#endif
             if (std::find(mountVendors.begin(), mountVendors.end(), vendor) == mountVendors.end())
                 mountVendors.push_back(vendor);
         }
@@ -412,15 +375,7 @@ bool CanTrainMountValue::Calculate()
 
 bool CanBuyMountValue::Calculate()
 {
-#ifdef MANGOSBOT_ZERO
     uint8 minRidingLevel = 40;
-#endif
-#ifdef MANGOSBOT_ONE
-    uint8 minRidingLevel = 30;
-#endif
-#ifdef MANGOSBOT_TWO
-    uint8 minRidingLevel = 20;
-#endif
     if (bot->GetLevel() < minRidingLevel)
         return false;
 

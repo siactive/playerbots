@@ -28,7 +28,6 @@
 #include "PetitionSignAction.h"
 #include "BattleGroundJoinAction.h"
 #include "SeeSpellAction.h"
-#include "ArenaTeamActions.h"
 #include "SayAction.h"
 
 namespace ai
@@ -47,7 +46,6 @@ namespace ai
             creators["bg status"] = [](PlayerbotAI* ai) { return new BGStatusAction(ai); };
             creators["bg join"] = [](PlayerbotAI* ai) { return new BGJoinAction(ai); };
             creators["bg leave"] = [](PlayerbotAI* ai) { return new BGLeaveAction(ai); };
-            creators["arena tactics"] = [](PlayerbotAI* ai) { return new ArenaTactics(ai); };
             creators["accept invitation"] = [](PlayerbotAI* ai) { return new AcceptInvitationAction(ai); };
             creators["give leader in dungeon"] = [](PlayerbotAI* ai) { return new GiveLeaderAction(ai, "I don't know this dungeon, lead the way!"); };
             creators["leader"] = [](PlayerbotAI* ai) { return new PassLeadershipToMasterAction(ai); };
@@ -91,7 +89,6 @@ namespace ai
             creators["inventory change failure"] = [](PlayerbotAI* ai) { return new InventoryChangeFailureAction(ai); };
             creators["petition sign"] = [](PlayerbotAI* ai) { return new PetitionSignAction(ai); };
             creators["see spell"] = [](PlayerbotAI* ai) { return new SeeSpellAction(ai); };
-            creators["arena team accept"] = [](PlayerbotAI* ai) { return new ArenaTeamAcceptAction(ai); };
         }
     };
 };

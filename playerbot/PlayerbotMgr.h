@@ -96,8 +96,8 @@ private:
     std::list<std::string> HandleRaid(Player* master, const std::string param, AccountTypes security);
     std::list<std::string> HandleRaidLeader(Player* master, const std::string param, AccountTypes security);
     std::list<std::string> HandleCreate(Player* master, const std::string param, AccountTypes security);
-#ifdef GenerateBotTests
     std::list<std::string> HandleRunTest(Player* master, const std::string param, AccountTypes security);
+#ifdef GenerateBotTests
 
 protected:
     struct PendingTest
@@ -128,9 +128,7 @@ private:
     std::string HandleBotC(Player* bot, Player* master, const std::string param);
     std::string HandleConsoleWhisper(Player* bot, Player* master, const std::string param);
     std::string HandleConsoleCmd(Player* bot, Player* master, const std::string param);
-#ifdef GenerateBotTests
     std::string HandleBotTest(Player* bot, Player* master, const std::string param);
-#endif
     std::string HandleBotDo(Player* bot, Player* master, const std::string param);
     std::string HandleBotRecord(Player* bot, Player* master, const std::string param);
     std::string HandleBotRead(Player* bot, Player* master, const std::string param);

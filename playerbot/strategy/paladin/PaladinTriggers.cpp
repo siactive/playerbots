@@ -281,16 +281,10 @@ bool ConsecrationTrigger::IsActive()
     {
         if (AoeCountValue::HasBreakableCCOrCcMarkNearby(ai, bot, 10.0f))
             return false;
-#ifdef MANGOSBOT_TWO
-        return true;
-#else
-#ifdef MANGOSBOT_ZERO
         // Tank AI refinement: Prot Paladins rely on Consecration for AoE threat, keep it up until 20% mana
         if (ai->IsTank(bot))
             return AI_VALUE2(uint8, "mana", "self target") > 20;
-#endif
         return AI_VALUE2(uint8, "mana", "self target") > sPlayerbotAIConfig.mediumMana;
-#endif
     }
 
     return false;
@@ -300,11 +294,7 @@ bool ExorcismTrigger::IsActive()
 {
     if (SpellNoCooldownTrigger::IsActive())
     {
-#ifdef MANGOSBOT_TWO
-        return ai->HasAura("the art of war", bot);
-#else
         return AI_VALUE2(uint8, "mana", "self target") > sPlayerbotAIConfig.mediumMana;
-#endif
     }
 
     return false;

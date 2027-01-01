@@ -599,7 +599,6 @@ bool NeedTravelPurposeValue::Calculate()
 
 bool ShouldTravelNamedValue::ShouldTurnInBgMarks(PlayerbotAI* ai, bool checkCooldown)
 {
-#ifdef MANGOSBOT_ZERO
     if (!sPlayerbotAIConfig.livingEconomyOverhaul || !ai)
         return false;
 
@@ -723,21 +722,11 @@ bool ShouldTravelNamedValue::ShouldTurnInBgMarks(PlayerbotAI* ai, bool checkCool
     }
 
     return false;
-#else
-    (void)ai;
-    (void)checkCooldown;
-    return false;
-#endif
 }
 
 std::vector<int32> ShouldTravelNamedValue::GetEligiblePvpVendorEntries(PlayerbotAI* ai, bool stopAtFirst)
 {
     std::vector<int32> result;
-#ifndef MANGOSBOT_ZERO
-    (void)ai;
-    (void)stopAtFirst;
-    return result;
-#else
     if (!ai)
         return result;
 
@@ -893,7 +882,6 @@ std::vector<int32> ShouldTravelNamedValue::GetEligiblePvpVendorEntries(Playerbot
     }
 
     return result;
-#endif
 }
 
 bool ShouldTravelNamedValue::Calculate()
@@ -1213,11 +1201,7 @@ bool ShouldTravelNamedValue::Calculate()
                         if (!tSpell || tSpell->reqSkill == 0 || tSpell->spellCost > freeMoney)
                             continue;
 
-#ifdef MANGOSBOT_ZERO
                         uint32 const learnedSpellId = tSpell->learnedSpell;
-#else
-                        uint32 const learnedSpellId = !tSpell->learnedSpell.empty() ? tSpell->learnedSpell[0] : 0;
-#endif
                         uint16 const skillId = static_cast<uint16>(tSpell->reqSkill);
                         if (!bot->HasSkill(skillId))
                             continue;
@@ -1321,11 +1305,7 @@ bool ShouldTravelNamedValue::Calculate()
                 if (!tSpell || tSpell->reqSkill == 0 || tSpell->spellCost > freeMoney)
                     continue;
 
-#ifdef MANGOSBOT_ZERO
                 uint32 const learnedSpellId = tSpell->learnedSpell;
-#else
-                uint32 const learnedSpellId = !tSpell->learnedSpell.empty() ? tSpell->learnedSpell[0] : 0;
-#endif
                 if (!learnedSpellId || !SpellMgr::IsProfessionSpell(learnedSpellId))
                     continue;
 
@@ -1400,11 +1380,7 @@ bool ShouldTravelNamedValue::Calculate()
                         if (!sl || sl->categoryId != SKILL_CATEGORY_PROFESSION)
                             continue;
 
-#ifdef MANGOSBOT_ZERO
                         uint32 learnedSpellId = tSpell->learnedSpell ? tSpell->learnedSpell : tSpell->spell;
-#else
-                        uint32 learnedSpellId = !tSpell->learnedSpell.empty() ? tSpell->learnedSpell[0] : tSpell->spell;
-#endif
                         if (SpellEntry const* teachInfo = sServerFacade.LookupSpellInfo(tSpell->spell))
                         {
                             for (int j = 0; j < MAX_EFFECT_INDEX; ++j)

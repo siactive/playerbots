@@ -4,15 +4,12 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/LootObjectStack.h"
-#include "playerbot/strategy/generic/KarazhanDungeonStrategies.h"
 #include "Maps/BotSenseState.h"
 #include "Grids/GridNotifiers.h"
 #include "Grids/GridNotifiersImpl.h"
 #include "Grids/CellImpl.h"
-#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
 #include "BattleGround/BattleGround.h"
 #include "BattleGround/BattleGroundAV.h"
-#endif
 
 using namespace ai;
 
@@ -97,7 +94,6 @@ ObjectGuid PartyMemberToHeal::Calculate()
         }
     }
 
-#if defined(MANGOSBOT_ZERO) && defined(CMANGOS)
     // Epic AV Phase 2: Allow bot healers in AV to heal friendly Elemental Lords (Ivus/Lokholar)
     // and Elemental Summoners (Renferal/Thurloga during escort/ritual) when below 85% HP.
     if (bot->InBattleGround() && sPlayerbotAIConfig.avEpicTactics)
@@ -161,7 +157,6 @@ ObjectGuid PartyMemberToHeal::Calculate()
             }
         }
     }
-#endif
 
     const std::vector<Player*> partyMembers = GetPartyMembers();
     if (partyMembers.empty() && needHeals.empty())
@@ -355,11 +350,6 @@ bool PartyMemberToHeal::Check(Unit* player)
                                                      
     if (sServerFacade.GetDistance2d(bot, player) > maxDist)
         return false;
-    
-    // Ignore players who have netherspite tank aura to avoid heal canceling
-    NetherspiteFightStrategy* strategy = NetherspiteFightStrategy::Get(ai);
-    if (strategy && player->HasAura(30421))
-        return false;
 
     if (!sServerFacade.IsWithinLOSInMap(bot, player))
         return false;
@@ -438,11 +428,9 @@ ObjectGuid PartyMemberToProtect::Calculate()
         if (sServerFacade.GetDistance2d(pVictim, unit) > attackDistance)
             continue;
 
-#ifdef MANGOSBOT_ZERO
         // Classic Paladins only have Blessing of Protection, which drops aggro and rejects tanks in isUseful().
         if (bot->getClass() == CLASS_PALADIN && ai->IsTank((Player*)pVictim))
             continue;
-#endif
         if (ai->IsTank((Player*)pVictim) && pVictim->GetHealthPercent() > 25)
             continue;
         else if (ai->IsMelee((Player*)pVictim) && pVictim->GetHealthPercent() > 50)

@@ -94,11 +94,9 @@ std::list<ObjectGuid> NearestDynamicObjects::Calculate()
     std::list<DynamicObject*> targets;
 
     // Remove this when updating wotlk core
-#ifndef MANGOSBOT_TWO
     AnyDynamicObjectInObjectRangeCheck u_check(bot, range);
     MaNGOS::DynamicObjectListSearcher<AnyDynamicObjectInObjectRangeCheck> searcher(targets, u_check);
     Cell::VisitAllObjects((const WorldObject*)bot, searcher, range);
-#endif
 
     std::list<ObjectGuid> result;
     for (std::list<DynamicObject*>::iterator tIter = targets.begin(); tIter != targets.end(); ++tIter)

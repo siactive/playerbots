@@ -44,7 +44,6 @@ uint8 AoeHealValue::Calculate()
         }
     }
 
-#ifdef MANGOSBOT_ZERO
     // Chain Heal only jumps ~12.5y between allies; require a real cluster before firing
     if (botClass == CLASS_SHAMAN && injured.size() >= 2)
     {
@@ -62,7 +61,6 @@ uint8 AoeHealValue::Calculate()
         }
         return bestCluster;
     }
-#endif
 
     return count;
 }
