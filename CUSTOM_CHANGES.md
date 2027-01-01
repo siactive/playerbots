@@ -12,6 +12,7 @@ Every new `aiplayerbot.conf` setting defaults to **stock upstream behavior** (`0
 - **Parallel Bot Thinking (`SenseThreads`, requires `mmap.preload = 1`):** Splits bot AI into three safe stages (prepare timers → think in parallel across worker threads → apply actions cleanly on the map thread), with built-in safety tripwires that defer cross-bot interactions automatically.
 - **Lower Idle & Combat Overhead:** Throttles distant 1 Hz scans (`RandomBotsPerInterval`), keeps high-rate updates focused around real players (`ActiveZonePlayerRange`), skips event-only triggers when idle, plans top candidates once instead of thrashing, and caps upfront direct walk probes so long-distance trips hand off cleanly to flight paths, boats, and trams.
 - **Built-In Profiling:** Periodic `[MapProf]`, `[AIProf]`, and `[TravelPath]` summaries make it easy to spot slow maps or bad routes at a glance.
+- **Windows Hybrid CPU Tip (Intel P+E Cores):** On Windows 11 hybrid CPUs (12th–14th gen / Core Ultra), headless `mangosd.exe` map and `SenseThreads` workers can be shunted onto slower E-cores by Windows Thread Director / `Balanced` power plans. Pinning `mangosd.exe` to **P-cores only** (`No E-cores`, e.g. `0xFFFF` on 8P+8E) with `Ultimate Performance` active cut live Eastern Kingdoms ticks from `88.77 ms` → `47.64 ms` (`-46%`) at `2,244` bots (see `siactive/mangos-classic`'s `CUSTOM_CHANGES.md` for details).
 
 ---
 
