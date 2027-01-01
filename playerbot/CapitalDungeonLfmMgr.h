@@ -108,6 +108,7 @@ namespace ai
         bool GetActiveDungeonRallyState(uint32 botGuidLow, ExteriorRallyState& outState) const;
         void MarkDungeonRallyStarted(uint32 groupId, time_t now);
         void MarkDungeonRallyComplete(uint32 groupId, char const* reason = nullptr);
+        void MarkDungeonRallyAborted(uint32 groupId, char const* reason = nullptr);
 
         // Shared multi-wing helpers for SM (189), Maraudon (349), BRS (229), Dire Maul (429), and Stratholme (329).
         static bool IsUbrsBoss(int32 entry);

@@ -66,7 +66,8 @@ bool MoveToTravelTargetAction::Execute(Event& event)
                 continue;
 
             float const memberDist = botLocation.distance(WorldPosition(member));
-            if (memberDist > 25.0f && (botLocation.isDungeon() || memberDist <= 120.0f))
+            float const maxLagDist = botLocation.isDungeon() ? 25.0f : 40.0f;
+            if (memberDist > maxLagDist && (botLocation.isDungeon() || memberDist <= 120.0f))
             {
                 hasLaggingFollower = true;
                 break;
@@ -83,7 +84,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
                 SET_AI_VALUE2(time_t, "manual time", "dungeon regroup wait start", regroupStart);
             }
 
-            time_t const regroupCapSec = botLocation.isDungeon() ? 45 : 30;
+            time_t const regroupCapSec = botLocation.isDungeon() ? 45 : 15;
             if ((now - regroupStart) < regroupCapSec)
             {
                 uint32 const pauseMs = 2000;
@@ -415,15 +416,20 @@ bool MoveToTravelTargetAction::isUseful()
                         ++ralliedAtSpot;
                 }
 
+                bool const isRaid = group->IsRaidGroup();
+                float const nearPortal2d = isRaid ? 65.0f : 90.0f;
+                float const nearPortalZ = isRaid ? 15.0f : 25.0f;
+                uint32 const requiredCohesive = isRaid ? aliveEligible : std::min<uint32>(aliveEligible, 3u);
+
                 if (anyMemberInside)
                 {
                     markRallyComplete("member already inside");
                 }
-                else if (hasDirectPortal && distToPortal2d < 65.0f && portalDeltaZ < 15.0f)
+                else if (hasDirectPortal && distToPortal2d < nearPortal2d && portalDeltaZ < nearPortalZ)
                 {
                     markRallyComplete("already near portal");
                 }
-                else if (aliveEligible > 0 && cohesiveNearLeader >= aliveEligible &&
+                else if (aliveEligible > 0 && cohesiveNearLeader >= requiredCohesive &&
                          hasDirectPortal && bot->GetMapId() == exteriorRally.rallyPos.getMapId())
                 {
                     float const rdx = exteriorRally.rallyPos.getX() - portalFrom.getX();
@@ -451,42 +457,59 @@ bool MoveToTravelTargetAction::isUseful()
                                 sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().MarkDungeonRallyStarted(exteriorRally.groupId, now);
                         }
 
-                        if (aliveEligible > 0 && ralliedAtSpot >= aliveEligible)
+                        time_t const elapsed = now - rallyStart;
+                        if (isRaid)
                         {
-                            markRallyComplete("full squad");
-                        }
-                        else
-                        {
-                            time_t const elapsed = now - rallyStart;
-                            if (group->IsRaidGroup())
+                            uint32 const minZoneIn = sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().GetMinZoneInForMap(travelPos.getMapId());
+                            uint32 const targetRally = std::min<uint32>(aliveEligible, minZoneIn);
+                            if (aliveEligible > 0 && ralliedAtSpot >= aliveEligible && ralliedAtSpot >= targetRally)
                             {
-                                uint32 const minZoneIn = sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().GetMinZoneInForMap(travelPos.getMapId());
-                                uint32 const targetRally = std::min<uint32>(aliveEligible, minZoneIn);
-                                if (elapsed >= 360 && ralliedAtSpot >= targetRally)
-                                {
-                                    markRallyComplete("raid timeout minZoneIn");
-                                }
-                                else
-                                {
-                                    travelTarget->SetExpireIn(std::max<uint32>(travelTarget->GetTimeLeft(), 60000u));
-                                    return false;
-                                }
+                                markRallyComplete("full raid");
+                            }
+                            else if (elapsed >= 240 && ralliedAtSpot >= targetRally)
+                            {
+                                markRallyComplete("raid timeout minZoneIn");
+                            }
+                            else if (elapsed >= 300)
+                            {
+                                // Abort cleanly instead of pushing under-manned into elites or locking out for 38m.
+                                sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().MarkRaidRallyAborted(exteriorRally.groupId, "insufficient raid arrivals");
+                                travelTarget->SetForced(false);
+                                travelTarget->SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
+                                return true;
                             }
                             else
                             {
-                                if (elapsed >= 240 && ralliedAtSpot >= 4)
-                                {
-                                    markRallyComplete("party timeout 4/5");
-                                }
-                                else if (elapsed >= 360 && ralliedAtSpot >= 3)
-                                {
-                                    markRallyComplete("party hard cap >=3");
-                                }
-                                else
-                                {
-                                    travelTarget->SetExpireIn(std::max<uint32>(travelTarget->GetTimeLeft(), 60000u));
-                                    return false;
-                                }
+                                travelTarget->SetExpireIn(std::max<uint32>(travelTarget->GetTimeLeft(), 60000u));
+                                return false;
+                            }
+                        }
+                        else
+                        {
+                            if (aliveEligible >= 3 && ralliedAtSpot >= aliveEligible)
+                            {
+                                markRallyComplete("full squad");
+                            }
+                            else if (elapsed >= 120 && ralliedAtSpot >= 4)
+                            {
+                                markRallyComplete("party timeout 4/5");
+                            }
+                            else if (elapsed >= 180 && ralliedAtSpot >= 3)
+                            {
+                                markRallyComplete("party hard cap >=3");
+                            }
+                            else if (elapsed >= 210)
+                            {
+                                // Never push <3 bots into elite-guarded entrances; abort synchronously and release MaxPerDungeon slot.
+                                sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().MarkDungeonRallyAborted(exteriorRally.groupId, "insufficient arrivals <3");
+                                travelTarget->SetForced(false);
+                                travelTarget->SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
+                                return true;
+                            }
+                            else
+                            {
+                                travelTarget->SetExpireIn(std::max<uint32>(travelTarget->GetTimeLeft(), 60000u));
+                                return false;
                             }
                         }
                     }
@@ -547,8 +570,9 @@ bool MoveToTravelTargetAction::isUseful()
                     }
                     else
                     {
-                        time_t const fullWait = hasExteriorRally ? 45 : 180;
-                        time_t const capWait = hasExteriorRally ? 60 : 300;
+                        bool const isSafeCapitalDungeon = (travelPos.getMapId() == 389 || travelPos.getMapId() == 34);
+                        time_t const fullWait = (hasExteriorRally || isSafeCapitalDungeon) ? 45 : 180;
+                        time_t const capWait = hasExteriorRally ? 60 : (isSafeCapitalDungeon ? 75 : 300);
                         if (elapsed < fullWait)
                             return false;
                         if (elapsed < capWait && rallied < 4)

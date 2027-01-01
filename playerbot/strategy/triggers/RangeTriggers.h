@@ -385,9 +385,20 @@ namespace ai
             if (bot->GetTransport() != followTarget->GetTransport())
                 return true;
 
-            //We need to land or liftoff.
+            //We need to land or liftoff - except when following a player on a valid taxi flight path or active exterior rally.
             if (followTarget->IsTaxiFlying())
+            {
+                if (followTarget->GetTypeId() == TYPEID_PLAYER &&
+                    !static_cast<Player*>(followTarget)->GetTaxiPathSpline().empty())
+                {
+                    return false;
+                }
+                ExteriorRallyState rallyState;
+                bool isRaidRally = false;
+                if (CapitalDungeonLfmMgr::GetActiveExteriorRallyState(bot, rallyState, isRaidRally) && !rallyState.rallyComplete)
+                    return false;
                 return true;
+            }
 
             return false;
         }

@@ -3708,10 +3708,15 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
             {
                 float const scatterAngle = float(bot->GetGUIDLow() % 360) * (M_PI_F / 180.0f);
                 float const scatterDist = 3.5f + float((bot->GetGUIDLow() / 7) % 3);
-                if (MoveTo(exteriorRally.rallyPos.getMapId(), rx + std::cos(scatterAngle) * scatterDist, ry + std::sin(scatterAngle) * scatterDist, rz))
+                WorldPosition scatterPos(exteriorRally.rallyPos.getMapId(), rx + std::cos(scatterAngle) * scatterDist, ry + std::sin(scatterAngle) * scatterDist, rz);
+                if (scatterPos.ClosestCorrectPoint(4.0f, 6.0f, bot->GetInstanceId()) &&
+                    MoveTo(scatterPos.getMapId(), scatterPos.getX(), scatterPos.getY(), scatterPos.getZ()))
                     return true;
             }
-            return MoveTo(exteriorRally.rallyPos.getMapId(), rx, ry, rz);
+            if (MoveTo(exteriorRally.rallyPos.getMapId(), rx, ry, rz))
+                return true;
+            SetDuration(3000);
+            return false;
         }
     }
 

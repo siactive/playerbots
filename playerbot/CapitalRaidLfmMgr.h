@@ -102,6 +102,7 @@ namespace ai
         bool GetActiveRaidRallyState(uint32 botGuidLow, ExteriorRallyState& outState) const;
         void MarkRaidRallyStarted(uint32 groupId, time_t now);
         void MarkRaidRallyComplete(uint32 groupId, char const* reason = nullptr);
+        void MarkRaidRallyAborted(uint32 groupId, char const* reason = nullptr);
         bool HasActiveRaidCommitment(Player const* bot) const;
         bool IsWithinStagingGrace(Player const* bot) const;
         uint32 GetMinZoneInForMap(uint32 mapId) const;

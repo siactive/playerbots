@@ -14,6 +14,7 @@
 #include "playerbot/RandomPlayerbotMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/TravelMgr.h"
+#include "playerbot/strategy/values/LastMovementValue.h"
 #include "playerbot/strategy/values/MaintenanceValues.h"
 
 #include <algorithm>
@@ -465,6 +466,21 @@ namespace
                     if (moveStrat != "follow" && moveStrat != "wander")
                         moveStrat = "follow";
                     mAi->ChangeStrategy("+" + moveStrat, BotState::BOT_STATE_NON_COMBAT);
+                }
+
+                // Clear stale pre-dispatch RPG/travel/path state (preserving any active TransportRide).
+                if (AiObjectContext* ctx = mAi->GetAiObjectContext())
+                {
+                    ctx->GetValue<GuidPosition>("rpg target")->Reset();
+                    if (TravelTarget* tt = ctx->GetValue<TravelTarget*>("travel target")->Get())
+                    {
+                        tt->SetForced(false);
+                        sTravelMgr.SetNullTravelTarget(tt);
+                    }
+                    LastMovement& lastMove = ctx->GetValue<LastMovement&>("last movement")->Get();
+                    lastMove.lastPath.clear();
+                    lastMove.clearMacroPath();
+                    lastMove.pendingPath.clear();
                 }
             }
         }
@@ -1030,13 +1046,8 @@ WorldPosition CapitalDungeonLfmMgr::SelectExteriorRallyPoint(uint32 targetMapId,
     };
 
     static std::vector<RallySpotEntry> const kCatalog = {
-        // Low & Mid-Level Classic 5-Man Dungeons (verified dry-land TravelNode ground points, >= 45y from elites, >= 35y from hostiles)
-        { 389, // Ragefire Chasm (Orgrimmar Cleft - Horde-only)
-            {},
-            { { 1, 1836.4f, -4247.4f, 43.1f }, { 1, 1944.0f, -4402.2f, 23.4f }, { 1, 1859.0f, -4547.9f, 27.5f } } },
-        { 34,  // The Stockade (Stormwind Canals - Alliance-only)
-            { { 0, -8772.1f, 669.2f, 104.0f }, { 0, -8928.8f, 779.5f, 88.0f }, { 0, -8633.9f, 748.3f, 98.5f } },
-            {} },
+        // Low & Mid-Level Classic 5-Man Dungeons (verified dry-land TravelNode ground points, >= 45y from elites, >= 35y from hostiles).
+        // Safe capital dungeons (RFC 389 in Orgrimmar, Stockade 34 in Stormwind) have no exterior elites and bypass Phase-1 staging.
         { 36,  // The Deadmines (Moonbrook exterior approaches)
             { { 0, -10961.2f, 1512.4f, 44.0f }, { 0, -11120.0f, 1362.7f, 58.6f }, { 0, -11147.9f, 1812.2f, 39.3f } },
             { { 0, -11147.9f, 1812.2f, 39.3f }, { 0, -11092.6f, 1298.0f, 57.4f } } },
@@ -1245,6 +1256,65 @@ void CapitalDungeonLfmMgr::MarkDungeonRallyComplete(uint32 groupId, char const* 
         sLog.outDetail("CapitalDungeonLfm: Exterior rally complete for grp %u (map %u, spot #%u, %s, waited %us) - pushing to portal",
             groupId, logged.targetMapId, uint32(logged.spotIdx),
             reason ? reason : "ready", uint32(elapsed));
+    }
+}
+
+void CapitalDungeonLfmMgr::MarkDungeonRallyAborted(uint32 groupId, char const* reason)
+{
+    if (groupId == 0)
+        return;
+
+    ExteriorRallyState logged;
+    time_t elapsed = 0;
+    bool didAbort = false;
+    {
+        // Pure map mutations under m_mutex only (no Group*/Player* deref) so SenseThreads can invoke safely.
+        std::lock_guard<std::mutex> guard(m_mutex);
+        time_t const now = time(nullptr);
+        time_t const cdUntil = now + 300;
+
+        auto rIt = m_groupRallyStates.find(groupId);
+        if (rIt != m_groupRallyStates.end())
+        {
+            logged = rIt->second;
+            if (logged.rallyStartedAt > 0)
+                elapsed = std::max<time_t>(0, now - logged.rallyStartedAt);
+            m_groupRallyStates.erase(rIt);
+            didAbort = true;
+        }
+
+        for (auto oIt = m_dungeonOrders.begin(); oIt != m_dungeonOrders.end();)
+        {
+            if (oIt->second.groupId == groupId)
+            {
+                oIt = m_dungeonOrders.erase(oIt);
+                didAbort = true;
+            }
+            else
+                ++oIt;
+        }
+
+        for (auto cIt = m_campaigns.begin(); cIt != m_campaigns.end();)
+        {
+            if (cIt->second.groupId == groupId)
+            {
+                m_leaderDispatchCooldownUntil[cIt->second.leaderGuid.GetCounter()] = cdUntil;
+                cIt = m_campaigns.erase(cIt);
+                didAbort = true;
+            }
+            else
+                ++cIt;
+        }
+
+        if (didAbort)
+            m_groupDispatchCooldownUntil[groupId] = cdUntil;
+    }
+
+    if (didAbort)
+    {
+        sLog.outDetail("CapitalDungeonLfm: Exterior rally aborted for grp %u (map %u, spot #%u, %s, waited %us) - released slot (300s cd)",
+            groupId, logged.targetMapId, uint32(logged.spotIdx),
+            reason ? reason : "aborted", uint32(elapsed));
     }
 }
 
@@ -1604,7 +1674,7 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
                         if (leaderBot->GetMapId() == spec->preferredMapId &&
                             spec->hostZoneId != 0 && leaderBot->GetZoneId() == spec->hostZoneId)
                         {
-                            effectiveEntryTimeoutSec += 600u;
+                            effectiveEntryTimeoutSec += 300u;
                         }
                     }
 
@@ -1615,7 +1685,7 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
                         if (rIt != m_groupRallyStates.end() &&
                             rIt->second.rallyStartedAt > 0 && !rIt->second.rallyComplete)
                         {
-                            effectiveEntryTimeoutSec += 360u;
+                            effectiveEntryTimeoutSec += 180u;
                         }
                     }
                 }
@@ -2007,6 +2077,12 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
 
                 bool const sameContinent = (spec.preferredMapId == UINT32_MAX || spec.preferredMapId == leaderMap);
                 bool const hasQuest = BotHasIncompleteDungeonQuest(leader, spec.mapId);
+
+                // Low-level home-continent dungeons (< 30: RFC, DM, WC, SFK, Stockade, BFD, Gnomer) stay
+                // same-continent so Undercity/Darnassus leaders don't strand groups at zeppelin towers/docks,
+                // while SM (30+), RFK (30+), and all mid/endgame dungeons (incl. BRM) remain cross-continent open.
+                if (spec.minLevel < 30 && !sameContinent)
+                    continue;
 
                 // Overworld leaders only seed dungeons on their current continent, and only when standing in the
                 // dungeon's host zone, holding a quest for it, or when nobody is running it yet (e.g. DM, WC).
@@ -2522,11 +2598,12 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
             }
             else
             {
-                // Cross-continent fallback only late, and only for higher-level runs or capital <-> capital
-                // (boat/zeppelin access) - never pull a lvl 18 Darkshore bot into Westfall Deadmines.
+                // Cross-continent fallback only late, and only for level 30+ dungeons (SM/RFK/mid/endgame/BRM).
+                // Keep < 30 dungeons (RFC, DM, WC, SFK, Stockade, BFD, Gnomer) strictly same-continent so
+                // capital recruits never pile up at zeppelin towers/docks waiting 15m for a low-level run.
                 if (!allowCrossContinentAge)
                     continue;
-                if (slot.minLevel < 35 && !(inviterInCapital && candInCapital))
+                if (slot.minLevel < 30)
                     continue;
             }
 

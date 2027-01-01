@@ -2696,9 +2696,11 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
             {
                 if (endPos.mapid == startPos.mapid)
                 {
+                    float const endPathTol = endPos.isDungeon() ? 1.0f : 3.0f;
+                    float const endPathZ = endPos.isDungeon() ? 2.0f : 4.0f;
                     endPath = endNodePosition.getPathTo(endPos, unit);
 
-                    bool hasPath = endPos.isPathTo(endPath, 1.0f);
+                    bool hasPath = endPos.isPathTo(endPath, endPathTol, endPathZ);
 
                     if (!hasPath)
                     {
@@ -2707,7 +2709,7 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
                         if (surfaceNode.setAtWaterSurface() || surfaceEnd.setAtWaterSurface())
                         {
                             endPath = surfaceNode.getPathTo(surfaceEnd, unit);
-                            hasPath = surfaceEnd.isPathTo(endPath, 1.0f);
+                            hasPath = surfaceEnd.isPathTo(endPath, endPathTol, endPathZ);
                         }
                     }
 
@@ -3274,8 +3276,12 @@ TravelNodeRoute TravelNodeMap::getRouteSnapshot(const TravelPathRequest& req, st
             {
                 if (endPos.mapid == startPos.mapid)
                 {
+                    MapEntry const* endMapEntry = sMapStore.LookupEntry(endPos.mapid);
+                    bool const endIsDungeon = (endMapEntry && endMapEntry->IsDungeon());
+                    float const endPathTol = endIsDungeon ? 1.0f : 3.0f;
+                    float const endPathZ = endIsDungeon ? 2.0f : 4.0f;
                     endPath = endNodePosition.getPathTo(endPos, nullptr);
-                    bool hasPath = endPos.isPathTo(endPath, 1.0f);
+                    bool hasPath = endPos.isPathTo(endPath, endPathTol, endPathZ);
 
                     if (!hasPath)
                     {
@@ -3284,7 +3290,7 @@ TravelNodeRoute TravelNodeMap::getRouteSnapshot(const TravelPathRequest& req, st
                         if (surfaceNode.setAtWaterSurface() || surfaceEnd.setAtWaterSurface())
                         {
                             endPath = surfaceNode.getPathTo(surfaceEnd, nullptr);
-                            hasPath = surfaceEnd.isPathTo(endPath, 1.0f);
+                            hasPath = surfaceEnd.isPathTo(endPath, endPathTol, endPathZ);
                         }
                     }
 

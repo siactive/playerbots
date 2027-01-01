@@ -3,6 +3,7 @@
 #include "FreeMoveValues.h"
 #include "PositionValue.h"
 #include "Formations.h"
+#include "playerbot/CapitalDungeonLfmMgr.h"
 
 
 using namespace ai;
@@ -27,6 +28,24 @@ GuidPosition FreeMoveCenterValue::Calculate()
         if (player && player->IsBeingTeleported())
             return bot;
 
+        //When follow target is airborne on a taxi, anchor free move at their destination/landing instead of the airborne taxi.
+        if (player && player->IsTaxiFlying())
+        {
+            if (player->GetMapId() == bot->GetMapId() && player->GetPlayerbotAI() && ai->IsSafe(player))
+            {
+                WorldPosition const longMove = PAI_VALUE(WorldPosition, "last long move");
+                if (longMove && longMove.getMapId() == bot->GetMapId())
+                    return GuidPosition(followTarget->GetObjectGuid(), longMove);
+            }
+            const Taxi::Map tMap = player->GetTaxiPathSpline();
+            if (!tMap.empty() && tMap.back() && tMap.back()->mapid == bot->GetMapId())
+            {
+                auto tEnd = tMap.back();
+                return GuidPosition(followTarget->GetObjectGuid(), WorldPosition(tEnd->mapid, tEnd->x, tEnd->y, tEnd->z));
+            }
+            return bot;
+        }
+
         //Use formation location as reference point.
         Formation* formation = AI_VALUE(Formation*, "formation");
         GuidPosition loc(followTarget->GetObjectGuid(),formation->GetLocation());
@@ -39,7 +58,11 @@ GuidPosition FreeMoveCenterValue::Calculate()
         {
             WorldPosition const longMove = PAI_VALUE(WorldPosition, "last long move");
             if (longMove && longMove.getMapId() == player->GetMapId())
+            {
+                if (longMove.sqDistance2d(WorldPosition(player)) > (50.0f * 50.0f))
+                    return GuidPosition(followTarget->GetObjectGuid(), longMove);
                 loc += (longMove - player);
+            }
         }
 
         return loc;
@@ -74,6 +97,10 @@ float FreeMoveRangeValue::Calculate()
        float range = ai->GetRange("wandermax");
        if (bot->GetMap() && bot->GetMap()->IsDungeon())
            range = std::min(range, 9.0f);
+       else if (bot->GetGroup() && !ai->IsGroupLeader() && bot->GetGroup()->GetMembersCount() >= 4 &&
+                (sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot) ||
+                 sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot)))
+           range = std::min(range, 18.0f);
        return range;
    }
    if (ai->HasStrategy("follow", ai->GetState()))
@@ -139,6 +166,12 @@ bool CanFreeMoveValue::Calculate()
                 range = std::min(range, 9.0f);
             else if (qualifier == "wandermin")
                 range = std::min(range, 5.0f);
+        }
+        else if (qualifier == "wandermax" && bot->GetGroup() && !ai->IsGroupLeader() && bot->GetGroup()->GetMembersCount() >= 4 &&
+                 (sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot) ||
+                  sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot)))
+        {
+            range = std::min(range, 18.0f);
         }
     }
 

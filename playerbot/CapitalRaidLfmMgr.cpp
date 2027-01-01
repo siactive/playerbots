@@ -15,6 +15,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/strategy/generic/WorldBuffTravelStrategy.h"
+#include "playerbot/strategy/values/LastMovementValue.h"
 #include "playerbot/strategy/values/MaintenanceValues.h"
 
 #include <algorithm>
@@ -354,6 +355,21 @@ namespace
                     if (moveStrat != "follow" && moveStrat != "wander")
                         moveStrat = "follow";
                     mAi->ChangeStrategy("+" + moveStrat, BotState::BOT_STATE_NON_COMBAT);
+                }
+
+                // Clear stale pre-dispatch RPG/travel/path state (preserving any active TransportRide).
+                if (AiObjectContext* ctx = mAi->GetAiObjectContext())
+                {
+                    ctx->GetValue<GuidPosition>("rpg target")->Reset();
+                    if (TravelTarget* tt = ctx->GetValue<TravelTarget*>("travel target")->Get())
+                    {
+                        tt->SetForced(false);
+                        sTravelMgr.SetNullTravelTarget(tt);
+                    }
+                    LastMovement& lastMove = ctx->GetValue<LastMovement&>("last movement")->Get();
+                    lastMove.lastPath.clear();
+                    lastMove.clearMacroPath();
+                    lastMove.pendingPath.clear();
                 }
             }
         }
@@ -743,6 +759,65 @@ void CapitalRaidLfmMgr::MarkRaidRallyComplete(uint32 groupId, char const* reason
         sLog.outDetail("CapitalRaidLfm: Exterior rally complete for raid grp %u (map %u, spot #%u, %s, waited %us) - pushing to portal",
             groupId, logged.targetMapId, uint32(logged.spotIdx),
             reason ? reason : "ready", uint32(elapsed));
+    }
+}
+
+void CapitalRaidLfmMgr::MarkRaidRallyAborted(uint32 groupId, char const* reason)
+{
+    if (groupId == 0)
+        return;
+
+    ExteriorRallyState logged;
+    time_t elapsed = 0;
+    bool didAbort = false;
+    {
+        // Pure map mutations under unique_lock only (no Group*/Player* deref) so SenseThreads can invoke safely.
+        std::unique_lock<std::shared_mutex> guard(m_mutex);
+        time_t const now = time(nullptr);
+        time_t const cdUntil = now + 300;
+
+        auto rIt = m_groupRallyStates.find(groupId);
+        if (rIt != m_groupRallyStates.end())
+        {
+            logged = rIt->second;
+            if (logged.rallyStartedAt > 0)
+                elapsed = std::max<time_t>(0, now - logged.rallyStartedAt);
+            m_groupRallyStates.erase(rIt);
+            didAbort = true;
+        }
+
+        for (auto oIt = m_raidOrders.begin(); oIt != m_raidOrders.end();)
+        {
+            if (oIt->second.groupId == groupId)
+            {
+                oIt = m_raidOrders.erase(oIt);
+                didAbort = true;
+            }
+            else
+                ++oIt;
+        }
+
+        for (auto cIt = m_campaigns.begin(); cIt != m_campaigns.end();)
+        {
+            if (cIt->second.groupId == groupId)
+            {
+                m_leaderDispatchCooldownUntil[cIt->second.leaderGuid.GetCounter()] = cdUntil;
+                cIt = m_campaigns.erase(cIt);
+                didAbort = true;
+            }
+            else
+                ++cIt;
+        }
+
+        if (didAbort)
+            m_groupDispatchCooldownUntil[groupId] = cdUntil;
+    }
+
+    if (didAbort)
+    {
+        sLog.outDetail("CapitalRaidLfm: Exterior rally aborted for raid grp %u (map %u, spot #%u, %s, waited %us) - released slot (300s cd)",
+            groupId, logged.targetMapId, uint32(logged.spotIdx),
+            reason ? reason : "aborted", uint32(elapsed));
     }
 }
 
@@ -1163,7 +1238,7 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
                     if (rIt != m_groupRallyStates.end() &&
                         rIt->second.rallyStartedAt > 0 && !rIt->second.rallyComplete)
                     {
-                        effectiveEntryTimeoutSec += 480u;
+                        effectiveEntryTimeoutSec += 300u;
                     }
                 }
                 time_t const dispatchBase = camp.dispatchedAt ? camp.dispatchedAt : camp.createdAt;

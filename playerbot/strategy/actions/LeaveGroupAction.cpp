@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "LeaveGroupAction.h"
+#include "playerbot/CapitalDungeonLfmMgr.h"
 #include "playerbot/TravelMgr.h"
 
 namespace ai
@@ -144,6 +145,21 @@ namespace ai
                              sepSec > 480)
                     {
                         return true;
+                    }
+                    else if (!inDungeon && hasActiveDungeonRun && !hasActiveRaidRun &&
+                             !(masterMapEntry && masterMapEntry->IsDungeon()) &&
+                             !bot->GetTransport() &&
+                             bot->GetMapId() != groupMaster->GetMapId() &&
+                             sepSec > 240)
+                    {
+                        ExteriorRallyState rallyState;
+                        bool isRaidRally = false;
+                        bool const atRally = CapitalDungeonLfmMgr::GetActiveExteriorRallyState(bot, rallyState, isRaidRally) &&
+                            rallyState.rallyPos &&
+                            bot->GetMapId() == rallyState.rallyPos.getMapId() &&
+                            WorldPosition(bot).sqDistance2d(rallyState.rallyPos) < (35.0f * 35.0f);
+                        if (!atRally)
+                            return true;
                     }
                 }
             }

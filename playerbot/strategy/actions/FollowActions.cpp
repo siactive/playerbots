@@ -22,10 +22,12 @@ bool FollowAction::Execute(Event& event)
     ExteriorRallyState rallyState;
     bool isRaidRally = false;
     bool const inDungeon = bot->GetMap() && bot->GetMap()->IsDungeon();
-    bool const hasPhase1Rally = !inDungeon && bot->IsAlive() &&
+    bool hasPhase1Rally = !inDungeon && bot->IsAlive() &&
         bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->GetObjectGuid()) &&
         CapitalDungeonLfmMgr::GetActiveExteriorRallyState(bot, rallyState, isRaidRally) &&
         !rallyState.rallyComplete && rallyState.rallyPos;
+    if (hasPhase1Rally && followTarget && followTarget->GetMapId() == rallyState.targetMapId)
+        hasPhase1Rally = false;
 
     if (hasPhase1Rally)
     {
@@ -50,10 +52,15 @@ bool FollowAction::Execute(Event& event)
             {
                 float const scatterAngle = float(bot->GetGUIDLow() % 360) * (M_PI_F / 180.0f);
                 float const scatterDist = 3.5f + float((bot->GetGUIDLow() / 7) % 3);
-                if (MoveTo(rallyState.rallyPos.getMapId(), rx + std::cos(scatterAngle) * scatterDist, ry + std::sin(scatterAngle) * scatterDist, rz))
+                WorldPosition scatterPos(rallyState.rallyPos.getMapId(), rx + std::cos(scatterAngle) * scatterDist, ry + std::sin(scatterAngle) * scatterDist, rz);
+                if (scatterPos.ClosestCorrectPoint(4.0f, 6.0f, bot->GetInstanceId()) &&
+                    MoveTo(scatterPos.getMapId(), scatterPos.getX(), scatterPos.getY(), scatterPos.getZ()))
                     return true;
             }
-            return MoveTo(rallyState.rallyPos.getMapId(), rx, ry, rz);
+            if (MoveTo(rallyState.rallyPos.getMapId(), rx, ry, rz))
+                return true;
+            SetDuration(3000);
+            return false;
         }
     }
 
@@ -86,10 +93,12 @@ bool FollowAction::isUseful()
     bool const inDungeon = bot->GetMap() && bot->GetMap()->IsDungeon();
     ExteriorRallyState rallyState;
     bool isRaidRally = false;
-    bool const hasPhase1Rally = !inDungeon && bot->IsAlive() && !bot->IsTaxiFlying() &&
+    bool hasPhase1Rally = !inDungeon && bot->IsAlive() && !bot->IsTaxiFlying() &&
         bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->GetObjectGuid()) &&
         CapitalDungeonLfmMgr::GetActiveExteriorRallyState(bot, rallyState, isRaidRally) &&
         !rallyState.rallyComplete && rallyState.rallyPos;
+    if (hasPhase1Rally && followTarget && followTarget->GetMapId() == rallyState.targetMapId)
+        hasPhase1Rally = false;
 
     if (hasPhase1Rally)
     {
@@ -113,7 +122,12 @@ bool FollowAction::isUseful()
             return true;
     }
 
-    if (followTarget && followTarget->IsPlayer() && followTarget->GetMapId() == bot->GetMapId())
+    bool const hasActiveLfmFollow = !inDungeon && bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->GetObjectGuid()) &&
+        (hasPhase1Rally ||
+         sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().HasActiveDungeonCommitment(bot) ||
+         sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(bot));
+
+    if (!hasActiveLfmFollow && followTarget && followTarget->IsPlayer() && followTarget->GetMapId() == bot->GetMapId())
     {
         if (AI_VALUE(GuidPosition, "rpg target") && CanFreeMoveValue::CanFreeMoveTo(ai, AI_VALUE(GuidPosition, "rpg target")))
         {
@@ -123,7 +137,9 @@ bool FollowAction::isUseful()
 
     if (followTarget)
     {
-        if ((!hasPhase1Rally && followTarget->IsTaxiFlying()) || !CanDeadFollow(followTarget) || followTarget->GetGUIDLow() == bot->GetGUIDLow())
+        bool const taxiFollowAllowed = hasPhase1Rally ||
+            (followTarget->GetTypeId() == TYPEID_PLAYER && !static_cast<Player*>(followTarget)->GetTaxiPathSpline().empty());
+        if ((!taxiFollowAllowed && followTarget->IsTaxiFlying()) || !CanDeadFollow(followTarget) || followTarget->GetGUIDLow() == bot->GetGUIDLow())
         {
             return false;
         }
