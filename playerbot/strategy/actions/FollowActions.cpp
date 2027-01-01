@@ -59,7 +59,8 @@ bool FollowAction::Execute(Event& event)
             }
             if (MoveTo(rallyState.rallyPos.getMapId(), rx, ry, rz))
                 return true;
-            SetDuration(3000);
+            if (!bot->IsInCombat())
+                ai->SetActionDuration(3000);
             return false;
         }
     }

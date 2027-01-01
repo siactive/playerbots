@@ -2299,10 +2299,14 @@ bool MovementAction::MoveTo2(const WorldPosition& endPos, bool idle, bool react,
             return true;
         }
 
-        SetMovePath(ai, lastMove, movePath, "move_to2");
-
         if (movePath.empty())
+        {
+            if (!bot->IsInCombat())
+                ai->SetActionDuration(2000);
             return false;
+        }
+
+        SetMovePath(ai, lastMove, movePath, "move_to2");
 
         if (!bot->GetTransport())
             movePath.makeShortCut(startPos, sPlayerbotAIConfig.reactDistance, bot);

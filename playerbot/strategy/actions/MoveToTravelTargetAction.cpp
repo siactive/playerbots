@@ -498,7 +498,7 @@ bool MoveToTravelTargetAction::isUseful()
                             {
                                 markRallyComplete("party hard cap >=3");
                             }
-                            else if (elapsed >= 210)
+                            else if (elapsed >= 360)
                             {
                                 // Never push <3 bots into elite-guarded entrances; abort synchronously and release MaxPerDungeon slot.
                                 sRandomPlayerbotMgr.GetCapitalDungeonLfmMgr().MarkDungeonRallyAborted(exteriorRally.groupId, "insufficient arrivals <3");

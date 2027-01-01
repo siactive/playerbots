@@ -1299,6 +1299,8 @@ void CapitalDungeonLfmMgr::MarkDungeonRallyAborted(uint32 groupId, char const* r
             if (cIt->second.groupId == groupId)
             {
                 m_leaderDispatchCooldownUntil[cIt->second.leaderGuid.GetCounter()] = cdUntil;
+                if (cIt->second.humanLeaderGuid.IsEmpty())
+                    m_pendingAbortDisbandLeaders.push_back(cIt->second.leaderGuid);
                 cIt = m_campaigns.erase(cIt);
                 didAbort = true;
             }
@@ -1425,12 +1427,12 @@ void CapitalDungeonLfmMgr::Update()
     if (!hasPendingHumanLeader)
         ReconcileAndPassLeadership(now);
 
+    DispatchPreformedCapitalSquads(now);
     SeedNewCampaigns(now);
     BroadcastPendingAds(now);
     WhisperEligibleHumansInCapitals(now);
     RecruitCapitalBots(now);
     DispatchReadySquads(now);
-    DispatchPreformedCapitalSquads(now);
 }
 
 void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
@@ -1446,6 +1448,7 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
     std::vector<LeaderHandoff> handoffs;
     std::vector<uint32> toErase;
     std::vector<std::pair<ObjectGuid, std::string>> fullPartyAnnouncements;
+    std::vector<ObjectGuid> failedDispatchLeaders;
 
     {
         std::lock_guard<std::mutex> guard(m_mutex);
@@ -1685,7 +1688,7 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
                         if (rIt != m_groupRallyStates.end() &&
                             rIt->second.rallyStartedAt > 0 && !rIt->second.rallyComplete)
                         {
-                            effectiveEntryTimeoutSec += 180u;
+                            effectiveEntryTimeoutSec += 360u;
                         }
                     }
                 }
@@ -1696,6 +1699,8 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
                     if (camp.groupId)
                         m_groupDispatchCooldownUntil[camp.groupId] = cdUntil;
                     m_leaderDispatchCooldownUntil[camp.leaderGuid.GetCounter()] = cdUntil;
+                    if (camp.humanLeaderGuid.IsEmpty())
+                        failedDispatchLeaders.push_back(camp.leaderGuid);
                     ClearGroupOrdersLocked(group, camp.leaderGuid);
                     toErase.push_back(id);
                     sLog.outDetail("CapitalDungeonLfm: Timed out unentered dispatch #%u <%s> for %s after %us; releasing slot",
@@ -1732,6 +1737,90 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
                 else
                     ++rIt;
             }
+        }
+        if (!m_pendingAbortDisbandLeaders.empty())
+        {
+            failedDispatchLeaders.insert(failedDispatchLeaders.end(),
+                m_pendingAbortDisbandLeaders.begin(), m_pendingAbortDisbandLeaders.end());
+            m_pendingAbortDisbandLeaders.clear();
+        }
+    }
+
+    // Disband failed scattered bot-only squads on WorldThread outside m_mutex so aborted/timed-out
+    // exterior runs return their members cleanly to the solo pool instead of lingering across zones.
+    if (!failedDispatchLeaders.empty())
+    {
+        std::unordered_set<uint32> seenLeaders;
+        for (ObjectGuid const& leaderGuid : failedDispatchLeaders)
+        {
+            if (!seenLeaders.insert(leaderGuid.GetCounter()).second)
+                continue;
+
+            Player* failedLeader = sObjectMgr.GetPlayer(leaderGuid);
+            if (!failedLeader || !failedLeader->IsInWorld() || failedLeader->isRealPlayer())
+                continue;
+
+            if (HasActiveDungeonCommitment(failedLeader))
+                continue;
+
+            Group* grp = failedLeader->GetGroup();
+            if (!grp || grp->IsRaidGroup() || !grp->IsLeader(leaderGuid))
+                continue;
+
+            bool safeToDisband = true;
+            bool isScattered = false;
+            std::vector<Player*> formerMembers;
+            for (auto const& slot : grp->GetMemberSlots())
+            {
+                Player* m = sObjectMgr.GetPlayer(slot.guid);
+                if (!m)
+                {
+                    isScattered = true;
+                    continue;
+                }
+                if (m->isRealPlayer() || m->InBattleGround() || m->IsBeingTeleported() ||
+                    (m->GetMap() && m->GetMap()->IsDungeon()))
+                {
+                    safeToDisband = false;
+                    break;
+                }
+                if (PlayerbotAI* mAi = m->GetPlayerbotAI())
+                {
+                    if (mAi->HasRealPlayerMaster())
+                    {
+                        safeToDisband = false;
+                        break;
+                    }
+                }
+                if (!m->IsInWorld() || m->GetMapId() != failedLeader->GetMapId() ||
+                    !m->IsWithinDistInMap(failedLeader, 600.0f))
+                {
+                    isScattered = true;
+                }
+                if (m->IsInWorld())
+                    formerMembers.push_back(m);
+            }
+
+            if (!safeToDisband || !isScattered)
+                continue;
+
+            std::string const leaderName = failedLeader->GetName();
+            grp->Disband(true);
+            sObjectMgr.RemoveGroup(grp);
+            delete grp;
+
+            for (Player* m : formerMembers)
+            {
+                if (PlayerbotAI* mAi = m->GetPlayerbotAI())
+                {
+                    mAi->SetMaster(nullptr);
+                    mAi->ResetStrategies();
+                    mAi->Reset();
+                }
+            }
+
+            sLog.outDetail("CapitalDungeonLfm: Disbanded failed scattered bot squad of <%s> (%zu bots returned to solo pool)",
+                leaderName.c_str(), formerMembers.size());
         }
     }
 
@@ -2562,8 +2651,13 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
         uint32 const inviterMap = actualInviter->GetMapId();
         bool const inviterInCapital = IsPlayerInCapitalCity(actualInviter);
         time_t const campaignAge = now - slot.createdAt;
-        // Radius ramp: 0-60s near (<=3200y), 60-150s wide (<=5500y), >=150s any same-continent candidate.
-        float const sameContRadius = (campaignAge >= 150) ? -1.0f : (campaignAge >= 60 ? LFM_WIDE_RADIUS : LFM_NEAR_RADIUS);
+        bool const isLowExteriorBotCampaign = (slot.state != CapitalLfmState::HumanLeading &&
+            slot.minLevel < 30 && slot.mapId != 389 && slot.mapId != 34);
+        // Radius ramp: 0-60s near (<=3200y), 60-150s wide (<=5500y), >=150s any same-continent candidate
+        // (capped at LFM_WIDE_RADIUS for <30 exterior bot campaigns so Silverpine/Westfall never cross-recruit).
+        float const sameContRadius = (campaignAge >= 150)
+            ? (isLowExteriorBotCampaign ? LFM_WIDE_RADIUS : -1.0f)
+            : (campaignAge >= 60 ? LFM_WIDE_RADIUS : LFM_NEAR_RADIUS);
         bool const allowCrossContinentAge = campaignAge >= 150;
 
         uint32 const inviterGuildId = actualInviter->GetGuildId();
@@ -2591,8 +2685,11 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
 
             if (sameContinent)
             {
-                bool const nearby = sameGuild || (slot.hostZoneId && candZone == slot.hostZoneId) || candZone == inviterZone ||
-                    candInCapital || distToInviter <= LFM_NEAR_RADIUS;
+                bool const inLocalZone = (slot.hostZoneId && candZone == slot.hostZoneId) || candZone == inviterZone;
+                if (isLowExteriorBotCampaign && !inLocalZone && distToInviter > LFM_WIDE_RADIUS)
+                    continue;
+                bool const nearby = inLocalZone || distToInviter <= LFM_NEAR_RADIUS ||
+                    (!isLowExteriorBotCampaign && (sameGuild || candInCapital));
                 if (!nearby && sameContRadius > 0.0f && distToInviter > sameContRadius)
                     continue;
             }
@@ -2643,8 +2740,10 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
                 score += 80; // already right outside the dungeon
             else if (candZone == inviterZone)
                 score += 60;
-            else if (sameContinent && (distToInviter <= LFM_NEAR_RADIUS || candInCapital))
+            else if (sameContinent && distToInviter <= LFM_NEAR_RADIUS)
                 score += 45;
+            else if (sameContinent && candInCapital)
+                score += 25;
             else if (sameContinent)
                 score += 15;
 
