@@ -17,11 +17,14 @@ void MeleeCombatStrategy::InitCombatTriggers(std::list<TriggerNode*> &triggers)
 
 void SetBehindCombatStrategy::InitCombatTriggers(std::list<TriggerNode*> &triggers)
 {
-    /* Disabled by default. Bots can use proper 'combat stances' to position themselves behind targets.
-    triggers.push_back(new TriggerNode(
-        "not behind target",
-        NextAction::array(0, new NextAction("set behind", ACTION_HIGH), NULL)));
-    */
+    // Strictly non-tank melee DPS only: tanks must face targets away via TurnBackStance, never flank behind.
+    Player* bot = ai ? ai->GetBot() : nullptr;
+    if (bot && !PlayerbotAI::IsTank(bot, false))
+    {
+        triggers.push_back(new TriggerNode(
+            "not behind target",
+            NextAction::array(0, new NextAction("set behind", static_cast<float>(ACTION_MOVE - 5)), NULL)));
+    }
 }
 
 void ChaseJumpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

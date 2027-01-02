@@ -130,6 +130,8 @@ bool CastSpellAction::Execute(Event& event)
     {
         if (ai->HasCheat(BotCheatMask::attackspeed))
             spellDuration = 1;
+        else if (m_cachedChannel == ActionChannel::OffGcd)
+            spellDuration = std::min<uint32>(spellDuration, sPlayerbotAIConfig.reactDelay);
 
         SetDuration(spellDuration);
     }
@@ -364,12 +366,49 @@ void CastSpellAction::SetSpellName(const std::string& name, std::string spellIDC
             lowerName == "wyvern sting");
 
         spellId = ai->GetAiObjectContext()->GetValue<uint32>(spellIDContextName, name)->Get();
+        RefreshSpellChannelMetadata(spellId);
 
         float spellRange;
         if (ai->GetSpellRange(spellName, &spellRange))
         {
             range = spellRange;
         }
+    }
+}
+
+void CastSpellAction::RefreshSpellChannelMetadata(uint32 resolvedSpellId)
+{
+    m_cachedChannel = ActionChannel::PrimaryGcd;
+    m_blocksConcurrentMovement = false;
+
+    if (!resolvedSpellId)
+        return;
+
+    SpellEntry const* pSpellInfo = sServerFacade.LookupSpellInfo(resolvedSpellId);
+    if (!pSpellInfo)
+        return;
+
+    bool const isCastOrChanneled = (GetSpellCastTime(pSpellInfo, bot) > 0) || IsChanneledSpell(pSpellInfo);
+    m_blocksConcurrentMovement = isCastOrChanneled;
+
+    if (isCastOrChanneled || IsAutoRepeatRangedSpell(pSpellInfo))
+        return;
+
+    // Non-combat / utility spell effects stay on PrimaryGcd.
+    if (pSpellInfo->Effect[0] == SPELL_EFFECT_OPEN_LOCK ||
+        pSpellInfo->Effect[0] == SPELL_EFFECT_CREATE_ITEM ||
+        pSpellInfo->Effect[0] == SPELL_EFFECT_TELEPORT_UNITS)
+        return;
+
+    // Authoritative Vanilla 1.12.1 DBC check: only next-melee swing modifiers (Heroic Strike,
+    // Cleave, Maul, Raptor Strike) and true zero-GCD spells (StartRecoveryCategory == 0 &&
+    // StartRecoveryTime == 0: Shield Block, Bloodrage, Berserker Rage, Kick, Pummel, Shield Bash,
+    // Counterspell, Cold Snap, PoM, Nature's Swiftness, Inner Focus, Divine Favor, Rapid Fire,
+    // Bestial Wrath, etc.) are classified as OffGcd.
+    if (IsNextMeleeSwingSpell(pSpellInfo) ||
+        (pSpellInfo->StartRecoveryCategory == 0 && pSpellInfo->StartRecoveryTime == 0))
+    {
+        m_cachedChannel = ActionChannel::OffGcd;
     }
 }
 

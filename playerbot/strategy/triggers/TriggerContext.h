@@ -116,6 +116,7 @@ namespace ai
             creators["melee medium aoe and lose aggro"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "melee medium aoe", "lose aggro"); };
 
             creators["has area debuff"] = [](PlayerbotAI* ai) { return new HasAreaDebuffTrigger(ai); };
+            creators["in hazard or aoe"] = [](PlayerbotAI* ai) { return new InHazardOrAoeTrigger(ai); };
             creators["has aura"] = [](PlayerbotAI* ai) { return new HasAuraTrigger(ai); };
 
             creators["potion cooldown"] = [](PlayerbotAI* ai) { return new PotionCooldownTrigger(ai); };

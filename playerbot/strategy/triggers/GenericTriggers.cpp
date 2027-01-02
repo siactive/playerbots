@@ -4,6 +4,7 @@
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/SpatialUtilitySolver.h"
 #include "playerbot/strategy/generic/CombatStrategy.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/values/PositionValue.h"
@@ -11,6 +12,7 @@
 #include "playerbot/strategy/values/RtiTargetValue.h"
 #include "Tools/Formulas.h"
 
+#include <algorithm>
 #include <regex>
 
 using namespace ai;
@@ -430,36 +432,97 @@ std::string TwoTriggers::getName()
 
 bool BoostTrigger::IsActive()
 {
-    if (ai->IsStateActive(BotState::BOT_STATE_COMBAT) && BuffTrigger::IsActive())
-    {
-        if (!ai->HasRealPlayerMaster())
-        {
-            return AI_VALUE(uint8, "balance") <= balance;
-        }
-        else
-        {
-            uint32 spellId = AI_VALUE2(uint32, "spell id", spell);
-            SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(spellId);
-            // in instances, save long cd boosts for bosses
-            if ((bot->GetMap()->IsRaid() || bot->GetMap()->IsDungeon()) && spellInfo && spellInfo->RecoveryTime >= 5 * MINUTE * IN_MILLISECONDS)
-            {
-                std::list<ObjectGuid> v = context->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
-                for (std::list<ObjectGuid>::iterator i = v.begin(); i!=v.end(); i++)
-                {
-                    Unit* unit = ai->GetUnit(*i);
-                    if (!unit || !sServerFacade.IsAlive(unit) || unit->IsPlayer())
-                        continue;
+    if (!ai->IsStateActive(BotState::BOT_STATE_COMBAT) || !BuffTrigger::IsActive())
+        return false;
 
-                    if (sObjectMgr.IsEncounter(unit->GetEntry(), unit->GetMapId()))
+    uint32 const spellId = AI_VALUE2(uint32, "spell id", spell);
+    SpellEntry const* spellInfo = spellId ? sServerFacade.LookupSpellInfo(spellId) : nullptr;
+    bool const isLongCd = spellInfo && spellInfo->RecoveryTime >= 3 * MINUTE * IN_MILLISECONDS;
+
+    Map const* map = bot->GetMap();
+    if (map && (map->IsRaid() || map->IsDungeon()))
+    {
+        // In dungeons and raids, save long-CD boosts (3m+) for bosses/encounters, PvP enemies,
+        // or genuine multi-mob emergencies instead of wasting them on routine trash packs.
+        if (isLongCd)
+        {
+            std::list<ObjectGuid> const v = context->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
+            uint32 aliveHostiles = 0;
+            for (ObjectGuid const& guid : v)
+            {
+                Unit* unit = ai->GetUnit(guid);
+                if (!unit || !sServerFacade.IsAlive(unit))
+                    continue;
+
+                if (unit->IsPlayer())
+                {
+                    if (!sServerFacade.IsFriendlyTo(bot, unit))
+                        return true;
+                    continue;
+                }
+
+                ++aliveHostiles;
+
+                if (sObjectMgr.IsEncounter(unit->GetEntry(), unit->GetMapId()))
+                    return true;
+
+                if (unit->GetTypeId() == TYPEID_UNIT)
+                {
+                    Creature const* creature = static_cast<Creature const*>(unit);
+                    if (creature->IsWorldBoss() || creature->GetCreatureInfo()->Rank == CREATURE_ELITE_WORLDBOSS)
                         return true;
                 }
             }
-            else
+
+            if (!ai->HasRealPlayerMaster())
+            {
+                if (AI_VALUE(uint8, "balance") <= 35)
+                    return true;
+
+                if (aliveHostiles >= 3u)
+                {
+                    if (bot->GetHealthPercent() <= 45.0f)
+                        return true;
+
+                    ObjectGuid const healGuid = AI_VALUE(ObjectGuid, "party member to heal");
+                    if (Unit* injured = healGuid ? ai->GetUnit(healGuid) : nullptr)
+                    {
+                        if (injured->IsAlive() && injured->GetHealthPercent() <= 45.0f)
+                            return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        if (ai->HasRealPlayerMaster())
+            return true;
+
+        return AI_VALUE(uint8, "balance") <= balance;
+    }
+
+    if (ai->HasRealPlayerMaster())
+        return true;
+
+    // Overworld / BG discipline: fire on PvP enemies, elites/world bosses, or real emergencies.
+    if (Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target")))
+    {
+        if (sServerFacade.IsAlive(target))
+        {
+            if (target->IsPlayer() && !sServerFacade.IsFriendlyTo(bot, target))
                 return true;
+
+            if (target->GetTypeId() == TYPEID_UNIT)
+            {
+                Creature const* creature = static_cast<Creature const*>(target);
+                if (creature->IsElite() || creature->IsWorldBoss())
+                    return true;
+            }
         }
     }
 
-    return false;
+    return AI_VALUE(uint8, "balance") <= std::min<float>(balance, 45.0f);
 }
 
 bool ItemCountTrigger::IsActive()
@@ -676,8 +739,17 @@ bool IsBehindTargetTrigger::IsActive()
 
 bool IsNotBehindTargetTrigger::IsActive()
 {
+    if (PlayerbotAI::IsTank(bot, false))
+        return false;
+
     Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
-    return target && !AI_VALUE2(bool, "behind", "current target");
+    if (!target)
+        return false;
+
+    if (target->GetVictim() == bot && !target->hasUnitState(UNIT_STAT_STUNNED | UNIT_STAT_CONFUSED))
+        return false;
+
+    return !AI_VALUE2(bool, "behind", "current target");
 }
 
 bool IsNotFacingTargetTrigger::IsActive()
@@ -854,6 +926,14 @@ bool IsFallingFarTrigger::IsActive()
 bool HasAreaDebuffTrigger::IsActive()
 {
     return AI_VALUE2(bool, "has area debuff", "self target");
+}
+
+bool InHazardOrAoeTrigger::IsActive()
+{
+    if (!bot || !bot->IsInWorld() || !bot->IsAlive())
+        return false;
+
+    return SpatialUtilitySolver::IsBotInAnyHazardOrAoe(ai);
 }
 
 bool ReturnToStayPositionTrigger::IsActive()

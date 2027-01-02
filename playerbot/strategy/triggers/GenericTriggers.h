@@ -987,6 +987,13 @@ namespace ai
         virtual bool IsActive() override;
     };
 
+    class InHazardOrAoeTrigger : public Trigger
+    {
+    public:
+        InHazardOrAoeTrigger(PlayerbotAI* ai) : Trigger(ai, "in hazard or aoe", 1) {}
+        virtual bool IsActive() override;
+    };
+
     // racials
 
     class BerserkingTrigger : public BoostTrigger

@@ -441,6 +441,7 @@ namespace ai
             creators["ragnaros focus sons of flame"] = [](PlayerbotAI* ai) { return new RagnarosSonsOfFlameAction(ai); };
 
             creators["move away from hazard"] = [](PlayerbotAI* ai) { return new MoveAwayFromHazard(ai); };
+            creators["spatial evade"] = [](PlayerbotAI* ai) { return new SpatialEvadeAction(ai); };
             creators["move to mc rune"] = [](PlayerbotAI* ai) { return new MoveToMCRuneAction(ai); };
             creators["douse mc rune aqual"] = [](PlayerbotAI* ai) { return new DouseMCRuneActionAqual(ai); };
             creators["douse mc rune eternal"] = [](PlayerbotAI* ai) { return new DouseMCRuneActionEternal(ai); };

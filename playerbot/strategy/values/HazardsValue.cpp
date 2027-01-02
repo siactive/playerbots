@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "HazardsValue.h"
+#include "Maps/BotSenseState.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "MotionGenerators/PathFinder.h"
 
@@ -105,6 +106,9 @@ const WorldObject* Hazard::GetObject(PlayerbotAI* ai) const
 
 void AddHazardValue::Set(Hazard hazard)
 {
+    if (ai::IsInParallelBotSense())
+        return;
+
     AiObjectContext* context = ai->GetAiObjectContext();
     std::list<Hazard> storedHazards = AI_VALUE(std::list<Hazard>, "stored hazards");
 
@@ -121,6 +125,8 @@ std::list<HazardPosition> HazardsValue::Calculate()
 {
     AiObjectContext* context = ai->GetAiObjectContext();
     std::list<Hazard> storedHazards = AI_VALUE(std::list<Hazard>, "stored hazards");
+    if (storedHazards.empty())
+        return {};
 
     // Create an updated hazard positions list
     bool hazardsUpdated = false;
@@ -153,7 +159,7 @@ std::list<HazardPosition> HazardsValue::Calculate()
         }
     }
 
-    if (hazardsUpdated)
+    if (hazardsUpdated && !ai::IsInParallelBotSense())
     {
         SET_AI_VALUE(std::list<Hazard>, "stored hazards", storedHazards);
     }

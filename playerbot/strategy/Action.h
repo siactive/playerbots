@@ -58,6 +58,13 @@ namespace ai
         ACTION_THREAT_LOW = 3
     };
 
+    enum class ActionChannel : uint8
+    {
+        PrimaryGcd = 0,
+        Locomotion = 1,
+        OffGcd     = 2
+    };
+
     class Action : public AiNamedObject
 	{
 	public:
@@ -73,6 +80,8 @@ namespace ai
         // read-only bot sense (Stage A). isPossible() and Execute() always run serially in Stage B.
         virtual bool IsThreadSafeSense() const { return true; }
         virtual bool IsMovement() { return false; }
+        virtual ActionChannel GetActionChannel() const { return ActionChannel::PrimaryGcd; }
+        virtual bool BlocksConcurrentMovement() const { return false; }
         virtual NextAction** getPrerequisites() { return NULL; }
         virtual NextAction** getAlternatives() { return NULL; }
         virtual NextAction** getContinuers() { return NULL; }

@@ -81,7 +81,7 @@ namespace ai
     // copyable/movable and leak-free even if Stage B is skipped (e.g. teleport).
     struct PlannedAction
     {
-        static constexpr size_t kMaxCandidates = 4;
+        static constexpr size_t kMaxCandidates = 6;
 
         std::vector<PlannedCandidate> candidates;
         bool wasPlanned = false;

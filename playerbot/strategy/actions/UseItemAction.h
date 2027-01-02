@@ -37,6 +37,12 @@ namespace ai
     public:
         // Used when this action is executed as a reaction
         virtual bool ShouldReactionInterruptCast() const override { return true; }
+        virtual ActionChannel GetActionChannel() const override
+        {
+            if (name == "use trinket" || name == "pvp insignia")
+                return ActionChannel::OffGcd;
+            return ActionChannel::PrimaryGcd;
+        }
 
     protected:
         virtual bool Execute(Event& event) override;
@@ -100,6 +106,7 @@ namespace ai
     public:
         UsePotionAction(PlayerbotAI* ai, std::string name, SpellEffects effect) : UseItemIdAction(ai, name), effect(effect) {}
 
+        virtual ActionChannel GetActionChannel() const override { return ActionChannel::OffGcd; }
         bool isUseful() override { return UseItemIdAction::isUseful() && AI_VALUE2(bool, "combat", "self target"); }
 
         virtual uint32 GetItemId() override
@@ -183,6 +190,7 @@ namespace ai
     
         // Used when this action is executed as a reaction
         bool ShouldReactionInterruptMovement() const override { return true; }
+        virtual bool BlocksConcurrentMovement() const override { return true; }
     };
 
     class UseHealthstoneAction : public UseItemIdAction
@@ -190,6 +198,7 @@ namespace ai
     public:
         UseHealthstoneAction(PlayerbotAI* ai) : UseItemIdAction(ai, "healthstone") {}
 
+        virtual ActionChannel GetActionChannel() const override { return ActionChannel::OffGcd; }
         bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreePotions; }
 
         bool isUseful() override { return UseItemIdAction::isUseful() && AI_VALUE2(bool, "combat", "self target"); }
@@ -710,6 +719,7 @@ namespace ai
         DrinkAction(PlayerbotAI* ai) : UseAction(ai, "drink") {}
 
         bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreeFoodAndWater; }
+        bool BlocksConcurrentMovement() const override { return true; }
 
         bool Execute(Event& event) override
         {
@@ -812,6 +822,7 @@ namespace ai
         EatAction(PlayerbotAI* ai) : UseAction(ai, "food") {}
 
         bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreeFoodAndWater; }
+        bool BlocksConcurrentMovement() const override { return true; }
 
         bool Execute(Event& event) override
         {

@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "CombatStrategy.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/SpatialUtilitySolver.h"
 
 using namespace ai;
 
@@ -42,7 +43,7 @@ void CombatStrategy::InitCombatTriggers(std::list<TriggerNode*> &triggers)
 
     triggers.push_back(new TriggerNode(
         "often",
-        NextAction::array(0, new NextAction("use trinket", 50.0f), NULL)));
+        NextAction::array(0, new NextAction("use trinket", static_cast<float>(ACTION_HIGH + 2)), NULL)));
 
     triggers.push_back(new TriggerNode(
         "very often",
@@ -55,7 +56,7 @@ float AvoidAoeStrategyMultiplier::GetValue(Action* action)
         return 1.0f;
 
     std::string name = action->getName();
-    if (name == "follow" || name == "co" || name == "nc" || name == "react" || name == "select new target" || name == "flee")
+    if (name == "follow" || name == "co" || name == "nc" || name == "react" || name == "select new target" || name == "flee" || name == "spatial evade")
         return 1.0f;
 
     uint32 spellId = AI_VALUE2(uint32, "spell id", name);
@@ -68,8 +69,10 @@ float AvoidAoeStrategyMultiplier::GetValue(Action* action)
         return 1.0f;
 
     uint32 CastingTime = !IsChanneledSpell(pSpellInfo) ? GetSpellCastTime(pSpellInfo, bot) : GetSpellDuration(pSpellInfo);
+    if (!spellId || CastingTime == 0)
+        return 1.0f;
 
-    if (AI_VALUE2(bool, "has area debuff", "self target") && spellId && CastingTime > 0)
+    if (AI_VALUE2(bool, "has area debuff", "self target") || SpatialUtilitySolver::IsBotInAnyHazardOrAoe(ai))
     {
         return 0.0f;
     }
@@ -80,8 +83,12 @@ float AvoidAoeStrategyMultiplier::GetValue(Action* action)
 void AvoidAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     triggers.push_back(new TriggerNode(
+        "in hazard or aoe",
+        NextAction::array(0, new NextAction("spatial evade", static_cast<float>(ACTION_MOVE + 15)), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "has area debuff",
-        NextAction::array(0, new NextAction("flee", ACTION_EMERGENCY + 5), NULL)));
+        NextAction::array(0, new NextAction("spatial evade", static_cast<float>(ACTION_MOVE + 15)), NULL)));
 }
 
 void AvoidAoeStrategy::InitReactionTriggers(std::list<TriggerNode*>& triggers)

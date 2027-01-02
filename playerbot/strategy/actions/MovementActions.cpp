@@ -5,6 +5,7 @@
 #include "MotionGenerators/MovementGenerator.h"
 #include "playerbot/BotAsyncTaskPool.h"
 #include "playerbot/FleeManager.h"
+#include "playerbot/SpatialUtilitySolver.h"
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
@@ -2889,6 +2890,28 @@ void MovementAction::WaitForReach(const Movement::PointsArray& path)
 bool MovementAction::Flee(Unit *target)
 {
     Player* master = GetMaster();
+    if (!target || !sServerFacade.IsAlive(target) || target == bot)
+        target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
+
+    if (!target || !sServerFacade.IsAlive(target) || target == bot)
+    {
+        std::list<ObjectGuid> const attackers = AI_VALUE(std::list<ObjectGuid>, "attackers");
+        float bestDist = 1e9f;
+        for (ObjectGuid const& guid : attackers)
+        {
+            Unit* attacker = ai->GetUnit(guid);
+            if (!attacker || !attacker->IsInWorld() || attacker->GetMap() != bot->GetMap() || !sServerFacade.IsAlive(attacker))
+                continue;
+
+            float const d = bot->GetDistance(attacker);
+            if (d < bestDist)
+            {
+                bestDist = d;
+                target = attacker;
+            }
+        }
+    }
+
     if (!target)
         target = master;
 
@@ -2912,8 +2935,10 @@ bool MovementAction::Flee(Unit *target)
     uint32 fleeDelay = urand(2, sPlayerbotAIConfig.returnDelay / 1000);
 
     // let hunter/kiter kite mob
-    if (isTarget && (bot->getClass() == CLASS_HUNTER || ai->HasStrategy("kite", BotState::BOT_STATE_COMBAT)
+    const bool highFidelity = ai->IsHighFidelityCombat();
+    if ((isTarget && (bot->getClass() == CLASS_HUNTER || ai->HasStrategy("kite", BotState::BOT_STATE_COMBAT)
         || ai->HasStrategy("kite", BotState::BOT_STATE_REACTION)))
+        || (highFidelity && target != master && (bot->getClass() == CLASS_HUNTER || ai->IsRanged(bot)) && bot->GetDistance(target) < 10.0f))
     {
         fleeDelay = 1;
     }
@@ -2942,12 +2967,33 @@ bool MovementAction::Flee(Unit *target)
 
         return false;
     }
-    
+
     const bool isHealer = ai->IsHeal(bot);
     const bool isTank = ai->IsTank(bot);
     const bool isDps = !isHealer && !isTank;
     const bool isRanged = ai->IsRanged(bot);
     const bool needHealer = !isHealer && AI_VALUE2(uint8, "health", "self target") < 50;
+
+    // Unified bounded spatial utility solver for high-fidelity combat kiting/repositioning
+    if (highFidelity && target != master && !sServerFacade.IsFriendlyTo(target, bot) && (isRanged || isHealer || bot->getClass() == CLASS_HUNTER))
+    {
+        SpatialSolveResult const res = SpatialUtilitySolver::FindBestPosition(ai, SpatialGoal::KiteRanged, target);
+        if (res.found)
+        {
+            if (MoveTo(bot->GetMapId(), res.x, res.y, res.z, false, IsReaction(), false, true, MoveChannel::Tactical))
+            {
+                LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+                lastMove.lastFlee = now;
+                lastMove.lastFleeTo = WorldPosition(bot->GetMapId(), res.x, res.y, res.z);
+                return true;
+            }
+        }
+        else if (res.currentScore > -100.0f)
+        {
+            // Current spot is already safe & within acceptable hysteresis; avoid jitter and legacy FleeManager overhead
+            return false;
+        }
+    }
 
     Unit* fleeTarget = nullptr;
     Group* group = bot->GetGroup();
@@ -3373,7 +3419,30 @@ bool FleeWithPetAction::Execute(Event& event)
 
 bool RunAwayAction::Execute(Event& event)
 {
-    return Flee(ai->GetUnit(AI_VALUE(ObjectGuid, "master target")));
+    Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "master target"));
+    if (!target || !sServerFacade.IsAlive(target) || target == bot || sServerFacade.IsFriendlyTo(target, bot))
+        target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
+
+    if (!target || !sServerFacade.IsAlive(target) || target == bot || sServerFacade.IsFriendlyTo(target, bot))
+    {
+        std::list<ObjectGuid> const attackers = AI_VALUE(std::list<ObjectGuid>, "attackers");
+        float bestDist = 1e9f;
+        for (ObjectGuid const& guid : attackers)
+        {
+            Unit* attacker = ai->GetUnit(guid);
+            if (!attacker || !attacker->IsInWorld() || attacker->GetMap() != bot->GetMap() || !sServerFacade.IsAlive(attacker))
+                continue;
+
+            float const d = bot->GetDistance(attacker);
+            if (d < bestDist)
+            {
+                bestDist = d;
+                target = attacker;
+            }
+        }
+    }
+
+    return Flee(target);
 }
 
 bool MoveToLootAction::Execute(Event& event)
@@ -3491,6 +3560,12 @@ bool SetBehindTargetAction::Execute(Event& event)
     Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
     if (!target || PossibleTargetsValue::IsHiddenFrom(target, bot))
         return false;
+
+    if (ai->IsHighFidelityCombat())
+    {
+        SpatialSolveResult const res = SpatialUtilitySolver::FindBestPosition(ai, SpatialGoal::FlankMelee, target);
+        return res.found && MoveTo(bot->GetMapId(), res.x, res.y, res.z, false, IsReaction(), false, true, MoveChannel::Tactical);
+    }
 
     float angle = GetFollowAngle() / 3 + target->GetOrientation() + M_PI / 2.0f;
 

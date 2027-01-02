@@ -13,6 +13,8 @@ namespace ai
         virtual bool Execute(Event& event) override;
         virtual bool isPossible() override;
 		virtual bool isUseful() override;
+        virtual ActionChannel GetActionChannel() const override { return m_cachedChannel; }
+        virtual bool BlocksConcurrentMovement() const override { return m_blocksConcurrentMovement; }
 
         // Used when this action is executed as a reaction
         bool ShouldReactionInterruptCast() const override { return true; }
@@ -39,6 +41,7 @@ namespace ai
         };
 
         bool IsDungeonSafetyBlocked(Unit* spellTarget);
+        void RefreshSpellChannelMetadata(uint32 resolvedSpellId);
 
     protected:
 		float range;
@@ -50,6 +53,8 @@ namespace ai
         bool isDedicatedInterruptSpell = false;
         bool isConditionalInterruptSpell = false;
         bool isCrowdControlSpell = false;
+        ActionChannel m_cachedChannel = ActionChannel::PrimaryGcd;
+        bool m_blocksConcurrentMovement = false;
     };
 
     class CastPetSpellAction : public CastSpellAction
@@ -58,6 +63,8 @@ namespace ai
         CastPetSpellAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, spell) {}
 
         virtual bool isPossible() override;
+        virtual ActionChannel GetActionChannel() const override { return ActionChannel::OffGcd; }
+        virtual bool BlocksConcurrentMovement() const override { return false; }
 
     protected:
         virtual std::string GetTargetName() override { return "current target"; }

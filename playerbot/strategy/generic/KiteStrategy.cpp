@@ -8,5 +8,5 @@ void KiteStrategy::InitCombatTriggers(std::list<TriggerNode*> &triggers)
 {
     triggers.push_back(new TriggerNode(
         "has aggro",
-        NextAction::array(0, new NextAction("runaway", 51.0f), NULL)));
+        NextAction::array(0, new NextAction("runaway", static_cast<float>(ACTION_MOVE + 4)), NULL)));
 }

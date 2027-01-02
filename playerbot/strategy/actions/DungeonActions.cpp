@@ -1,5 +1,6 @@
 #include "DungeonActions.h"
 #include "Maps/BotSenseState.h"
+#include "playerbot/SpatialUtilitySolver.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/PlayerbotAI.h"
@@ -12,6 +13,20 @@ using namespace ai;
 
 bool MoveAwayFromHazard::Execute(Event& event)
 {
+    Unit* solverTarget = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
+    SpatialSolveResult const res = SpatialUtilitySolver::FindBestPosition(ai, SpatialGoal::AvoidHazard, solverTarget);
+    if (res.found)
+    {
+        if (MoveTo(bot->GetMapId(), res.x, res.y, res.z, false, IsReaction(), false, true, MoveChannel::Tactical))
+        {
+            if (!IsReaction() && !ai->IsHighFidelityCombat())
+            {
+                WaitForReach(bot->GetDistance(res.x, res.y, res.z));
+            }
+            return true;
+        }
+    }
+
     const std::list<HazardPosition>& hazards = AI_VALUE(std::list<HazardPosition>, "hazards");
 
     // Get the closest hazard to move away from
@@ -117,6 +132,38 @@ bool MoveAwayFromHazard::IsHazardNearby(const WorldPosition& point, const std::l
     }
 
     return false;
+}
+
+bool SpatialEvadeAction::Execute(Event& event)
+{
+    Unit* currentTarget = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
+    SpatialSolveResult const res = SpatialUtilitySolver::FindBestPosition(ai, SpatialGoal::AvoidHazard, currentTarget);
+    if (!res.found)
+        return false;
+
+    if (MoveTo(bot->GetMapId(), res.x, res.y, res.z, false, IsReaction(), false, true, MoveChannel::Tactical))
+    {
+        if (!IsReaction() && !ai->IsHighFidelityCombat())
+        {
+            WaitForReach(bot->GetDistance(res.x, res.y, res.z));
+        }
+        return true;
+    }
+
+    return false;
+}
+
+bool SpatialEvadeAction::isPossible()
+{
+    return MovementAction::isPossible() && ai->CanMove();
+}
+
+bool SpatialEvadeAction::isUseful()
+{
+    if (!MovementAction::isUseful() || !ai->CanMove())
+        return false;
+
+    return SpatialUtilitySolver::IsBotInAnyHazardOrAoe(ai);
 }
 
 bool MoveAwayFromCreature::CreatureSearchHelperFunction(Event& event, uint32 creatureId)

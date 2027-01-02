@@ -16,6 +16,112 @@
 
 using namespace ai;
 
+namespace
+{
+    struct CombatChannelBudget
+    {
+        bool enabled = false;
+        bool usedPrimaryGcd = false;
+        bool usedLocomotion = false;
+        bool usedOffGcd = false;
+        bool primaryBlockedMovement = false;
+        uint8 actionsExecuted = 0;
+        Action* executedActions[3] = { nullptr, nullptr, nullptr };
+
+        static constexpr uint8 kMaxActionsPerTick = 3;
+        static constexpr int kMaxExtraSerialScans = 8;
+
+        bool IsDone() const
+        {
+            if (!enabled)
+                return actionsExecuted > 0;
+            if (actionsExecuted >= kMaxActionsPerTick)
+                return true;
+            if (usedPrimaryGcd && usedOffGcd && (usedLocomotion || primaryBlockedMovement))
+                return true;
+            return false;
+        }
+
+        bool HasExecutedAction(Action const* action) const
+        {
+            for (uint8 i = 0; i < actionsExecuted; ++i)
+            {
+                if (executedActions[i] == action)
+                    return true;
+            }
+            return false;
+        }
+
+        bool CanTryAction(Action const* action, Player const* bot) const
+        {
+            if (!enabled)
+                return actionsExecuted == 0;
+            if (!action || actionsExecuted >= kMaxActionsPerTick || HasExecutedAction(action))
+                return false;
+
+            switch (action->GetActionChannel())
+            {
+            case ActionChannel::PrimaryGcd:
+                if (usedPrimaryGcd)
+                    return false;
+                // Strict cast-safety: never start a cast-time/channeled spell in the same tick after Locomotion.
+                if (usedLocomotion && action->BlocksConcurrentMovement())
+                    return false;
+                return true;
+
+            case ActionChannel::Locomotion:
+                if (usedLocomotion)
+                    return false;
+                // Strict cast-safety: never issue Locomotion while casting/channeling or after a cast-time PrimaryGcd.
+                if (usedPrimaryGcd && primaryBlockedMovement)
+                    return false;
+                if (bot && bot->IsNonMeleeSpellCasted(false, false, true))
+                    return false;
+                return true;
+
+            case ActionChannel::OffGcd:
+                return !usedOffGcd;
+            }
+            return false;
+        }
+
+        void RecordExecuted(Action* action, Player const* bot)
+        {
+            if (actionsExecuted < kMaxActionsPerTick)
+                executedActions[actionsExecuted] = action;
+            ++actionsExecuted;
+
+            if (!enabled || !action)
+                return;
+
+            switch (action->GetActionChannel())
+            {
+            case ActionChannel::PrimaryGcd:
+                usedPrimaryGcd = true;
+                if (action->BlocksConcurrentMovement() || (bot && bot->IsNonMeleeSpellCasted(false, false, true)))
+                    primaryBlockedMovement = true;
+                break;
+
+            case ActionChannel::Locomotion:
+                usedLocomotion = true;
+                break;
+
+            case ActionChannel::OffGcd:
+                usedOffGcd = true;
+                break;
+            }
+        }
+    };
+
+    struct DeferredExternalNode
+    {
+        ActionNode* node = nullptr;
+        float relevance = 0.0f;
+        bool skipPrerequisites = false;
+        Event event;
+    };
+}
+
 Engine::Engine(PlayerbotAI* ai, AiObjectContext *factory, BotState state) : PlayerbotAIAware(ai), aiObjectContext(factory), state(state)
 {
     lastRelevance = 0.0f;
@@ -187,11 +293,23 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
     uint64_t callExecUs = 0;
 
     std::vector<Action*> modifiedActions;
+    std::vector<DeferredExternalNode> deferredExternalNodes;
+
+    Player* const bot = ai ? ai->GetBot() : nullptr;
+    CombatChannelBudget budget;
+    budget.enabled = !minimal && state == BotState::BOT_STATE_COMBAT && ai && ai->IsHighFidelityCombat();
+    uint64_t const startGen = resetGeneration;
+    int extraSerialScans = 0;
 
     int iterations = 0;
     int iterationsPerTick = queue.Size() * (minimal ? (uint32)(sPlayerbotAIConfig.iterationsPerTick / 2) : sPlayerbotAIConfig.iterationsPerTick);
     do 
     {
+        if (budget.IsDone())
+            break;
+        if (budget.enabled && budget.actionsExecuted > 0 && extraSerialScans >= CombatChannelBudget::kMaxExtraSerialScans)
+            break;
+
         basket = queue.Peek();
         if (basket) 
         {
@@ -203,6 +321,18 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
             Event event = basket->getEvent();
             // NOTE: queue.Pop() deletes basket
             ActionNode* actionNode = queue.Pop(basket);
+            Action* action = InitializeAction(actionNode);
+
+            if (budget.enabled && action && !budget.CanTryAction(action, bot))
+            {
+                if (!event.getSource().empty() && unhandledExternalEvents.find(event.getSource()) != unhandledExternalEvents.end())
+                    deferredExternalNodes.push_back({ actionNode, relevance, skipPrerequisites, event });
+                else
+                    delete actionNode;
+                if (budget.actionsExecuted > 0)
+                    ++extraSerialScans;
+                continue;
+            }
 
             // The event has had its turn now, so the trigger can be handed back - even if the action
             // turns out to be unknown/useless/impossible, or deliberately does nothing with the
@@ -210,7 +340,8 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
             // the same packet re-queued on every subsequent tick.
             ReleaseExternalEvent(event.getSource());
 
-            Action* action = InitializeAction(actionNode);
+            if (budget.enabled && budget.actionsExecuted > 0)
+                ++extraSerialScans;
 
             std::string actionName = (action ? action->getName() : "unknown");
             if (!event.getSource().empty())
@@ -315,23 +446,24 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                     {
                         auto pmo4 = sPerformanceMonitor.start(PERF_MON_ACTION, "Execute", ai);
                         uint32 reactionStart = WorldTimer::getMSTime();
+                        uint32 const prevDelay = (budget.enabled && budget.actionsExecuted > 0) ? ai->GetAIInternalUpdateDelay() : 0U;
                         const MapProf::TimePoint te0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
                         if (mapProf)
                             ++mapProf->execDepth;
-                        actionExecuted = ListenAndExecute(action, event);
+                        bool const stepExecuted = ListenAndExecute(action, event);
                         if (mapProf)
                             --mapProf->execDepth;
                         if (profActive)
                         {
                             callExecUs += MapProf::ElapsedUs(te0, MapProf::Clock::now());
                             ++mapProf->engExecCalls;
-                            if (actionExecuted)
+                            if (stepExecuted)
                                 ++mapProf->engExecOk;
                         }
                         uint32 reactionElapsed = WorldTimer::getMSTimeDiff(reactionStart, WorldTimer::getMSTime());
                         pmo4.reset();
 
-                        if (actionExecuted && sPlayerbotAIConfig.hasLog("bot_reactions.csv") && ai->HasStrategy("debug reactions", BotState::BOT_STATE_NON_COMBAT))
+                        if (stepExecuted && sPlayerbotAIConfig.hasLog("bot_reactions.csv") && ai->HasStrategy("debug reactions", BotState::BOT_STATE_NON_COMBAT))
                         {
                             std::ostringstream out;
                             out << sPlayerbotAIConfig.GetTimestampStr() << "+00,";
@@ -349,18 +481,27 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
 #ifdef PLAYERBOT_ELUNA
                         // used by eluna    
                         if (Eluna* e = ai->GetBot()->GetEluna())
-                            e->OnActionExecute(ai, action->getName(), actionExecuted);
+                            e->OnActionExecute(ai, action->getName(), stepExecuted);
 #endif
 
-                        if (actionExecuted)
+                        if (stepExecuted)
                         {
+                            if (budget.enabled && budget.actionsExecuted > 0 && ai->GetAIInternalUpdateDelay() < prevDelay)
+                                ai->SetActionDuration(prevDelay);
+
+                            actionExecuted = true;
+                            if (budget.actionsExecuted == 0)
+                                lastRelevance = relevance;
+                            budget.RecordExecuted(action, bot);
+
                             TrackLoop(action);
 
                             LogAction("A:%s - OK", action->getName().c_str());
                             MultiplyAndPush(actionNode->getContinuers(), 0, false, event, "cont");
-                            lastRelevance = relevance;
                             delete actionNode;
-                            break;
+                            if (budget.IsDone() || resetGeneration != startGen || !bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported() || !ai->IsStateActive(state))
+                                break;
+                            continue;
                         }
                         else
                         {
@@ -420,6 +561,14 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
         }
     }
     while (basket && ++iterations <= iterationsPerTick);
+
+    for (DeferredExternalNode const& d : deferredExternalNodes)
+    {
+        if (resetGeneration == startGen)
+            queue.Push(d.node, d.relevance, d.skipPrerequisites, d.event);
+        else
+            delete d.node;
+    }
 
     /*
     if (!basket)
@@ -1068,6 +1217,10 @@ void Engine::PlanNextActionParallel(bool minimal, bool isStunned, PlannedAction&
     uint64_t callMultUs = 0;
     uint64_t callUsefulCalls = 0;
 
+    bool const highFidelityCombat = !minimal && state == BotState::BOT_STATE_COMBAT && ai && ai->IsHighFidelityCombat();
+    size_t const maxCandidates = highFidelityCombat ? PlannedAction::kMaxCandidates : 4U;
+    outPlan.candidates.reserve(maxCandidates);
+
     ActionBasket* basket = nullptr;
     int iterations = 0;
     outPlan.initialQueueSize = queue.Size();
@@ -1234,7 +1387,7 @@ void Engine::PlanNextActionParallel(bool minimal, bool isStunned, PlannedAction&
                 }
             }
 
-            // Collect up to top-K (K = 4) candidates that pass isUseful/multipliers/prereqs.
+            // Collect up to top-K (K = 4 normally, 6 in high-fidelity combat) candidates that pass isUseful/multipliers/prereqs.
             // Keep isPossible() (Spell::CheckCast) and ListenAndExecute() strictly serial in Stage B!
             PlannedCandidate candidate;
             candidate.actionNode.reset(actionNode);
@@ -1244,7 +1397,7 @@ void Engine::PlanNextActionParallel(bool minimal, bool isStunned, PlannedAction&
             candidate.skipPrerequisites = true;
             outPlan.candidates.push_back(std::move(candidate));
             outPlan.iterationsUsed = iterations + 1;
-            if (outPlan.candidates.size() >= PlannedAction::kMaxCandidates || sPlayerbotAIConfig.disableBotOptimizations)
+            if (outPlan.candidates.size() >= maxCandidates || sPlayerbotAIConfig.disableBotOptimizations)
                 break;
             continue;
         }
@@ -1348,8 +1501,17 @@ bool Engine::ExecutePlannedAction(PlannedAction& plan, bool minimal, bool isStun
 
     // 2 & 3. Try planned top-K candidates sequentially (isPossible + ListenAndExecute) while
     //        preserving strict priority ordering against any deferred triggers or pushed alternatives.
+    Player* const bot = ai ? ai->GetBot() : nullptr;
+    CombatChannelBudget budget;
+    budget.enabled = !minimal && state == BotState::BOT_STATE_COMBAT && ai && ai->IsHighFidelityCombat();
+    uint64_t const startGen = resetGeneration;
+    bool stateChangedMidTick = false;
+    std::vector<DeferredExternalNode> deferredExternalNodes;
+
     auto requeueRemainingCandidates = [&](size_t startIdx)
     {
+        if (resetGeneration != startGen)
+            return;
         for (size_t rem = startIdx; rem < plan.candidates.size(); ++rem)
         {
             PlannedCandidate& remCand = plan.candidates[rem];
@@ -1367,6 +1529,12 @@ bool Engine::ExecutePlannedAction(PlannedAction& plan, bool minimal, bool isStun
 
     for (size_t idx = 0; idx < plan.candidates.size(); ++idx)
     {
+        if (budget.IsDone() || stateChangedMidTick)
+        {
+            requeueRemainingCandidates(idx);
+            break;
+        }
+
         PlannedCandidate& cand = plan.candidates[idx];
         if (!cand.actionNode || !cand.action)
             continue;
@@ -1378,6 +1546,19 @@ bool Engine::ExecutePlannedAction(PlannedAction& plan, bool minimal, bool isStun
             break;
         }
 
+        if (budget.enabled && !budget.CanTryAction(cand.action, bot))
+        {
+            if (!cand.event.getSource().empty() && unhandledExternalEvents.find(cand.event.getSource()) != unhandledExternalEvents.end())
+            {
+                ActionNode* retry = CreateActionNode(cand.actionNode->getName());
+                InitializeAction(retry);
+                deferredExternalNodes.push_back({ retry, cand.relevance, true, cand.event });
+            }
+            cand.actionNode.reset();
+            cand.action = nullptr;
+            continue;
+        }
+
         std::shared_ptr<ActionNode> actionNode = std::move(cand.actionNode);
         Action* action = cand.action;
         Event event = cand.event;
@@ -1386,6 +1567,28 @@ bool Engine::ExecutePlannedAction(PlannedAction& plan, bool minimal, bool isStun
 
         ReleaseExternalEvent(event.getSource());
         action->setRelevance(relevance);
+
+        // If an earlier channel action already mutated state this tick (e.g. target switch or movement),
+        // re-verify isUseful() so stale Stage A assumptions never fire.
+        if (budget.enabled && budget.actionsExecuted > 0)
+        {
+            bool stillUseful = false;
+            if (!isStunned || action->isUsefulWhenStunned())
+            {
+                const MapProf::TimePoint tu0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
+                stillUseful = action->isUseful();
+                if (profActive)
+                {
+                    callUsefulUs += MapProf::ElapsedUs(tu0, MapProf::Clock::now());
+                    ++mapProf->engIsUsefulCalls;
+                }
+            }
+            if (!stillUseful)
+            {
+                LogAction("A:%s - USELESS", action->getName().c_str());
+                continue;
+            }
+        }
 
         std::string actionName = action->getName();
         if (!event.getSource().empty())
@@ -1407,23 +1610,24 @@ bool Engine::ExecutePlannedAction(PlannedAction& plan, bool minimal, bool isStun
         {
             auto pmo4 = sPerformanceMonitor.start(PERF_MON_ACTION, "Execute", ai);
             uint32 reactionStart = WorldTimer::getMSTime();
+            uint32 const prevDelay = (budget.enabled && budget.actionsExecuted > 0) ? ai->GetAIInternalUpdateDelay() : 0U;
             const MapProf::TimePoint te0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
             if (mapProf)
                 ++mapProf->execDepth;
-            actionExecuted = ListenAndExecute(action, event);
+            bool const stepExecuted = ListenAndExecute(action, event);
             if (mapProf)
                 --mapProf->execDepth;
             if (profActive)
             {
                 callExecUs += MapProf::ElapsedUs(te0, MapProf::Clock::now());
                 ++mapProf->engExecCalls;
-                if (actionExecuted)
+                if (stepExecuted)
                     ++mapProf->engExecOk;
             }
             uint32 reactionElapsed = WorldTimer::getMSTimeDiff(reactionStart, WorldTimer::getMSTime());
             pmo4.reset();
 
-            if (actionExecuted && sPlayerbotAIConfig.hasLog("bot_reactions.csv") && ai->HasStrategy("debug reactions", BotState::BOT_STATE_NON_COMBAT))
+            if (stepExecuted && sPlayerbotAIConfig.hasLog("bot_reactions.csv") && ai->HasStrategy("debug reactions", BotState::BOT_STATE_NON_COMBAT))
             {
                 std::ostringstream out;
                 out << sPlayerbotAIConfig.GetTimestampStr() << "+00,";
@@ -1440,18 +1644,32 @@ bool Engine::ExecutePlannedAction(PlannedAction& plan, bool minimal, bool isStun
 
 #ifdef PLAYERBOT_ELUNA
             if (Eluna* e = ai->GetBot()->GetEluna())
-                e->OnActionExecute(ai, action->getName(), actionExecuted);
+                e->OnActionExecute(ai, action->getName(), stepExecuted);
 #endif
 
-            if (actionExecuted)
+            if (stepExecuted)
             {
+                if (budget.enabled && budget.actionsExecuted > 0 && ai->GetAIInternalUpdateDelay() < prevDelay)
+                    ai->SetActionDuration(prevDelay);
+
+                actionExecuted = true;
+                if (budget.actionsExecuted == 0)
+                    lastRelevance = relevance;
+                budget.RecordExecuted(action, bot);
+
                 TrackLoop(action);
 
                 LogAction("A:%s - OK", action->getName().c_str());
                 MultiplyAndPush(actionNode->getContinuers(), 0, false, event, "cont");
-                lastRelevance = relevance;
-                requeueRemainingCandidates(idx + 1);
-                break;
+
+                if (resetGeneration != startGen || !bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported() || !ai->IsStateActive(state))
+                    stateChangedMidTick = true;
+
+                if (budget.IsDone() || stateChangedMidTick)
+                {
+                    requeueRemainingCandidates(idx + 1);
+                    break;
+                }
             }
             else
             {
@@ -1484,18 +1702,24 @@ bool Engine::ExecutePlannedAction(PlannedAction& plan, bool minimal, bool isStun
         }
     }
 
-    // 4. If not yet executed (plan failed isPossible/Execute, deferred trigger preempted,
-    //    or Stage A stopped early on an unsafe action), seamlessly continue the serial queue loop.
-    if (!actionExecuted)
+    // 4. If not yet done (plan failed isPossible/Execute, deferred trigger preempted, Stage A stopped early,
+    //    or high-fidelity combat still has a free complementary channel), continue the bounded serial queue loop.
+    if (!stateChangedMidTick && !budget.IsDone())
     {
         std::vector<Action*>& modifiedActions = plan.modifiedActions;
         int iterations = plan.iterationsUsed;
         const int baseQueueSize = std::max(plan.initialQueueSize, queue.Size());
         const int iterationsPerTick = baseQueueSize * (minimal ? (uint32)(sPlayerbotAIConfig.iterationsPerTick / 2) : sPlayerbotAIConfig.iterationsPerTick);
+        int extraSerialScans = 0;
 
         ActionBasket* basket = nullptr;
         while (iterations <= iterationsPerTick)
         {
+            if (budget.IsDone() || stateChangedMidTick)
+                break;
+            if (budget.enabled && budget.actionsExecuted > 0 && extraSerialScans >= CombatChannelBudget::kMaxExtraSerialScans)
+                break;
+
             basket = queue.Peek();
             if (!basket)
                 break;
@@ -1507,10 +1731,23 @@ bool Engine::ExecutePlannedAction(PlannedAction& plan, bool minimal, bool isStun
             bool skipPrerequisites = basket->isSkipPrerequisites();
             Event event = basket->getEvent();
             ActionNode* actionNode = queue.Pop(basket);
+            Action* action = InitializeAction(actionNode);
+
+            if (budget.enabled && action && !budget.CanTryAction(action, bot))
+            {
+                if (!event.getSource().empty() && unhandledExternalEvents.find(event.getSource()) != unhandledExternalEvents.end())
+                    deferredExternalNodes.push_back({ actionNode, relevance, skipPrerequisites, event });
+                else
+                    delete actionNode;
+                ++iterations;
+                if (budget.actionsExecuted > 0)
+                    ++extraSerialScans;
+                continue;
+            }
 
             ReleaseExternalEvent(event.getSource());
-
-            Action* action = InitializeAction(actionNode);
+            if (budget.enabled && budget.actionsExecuted > 0)
+                ++extraSerialScans;
 
             std::string actionName = (action ? action->getName() : "unknown");
             if (!event.getSource().empty())
@@ -1617,23 +1854,24 @@ bool Engine::ExecutePlannedAction(PlannedAction& plan, bool minimal, bool isStun
                     {
                         auto pmo4 = sPerformanceMonitor.start(PERF_MON_ACTION, "Execute", ai);
                         uint32 reactionStart = WorldTimer::getMSTime();
+                        uint32 const prevDelay = (budget.enabled && budget.actionsExecuted > 0) ? ai->GetAIInternalUpdateDelay() : 0U;
                         const MapProf::TimePoint te0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
                         if (mapProf)
                             ++mapProf->execDepth;
-                        actionExecuted = ListenAndExecute(action, event);
+                        bool const stepExecuted = ListenAndExecute(action, event);
                         if (mapProf)
                             --mapProf->execDepth;
                         if (profActive)
                         {
                             callExecUs += MapProf::ElapsedUs(te0, MapProf::Clock::now());
                             ++mapProf->engExecCalls;
-                            if (actionExecuted)
+                            if (stepExecuted)
                                 ++mapProf->engExecOk;
                         }
                         uint32 reactionElapsed = WorldTimer::getMSTimeDiff(reactionStart, WorldTimer::getMSTime());
                         pmo4.reset();
 
-                        if (actionExecuted && sPlayerbotAIConfig.hasLog("bot_reactions.csv") && ai->HasStrategy("debug reactions", BotState::BOT_STATE_NON_COMBAT))
+                        if (stepExecuted && sPlayerbotAIConfig.hasLog("bot_reactions.csv") && ai->HasStrategy("debug reactions", BotState::BOT_STATE_NON_COMBAT))
                         {
                             std::ostringstream out;
                             out << sPlayerbotAIConfig.GetTimestampStr() << "+00,";
@@ -1650,18 +1888,32 @@ bool Engine::ExecutePlannedAction(PlannedAction& plan, bool minimal, bool isStun
 
 #ifdef PLAYERBOT_ELUNA
                         if (Eluna* e = ai->GetBot()->GetEluna())
-                            e->OnActionExecute(ai, action->getName(), actionExecuted);
+                            e->OnActionExecute(ai, action->getName(), stepExecuted);
 #endif
 
-                        if (actionExecuted)
+                        if (stepExecuted)
                         {
+                            if (budget.enabled && budget.actionsExecuted > 0 && ai->GetAIInternalUpdateDelay() < prevDelay)
+                                ai->SetActionDuration(prevDelay);
+
+                            actionExecuted = true;
+                            if (budget.actionsExecuted == 0)
+                                lastRelevance = relevance;
+                            budget.RecordExecuted(action, bot);
+
                             TrackLoop(action);
 
                             LogAction("A:%s - OK", action->getName().c_str());
                             MultiplyAndPush(actionNode->getContinuers(), 0, false, event, "cont");
-                            lastRelevance = relevance;
                             delete actionNode;
-                            break;
+                            ++iterations;
+
+                            if (resetGeneration != startGen || !bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported() || !ai->IsStateActive(state))
+                                stateChangedMidTick = true;
+
+                            if (budget.IsDone() || stateChangedMidTick)
+                                break;
+                            continue;
                         }
                         else
                         {
@@ -1720,6 +1972,14 @@ bool Engine::ExecutePlannedAction(PlannedAction& plan, bool minimal, bool isStun
             delete actionNode;
             ++iterations;
         }
+    }
+
+    for (DeferredExternalNode const& d : deferredExternalNodes)
+    {
+        if (resetGeneration == startGen)
+            queue.Push(d.node, d.relevance, d.skipPrerequisites, d.event);
+        else
+            delete d.node;
     }
 
     if (time(0) - currentTime > 1)

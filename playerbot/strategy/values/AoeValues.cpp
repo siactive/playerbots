@@ -6,6 +6,8 @@
 #include "playerbot/ServerFacade.h"
 #include "PossibleAttackTargetsValue.h"
 #include "RtiTargetValue.h"
+#include "Entities/DynamicObject.h"
+#include <algorithm>
 #include <cmath>
 using namespace ai;
 
@@ -177,13 +179,85 @@ uint8 AoeCountValue::Calculate()
     return FindMaxDensity(bot).size();
 }
 
+void HasAreaDebuffValue::CollectHostileDynamicAoes(PlayerbotAI* ai, std::vector<HostileDynamicAoe>& outAoes)
+{
+    outAoes.clear();
+    if (!ai)
+        return;
+
+    Player* bot = ai->GetBot();
+    if (!bot || !bot->IsInWorld())
+        return;
+
+    Map* map = bot->GetMap();
+    AiObjectContext* ctx = ai->GetAiObjectContext();
+    if (!map || !ctx)
+        return;
+
+    std::list<ObjectGuid> const nearestDynObjects = *ctx->GetValue<std::list<ObjectGuid>>("nearest dynamic objects no los");
+    if (nearestDynObjects.empty())
+        return;
+
+    static constexpr size_t kMaxDynamicAoes = 32;
+    for (ObjectGuid const& guid : nearestDynObjects)
+    {
+        if (outAoes.size() >= kMaxDynamicAoes)
+            break;
+
+        DynamicObject* dyn = map->GetDynamicObject(guid);
+        if (!dyn || !dyn->IsInWorld() || dyn->GetType() != DYNAMIC_OBJECT_AREA_SPELL)
+            continue;
+
+        float const rawRadius = dyn->GetRadius();
+        if (rawRadius <= 0.1f)
+            continue;
+
+        SpellEntry const* spellProto = sSpellTemplate.LookupEntry<SpellEntry>(dyn->GetSpellId());
+        if (!spellProto || IsPositiveEffect(spellProto, dyn->GetEffIndex()))
+            continue;
+
+        Unit* caster = dyn->GetCaster();
+        bool const isHostile = caster
+            ? (caster != bot && !sServerFacade.IsFriendlyTo(caster, bot))
+            : (dyn->IsEnemy(bot) || dyn->IsAffecting(bot));
+        if (!isHostile)
+            continue;
+
+        HostileDynamicAoe entry;
+        entry.x            = dyn->GetPositionX();
+        entry.y            = dyn->GetPositionY();
+        entry.z            = dyn->GetPositionZ();
+        entry.radius       = std::clamp(rawRadius, 2.0f, 35.0f);
+        entry.affectingBot = dyn->IsAffecting(bot);
+        outAoes.push_back(entry);
+    }
+}
+
+bool HasAreaDebuffValue::IsPointInHostileDynamicAoe(const std::vector<HostileDynamicAoe>& aoes, float x, float y, float z, float extraMargin)
+{
+    for (HostileDynamicAoe const& aoe : aoes)
+    {
+        if (std::fabs(z - aoe.z) > 8.0f)
+            continue;
+
+        float const dx = x - aoe.x;
+        float const dy = y - aoe.y;
+        float const r  = aoe.radius + extraMargin;
+        if (dx * dx + dy * dy <= r * r)
+            return true;
+    }
+
+    return false;
+}
+
 bool HasAreaDebuffValue::Calculate()
 {
-    if (!GetTarget())
+    Unit* checkTarget = GetTarget();
+    if (!checkTarget || !checkTarget->IsInWorld())
         return false;
 
-    Unit* checkTarget = GetTarget();
-    if (!checkTarget)
+    Map* map = checkTarget->GetMap();
+    if (!map)
         return false;
 
     std::list<ObjectGuid> nearestDynObjects = *context->GetValue<std::list<ObjectGuid> >("nearest dynamic objects no los");
@@ -192,7 +266,7 @@ bool HasAreaDebuffValue::Calculate()
 
     for (std::list<ObjectGuid>::iterator i = nearestDynObjects.begin(); i != nearestDynObjects.end(); ++i)
     {
-        DynamicObject* go = checkTarget->GetMap()->GetDynamicObject(*i);
+        DynamicObject* go = map->GetDynamicObject(*i);
         if (!go)
             continue;
 

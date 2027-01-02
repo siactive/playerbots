@@ -29,6 +29,27 @@ namespace ai
         bool IsHazardNearby(const WorldPosition& point, const std::list<HazardPosition>& hazards) const;
     };
 
+    class SpatialEvadeAction : public MovementAction
+    {
+    public:
+        SpatialEvadeAction(PlayerbotAI* ai, std::string name = "spatial evade") : MovementAction(ai, name) {}
+        bool Execute(Event& event) override;
+        bool isPossible() override;
+        bool isUseful() override;
+        bool ShouldReactionInterruptCast() const override { return true; }
+        bool ShouldReactionInterruptMovement() const override { return true; }
+
+#ifdef GenerateBotHelp
+        virtual std::string GetHelpName() { return "spatial evade"; }
+        virtual std::string GetHelpDescription()
+        {
+            return "Moves the bot safely out of hostile DynamicObject AoEs and raid/dungeon hazards using SpatialUtilitySolver.";
+        }
+        virtual std::vector<std::string> GetUsedActions() { return {}; }
+        virtual std::vector<std::string> GetUsedValues() { return {"hazards", "nearest dynamic objects no los"}; }
+#endif
+    };
+
     class MoveAwayFromCreature : public MovementAction
     {
     public:

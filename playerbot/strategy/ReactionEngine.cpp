@@ -163,6 +163,13 @@ bool ReactionEngine::StartReaction()
     bool reactionExecuted = false;
     if (incomingReaction.IsValid())
     {
+        // Interrupt prior cast / movement BEFORE starting the new reaction so the reaction's own
+        // cast or movement is never cancelled when executing on the same tick (1-tick latency).
+        if (incomingReaction.ShouldInterruptCast())
+            ai->InterruptSpell();
+        if (incomingReaction.ShouldInterruptMovement())
+            ai->StopMoving();
+
         MapProf::ContinentStats* const mapProf = MapProf::GetActiveProfiler();
         const bool profActive = (mapProf && mapProf->execDepth == 0);
         const MapProf::TimePoint rt0 = profActive ? MapProf::Clock::now() : MapProf::TimePoint{};
@@ -233,10 +240,11 @@ bool ReactionEngine::Update(uint32 elapsed, bool minimal, bool isStunned, bool& 
             }
             else
             {
-                // Look for an available reaction
+                // Look for an available reaction and start it immediately on the same tick (1-tick latency)
                 if (FindReaction(isStunned, minimal))
                 {
                     reactionFound = true;
+                    StartReaction();
                 }
             }
         }
@@ -248,8 +256,8 @@ bool ReactionEngine::Update(uint32 elapsed, bool minimal, bool isStunned, bool& 
         }
     }
 
-    // Return true if a reaction is pending or currently running
-    return HasIncomingReaction() || IsReacting();
+    // Return true if a reaction ran, is pending, or is currently running
+    return reactionFound || HasIncomingReaction() || IsReacting();
 }
 
 void ReactionEngine::FinalizeNoReactionDelay(bool minimal)
@@ -532,9 +540,12 @@ bool ReactionEngine::ApplyReactionSense(bool minimal, bool isStunned, std::vecto
         parallelReactionPlanned = false;
         parallelMinimal = false;
         if (FindReaction(isStunned, effectiveMinimal))
+        {
             outReactionFound = true;
+            StartReaction();
+        }
         FinalizeNoReactionDelay(minimal);
-        return HasIncomingReaction() || IsReacting();
+        return outReactionFound || HasIncomingReaction() || IsReacting();
     }
 
     MapProf::ContinentStats* const mapProf = MapProf::GetActiveProfiler();
@@ -669,8 +680,10 @@ bool ReactionEngine::ApplyReactionSense(bool minimal, bool isStunned, std::vecto
     }
 
     outReactionFound = incomingReaction.IsValid();
+    if (outReactionFound)
+        StartReaction();
     FinalizeNoReactionDelay(minimal);
-    return HasIncomingReaction() || IsReacting();
+    return outReactionFound || HasIncomingReaction() || IsReacting();
 }
 
 bool ReactionEngine::ListenAndExecute(Action* action, Event& event)

@@ -1,5 +1,6 @@
 #pragma once
 #include "playerbot/strategy/Value.h"
+#include <vector>
 
 namespace ai
 {
@@ -23,6 +24,15 @@ namespace ai
         virtual uint8 Calculate() override;
     };
 
+    struct HostileDynamicAoe
+    {
+        float x            = 0.0f;
+        float y            = 0.0f;
+        float z            = 0.0f;
+        float radius       = 0.0f;
+        bool  affectingBot = false;
+    };
+
     class HasAreaDebuffValue : public BoolCalculatedValue, public Qualified
     {
     public:
@@ -34,6 +44,8 @@ namespace ai
 
             return ai->GetUnit(ctx->GetValue<ObjectGuid>(qualifier)->Get());
         }
+        static void CollectHostileDynamicAoes(PlayerbotAI* ai, std::vector<HostileDynamicAoe>& outAoes);
+        static bool IsPointInHostileDynamicAoe(const std::vector<HostileDynamicAoe>& aoes, float x, float y, float z, float extraMargin = 0.0f);
         virtual bool Calculate() override;
     };
 }

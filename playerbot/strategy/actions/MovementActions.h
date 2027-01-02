@@ -21,6 +21,7 @@ namespace ai
     public:
         MovementAction(PlayerbotAI* ai, std::string name) : Action(ai, name) {}
         virtual bool IsMovement() override { return true; }
+        virtual ActionChannel GetActionChannel() const override { return ActionChannel::Locomotion; }
 
         static bool MinimalMove(PlayerbotAI* ai);
         static bool UseTransport(PlayerbotAI* ai, uint32 entry, WorldPosition dockPosition, WorldPosition exitPosition, bool doTeleport, const char* caller = nullptr, bool* approaching = nullptr);
@@ -151,6 +152,7 @@ namespace ai
     {
     public:
         SetFacingTargetAction(PlayerbotAI* ai) : Action(ai, "set facing") {}
+        virtual ActionChannel GetActionChannel() const override { return ActionChannel::Locomotion; }
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
         virtual bool isPossible() override;

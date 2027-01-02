@@ -1461,18 +1461,7 @@ void PlayerbotAI::ApplySenseResult(BotSenseJob& job)
             job.deferredReactionTriggers,
             job.reactionParallelFound,
             reactionFound);
-
-        if (reactionFound)
-        {
-            const Reaction* reaction = reactionEngine->GetReaction();
-            if (reaction)
-            {
-                if (reaction->ShouldInterruptCast())
-                    InterruptSpell();
-                if (reaction->ShouldInterruptMovement())
-                    StopMoving();
-            }
-        }
+        (void)reactionFound;
 
         if (profTopLevel)
             mapProf->aiReactionWallUs += MapProf::ElapsedUs(rt0, MapProf::Clock::now());
@@ -1570,24 +1559,7 @@ bool PlayerbotAI::UpdateAIReaction(uint32 elapsed, bool minimal, bool isStunned)
     }
     const bool reactionInProgress = reactionEngine->Update(elapsed, minimal, isStunned, reactionFound);
     pmo.reset();
-
-    if(reactionFound)
-    {
-        // If new reaction found force stop current actions (if required)
-        const Reaction* reaction = reactionEngine->GetReaction();
-        if(reaction)
-        {
-            if(reaction->ShouldInterruptCast())
-            {
-                InterruptSpell();
-            }
-
-            if (reaction->ShouldInterruptMovement())
-            {
-                StopMoving();
-            }
-        }
-    }
+    (void)reactionFound;
 
     return reactionInProgress;
 }
@@ -1838,6 +1810,52 @@ bool PlayerbotAI::IsInRaid()
     }
 
     return inRaidFight;
+}
+
+bool PlayerbotAI::IsHighFidelityCombat() const
+{
+    if (!bot || !bot->IsInWorld() || !bot->IsInCombat())
+        return false;
+
+    if (bot->InBattleGround())
+        return true;
+
+    if (Map const* map = bot->GetMap(); map && (map->IsDungeon() || map->IsRaid()))
+        return true;
+
+    if (master && master->isRealPlayer())
+        return true;
+
+    auto const& realPlayers = sRandomPlayerbotMgr.GetPlayers();
+    if (realPlayers.empty())
+        return false;
+
+    if (Group const* grp = bot->GetGroup(); grp && GroupHasOnlineRealPlayer(grp))
+        return true;
+
+    float const range = (sPlayerbotAIConfig.reactDistance > 0.0f) ? sPlayerbotAIConfig.reactDistance : 150.0f;
+    float const sqRange = range * range;
+    uint32 const mapId = bot->GetMapId();
+    uint32 const instId = bot->GetInstanceId();
+    float const bx = bot->GetPositionX();
+    float const by = bot->GetPositionY();
+
+    for (auto const& kv : realPlayers)
+    {
+        Player const* plr = kv.second;
+        if (!plr || !plr->IsInWorld())
+            continue;
+        if (plr->IsGameMaster() && !plr->isGMVisible())
+            continue;
+        if (plr->GetMapId() != mapId || plr->GetInstanceId() != instId)
+            continue;
+        float const dx = plr->GetPositionX() - bx;
+        float const dy = plr->GetPositionY() - by;
+        if (dx * dx + dy * dy <= sqRange)
+            return true;
+    }
+
+    return false;
 }
 
 PlayerTalentSpec PlayerbotAI::GetTalentSpec()
