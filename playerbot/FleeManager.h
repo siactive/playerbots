@@ -14,7 +14,7 @@ namespace ai
 
 	class FleePoint {
 	public:
-        FleePoint(PlayerbotAI* ai, float x, float y, float z) : ai(ai), sumDistance(0.0f), minDistance(0.0f) {
+        FleePoint(PlayerbotAI* ai, float x, float y, float z) : ai(ai), sumDistance(0.0f), minDistance(0.0f), score(0.0f) {
 			this->x = x;
 			this->y = y;
 			this->z = z;
@@ -27,6 +27,7 @@ namespace ai
 
         float sumDistance;
         float minDistance;
+        float score;
 
     private:
         PlayerbotAI* ai;
@@ -55,6 +56,10 @@ namespace ai
         float targetX = 0.0f;
         float targetY = 0.0f;
         float targetZWithHeight = 0.0f;
+        bool hasClearedBreadcrumb = false;
+        float breadcrumbX = 0.0f;
+        float breadcrumbY = 0.0f;
+        float breadcrumbZ = 0.0f;
         std::vector<FleeEnemySnapshot> enemies;
     };
 

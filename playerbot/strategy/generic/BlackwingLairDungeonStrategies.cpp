@@ -2,6 +2,7 @@
 #include "BlackwingLairDungeonStrategies.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/strategy/actions/GenericSpellActions.h"
 #include "Maps/BotSenseState.h"
 #include "Grids/CellImpl.h"
 #include "Grids/GridNotifiers.h"
@@ -66,9 +67,24 @@ namespace
         return bot->GetVictim();
     }
 
-    SpellEntry const* FindBotSpellEntryByActionName(Player const* bot, std::string const& actionName)
+    SpellEntry const* FindActionSpellEntryFast(PlayerbotAI* ai, Action* action)
     {
-        if (!bot || actionName.empty())
+        if (!ai || !action)
+            return nullptr;
+
+        // O(1) fast path: CastSpellAction caches its resolved spellId directly on the action.
+        if (CastSpellAction const* castAction = dynamic_cast<CastSpellAction const*>(action))
+        {
+            if (uint32 const spellId = castAction->GetSpellID())
+                return sSpellTemplate.LookupEntry<SpellEntry>(spellId);
+        }
+
+        std::string const& actionName = action->getName();
+        if (actionName.empty())
+            return nullptr;
+
+        AiObjectContext* context = ai->GetAiObjectContext();
+        if (!context)
             return nullptr;
 
         std::string spellName = actionName;
@@ -82,28 +98,8 @@ namespace
         stripSuffix(" on target");
         stripSuffix(" on pet");
 
-        auto equalsIgnoreCase = [](std::string const& a, char const* b) -> bool
-        {
-            if (!b)
-                return false;
-            size_t const len = a.size();
-            for (size_t i = 0; i < len; ++i)
-            {
-                if (!b[i] || std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
-                    return false;
-            }
-            return b[len] == '\0';
-        };
-
-        for (auto const& kv : bot->GetSpellMap())
-        {
-            if (!kv.second.active || kv.second.disabled)
-                continue;
-            SpellEntry const* sp = sSpellTemplate.LookupEntry<SpellEntry>(kv.first);
-            if (sp && sp->SpellName[0] && equalsIgnoreCase(spellName, sp->SpellName[0]))
-                return sp;
-        }
-        return nullptr;
+        uint32 const spellId = context->GetValue<uint32>("spell id", spellName)->Get();
+        return spellId ? sSpellTemplate.LookupEntry<SpellEntry>(spellId) : nullptr;
     }
 }
 
@@ -493,7 +489,7 @@ namespace
             if (weakSchool == SPELL_SCHOOL_NORMAL)
                 return 1.0f;
 
-            SpellEntry const* sp = FindBotSpellEntryByActionName(bot, action->getName());
+            SpellEntry const* sp = FindActionSpellEntryFast(ai, action);
             if (!sp || sp->DmgClass != SPELL_DAMAGE_CLASS_MAGIC || IsPositiveSpell(sp->Id))
                 return 1.0f;
 
@@ -527,7 +523,7 @@ namespace
                 {
                     if (name == "holy nova" || name == "discipline nova")
                         return 0.0f;
-                    if (SpellEntry const* sp = FindBotSpellEntryByActionName(bot, name))
+                    if (SpellEntry const* sp = FindActionSpellEntryFast(ai, action))
                     {
                         if (sp->Id == 15237)
                             return 0.0f;
@@ -555,7 +551,7 @@ namespace
             // Phase 2 Paladin Class Call (23415 Improved Blessing of Protection on 11583 Nefarian): hold physical DPS
             if (cur->GetEntry() == 11583 && cur->HasAura(23415) && IsOffensiveAction(action))
             {
-                if (SpellEntry const* sp = FindBotSpellEntryByActionName(bot, name))
+                if (SpellEntry const* sp = FindActionSpellEntryFast(ai, action))
                 {
                     if (sp->DmgClass != SPELL_DAMAGE_CLASS_MAGIC || sp->School == SPELL_SCHOOL_NORMAL)
                         return 0.0f;

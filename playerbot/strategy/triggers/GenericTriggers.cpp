@@ -469,7 +469,29 @@ bool ItemCountTrigger::IsActive()
 
 bool InterruptSpellTrigger::IsActive()
 {
-	return SpellTrigger::IsActive() && ai->IsInterruptableSpellCasting(GetTarget(), getName());
+    if (!SpellTrigger::IsActive())
+        return false;
+
+    Unit* target = GetTarget();
+    if (!target || !ai->IsInterruptableSpellCasting(target, getName()))
+        return false;
+
+    if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+    {
+        Spell* curSpell = target->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+        if (!curSpell || !curSpell->m_spellInfo)
+            curSpell = target->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+
+        if (curSpell && curSpell->m_spellInfo)
+        {
+            if (SquadBlackboard::ClassifyInterruptSpell(curSpell->m_spellInfo) == InterruptPriority::None)
+                return false;
+            if (squad->IsInterruptAlreadyClaimed(target->GetObjectGuid(), curSpell->m_spellInfo->Id, bot->GetObjectGuid()))
+                return false;
+        }
+    }
+
+    return true;
 }
 
 bool DeflectSpellTrigger::IsActive()

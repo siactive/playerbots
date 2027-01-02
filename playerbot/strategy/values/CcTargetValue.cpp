@@ -26,7 +26,9 @@ public:
 
         if (ai->GetUnit(AI_VALUE(ObjectGuid,"rti cc target")) && ai->GetUnit(AI_VALUE(ObjectGuid,"rti cc target"))->GetObjectGuid() == creature->GetObjectGuid())
         {
-            if (RtiTargetValue::IsCcSpellValidForTarget(ai, creature, spell, true))
+            SquadBlackboard* squad = ai->GetSquadBlackboard();
+            if ((!squad || !squad->IsMobCcClaimedByOther(creature->GetObjectGuid(), bot->GetObjectGuid())) &&
+                RtiTargetValue::IsCcSpellValidForTarget(ai, creature, spell, true))
                 result = creature;
             return;
         }
@@ -36,6 +38,12 @@ public:
 
         if (AI_VALUE(ObjectGuid,"rti target") == creature->GetObjectGuid())
             return;
+
+        if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+        {
+            if (squad->IsMobCcClaimedByOther(creature->GetObjectGuid(), bot->GetObjectGuid()))
+                return;
+        }
 
         uint8 health = creature->GetHealthPercent();
         if (health < sPlayerbotAIConfig.mediumHealth)
@@ -125,7 +133,9 @@ ObjectGuid CcTargetValue::Calculate()
     }
 
     Unit* rtiCcUnit = ai->GetUnit(AI_VALUE(ObjectGuid, "rti cc target"));
-    if (rtiCcUnit && RtiTargetValue::IsCcSpellValidForTarget(ai, rtiCcUnit, qualifier, true))
+    SquadBlackboard* squad = ai->GetSquadBlackboard();
+    if (rtiCcUnit && (!squad || !squad->IsMobCcClaimedByOther(rtiCcUnit->GetObjectGuid(), bot->GetObjectGuid())) &&
+        RtiTargetValue::IsCcSpellValidForTarget(ai, rtiCcUnit, qualifier, true))
         return rtiCcUnit->GetObjectGuid();
 
     if (!bot->IsInCombat())

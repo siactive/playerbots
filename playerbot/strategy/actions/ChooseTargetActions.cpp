@@ -38,6 +38,45 @@ bool DpsAssistAction::isUseful()
     return true;
 }
 
+bool DpsAssistAction::Execute(Event& event)
+{
+    bool const result = AttackAction::Execute(event);
+    if (result && bot->GetMap() && bot->GetMap()->IsDungeon() && !bot->InBattleGround())
+    {
+        if (Unit* target = GetTarget())
+        {
+            if (ai::SquadBlackboard* squad = ai->GetSquadBlackboard())
+            {
+                MovementGeneratorType const mt = target->GetMotionMaster()
+                    ? target->GetMotionMaster()->GetCurrentMovementGeneratorType()
+                    : IDLE_MOTION_TYPE;
+                bool const fleeing = !target->IsPlayer() && (target->hasUnitState(UNIT_STAT_FLEEING) ||
+                    mt == FLEEING_MOTION_TYPE || mt == TIMED_FLEEING_MOTION_TYPE);
+                if (fleeing)
+                    squad->SetFocusTarget(target->GetObjectGuid(), 4000u);
+            }
+        }
+    }
+    return result;
+}
+
+bool TankAssistAction::Execute(Event& event)
+{
+    bool const result = AttackAction::Execute(event);
+    if (result)
+    {
+        if (Unit* target = GetTarget())
+        {
+            if (ai::SquadBlackboard* squad = ai->GetSquadBlackboard())
+            {
+                if (ai->IsTank(bot) || squad->IsPrimaryTank(bot->GetObjectGuid()))
+                    squad->SetFocusTarget(target->GetObjectGuid(), 4000u);
+            }
+        }
+    }
+    return result;
+}
+
 bool AttackAnythingAction::isUseful() 
 {
     if (!ai->AllowActivity(GRIND_ACTIVITY)) //Bot not allowed to be active
@@ -185,6 +224,15 @@ bool ai::AttackAnythingAction::Execute(Event& event)
     Unit* grindTarget = GetTarget();
     if (grindTarget)
     {
+        if (!bot->IsInCombat() && bot->GetMap() && bot->GetMap()->IsDungeon())
+        {
+            if (ai::SquadBlackboard* squad = ai->GetSquadBlackboard())
+            {
+                if (ai->IsTank(bot) || squad->IsPrimaryTank(bot->GetObjectGuid()))
+                    squad->RecordClearedBreadcrumb(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+            }
+        }
+
         std::string grindName = grindTarget->GetName();
         if (!grindName.empty())
         {
@@ -217,6 +265,11 @@ bool ai::AttackAnythingAction::Execute(Event& event)
                 sPlayerbotAIConfig.logEvent(ai, "AttackAnythingAction", grindName, std::to_string(grindTarget->GetEntry()));
                 context->GetValue<ObjectGuid>("attack target")->Set(grindTarget->GetObjectGuid());
                 ai->StopMoving();
+            }
+            if (ai::SquadBlackboard* squad = ai->GetSquadBlackboard())
+            {
+                if (ai->IsTank(bot) || squad->IsPrimaryTank(bot->GetObjectGuid()))
+                    squad->SetFocusTarget(grindTarget->GetObjectGuid(), 6000u);
             }
         }
     }

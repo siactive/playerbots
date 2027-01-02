@@ -9,6 +9,7 @@
 #include "PlayerbotTextMgr.h"
 #include "BotState.h"
 #include "GoalLease.h"
+#include "SquadBlackboard.h"
 #include "PlayerTalentSpec.h"
 #include <atomic>
 #include <bitset>
@@ -762,6 +763,10 @@ public:
     ai::TownErrandPlan& GetTownErrandPlan() { return m_townPlan; }
     const ai::TownErrandPlan& GetTownErrandPlan() const { return m_townPlan; }
 
+    // Shared per-group SquadBlackboard (cached inline so Stage A reads never hit the global registry mutex).
+    ai::SquadBlackboard* GetSquadBlackboard() const { return m_cachedSquad.get(); }
+    void SyncSquadBlackboard();
+
     AiObjectContext* GetAiObjectContext() { return aiObjectContext; }
     void SetAiObjectContext(AiObjectContext* aiObjectContext) { this->aiObjectContext = aiObjectContext; }
     ChatHelper* GetChatHelper() { return &chatHelper; }
@@ -922,6 +927,8 @@ protected:
     Event lastEvent;
     ai::GoalLease m_goalLease;
     ai::TownErrandPlan m_townPlan;
+    ai::SquadBoardKey m_cachedSquadKey{};
+    std::shared_ptr<ai::SquadBlackboard> m_cachedSquad;
 
 public:
     bool IsDebugActionLoggingEnabled() const { return m_debugActionLogging; }

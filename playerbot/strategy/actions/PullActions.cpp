@@ -143,6 +143,15 @@ bool PullRequestAction::Execute(Event& event)
     pullPosition.Set(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId());
     posMap["pull"] = pullPosition;
 
+    if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+    {
+        if (bot->GetMap() && bot->GetMap()->IsDungeon() && !bot->IsInCombat())
+            squad->RecordClearedBreadcrumb(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        squad->BeginPull(bot->GetObjectGuid(), target->GetObjectGuid(), bot->GetMapId(),
+            bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        squad->SetFocusTarget(target->GetObjectGuid(), 8000u);
+    }
+
     strategy->RequestPull(target);
 
     // Force change combat state to have a faster reaction time
@@ -245,6 +254,18 @@ bool PullAction::Execute(Event& event)
                 SET_AI_VALUE(ObjectGuid, "current target", GetTarget()->GetObjectGuid());
                 if (ai->DoSpecificAction(actionName, event, true))
                 {
+                    if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+                    {
+                        PositionMap& posMap = AI_VALUE(PositionMap&, "position");
+                        auto posIt = posMap.find("pull");
+                        bool const hasPullPos = (posIt != posMap.end() && posIt->second.valueSet);
+                        float const anchorX = hasPullPos ? posIt->second.x : bot->GetPositionX();
+                        float const anchorY = hasPullPos ? posIt->second.y : bot->GetPositionY();
+                        float const anchorZ = hasPullPos ? posIt->second.z : bot->GetPositionZ();
+                        uint32 const anchorMap = hasPullPos ? posIt->second.mapId : bot->GetMapId();
+                        squad->BeginPull(bot->GetObjectGuid(), target->GetObjectGuid(), anchorMap, anchorX, anchorY, anchorZ);
+                        squad->SetFocusTarget(target->GetObjectGuid(), 8000u);
+                    }
                     strategy->RequestPull(target); //extend pull timer to walk back.
                     return true;
                 }

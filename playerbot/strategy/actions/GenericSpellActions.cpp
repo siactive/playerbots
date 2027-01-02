@@ -4,9 +4,26 @@
 #include "GenericActions.h"
 #include "UseItemAction.h"
 #include "playerbot/strategy/values/SpellIdValue.h"
+#include <algorithm>
 #include <cmath>
 
 using namespace ai;
+
+namespace
+{
+    Spell* GetActiveCastSpell(Unit* target)
+    {
+        if (!target)
+            return nullptr;
+        if (Spell* s = target->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+            if (s->m_spellInfo)
+                return s;
+        if (Spell* s = target->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
+            if (s->m_spellInfo)
+                return s;
+        return nullptr;
+    }
+}
 
 CastSpellAction::CastSpellAction(PlayerbotAI* ai, std::string spell)
 : Action(ai, spell)
@@ -61,13 +78,52 @@ bool CastSpellAction::Execute(Event& event)
     }
     else
     {
-        if (GetTargetName() == "current target" && (!bot->GetCurrentSpell(CURRENT_MELEE_SPELL) && !bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)))
+        Unit* spellTarget = GetTarget();
+        SquadBlackboard* squad = ai->GetSquadBlackboard();
+        uint32 interruptSpellId = 0;
+        uint32 interruptRemainMs = 0;
+        InterruptPriority interruptPrio = InterruptPriority::None;
+        bool const isEnemyHealerAction = (GetTargetName() == "enemy healer target");
+        bool const checkInterrupt = squad && spellTarget && spellName != "mana burn" &&
+            (isDedicatedInterruptSpell || isConditionalInterruptSpell || isEnemyHealerAction);
+        if (checkInterrupt)
         {
-            if (bot->getClass() == CLASS_HUNTER && spellName != "auto shot" && sServerFacade.GetDistance2d(bot, GetTarget()) > 5.0f)
-                ai->CastSpell("auto shot", GetTarget());
+            if (Spell* curSpell = GetActiveCastSpell(spellTarget))
+            {
+                interruptSpellId = curSpell->m_spellInfo->Id;
+                interruptPrio = SquadBlackboard::ClassifyInterruptSpell(curSpell->m_spellInfo);
+                interruptRemainMs = std::clamp<uint32>(curSpell->GetCastedTime(), 400u, 8000u);
+                if (isDedicatedInterruptSpell || isEnemyHealerAction)
+                {
+                    if (interruptPrio == InterruptPriority::None)
+                        return false;
+                    if (squad->IsInterruptAlreadyClaimed(spellTarget->GetObjectGuid(), interruptSpellId, bot->GetObjectGuid()))
+                        return false;
+                }
+            }
         }
 
-        executed = ai->CastSpell(spellName, GetTarget(), nullptr, false, &spellDuration);
+        bool const checkCc = squad && spellTarget && isCrowdControlSpell && !sServerFacade.IsFriendlyTo(bot, spellTarget);
+        if (checkCc && squad->IsMobCcClaimedByOther(spellTarget->GetObjectGuid(), bot->GetObjectGuid()))
+            return false;
+
+        if (GetTargetName() == "current target" && (!bot->GetCurrentSpell(CURRENT_MELEE_SPELL) && !bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)))
+        {
+            if (bot->getClass() == CLASS_HUNTER && spellName != "auto shot" && spellTarget && sServerFacade.GetDistance2d(bot, spellTarget) > 5.0f)
+                ai->CastSpell("auto shot", spellTarget);
+        }
+
+        executed = ai->CastSpell(spellName, spellTarget, nullptr, false, &spellDuration);
+        if (executed)
+        {
+            if (checkInterrupt && interruptSpellId != 0 && interruptPrio != InterruptPriority::None)
+                squad->TryClaimInterrupt(spellTarget->GetObjectGuid(), interruptSpellId, bot->GetObjectGuid(), interruptPrio, interruptRemainMs);
+            if (checkCc)
+            {
+                uint32 const ccId = spellId ? spellId : ai->GetAiObjectContext()->GetValue<uint32>("spell id", spellName)->Get();
+                squad->TryClaimCc(spellTarget->GetObjectGuid(), bot->GetObjectGuid(), ccId, 8000u);
+            }
+        }
     }
 
     if (executed)
@@ -158,6 +214,26 @@ bool CastSpellAction::isUseful()
 
     if (IsDungeonSafetyBlocked(spellTarget))
         return false;
+
+    if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+    {
+        bool const isEnemyHealerAction = (GetTargetName() == "enemy healer target");
+        if ((isDedicatedInterruptSpell || isEnemyHealerAction) && spellName != "mana burn")
+        {
+            if (Spell* curSpell = GetActiveCastSpell(spellTarget))
+            {
+                if (SquadBlackboard::ClassifyInterruptSpell(curSpell->m_spellInfo) == InterruptPriority::None)
+                    return false;
+                if (squad->IsInterruptAlreadyClaimed(spellTarget->GetObjectGuid(), curSpell->m_spellInfo->Id, bot->GetObjectGuid()))
+                    return false;
+            }
+        }
+        if (isCrowdControlSpell && !sServerFacade.IsFriendlyTo(bot, spellTarget))
+        {
+            if (squad->IsMobCcClaimedByOther(spellTarget->GetObjectGuid(), bot->GetObjectGuid()))
+                return false;
+        }
+    }
 
     const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
     if (pSpellInfo)
@@ -257,6 +333,35 @@ void CastSpellAction::SetSpellName(const std::string& name, std::string spellIDC
         {
             dungeonSafetyGuard = DungeonSpellSafetyGuard::NONE;
         }
+
+        isDedicatedInterruptSpell = (lowerName == "kick" ||
+            lowerName == "pummel" ||
+            lowerName == "shield bash" ||
+            lowerName == "counterspell" ||
+            lowerName == "silence" ||
+            lowerName == "spell lock" ||
+            lowerName == "wind shear");
+
+        isConditionalInterruptSpell = (lowerName == "earth shock" ||
+            lowerName == "bash" ||
+            lowerName == "hammer of justice" ||
+            lowerName == "scatter shot" ||
+            lowerName == "intimidation" ||
+            lowerName == "feral charge" ||
+            lowerName == "intercept" ||
+            lowerName == "war stomp");
+
+        isCrowdControlSpell = (lowerName == "polymorph" ||
+            lowerName == "polymorph: pig" ||
+            lowerName == "polymorph: turtle" ||
+            lowerName == "sap" ||
+            lowerName == "shackle undead" ||
+            lowerName == "banish" ||
+            lowerName == "seduction" ||
+            lowerName == "freezing trap" ||
+            lowerName == "hibernate" ||
+            lowerName == "repentance" ||
+            lowerName == "wyvern sting");
 
         spellId = ai->GetAiObjectContext()->GetValue<uint32>(spellIDContextName, name)->Get();
 
@@ -475,12 +580,37 @@ bool CastHealingSpellAction::isPossible()
 
 bool CastHealingSpellAction::Execute(Event& event)
 {
-    if (!sPlayerbotAIConfig.smartHealerDownranking)
-        return CastAuraSpellAction::Execute(event);
-
     Unit* target = GetTarget();
     if (!target)
         return false;
+
+    // Prevent same-tick double-healing of non-tank targets already topped off by a teammate's cast.
+    if (!IsAoeHeal() && target != bot && target->IsPlayer())
+    {
+        if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+        {
+            bool const isTank = squad->GetTankSlotIndex(target->GetObjectGuid()) >= 0 ||
+                PlayerbotAI::IsTank(static_cast<Player*>(target));
+            bool const isFlagCarrier = target->HasAura(23333) || target->HasAura(23335) || target->HasAura(34976);
+            if (!isTank && !isFlagCarrier)
+            {
+                uint32 const maxHp = std::max(1u, target->GetMaxHealth());
+                float const curHpPct = (float(target->GetHealth()) * 100.0f) / float(maxHp);
+                uint32 const incHeal = squad->GetIncomingHealAmount(target->GetObjectGuid(), bot->GetObjectGuid());
+                float const effHpPct = (float(uint64(target->GetHealth()) + uint64(incHeal)) * 100.0f) / float(maxHp);
+                if (incHeal > 0 && effHpPct >= 95.0f && curHpPct >= float(sPlayerbotAIConfig.criticalHealth))
+                {
+                    std::string lowerName = GetSpellName();
+                    strToLower(lowerName);
+                    if (lowerName != "power word: shield")
+                        return false;
+                }
+            }
+        }
+    }
+
+    if (!sPlayerbotAIConfig.smartHealerDownranking)
+        return CastAuraSpellAction::Execute(event);
 
     uint32 bestSpellId = SelectBestHealSpellId(ai, bot, target, GetSpellName(), IsAoeHeal());
     if (!bestSpellId)

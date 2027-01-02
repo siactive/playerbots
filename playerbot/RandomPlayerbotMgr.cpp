@@ -819,6 +819,13 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     {
         LogLiveMapPositions();
         DrainDelayedBotPackets();
+
+        time_t const nowSquadPrune = time(nullptr);
+        if (nowSquadPrune - m_lastSquadPruneTime >= 30)
+        {
+            m_lastSquadPruneTime = nowSquadPrune;
+            sSquadBlackboardMgr.PruneStaleGroups();
+        }
     }
 
     if (!sPlayerbotAIConfig.randomBotAutologin || !sPlayerbotAIConfig.enabled)

@@ -432,6 +432,7 @@ public:
 
         mutable std::shared_mutex m_masterBotsMutex;
         std::unordered_map<uint32, std::unordered_set<uint32>> m_botsByMaster;
+        time_t m_lastSquadPruneTime = 0;
 
         //                   itemId,             buyout, count
         std::unordered_map < uint32, std::vector<AuctionEntry>> ahMirror;

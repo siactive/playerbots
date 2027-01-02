@@ -750,6 +750,8 @@ namespace
 
     bool IsDesignatedLockOpener(PlayerbotAI* ai, Player* bot, GameObject* go, float maxRange)
     {
+        static constexpr uint32 kDungeonLockOpenerTaskTag = 0x1001u;
+
         if (!ai || !bot || !go)
             return false;
 
@@ -763,8 +765,40 @@ namespace
         if (!group)
             return true;
 
+        SquadBlackboard* squad = ai->GetSquadBlackboard();
+        uint32 const goKey = go->GetGUIDLow();
+        if (squad && goKey != 0)
+        {
+            ObjectGuid const stickyGuid = squad->GetStickyTaskAssignee(kDungeonLockOpenerTaskTag, goKey);
+            if (stickyGuid)
+            {
+                Player* holder = sObjectMgr.GetPlayer(stickyGuid);
+                bool const holderValid = holder && holder->IsInWorld() && holder->IsAlive() && !holder->IsInCombat() &&
+                    holder->GetMap() == bot->GetMap() && holder->IsWithinDistInMap(go, maxRange) &&
+                    holder->GetPlayerbotAI() && !holder->GetPlayerbotAI()->IsRealPlayer() &&
+                    IsUsableProgressGameObject(holder, go) &&
+                    (FindKeyItemForLock(holder, go) || FindSkillSpellForLock(holder, go));
+                if (holderValid)
+                {
+                    if (stickyGuid == bot->GetObjectGuid())
+                    {
+                        if (!ai::IsInParallelBotSense())
+                            squad->GetOrClaimStickyTask(kDungeonLockOpenerTaskTag, goKey, stickyGuid, go->GetObjectGuid(), 20000u);
+                        return true;
+                    }
+                    return false;
+                }
+                if (!ai::IsInParallelBotSense())
+                    squad->ReleaseStickyTask(kDungeonLockOpenerTaskTag, goKey);
+            }
+        }
+
         if (ai->IsGroupLeader())
+        {
+            if (squad && goKey != 0 && !ai::IsInParallelBotSense())
+                return squad->GetOrClaimStickyTask(kDungeonLockOpenerTaskTag, goKey, bot->GetObjectGuid(), go->GetObjectGuid(), 20000u) == bot->GetObjectGuid();
             return true;
+        }
 
         Player* bestOpener = nullptr;
         bool bestHasKey = false;
@@ -806,11 +840,19 @@ namespace
             }
         }
 
-        return bestOpener == bot;
+        if (bestOpener != bot)
+            return false;
+
+        if (squad && goKey != 0 && !ai::IsInParallelBotSense())
+            return squad->GetOrClaimStickyTask(kDungeonLockOpenerTaskTag, goKey, bot->GetObjectGuid(), go->GetObjectGuid(), 20000u) == bot->GetObjectGuid();
+
+        return true;
     }
 
     bool IsDesignatedItemCarrier(PlayerbotAI* ai, Player* bot, uint32 itemEntry, float x, float y, float z, float maxRange)
     {
+        static constexpr uint32 kDungeonItemCarrierTaskTag = 0x1002u;
+
         if (!ai || !bot || !itemEntry || !bot->HasItemCount(itemEntry, 1))
             return false;
 
@@ -818,8 +860,38 @@ namespace
         if (!group)
             return true;
 
+        SquadBlackboard* squad = ai->GetSquadBlackboard();
+        if (squad)
+        {
+            ObjectGuid const stickyGuid = squad->GetStickyTaskAssignee(kDungeonItemCarrierTaskTag, itemEntry);
+            if (stickyGuid)
+            {
+                Player* holder = sObjectMgr.GetPlayer(stickyGuid);
+                bool const holderValid = holder && holder->IsInWorld() && holder->IsAlive() && !holder->IsInCombat() &&
+                    holder->GetMap() == bot->GetMap() && holder->IsWithinDist3d(x, y, z, maxRange) &&
+                    holder->GetPlayerbotAI() && !holder->GetPlayerbotAI()->IsRealPlayer() &&
+                    holder->HasItemCount(itemEntry, 1);
+                if (holderValid)
+                {
+                    if (stickyGuid == bot->GetObjectGuid())
+                    {
+                        if (!ai::IsInParallelBotSense())
+                            squad->GetOrClaimStickyTask(kDungeonItemCarrierTaskTag, itemEntry, stickyGuid, ObjectGuid(), 20000u);
+                        return true;
+                    }
+                    return false;
+                }
+                if (!ai::IsInParallelBotSense())
+                    squad->ReleaseStickyTask(kDungeonItemCarrierTaskTag, itemEntry);
+            }
+        }
+
         if (ai->IsGroupLeader())
+        {
+            if (squad && !ai::IsInParallelBotSense())
+                return squad->GetOrClaimStickyTask(kDungeonItemCarrierTaskTag, itemEntry, bot->GetObjectGuid(), ObjectGuid(), 20000u) == bot->GetObjectGuid();
             return true;
+        }
 
         Player* bestCarrier = nullptr;
         for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
@@ -845,7 +917,13 @@ namespace
                 bestCarrier = member;
         }
 
-        return bestCarrier == bot;
+        if (bestCarrier != bot)
+            return false;
+
+        if (squad && !ai::IsInParallelBotSense())
+            return squad->GetOrClaimStickyTask(kDungeonItemCarrierTaskTag, itemEntry, bot->GetObjectGuid(), ObjectGuid(), 20000u) == bot->GetObjectGuid();
+
+        return true;
     }
 
     bool CanStoreInventoryItem(Player const* bot, uint32 itemEntry)
@@ -887,6 +965,8 @@ namespace
 
     bool IsDesignatedChestItemLooter(PlayerbotAI* ai, Player* bot, GameObject* go, uint32 itemEntry, float maxRange)
     {
+        static constexpr uint32 kDungeonChestLooterTaskTag = 0x1003u;
+
         if (!ai || !bot || !go || !IsUsableProgressGameObject(bot, go) || !CanStoreInventoryItem(bot, itemEntry))
             return false;
 
@@ -894,8 +974,39 @@ namespace
         if (!group)
             return true;
 
+        SquadBlackboard* squad = ai->GetSquadBlackboard();
+        uint32 const goKey = go->GetGUIDLow();
+        if (squad && goKey != 0)
+        {
+            ObjectGuid const stickyGuid = squad->GetStickyTaskAssignee(kDungeonChestLooterTaskTag, goKey);
+            if (stickyGuid)
+            {
+                Player* holder = sObjectMgr.GetPlayer(stickyGuid);
+                bool const holderValid = holder && holder->IsInWorld() && holder->IsAlive() && !holder->IsInCombat() &&
+                    holder->GetMap() == bot->GetMap() && holder->IsWithinDistInMap(go, maxRange) &&
+                    holder->GetPlayerbotAI() && !holder->GetPlayerbotAI()->IsRealPlayer() &&
+                    IsUsableProgressGameObject(holder, go) && CanStoreInventoryItem(holder, itemEntry);
+                if (holderValid)
+                {
+                    if (stickyGuid == bot->GetObjectGuid())
+                    {
+                        if (!ai::IsInParallelBotSense())
+                            squad->GetOrClaimStickyTask(kDungeonChestLooterTaskTag, goKey, stickyGuid, go->GetObjectGuid(), 20000u);
+                        return true;
+                    }
+                    return false;
+                }
+                if (!ai::IsInParallelBotSense())
+                    squad->ReleaseStickyTask(kDungeonChestLooterTaskTag, goKey);
+            }
+        }
+
         if (ai->IsGroupLeader())
+        {
+            if (squad && goKey != 0 && !ai::IsInParallelBotSense())
+                return squad->GetOrClaimStickyTask(kDungeonChestLooterTaskTag, goKey, bot->GetObjectGuid(), go->GetObjectGuid(), 20000u) == bot->GetObjectGuid();
             return true;
+        }
 
         Player* bestLooter = nullptr;
         bool bestUnshifted = false;
@@ -929,7 +1040,13 @@ namespace
             }
         }
 
-        return bestLooter == bot;
+        if (bestLooter != bot)
+            return false;
+
+        if (squad && goKey != 0 && !ai::IsInParallelBotSense())
+            return squad->GetOrClaimStickyTask(kDungeonChestLooterTaskTag, goKey, bot->GetObjectGuid(), go->GetObjectGuid(), 20000u) == bot->GetObjectGuid();
+
+        return true;
     }
 
     bool IsAssignedToSummoningRitual(PlayerbotAI* ai, Player* bot, GameObject* go, float maxRange)
@@ -2586,6 +2703,15 @@ bool ClassicDungeonProgressAction::isUseful()
 
 bool ClassicDungeonProgressAction::Execute(Event& event)
 {
+    if (bot && bot->IsInWorld() && bot->IsAlive() && !bot->IsInCombat() && bot->GetMap() && bot->GetMap()->IsDungeon())
+    {
+        if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+        {
+            if (squad->IsPrimaryTank(bot->GetObjectGuid()) || (squad->GetAssignedTankCount() == 0 && ai->IsGroupLeader()))
+                squad->RecordClearedBreadcrumb(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        }
+    }
+
     ClassicDungeonProgressTarget const target = FindProgressTarget(ai);
     if (!target.IsValid())
         return false;
@@ -3136,6 +3262,15 @@ bool SyncDungeonStrategyAction::Execute(Event& event)
         return false;
 
     const bool inDungeonOrRaid = (map->IsDungeon() || map->IsRaid());
+    if (map->IsDungeon() && bot->IsAlive() && !bot->IsInCombat())
+    {
+        if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+        {
+            if (squad->IsPrimaryTank(bot->GetObjectGuid()) || (squad->GetAssignedTankCount() == 0 && ai->IsGroupLeader()))
+                squad->RecordClearedBreadcrumb(map->GetId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        }
+    }
+
     const std::string changes = BuildClassicDungeonStrategyChanges(ai, map->GetId(), inDungeonOrRaid, bot->IsInCombat());
     if (changes.empty())
         return false;

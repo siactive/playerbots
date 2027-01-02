@@ -18,6 +18,7 @@ bool AoeCountValue::HasBreakableCCOrCcMarkNearby(PlayerbotAI* ai, Unit* center, 
     if (!bot || !bot->IsInWorld() || !center->IsInWorld() || bot->GetMapId() != center->GetMapId())
         return false;
 
+    SquadBlackboard* squad = ai->GetSquadBlackboard();
     auto isProtected = [&](Unit* ccUnit) -> bool
     {
         if (!ccUnit || !ccUnit->IsInWorld() || ccUnit->GetMapId() != center->GetMapId())
@@ -34,7 +35,8 @@ bool AoeCountValue::HasBreakableCCOrCcMarkNearby(PlayerbotAI* ai, Unit* center, 
 
         return ccUnit->HasBreakableByDamageCrowdControlAura() ||
             PossibleAttackTargetsValue::HasBreakableCC(ccUnit, bot) ||
-            RtiTargetValue::IsCcTarget(bot, ccUnit);
+            RtiTargetValue::IsCcTarget(bot, ccUnit) ||
+            (squad && squad->IsMobCcClaimed(ccUnit->GetObjectGuid()));
     };
 
     AiObjectContext* context = ai->GetAiObjectContext();
@@ -63,6 +65,7 @@ std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
     if (bot)
     {
         AiObjectContext* context = bot->GetPlayerbotAI()->GetAiObjectContext();
+        SquadBlackboard* squad = bot->GetPlayerbotAI()->GetSquadBlackboard();
         std::list<ObjectGuid> units = *context->GetValue<std::list<ObjectGuid>>("possible attack targets");
 
         for (std::list<ObjectGuid>::iterator i = units.begin(); i != units.end(); ++i)
@@ -87,7 +90,8 @@ std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
                             {
                                 if (other->HasBreakableByDamageCrowdControlAura() ||
                                     PossibleAttackTargetsValue::HasBreakableCC(other, bot) ||
-                                    RtiTargetValue::IsCcTarget(bot, other))
+                                    RtiTargetValue::IsCcTarget(bot, other) ||
+                                    (squad && squad->IsMobCcClaimed(other->GetObjectGuid())))
                                 {
                                     hasBreakableCC = true;
                                     break;

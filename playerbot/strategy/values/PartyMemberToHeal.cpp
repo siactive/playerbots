@@ -10,6 +10,8 @@
 #include "Grids/CellImpl.h"
 #include "BattleGround/BattleGround.h"
 #include "BattleGround/BattleGroundAV.h"
+#include <algorithm>
+#include <cmath>
 
 using namespace ai;
 
@@ -164,6 +166,9 @@ ObjectGuid PartyMemberToHeal::Calculate()
         return ObjectGuid();
     }
 
+    SquadBlackboard* squad = ai->GetSquadBlackboard();
+    bool const preHealing = ai->HasStrategy("preheal", BotState::BOT_STATE_COMBAT);
+
     if (!partyMembers.empty() || !needHeals.empty())
     {
         IsTargetOfHealingSpell predicate;
@@ -174,7 +179,7 @@ ObjectGuid PartyMemberToHeal::Calculate()
                 continue;
             }
 
-            bool isTank = ai->IsTank(player);
+            bool isTank = (squad && squad->GetTankSlotIndex(player->GetObjectGuid()) >= 0) || ai->IsTank(player);
 
             // do not heal dueling members
             if (player->duel && player->duel->opponent)
@@ -187,16 +192,34 @@ ObjectGuid PartyMemberToHeal::Calculate()
                 continue;
 
             uint32 incomingDamage = 0;
-            if (ai->HasStrategy("preheal", BotState::BOT_STATE_COMBAT))
+            if (preHealing)
                 incomingDamage = getIncomingdamage(player);
 
+            uint32 const maxHp = std::max(1u, player->GetMaxHealth());
             uint32 effHealth = player->GetHealth() > incomingDamage ? (player->GetHealth() - incomingDamage) : 0;
-            uint8 health = uint8((effHealth * 100.0f) / std::max(1u, player->GetMaxHealth()));
+            uint8 health = uint8((effHealth * 100.0f) / maxHp);
             bool const isBgFlagCarrier = player->HasAura(23333) || player->HasAura(23335) || player->HasAura(34976);
-            if ((isBgFlagCarrier && health < 100) ||
-                (health < sPlayerbotAIConfig.almostFullHealth &&
-                (isTank || !IsTargetOfSpellCast(player, predicate) || health < sPlayerbotAIConfig.criticalHealth)))
-            { 
+            bool shouldAdd = false;
+            if (isBgFlagCarrier && health < 100)
+            {
+                shouldAdd = true;
+            }
+            else if (health < sPlayerbotAIConfig.almostFullHealth)
+            {
+                if (squad)
+                {
+                    uint32 const incHeal = squad->GetIncomingHealAmount(player->GetObjectGuid(), bot->GetObjectGuid());
+                    uint64 const projectedHp = uint64(effHealth) + uint64(incHeal);
+                    float const effPctWithInc = std::min(100.0f, (float(projectedHp) * 100.0f) / float(maxHp));
+                    shouldAdd = isTank || effPctWithInc < 95.0f || health < sPlayerbotAIConfig.criticalHealth;
+                }
+                else
+                {
+                    shouldAdd = isTank || !IsTargetOfSpellCast(player, predicate) || health < sPlayerbotAIConfig.criticalHealth;
+                }
+            }
+            if (shouldAdd)
+            {
                 needHeals.push_back(player);
             }
 
@@ -266,16 +289,196 @@ ObjectGuid PartyMemberToHeal::Calculate()
         return ObjectGuid();
     }
 
-    if (needHeals.empty() && !tankTargets.empty())
+    bool const usingTankFallback = needHeals.empty() && !tankTargets.empty();
+    if (usingTankFallback)
     {
         needHeals = tankTargets;
     }
 
-    bool preHealing = ai->HasStrategy("preheal", BotState::BOT_STATE_COMBAT);
     auto isFlagCarrier = [](Unit const* u) -> bool
     {
         return u && (u->HasAura(23333) || u->HasAura(23335) || u->HasAura(34976));
     };
+
+    if (squad)
+    {
+        struct HealCandidate
+        {
+            Unit* unit = nullptr;
+            uint8 bucket = 255;
+            float curHpPct = 100.0f;
+            float effHpPct = 100.0f;
+            uint8 incHealers = 0;
+            int8 tankSlot = -1;
+            bool isTank = false;
+            bool isFlagCarrier = false;
+        };
+
+        SquadHealerRole const myRole = squad->GetHealerRole(bot->GetObjectGuid());
+        bool const inRaid = bot->GetGroup() && bot->GetGroup()->IsRaidGroup();
+        float const tankDutyThreshold = inRaid ? 92.0f : 85.0f;
+
+        auto buildCandidate = [&](Unit* u) -> HealCandidate
+        {
+            HealCandidate c;
+            c.unit = u;
+            uint32 const maxHp = std::max(1u, u->GetMaxHealth());
+            uint32 const curHp = u->GetHealth();
+            uint32 const incDmg = preHealing ? getIncomingdamage(u) : 0u;
+            uint32 const incHeal = squad->GetIncomingHealAmount(u->GetObjectGuid(), bot->GetObjectGuid());
+            c.incHealers = squad->GetIncomingHealerCount(u->GetObjectGuid(), bot->GetObjectGuid());
+            uint64 const projectedHp = (uint64(curHp) + uint64(incHeal) > uint64(incDmg))
+                ? (uint64(curHp) + uint64(incHeal) - uint64(incDmg))
+                : 0ull;
+            c.curHpPct = std::min(100.0f, (float(curHp) * 100.0f) / float(maxHp));
+            c.effHpPct = std::min(100.0f, (float(projectedHp) * 100.0f) / float(maxHp));
+            c.isFlagCarrier = isFlagCarrier(u);
+            if (u->IsPlayer())
+            {
+                c.tankSlot = squad->GetTankSlotIndex(u->GetObjectGuid());
+                c.isTank = (c.tankSlot >= 0) || ai->IsTank(static_cast<Player*>(u));
+            }
+            else if (u->GetEntry() == 16803 || u->GetEntry() == 12435)
+            {
+                c.isTank = true;
+            }
+            return c;
+        };
+
+        if (usingTankFallback)
+        {
+            HealCandidate best;
+            for (Unit* u : needHeals)
+            {
+                if (!u)
+                    continue;
+                HealCandidate c = buildCandidate(u);
+                if (!best.unit ||
+                    (c.effHpPct + 1.0f < best.effHpPct) ||
+                    (std::abs(c.effHpPct - best.effHpPct) <= 1.0f && c.tankSlot == 0 && best.tankSlot != 0))
+                {
+                    best = c;
+                }
+            }
+            return best.unit ? best.unit->GetObjectGuid() : ObjectGuid();
+        }
+
+        // BG flag carriers below almostFullHealth always take top priority.
+        HealCandidate bestFc;
+        for (Unit* u : needHeals)
+        {
+            if (u && isFlagCarrier(u) && u->GetHealthPercent() < sPlayerbotAIConfig.almostFullHealth)
+            {
+                HealCandidate c = buildCandidate(u);
+                if (!bestFc.unit || c.effHpPct < bestFc.effHpPct)
+                    bestFc = c;
+            }
+        }
+        if (bestFc.unit)
+            return bestFc.unit->GetObjectGuid();
+
+        HealCandidate best;
+        for (Unit* u : needHeals)
+        {
+            if (!u)
+                continue;
+
+            HealCandidate c = buildCandidate(u);
+
+            // Skip non-tank targets already topped off by incoming heals.
+            if (!c.isTank && c.effHpPct >= 95.0f && c.curHpPct >= float(sPlayerbotAIConfig.criticalHealth))
+                continue;
+
+            // Deprioritize/skip tanks already topped off unless critically low or prehealing.
+            if (c.isTank && c.curHpPct >= 45.0f && c.effHpPct >= 95.0f && !preHealing)
+                continue;
+
+            if (myRole == SquadHealerRole::TankHealer)
+            {
+                if (c.isTank && (c.curHpPct < 45.0f || c.effHpPct < 70.0f))
+                    c.bucket = 0;
+                else if (c.isTank && c.effHpPct < tankDutyThreshold)
+                    c.bucket = 1;
+                else if (!c.isTank && c.effHpPct < 40.0f)
+                    c.bucket = 2;
+                else if (!c.isTank && c.effHpPct < 95.0f)
+                    c.bucket = 3;
+                else if (c.isTank)
+                    c.bucket = 4;
+                else
+                    continue;
+            }
+            else if (myRole == SquadHealerRole::RaidHealer)
+            {
+                if (c.isTank && c.effHpPct < 35.0f)
+                    c.bucket = 0;
+                else if (!c.isTank && (c.incHealers == 0 || c.effHpPct < 50.0f))
+                    c.bucket = 1;
+                else if (!c.isTank)
+                    c.bucket = 2;
+                else if (c.isTank && c.effHpPct < 80.0f)
+                    c.bucket = 3;
+                else if (c.isTank)
+                    c.bucket = 4;
+                else
+                    continue;
+            }
+            else // SquadHealerRole::Any
+            {
+                if ((c.isTank && (c.curHpPct < 45.0f || c.effHpPct < 60.0f)) || (!c.isTank && c.effHpPct < 35.0f))
+                    c.bucket = 0;
+                else if (c.isTank && c.effHpPct < 80.0f)
+                    c.bucket = 1;
+                else if (!c.isTank && (c.incHealers == 0 || c.effHpPct < 50.0f))
+                    c.bucket = 2;
+                else if (!c.isTank)
+                    c.bucket = 3;
+                else
+                    c.bucket = 4;
+            }
+
+            if (!best.unit)
+            {
+                best = c;
+                continue;
+            }
+
+            if (c.bucket != best.bucket)
+            {
+                if (c.bucket < best.bucket)
+                    best = c;
+                continue;
+            }
+
+            // Within the same priority bucket, score by effective HP% with mild preference for uncovered targets
+            // (and MT slot 0 on close tank ties).
+            float cScore = c.effHpPct + (c.incHealers > 0 && c.effHpPct >= 50.0f ? 6.0f * float(c.incHealers) : 0.0f);
+            float bScore = best.effHpPct + (best.incHealers > 0 && best.effHpPct >= 50.0f ? 6.0f * float(best.incHealers) : 0.0f);
+            if (c.isTank && c.tankSlot == 0)
+                cScore -= 2.0f;
+            if (best.isTank && best.tankSlot == 0)
+                bScore -= 2.0f;
+
+            if (cScore < bScore || (std::abs(cScore - bScore) < 0.01f && c.curHpPct < best.curHpPct))
+                best = c;
+        }
+
+        if (best.unit)
+            return best.unit->GetObjectGuid();
+
+        if (preHealing && !tankTargets.empty() && myRole != SquadHealerRole::RaidHealer)
+        {
+            for (Unit* t : tankTargets)
+            {
+                if (t && squad->GetTankSlotIndex(t->GetObjectGuid()) == 0)
+                    return t->GetObjectGuid();
+            }
+            return tankTargets[0] ? tankTargets[0]->GetObjectGuid() : ObjectGuid();
+        }
+
+        return ObjectGuid();
+    }
+
     sort(needHeals.begin(), needHeals.end(), [preHealing, &isFlagCarrier](const Unit* u1, const Unit* u2)
     {
         bool const fc1 = isFlagCarrier(u1) && u1->GetHealthPercent() < sPlayerbotAIConfig.almostFullHealth;

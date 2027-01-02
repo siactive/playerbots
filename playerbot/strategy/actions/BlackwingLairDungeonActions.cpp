@@ -112,11 +112,19 @@ bool BwlInterruptTaskmasterAction::Execute(Event& event)
     if (!taskmaster)
         return false;
 
+    SquadBlackboard* squad = ai->GetSquadBlackboard();
+    if (squad && squad->IsInterruptAlreadyClaimed(taskmaster->GetObjectGuid(), 0, bot->GetObjectGuid()))
+        return false;
+
     static constexpr uint32 kInterruptSpells[] = { 6552u /*Pummel*/, 72u /*Shield Bash*/, 1766u /*Kick*/, 2139u /*Counterspell*/, 8042u /*Earth Shock*/, 15487u /*Silence*/ };
     for (uint32 spellId : kInterruptSpells)
     {
         if (bot->HasSpell(spellId) && sServerFacade.IsSpellReady(bot, spellId) && ai->CastSpell(spellId, taskmaster))
+        {
+            if (squad)
+                squad->TryClaimInterrupt(taskmaster->GetObjectGuid(), 0, bot->GetObjectGuid(), InterruptPriority::HealOrCc, 1500u);
             return true;
+        }
     }
     return false;
 }
@@ -137,9 +145,27 @@ bool BwlEquipOnyxiaCloakAction::Execute(Event& event)
 
 bool BwlRazorgoreControlOrbAction::Execute(Event& event)
 {
+    static constexpr uint32 kBwlRazorgoreOrbTaskTag = 0x3001u;
+
     GameObject* orb = FindBwlGameObject(bot, 177808 /*Orb of Domination*/, 100.0f);
     if (!orb)
         return false;
+
+    if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+    {
+        ObjectGuid const selfGuid = bot->GetObjectGuid();
+        ObjectGuid const curHolder = squad->GetStickyTaskAssignee(kBwlRazorgoreOrbTaskTag, 1u);
+        if (curHolder && curHolder != selfGuid)
+        {
+            Player* holder = sObjectMgr.GetPlayer(curHolder);
+            if (holder && holder->IsInWorld() && holder->GetMap() == bot->GetMap() && sServerFacade.IsAlive(holder) &&
+                !PlayerbotAI::IsTank(holder) && !PlayerbotAI::IsHeal(holder) && !holder->HasAura(23958))
+                return false;
+            squad->ReleaseStickyTask(kBwlRazorgoreOrbTaskTag, 1u);
+        }
+        if (squad->GetOrClaimStickyTask(kBwlRazorgoreOrbTaskTag, 1u, selfGuid, orb->GetObjectGuid(), 30000u) != selfGuid)
+            return false;
+    }
 
     if (!bot->GetGameObjectIfCanInteractWith(orb->GetObjectGuid(), MAX_GAMEOBJECT_TYPE))
         return MoveTo(orb->GetMapId(), orb->GetPositionX(), orb->GetPositionY(), orb->GetPositionZ());
@@ -294,7 +320,13 @@ bool BwlVaelFlankAction::Execute(Event& event)
     if (!vael)
         return false;
 
-    float const sideSign = (bot->GetObjectGuid().GetCounter() % 2 == 0) ? 1.0f : -1.0f;
+    float sideSign = (bot->GetObjectGuid().GetCounter() % 2 == 0) ? 1.0f : -1.0f;
+    if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+    {
+        int8 const stickySide = squad->GetStickySide(bot->GetObjectGuid());
+        if (stickySide >= 0)
+            sideSign = (stickySide == 0) ? 1.0f : -1.0f;
+    }
     float const angle = vael->GetOrientation() + sideSign * (M_PI_F / 2.0f);
     float const dist = vael->GetCombatReach() + 3.5f;
     return MoveTo(vael->GetMapId(),
@@ -560,10 +592,23 @@ bool BwlNefarianClassCallAction::Execute(Event& event)
         }
     }
 
-    // 3. Corrupted Infernals (14668): OTs / AoE switch target
+    // 3. Corrupted Infernals (14668): OTs / AoE switch target (primary tank holds Nefarian if >= 2 tanks).
     if (Creature* infernal = FindBwlCreature(bot, 14668, 60.0f, true))
     {
-        if (PlayerbotAI::IsTank(bot) || !ai->IsHeal(bot))
+        bool holdNefarianAsPrimaryTank = false;
+        if (PlayerbotAI::IsTank(bot))
+        {
+            if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+            {
+                if (squad->GetAssignedTankCount() >= 2 && squad->IsPrimaryTank(bot->GetObjectGuid()))
+                {
+                    if (Creature* nef = FindBwlCreature(bot, 11583, 60.0f, true))
+                        holdNefarianAsPrimaryTank = (nef->GetVictim() == bot);
+                }
+            }
+        }
+
+        if (!holdNefarianAsPrimaryTank && (PlayerbotAI::IsTank(bot) || !ai->IsHeal(bot)))
         {
             AiObjectContext* context = ai->GetAiObjectContext();
             context->GetValue<ObjectGuid>("current target")->Set(infernal->GetObjectGuid());

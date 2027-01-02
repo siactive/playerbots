@@ -38,6 +38,9 @@ ObjectGuid EnemyHealerTargetValue::Calculate()
             return ObjectGuid();
     }
 
+    SquadBlackboard* squad = ai->GetSquadBlackboard();
+    bool const checkInterruptClaim = (squad != nullptr && spell != "mana burn");
+
     for (std::list<ObjectGuid>::iterator i = attackers.begin(); i != attackers.end(); ++i)
     {
         Unit* unit = ai->GetUnit(*i);
@@ -85,12 +88,20 @@ ObjectGuid EnemyHealerTargetValue::Calculate()
         }
 
         Spell* curSpell = unit->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-        if (curSpell && IsPositiveSpell(curSpell->m_spellInfo))
-            return unit->GetObjectGuid();
+        if (!curSpell || !curSpell->m_spellInfo || !IsPositiveSpell(curSpell->m_spellInfo))
+            curSpell = unit->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
 
-        curSpell = unit->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
-        if (curSpell && IsPositiveSpell(curSpell->m_spellInfo))
+        if (curSpell && curSpell->m_spellInfo && IsPositiveSpell(curSpell->m_spellInfo))
+        {
+            if (checkInterruptClaim)
+            {
+                if (SquadBlackboard::ClassifyInterruptSpell(curSpell->m_spellInfo) == InterruptPriority::None)
+                    continue;
+                if (squad->IsInterruptAlreadyClaimed(unit->GetObjectGuid(), curSpell->m_spellInfo->Id, bot->GetObjectGuid()))
+                    continue;
+            }
             return unit->GetObjectGuid();
+        }
     }
 
     return ObjectGuid();

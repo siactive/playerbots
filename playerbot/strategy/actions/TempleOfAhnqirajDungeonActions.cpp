@@ -513,7 +513,13 @@ bool SkeramTankPositionAction::Execute(Event& event)
     });
 
     uint32 tankRank = 0;
-    if (Group const* group = bot->GetGroup())
+    SquadBlackboard* squad = ai->GetSquadBlackboard();
+    int8 const tankSlot = squad ? squad->GetTankSlotIndex(bot->GetObjectGuid()) : -1;
+    if (tankSlot >= 0)
+    {
+        tankRank = static_cast<uint32>(tankSlot);
+    }
+    else if (Group const* group = bot->GetGroup())
     {
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
         {
@@ -572,7 +578,13 @@ bool BugTrioTankSplitAction::Execute(Event& event)
         return false;
 
     uint32 tankRank = 0;
-    if (Group const* group = bot->GetGroup())
+    SquadBlackboard* squad = ai->GetSquadBlackboard();
+    int8 const tankSlot = squad ? squad->GetTankSlotIndex(bot->GetObjectGuid()) : -1;
+    if (tankSlot >= 0)
+    {
+        tankRank = static_cast<uint32>(tankSlot);
+    }
+    else if (Group const* group = bot->GetGroup())
     {
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
         {
@@ -1063,6 +1075,27 @@ bool TwinEmperorsPositionAndTauntAction::Execute(Event& event)
     Creature* veklor = FindAQ40CreatureInCombat(ai, NPC_VEKLOR, 150.0f);
     if (!veknilash && !veklor)
         return false;
+
+    // Sticky Warlock tank platform assignment (subKey 0 = Left, 1 = Right) so Twin Emperors
+    // Warlock tanks never flip sides mid-pull on a death and always split 1 Left / 1 Right.
+    if (IsWarlockTankForTwins(ai, bot))
+    {
+        static constexpr uint32 kAq40TwinsWarlockTaskTag = 0x4001u;
+        if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+        {
+            ObjectGuid const selfGuid = bot->GetObjectGuid();
+            ObjectGuid const leftHolder = squad->GetStickyTaskAssignee(kAq40TwinsWarlockTaskTag, 0u);
+            ObjectGuid const rightHolder = squad->GetStickyTaskAssignee(kAq40TwinsWarlockTaskTag, 1u);
+            if (leftHolder == selfGuid)
+                squad->GetOrClaimStickyTask(kAq40TwinsWarlockTaskTag, 0u, selfGuid, ObjectGuid(), 60000u);
+            else if (rightHolder == selfGuid)
+                squad->GetOrClaimStickyTask(kAq40TwinsWarlockTaskTag, 1u, selfGuid, ObjectGuid(), 60000u);
+            else if (leftHolder.IsEmpty())
+                squad->GetOrClaimStickyTask(kAq40TwinsWarlockTaskTag, 0u, selfGuid, ObjectGuid(), 60000u);
+            else if (rightHolder.IsEmpty())
+                squad->GetOrClaimStickyTask(kAq40TwinsWarlockTaskTag, 1u, selfGuid, ObjectGuid(), 60000u);
+        }
+    }
 
     bool const leftSide = IsLeftTwinSideAssigned(ai, bot);
     float const platX = leftSide ? TWINS_LEFT_X : TWINS_RIGHT_X;

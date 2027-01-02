@@ -587,15 +587,42 @@ namespace ai::TempleOfAhnqiraj
 
     bool IsLeftTwinSideAssigned(PlayerbotAI* ai, Player const* bot)
     {
+        static constexpr uint32 kAq40TwinsWarlockTaskTag = 0x4001u;
+
         if (!ai || !bot)
             return true;
+
+        bool const isTank = ai->IsTank(const_cast<Player*>(bot));
+        bool const isLock = IsWarlockTankForTwins(ai, bot);
+
+        if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+        {
+            ObjectGuid const selfGuid = bot->GetObjectGuid();
+            if (isTank)
+            {
+                int8 const tankSlot = squad->GetTankSlotIndex(selfGuid);
+                if (tankSlot >= 0)
+                    return (tankSlot % 2) == 0;
+            }
+            else if (isLock)
+            {
+                ObjectGuid const leftLock = squad->GetStickyTaskAssignee(kAq40TwinsWarlockTaskTag, 0u);
+                if (leftLock == selfGuid)
+                    return true;
+                ObjectGuid const rightLock = squad->GetStickyTaskAssignee(kAq40TwinsWarlockTaskTag, 1u);
+                if (rightLock == selfGuid)
+                    return false;
+            }
+
+            int8 const stickySide = squad->GetStickySide(selfGuid);
+            if (stickySide >= 0)
+                return stickySide == 0;
+        }
 
         Group const* group = bot->GetGroup();
         if (!group)
             return true;
 
-        bool const isTank = ai->IsTank(const_cast<Player*>(bot));
-        bool const isLock = IsWarlockTankForTwins(ai, bot);
         bool const isHeal = ai->IsHeal(const_cast<Player*>(bot));
 
         uint32 index = 0;
@@ -628,6 +655,12 @@ namespace ai::TempleOfAhnqiraj
     {
         if (!ai || !bot || !ai->IsTank(const_cast<Player*>(bot)))
             return false;
+
+        if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+        {
+            if (squad->GetAssignedTankCount() > 0)
+                return squad->IsPrimaryTank(bot->GetObjectGuid());
+        }
 
         Group const* group = bot->GetGroup();
         if (!group)

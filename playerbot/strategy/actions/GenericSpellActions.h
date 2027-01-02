@@ -47,6 +47,9 @@ namespace ai
         std::string spellName;
         uint32 spellId;
         DungeonSpellSafetyGuard dungeonSafetyGuard = DungeonSpellSafetyGuard::NONE;
+        bool isDedicatedInterruptSpell = false;
+        bool isConditionalInterruptSpell = false;
+        bool isCrowdControlSpell = false;
     };
 
     class CastPetSpellAction : public CastSpellAction

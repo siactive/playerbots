@@ -259,6 +259,11 @@ namespace
     {
         if (!ai || !bot || !ai->IsTank(bot))
             return false;
+        if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+        {
+            if (squad->GetAssignedTankCount() > 0)
+                return squad->IsPrimaryTank(bot->GetObjectGuid());
+        }
         Group* group = bot->GetGroup();
         if (!group)
             return true;
@@ -317,27 +322,36 @@ namespace
             return NAXX_NPC_THANE;
         }
 
-        std::vector<Player*> tanks;
-        if (Group* group = bot->GetGroup())
-        {
-            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
-            {
-                Player* m = ref->getSource();
-                if (m && m->IsInWorld() && m->GetMapId() == NAXX_MAP_ID && sServerFacade.IsAlive(m) && PlayerbotAI::IsTank(m))
-                    tanks.push_back(m);
-            }
-        }
-        if (tanks.empty())
-            tanks.push_back(bot);
-        std::sort(tanks.begin(), tanks.end(), [](Player* a, Player* b) { return a->GetObjectGuid() < b->GetObjectGuid(); });
-
         size_t myIdx = 0;
-        for (size_t i = 0; i < tanks.size(); ++i)
+        SquadBlackboard* squad = ai->GetSquadBlackboard();
+        int8 const tankSlot = squad ? squad->GetTankSlotIndex(bot->GetObjectGuid()) : -1;
+        if (tankSlot >= 0)
         {
-            if (tanks[i] == bot)
+            myIdx = static_cast<size_t>(tankSlot);
+        }
+        else
+        {
+            std::vector<Player*> tanks;
+            if (Group* group = bot->GetGroup())
             {
-                myIdx = i;
-                break;
+                for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                {
+                    Player* m = ref->getSource();
+                    if (m && m->IsInWorld() && m->GetMapId() == NAXX_MAP_ID && sServerFacade.IsAlive(m) && PlayerbotAI::IsTank(m))
+                        tanks.push_back(m);
+                }
+            }
+            if (tanks.empty())
+                tanks.push_back(bot);
+            std::sort(tanks.begin(), tanks.end(), [](Player* a, Player* b) { return a->GetObjectGuid() < b->GetObjectGuid(); });
+
+            for (size_t i = 0; i < tanks.size(); ++i)
+            {
+                if (tanks[i] == bot)
+                {
+                    myIdx = i;
+                    break;
+                }
             }
         }
         uint32 assigned = kEntries[myIdx % 4];
@@ -368,6 +382,13 @@ namespace
     {
         if (ai->IsHeal(bot) || ai->IsTank(bot))
         {
+            if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+            {
+                int8 const stickySide = squad->GetStickySide(bot->GetObjectGuid());
+                if (stickySide >= 0)
+                    return stickySide == 0;
+            }
+
             uint32 idx = 0;
             if (Group* group = bot->GetGroup())
             {
@@ -1079,14 +1100,21 @@ bool LoathebSporeRotationAction::Execute(Event& event)
 
 bool RazuviousUnderstudyControlAction::Execute(Event& event)
 {
+    static constexpr uint32 kNaxxRazuviousUnderstudyTaskTag = 0x5001u;
+
     Creature* boss = FindNaxxCombatBoss(ai, NAXX_NPC_RAZUVIOUS);
     if (!boss)
         return false;
+
+    SquadBlackboard* squad = ai->GetSquadBlackboard();
 
     if (Unit* charm = bot->GetCharm())
     {
         if (!charm->IsAlive() || charm->GetEntry() != NAXX_NPC_UNDERSTUDY)
             return false;
+
+        if (squad)
+            squad->GetOrClaimStickyTask(kNaxxRazuviousUnderstudyTaskTag, charm->GetGUIDLow(), bot->GetObjectGuid(), charm->GetObjectGuid(), 45000u);
 
         if (!charm->CanReachWithMeleeAttack(boss))
             charm->GetMotionMaster()->MoveChase(boss);
@@ -1116,29 +1144,6 @@ bool RazuviousUnderstudyControlAction::Execute(Event& event)
     std::list<Creature*> understudies = FindAliveNaxxCreatures(bot, NAXX_NPC_UNDERSTUDY, 60.0f);
     understudies.sort([](Creature* a, Creature* b) { return a->GetObjectGuid() < b->GetObjectGuid(); });
 
-    std::vector<Player*> priests;
-    if (Group* group = bot->GetGroup())
-    {
-        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
-        {
-            Player* m = ref->getSource();
-            if (m && m->IsInWorld() && m->GetMapId() == NAXX_MAP_ID && sServerFacade.IsAlive(m) &&
-                m->getClass() == CLASS_PRIEST && m->HasSpell(NAXX_SPELL_MIND_CONTROL))
-                priests.push_back(m);
-        }
-    }
-    std::sort(priests.begin(), priests.end(), [](Player* a, Player* b) { return a->GetObjectGuid() < b->GetObjectGuid(); });
-
-    size_t myIdx = 0;
-    for (size_t i = 0; i < priests.size(); ++i)
-    {
-        if (priests[i] == bot)
-        {
-            myIdx = i;
-            break;
-        }
-    }
-
     std::vector<Creature*> freeList;
     for (Creature* u : understudies)
     {
@@ -1148,7 +1153,69 @@ bool RazuviousUnderstudyControlAction::Execute(Event& event)
     if (freeList.empty())
         return false;
 
-    Creature* targetAdd = freeList[myIdx % freeList.size()];
+    Creature* targetAdd = nullptr;
+    if (squad)
+    {
+        ObjectGuid const selfGuid = bot->GetObjectGuid();
+
+        // 1. Honor existing sticky Understudy assignment for this Priest.
+        for (Creature* u : freeList)
+        {
+            if (squad->GetStickyTaskAssignee(kNaxxRazuviousUnderstudyTaskTag, u->GetGUIDLow()) == selfGuid)
+            {
+                squad->GetOrClaimStickyTask(kNaxxRazuviousUnderstudyTaskTag, u->GetGUIDLow(), selfGuid, u->GetObjectGuid(), 45000u);
+                targetAdd = u;
+                break;
+            }
+        }
+
+        // 2. Otherwise claim the first free, unclaimed Understudy.
+        if (!targetAdd)
+        {
+            for (Creature* u : freeList)
+            {
+                if (squad->IsMobCcClaimedByOther(u->GetObjectGuid(), selfGuid))
+                    continue;
+                if (!squad->GetStickyTaskAssignee(kNaxxRazuviousUnderstudyTaskTag, u->GetGUIDLow()).IsEmpty())
+                    continue;
+                if (squad->GetOrClaimStickyTask(kNaxxRazuviousUnderstudyTaskTag, u->GetGUIDLow(), selfGuid, u->GetObjectGuid(), 45000u) == selfGuid)
+                {
+                    targetAdd = u;
+                    break;
+                }
+            }
+        }
+
+        if (!targetAdd)
+            return false;
+    }
+    else
+    {
+        std::vector<Player*> priests;
+        if (Group* group = bot->GetGroup())
+        {
+            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+            {
+                Player* m = ref->getSource();
+                if (m && m->IsInWorld() && m->GetMapId() == NAXX_MAP_ID && sServerFacade.IsAlive(m) &&
+                    m->getClass() == CLASS_PRIEST && m->HasSpell(NAXX_SPELL_MIND_CONTROL))
+                    priests.push_back(m);
+            }
+        }
+        std::sort(priests.begin(), priests.end(), [](Player* a, Player* b) { return a->GetObjectGuid() < b->GetObjectGuid(); });
+
+        size_t myIdx = 0;
+        for (size_t i = 0; i < priests.size(); ++i)
+        {
+            if (priests[i] == bot)
+            {
+                myIdx = i;
+                break;
+            }
+        }
+        targetAdd = freeList[myIdx % freeList.size()];
+    }
+
     if (!bot->IsWithinDistInMap(targetAdd, 20.0f))
     {
         if (ai->CanMove())
@@ -1156,9 +1223,14 @@ bool RazuviousUnderstudyControlAction::Execute(Event& event)
         return false;
     }
 
+    if (squad && squad->IsMobCcClaimedByOther(targetAdd->GetObjectGuid(), bot->GetObjectGuid()))
+        return false;
+
     FaceImmediately(bot, targetAdd);
     if (ai->CanCastSpell(NAXX_SPELL_MIND_CONTROL, targetAdd, 0) && ai->CastSpell(NAXX_SPELL_MIND_CONTROL, targetAdd))
     {
+        if (squad)
+            squad->TryClaimCc(targetAdd->GetObjectGuid(), bot->GetObjectGuid(), NAXX_SPELL_MIND_CONTROL, 10000u);
         SetDuration(1500);
         return true;
     }
@@ -1980,10 +2052,15 @@ bool KelThuzadMindControlCcAction::Execute(Event& event)
 
 bool KelThuzadGuardianShackleAction::Execute(Event& event)
 {
+    static constexpr uint32 kNaxxKtShackleTaskTag = 0x5002u;
+
     std::list<Creature*> guardians = FindAliveNaxxCreatures(bot, NAXX_NPC_GUARDIAN_ICECROWN, 90.0f);
     if (guardians.empty())
         return false;
     guardians.sort([](Creature* a, Creature* b) { return a->GetObjectGuid() < b->GetObjectGuid(); });
+
+    SquadBlackboard* squad = ai->GetSquadBlackboard();
+    ObjectGuid const selfGuid = bot->GetObjectGuid();
 
     std::vector<ObjectGuid> inFlightTargets;
     if (Group* group = bot->GetGroup())
@@ -2005,7 +2082,8 @@ bool KelThuzadGuardianShackleAction::Execute(Event& event)
     {
         bool const stunned = g->HasAuraType(SPELL_AURA_MOD_STUN);
         bool const inFlight = std::find(inFlightTargets.begin(), inFlightTargets.end(), g->GetObjectGuid()) != inFlightTargets.end();
-        if (stunned || inFlight)
+        bool const claimedByOther = squad && squad->IsMobCcClaimedByOther(g->GetObjectGuid(), selfGuid);
+        if (stunned || inFlight || claimedByOther)
             ++currentOrInFlight;
         else
             unshackled.push_back(g);
@@ -2020,48 +2098,94 @@ bool KelThuzadGuardianShackleAction::Execute(Event& event)
         if (currentOrInFlight >= 3 || unshackled.empty())
             return false;
 
-        uint32 const slotsLeft = 3 - currentOrInFlight;
-        std::vector<Player*> freePriests;
-        if (Group* group = bot->GetGroup())
-        {
-            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
-            {
-                Player* m = ref->getSource();
-                if (!m || !m->IsInWorld() || m->GetMapId() != NAXX_MAP_ID || !sServerFacade.IsAlive(m))
-                    continue;
-                if (m->getClass() != CLASS_PRIEST)
-                    continue;
-                if (!m->HasSpell(NAXX_SPELL_SHACKLE_R3) && !m->HasSpell(NAXX_SPELL_SHACKLE_R2) && !m->HasSpell(NAXX_SPELL_SHACKLE_R1))
-                    continue;
-                if (m->HasAura(NAXX_SPELL_KT_FROST_BLAST) || m->HasAura(NAXX_SPELL_KT_CHAINS))
-                    continue;
-                ObjectGuid tgt;
-                if (IsPriestCastingShackle(m, tgt))
-                    continue;
-                freePriests.push_back(m);
-            }
-        }
-        std::sort(freePriests.begin(), freePriests.end(), [](Player* a, Player* b) { return a->GetObjectGuid() < b->GetObjectGuid(); });
-        size_t myIdx = freePriests.size();
-        for (size_t i = 0; i < freePriests.size(); ++i)
-        {
-            if (freePriests[i] == bot)
-            {
-                myIdx = i;
-                break;
-            }
-        }
-        if (myIdx >= slotsLeft || myIdx >= unshackled.size())
+        uint32 const shackleSpell = bot->HasSpell(NAXX_SPELL_SHACKLE_R3) ? NAXX_SPELL_SHACKLE_R3 :
+                                    (bot->HasSpell(NAXX_SPELL_SHACKLE_R2) ? NAXX_SPELL_SHACKLE_R2 :
+                                    (bot->HasSpell(NAXX_SPELL_SHACKLE_R1) ? NAXX_SPELL_SHACKLE_R1 : 0u));
+        if (!shackleSpell)
             return false;
 
-        Creature* target = unshackled[myIdx];
-        uint32 const shackleSpell = bot->HasSpell(NAXX_SPELL_SHACKLE_R3) ? NAXX_SPELL_SHACKLE_R3 :
-                                    (bot->HasSpell(NAXX_SPELL_SHACKLE_R2) ? NAXX_SPELL_SHACKLE_R2 : NAXX_SPELL_SHACKLE_R1);
+        Creature* target = nullptr;
+        if (squad)
+        {
+            // 1. Honor existing sticky Guardian Shackle assignment for this Priest.
+            for (Creature* g : unshackled)
+            {
+                if (squad->GetStickyTaskAssignee(kNaxxKtShackleTaskTag, g->GetGUIDLow()) == selfGuid)
+                {
+                    squad->GetOrClaimStickyTask(kNaxxKtShackleTaskTag, g->GetGUIDLow(), selfGuid, g->GetObjectGuid(), 45000u);
+                    target = g;
+                    break;
+                }
+            }
+
+            // 2. Otherwise claim the first unclaimed unshackled Guardian while total shackled+claimed < 3.
+            if (!target)
+            {
+                for (Creature* g : unshackled)
+                {
+                    if (!squad->GetStickyTaskAssignee(kNaxxKtShackleTaskTag, g->GetGUIDLow()).IsEmpty())
+                        continue;
+                    if (squad->GetOrClaimStickyTask(kNaxxKtShackleTaskTag, g->GetGUIDLow(), selfGuid, g->GetObjectGuid(), 45000u) == selfGuid)
+                    {
+                        target = g;
+                        break;
+                    }
+                }
+            }
+
+            if (!target)
+                return false;
+        }
+        else
+        {
+            uint32 const slotsLeft = 3 - currentOrInFlight;
+            std::vector<Player*> freePriests;
+            if (Group* group = bot->GetGroup())
+            {
+                for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                {
+                    Player* m = ref->getSource();
+                    if (!m || !m->IsInWorld() || m->GetMapId() != NAXX_MAP_ID || !sServerFacade.IsAlive(m))
+                        continue;
+                    if (m->getClass() != CLASS_PRIEST)
+                        continue;
+                    if (!m->HasSpell(NAXX_SPELL_SHACKLE_R3) && !m->HasSpell(NAXX_SPELL_SHACKLE_R2) && !m->HasSpell(NAXX_SPELL_SHACKLE_R1))
+                        continue;
+                    if (m->HasAura(NAXX_SPELL_KT_FROST_BLAST) || m->HasAura(NAXX_SPELL_KT_CHAINS))
+                        continue;
+                    ObjectGuid tgt;
+                    if (IsPriestCastingShackle(m, tgt))
+                        continue;
+                    freePriests.push_back(m);
+                }
+            }
+            std::sort(freePriests.begin(), freePriests.end(), [](Player* a, Player* b) { return a->GetObjectGuid() < b->GetObjectGuid(); });
+            size_t myIdx = freePriests.size();
+            for (size_t i = 0; i < freePriests.size(); ++i)
+            {
+                if (freePriests[i] == bot)
+                {
+                    myIdx = i;
+                    break;
+                }
+            }
+            if (myIdx >= slotsLeft || myIdx >= unshackled.size())
+                return false;
+
+            target = unshackled[myIdx];
+        }
+
         if (!bot->IsWithinDistInMap(target, 30.0f) && ai->CanMove())
             return MoveNear(target, 26.0f);
+
+        if (squad && squad->IsMobCcClaimedByOther(target->GetObjectGuid(), selfGuid))
+            return false;
+
         FaceImmediately(bot, target);
         if (ai->CanCastSpell(shackleSpell, target, 0) && ai->CastSpell(shackleSpell, target))
         {
+            if (squad)
+                squad->TryClaimCc(target->GetObjectGuid(), selfGuid, shackleSpell, 40000u);
             SetDuration(1500);
             return true;
         }
@@ -2077,6 +2201,8 @@ bool KelThuzadGuardianShackleAction::Execute(Event& event)
         }
         for (Creature* g : unshackled)
         {
+            if (squad && squad->IsMobCcClaimed(g->GetObjectGuid()))
+                continue;
             Unit* v = g->GetVictim();
             if (!v || !v->IsPlayer() || !PlayerbotAI::IsTank(static_cast<Player*>(v)))
             {

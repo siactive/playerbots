@@ -240,6 +240,12 @@ namespace
         if (!ai || !bot || !ai->IsTank(bot))
             return false;
 
+        if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+        {
+            if (squad->GetAssignedTankCount() > 0)
+                return squad->IsPrimaryTank(bot->GetObjectGuid());
+        }
+
         Group* group = bot->GetGroup();
         if (!group)
             return true;
@@ -1498,6 +1504,8 @@ bool GehennasAddFocusAction::Execute(Event& /*event*/)
 // --- 4. Garr (12057 + 8x 12099 Firesworn) ---
 bool GarrBanishFireswornAction::Execute(Event& /*event*/)
 {
+    static constexpr uint32 kMcGarrBanishTaskTag = 0x2001u;
+
     if (bot->getClass() != CLASS_WARLOCK)
         return false;
 
@@ -1509,36 +1517,81 @@ bool GarrBanishFireswornAction::Execute(Event& /*event*/)
     if (adds.size() <= 1)
         return false;
 
-    std::vector<Player*> warlocks;
-    if (Group* g = bot->GetGroup())
+    Creature* assigned = nullptr;
+    SquadBlackboard* squad = ai->GetSquadBlackboard();
+    if (squad)
     {
-        for (GroupReference* ref = g->GetFirstMember(); ref; ref = ref->next())
+        ObjectGuid const selfGuid = bot->GetObjectGuid();
+
+        // 1. Honor existing sticky Firesworn assignment (never shifts when another Warlock dies).
+        for (size_t i = adds.size(); i-- > 1; )
         {
-            Player* m = ref->getSource();
-            if (m && m->IsInWorld() && m->GetMap() == bot->GetMap() && sServerFacade.IsAlive(m) && m->getClass() == CLASS_WARLOCK)
-                warlocks.push_back(m);
+            Creature* cand = adds[i];
+            if (squad->GetStickyTaskAssignee(kMcGarrBanishTaskTag, cand->GetGUIDLow()) == selfGuid)
+            {
+                squad->GetOrClaimStickyTask(kMcGarrBanishTaskTag, cand->GetGUIDLow(), selfGuid, cand->GetObjectGuid(), 35000u);
+                assigned = cand;
+                break;
+            }
+        }
+
+        // 2. Otherwise claim the highest-index unclaimed Firesworn (leaving adds[0] as raid kill target).
+        if (!assigned)
+        {
+            for (size_t i = adds.size(); i-- > 1; )
+            {
+                Creature* cand = adds[i];
+                if (IsMcActBanished(cand))
+                    continue;
+                if (squad->IsMobCcClaimedByOther(cand->GetObjectGuid(), selfGuid))
+                    continue;
+                if (!squad->GetStickyTaskAssignee(kMcGarrBanishTaskTag, cand->GetGUIDLow()).IsEmpty())
+                    continue;
+                if (squad->GetOrClaimStickyTask(kMcGarrBanishTaskTag, cand->GetGUIDLow(), selfGuid, cand->GetObjectGuid(), 35000u) == selfGuid)
+                {
+                    assigned = cand;
+                    break;
+                }
+            }
         }
     }
     else
     {
-        warlocks.push_back(bot);
+        std::vector<Player*> warlocks;
+        if (Group* g = bot->GetGroup())
+        {
+            for (GroupReference* ref = g->GetFirstMember(); ref; ref = ref->next())
+            {
+                Player* m = ref->getSource();
+                if (m && m->IsInWorld() && m->GetMap() == bot->GetMap() && sServerFacade.IsAlive(m) && m->getClass() == CLASS_WARLOCK)
+                    warlocks.push_back(m);
+            }
+        }
+        else
+        {
+            warlocks.push_back(bot);
+        }
+
+        std::sort(warlocks.begin(), warlocks.end(), [](Player const* a, Player const* b) { return a->GetObjectGuid() < b->GetObjectGuid(); });
+        auto it = std::find(warlocks.begin(), warlocks.end(), bot);
+        if (it == warlocks.end())
+            return false;
+
+        size_t const myIdx = static_cast<size_t>(std::distance(warlocks.begin(), it));
+        if (myIdx >= adds.size() - 1)
+            return false;
+
+        assigned = adds[adds.size() - 1 - myIdx];
     }
 
-    std::sort(warlocks.begin(), warlocks.end(), [](Player const* a, Player const* b) { return a->GetObjectGuid() < b->GetObjectGuid(); });
-    auto it = std::find(warlocks.begin(), warlocks.end(), bot);
-    if (it == warlocks.end())
-        return false;
-
-    size_t const myIdx = static_cast<size_t>(std::distance(warlocks.begin(), it));
-    if (myIdx >= adds.size() - 1)
-        return false;
-
-    Creature* assigned = adds[adds.size() - 1 - myIdx];
     if (!assigned || IsMcActBanished(assigned))
         return false;
 
     if (!bot->IsWithinDistInMap(assigned, 28.0f))
         return ai->CanMove() && MoveNear(assigned, 25.0f);
+
+    if (squad && squad->IsMobCcClaimedByOther(assigned->GetObjectGuid(), bot->GetObjectGuid()))
+        return false;
 
     FaceTargetImmediately(bot, assigned);
     if (ai->CanCastSpell(banishId, assigned, 0))
@@ -1546,6 +1599,8 @@ bool GarrBanishFireswornAction::Execute(Event& /*event*/)
         uint32 dur = sPlayerbotAIConfig.globalCoolDown;
         if (ai->CastSpell(banishId, assigned, nullptr, false, &dur))
         {
+            if (squad)
+                squad->TryClaimCc(assigned->GetObjectGuid(), bot->GetObjectGuid(), banishId, 30000u);
             SetDuration(dur);
             return true;
         }
@@ -1727,10 +1782,19 @@ bool ShazzrahMeleeEvadeAction::Execute(Event& /*event*/)
 // --- 7. Sulfuron Harbinger (12098 + 4x 11662 Flamewaker Priest) ---
 bool SulfuronInterruptHealAction::Execute(Event& /*event*/)
 {
+    SquadBlackboard* squad = ai->GetSquadBlackboard();
     for (Creature* priest : FindAliveMcCreaturesActSorted(bot, MC_NPC_FLAMEWAKER_PRIEST, 45.0f))
     {
-        if (IsMcActCasting(priest, MC_SPELL_DARK_MENDING) && TryMcInterruptTarget(ai, bot, priest))
+        if (!IsMcActCasting(priest, MC_SPELL_DARK_MENDING))
+            continue;
+        if (squad && squad->IsInterruptAlreadyClaimed(priest->GetObjectGuid(), MC_SPELL_DARK_MENDING, bot->GetObjectGuid()))
+            continue;
+        if (TryMcInterruptTarget(ai, bot, priest))
+        {
+            if (squad)
+                squad->TryClaimInterrupt(priest->GetObjectGuid(), MC_SPELL_DARK_MENDING, bot->GetObjectGuid(), InterruptPriority::HealOrCc, 2000u);
             return true;
+        }
     }
     return false;
 }
@@ -1841,23 +1905,33 @@ bool GolemaggRagerOfftankAction::Execute(Event& /*event*/)
     if (ragers.empty())
         return false;
 
-    std::vector<Player*> ots;
-    if (Group* g = bot->GetGroup())
+    size_t idx = 0;
+    SquadBlackboard* squad = ai->GetSquadBlackboard();
+    int8 const tankSlot = squad ? squad->GetTankSlotIndex(bot->GetObjectGuid()) : -1;
+    if (tankSlot >= 1)
     {
-        for (GroupReference* ref = g->GetFirstMember(); ref; ref = ref->next())
-        {
-            Player* m = ref->getSource();
-            if (m && m->IsInWorld() && m->GetMap() == bot->GetMap() && sServerFacade.IsAlive(m) &&
-                PlayerbotAI::IsTank(m) && !IsPrimaryMcTank(ai, m))
-                ots.push_back(m);
-        }
+        idx = static_cast<size_t>(tankSlot - 1);
     }
-    if (ots.empty())
-        ots.push_back(bot);
-    std::sort(ots.begin(), ots.end(), [](Player const* a, Player const* b) { return a->GetObjectGuid() < b->GetObjectGuid(); });
+    else
+    {
+        std::vector<Player*> ots;
+        if (Group* g = bot->GetGroup())
+        {
+            for (GroupReference* ref = g->GetFirstMember(); ref; ref = ref->next())
+            {
+                Player* m = ref->getSource();
+                if (m && m->IsInWorld() && m->GetMap() == bot->GetMap() && sServerFacade.IsAlive(m) &&
+                    PlayerbotAI::IsTank(m) && !IsPrimaryMcTank(ai, m))
+                    ots.push_back(m);
+            }
+        }
+        if (ots.empty())
+            ots.push_back(bot);
+        std::sort(ots.begin(), ots.end(), [](Player const* a, Player const* b) { return a->GetObjectGuid() < b->GetObjectGuid(); });
 
-    auto it = std::find(ots.begin(), ots.end(), bot);
-    size_t const idx = (it != ots.end()) ? static_cast<size_t>(std::distance(ots.begin(), it)) : 0;
+        auto it = std::find(ots.begin(), ots.end(), bot);
+        idx = (it != ots.end()) ? static_cast<size_t>(std::distance(ots.begin(), it)) : 0;
+    }
     Creature* assigned = ragers[idx % ragers.size()];
 
     SwitchCombatTarget(ai, bot, assigned);
@@ -1954,6 +2028,8 @@ bool MajordomoReflectStopCastAction::Execute(Event& /*event*/)
 
 bool MajordomoPolymorphHealerAction::Execute(Event& /*event*/)
 {
+    static constexpr uint32 kMcMajordomoPolyTaskTag = 0x2002u;
+
     if (bot->getClass() != CLASS_MAGE)
         return false;
 
@@ -1970,36 +2046,81 @@ bool MajordomoPolymorphHealerAction::Execute(Event& /*event*/)
     if (healers.size() <= 1)
         return false;
 
-    std::vector<Player*> mages;
-    if (Group* g = bot->GetGroup())
+    Creature* assigned = nullptr;
+    SquadBlackboard* squad = ai->GetSquadBlackboard();
+    if (squad)
     {
-        for (GroupReference* ref = g->GetFirstMember(); ref; ref = ref->next())
+        ObjectGuid const selfGuid = bot->GetObjectGuid();
+
+        // 1. Honor existing sticky Flamewaker Healer assignment (never shifts when another Mage dies).
+        for (size_t i = healers.size(); i-- > 1; )
         {
-            Player* m = ref->getSource();
-            if (m && m->IsInWorld() && m->GetMap() == bot->GetMap() && sServerFacade.IsAlive(m) && m->getClass() == CLASS_MAGE)
-                mages.push_back(m);
+            Creature* cand = healers[i];
+            if (squad->GetStickyTaskAssignee(kMcMajordomoPolyTaskTag, cand->GetGUIDLow()) == selfGuid)
+            {
+                squad->GetOrClaimStickyTask(kMcMajordomoPolyTaskTag, cand->GetGUIDLow(), selfGuid, cand->GetObjectGuid(), 50000u);
+                assigned = cand;
+                break;
+            }
+        }
+
+        // 2. Otherwise claim the highest-index unclaimed Flamewaker Healer (leaving healers[0] as kill target).
+        if (!assigned)
+        {
+            for (size_t i = healers.size(); i-- > 1; )
+            {
+                Creature* cand = healers[i];
+                if (cand->IsPolymorphed() || cand->HasAura(MC_SPELL_MAGIC_REFLECTION))
+                    continue;
+                if (squad->IsMobCcClaimedByOther(cand->GetObjectGuid(), selfGuid))
+                    continue;
+                if (!squad->GetStickyTaskAssignee(kMcMajordomoPolyTaskTag, cand->GetGUIDLow()).IsEmpty())
+                    continue;
+                if (squad->GetOrClaimStickyTask(kMcMajordomoPolyTaskTag, cand->GetGUIDLow(), selfGuid, cand->GetObjectGuid(), 50000u) == selfGuid)
+                {
+                    assigned = cand;
+                    break;
+                }
+            }
         }
     }
     else
     {
-        mages.push_back(bot);
+        std::vector<Player*> mages;
+        if (Group* g = bot->GetGroup())
+        {
+            for (GroupReference* ref = g->GetFirstMember(); ref; ref = ref->next())
+            {
+                Player* m = ref->getSource();
+                if (m && m->IsInWorld() && m->GetMap() == bot->GetMap() && sServerFacade.IsAlive(m) && m->getClass() == CLASS_MAGE)
+                    mages.push_back(m);
+            }
+        }
+        else
+        {
+            mages.push_back(bot);
+        }
+
+        std::sort(mages.begin(), mages.end(), [](Player const* a, Player const* b) { return a->GetObjectGuid() < b->GetObjectGuid(); });
+        auto it = std::find(mages.begin(), mages.end(), bot);
+        if (it == mages.end())
+            return false;
+
+        size_t const myIdx = static_cast<size_t>(std::distance(mages.begin(), it));
+        if (myIdx >= healers.size() - 1)
+            return false;
+
+        assigned = healers[healers.size() - 1 - myIdx];
     }
 
-    std::sort(mages.begin(), mages.end(), [](Player const* a, Player const* b) { return a->GetObjectGuid() < b->GetObjectGuid(); });
-    auto it = std::find(mages.begin(), mages.end(), bot);
-    if (it == mages.end())
-        return false;
-
-    size_t const myIdx = static_cast<size_t>(std::distance(mages.begin(), it));
-    if (myIdx >= healers.size() - 1)
-        return false;
-
-    Creature* assigned = healers[healers.size() - 1 - myIdx];
     if (!assigned || assigned->IsPolymorphed() || assigned->HasAura(MC_SPELL_MAGIC_REFLECTION))
         return false;
 
     if (!bot->IsWithinDistInMap(assigned, 29.0f))
         return ai->CanMove() && MoveNear(assigned, 25.0f);
+
+    if (squad && squad->IsMobCcClaimedByOther(assigned->GetObjectGuid(), bot->GetObjectGuid()))
+        return false;
 
     FaceTargetImmediately(bot, assigned);
     if (ai->CanCastSpell(polyId, assigned, 0))
@@ -2007,6 +2128,8 @@ bool MajordomoPolymorphHealerAction::Execute(Event& /*event*/)
         uint32 dur = sPlayerbotAIConfig.globalCoolDown;
         if (ai->CastSpell(polyId, assigned, nullptr, false, &dur))
         {
+            if (squad)
+                squad->TryClaimCc(assigned->GetObjectGuid(), bot->GetObjectGuid(), polyId, 45000u);
             SetDuration(dur);
             return true;
         }
@@ -2018,19 +2141,36 @@ bool MajordomoTargetPriorityAction::Execute(Event& /*event*/)
 {
     std::vector<Creature*> healers = FindAliveMcCreaturesActSorted(bot, MC_NPC_FLAMEWAKER_HEALER, 85.0f);
     std::vector<Creature*> elites = FindAliveMcCreaturesActSorted(bot, MC_NPC_FLAMEWAKER_ELITE, 85.0f);
+    SquadBlackboard* squad = ai->GetSquadBlackboard();
 
     for (Creature* h : healers)
     {
         if (!h->IsPolymorphed() &&
-            (IsMcActCasting(h, MC_SPELL_HEALER_SB_1) || IsMcActCasting(h, MC_SPELL_HEALER_SB_2)) &&
-            TryMcInterruptTarget(ai, bot, h, h->HasAura(MC_SPELL_MAGIC_REFLECTION)))
-            return true;
+            (IsMcActCasting(h, MC_SPELL_HEALER_SB_1) || IsMcActCasting(h, MC_SPELL_HEALER_SB_2)))
+        {
+            if (squad && squad->IsInterruptAlreadyClaimed(h->GetObjectGuid(), 0, bot->GetObjectGuid()))
+                continue;
+            if (TryMcInterruptTarget(ai, bot, h, h->HasAura(MC_SPELL_MAGIC_REFLECTION)))
+            {
+                if (squad)
+                    squad->TryClaimInterrupt(h->GetObjectGuid(), 0, bot->GetObjectGuid(), InterruptPriority::HighDamage, 2000u);
+                return true;
+            }
+        }
     }
     for (Creature* e : elites)
     {
-        if ((IsMcActCasting(e, MC_SPELL_ELITE_FB_1) || IsMcActCasting(e, MC_SPELL_ELITE_FB_2)) &&
-            TryMcInterruptTarget(ai, bot, e, e->HasAura(MC_SPELL_MAGIC_REFLECTION)))
-            return true;
+        if (IsMcActCasting(e, MC_SPELL_ELITE_FB_1) || IsMcActCasting(e, MC_SPELL_ELITE_FB_2))
+        {
+            if (squad && squad->IsInterruptAlreadyClaimed(e->GetObjectGuid(), 0, bot->GetObjectGuid()))
+                continue;
+            if (TryMcInterruptTarget(ai, bot, e, e->HasAura(MC_SPELL_MAGIC_REFLECTION)))
+            {
+                if (squad)
+                    squad->TryClaimInterrupt(e->GetObjectGuid(), 0, bot->GetObjectGuid(), InterruptPriority::HighDamage, 2000u);
+                return true;
+            }
+        }
     }
 
     if (ai->IsTank(bot) || ai->IsHeal(bot))
@@ -2039,7 +2179,7 @@ bool MajordomoTargetPriorityAction::Execute(Event& /*event*/)
     Creature* bestTarget = nullptr;
     for (Creature* h : healers)
     {
-        if (!sServerFacade.IsHostileTo(bot, h) || h->IsPolymorphed())
+        if (!sServerFacade.IsHostileTo(bot, h) || h->IsPolymorphed() || (squad && squad->IsMobCcClaimed(h->GetObjectGuid())))
             continue;
         if (!bestTarget || h->GetHealth() < bestTarget->GetHealth())
             bestTarget = h;

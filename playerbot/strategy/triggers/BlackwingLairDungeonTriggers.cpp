@@ -202,6 +202,20 @@ bool BwlRazorgoreControlOrbTrigger::IsActive()
             chosen = member;
     }
 
+    // Honor sticky Orb controller claim on SquadBlackboard (read-only Stage A check).
+    static constexpr uint32 kBwlRazorgoreOrbTaskTag = 0x3001u;
+    if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+    {
+        ObjectGuid const stickyCtrl = squad->GetStickyTaskAssignee(kBwlRazorgoreOrbTaskTag, 1u);
+        if (stickyCtrl)
+        {
+            Player* holder = sObjectMgr.GetPlayer(stickyCtrl);
+            if (holder && holder->IsInWorld() && holder->GetMap() == bot->GetMap() && sServerFacade.IsAlive(holder) &&
+                !PlayerbotAI::IsTank(holder) && !PlayerbotAI::IsHeal(holder) && !holder->HasAura(23958))
+                return stickyCtrl == bot->GetObjectGuid();
+        }
+    }
+
     return chosen == bot;
 }
 

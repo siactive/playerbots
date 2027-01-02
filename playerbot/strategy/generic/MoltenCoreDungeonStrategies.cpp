@@ -79,6 +79,12 @@ namespace
         if (!ai || !bot || !ai->IsTank(bot))
             return false;
 
+        if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+        {
+            if (squad->GetAssignedTankCount() > 0)
+                return squad->IsPrimaryTank(bot->GetObjectGuid());
+        }
+
         Group* group = bot->GetGroup();
         if (!group)
             return true;

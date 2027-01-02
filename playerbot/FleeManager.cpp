@@ -6,8 +6,34 @@
 #include "strategy/values/MoveStyleValue.h"
 #include "playerbot/ServerFacade.h"
 #include "vmap/VMapFactory.h"
+#include <algorithm>
+#include <cmath>
 
 using namespace ai;
+
+namespace
+{
+    // Shortest circular angular distance in [0, pi], handling 0/2pi seam wrap-around.
+    float AngularDistance(float a, float b)
+    {
+        float diff = std::fmod(a - b, 2.0f * M_PI_F);
+        if (diff > M_PI_F)
+            diff -= 2.0f * M_PI_F;
+        else if (diff < -M_PI_F)
+            diff += 2.0f * M_PI_F;
+        return std::fabs(diff);
+    }
+
+    float ComputeBreadcrumbBonus(float botPosX, float botPosY, float ptX, float ptY,
+        float bcX, float bcY, size_t enemyCount)
+    {
+        float const startDist = std::hypot(botPosX - bcX, botPosY - bcY);
+        float const ptDist = std::hypot(ptX - bcX, ptY - bcY);
+        float const deltaTowardCleared = std::clamp(startDist - ptDist, -20.0f, 20.0f);
+        float const enemyScale = std::max(1.0f, static_cast<float>(enemyCount));
+        return deltaTowardCleared * 0.65f * enemyScale;
+    }
+}
 
 void FleeManager::calculateDistanceToCreatures(FleePoint *point)
 {
@@ -36,7 +62,7 @@ bool intersectsOri(float angle, std::list<float>& angles, float angleIncrement)
     for (std::list<float>::iterator i = angles.begin(); i != angles.end(); ++i)
     {
         float ori = *i;
-        if (abs(angle - ori) < angleIncrement) return true;
+        if (AngularDistance(angle, ori) < angleIncrement) return true;
     }
 
     return false;
@@ -69,6 +95,14 @@ void FleeManager::calculatePossibleDestinations(std::list<FleePoint*> &points)
     const bool inInstance = bot->GetMap() && bot->GetMap()->IsDungeon();
     const bool checkForEdges = MoveStyleValue::CheckForEdges(bot->GetPlayerbotAI()) || inInstance;
 
+    bool hasClearedBreadcrumb = false;
+    float bcX = 0.0f, bcY = 0.0f, bcZ = 0.0f;
+    if (inInstance)
+    {
+        if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+            hasClearedBreadcrumb = squad->GetNearestClearedBreadcrumb(bot->GetMapId(), botPosX, botPosY, botPosZ, bcX, bcY, bcZ);
+    }
+
     float distIncrement = std::max(sPlayerbotAIConfig.followDistance, (maxAllowedDistance - sPlayerbotAIConfig.tooCloseDistance) / 10.0f);
     for (float dist = maxAllowedDistance; dist >= sPlayerbotAIConfig.tooCloseDistance; dist -= distIncrement)
     {
@@ -98,6 +132,9 @@ void FleeManager::calculatePossibleDestinations(std::list<FleePoint*> &points)
 
                 FleePoint *point = new FleePoint(bot->GetPlayerbotAI(), x, y, z);
                 calculateDistanceToCreatures(point);
+                point->score = point->sumDistance + (hasClearedBreadcrumb
+                    ? ComputeBreadcrumbBonus(botPosX, botPosY, x, y, bcX, bcY, enemyOri.size())
+                    : 0.0f);
 
                 if (sServerFacade.IsDistanceGreaterOrEqualThan(point->minDistance - start.minDistance, sPlayerbotAIConfig.followDistance))
                     points.push_back(point);
@@ -146,7 +183,7 @@ void FleeManager::cleanup(std::list<FleePoint*> &points)
 
 bool FleeManager::isBetterThan(FleePoint* point, FleePoint* other)
 {
-    return point->sumDistance - other->sumDistance > 0;
+    return point->score - other->score > 0;
 }
 
 FleePoint* FleeManager::selectOptimalDestination(std::list<FleePoint*> &points)
@@ -232,6 +269,16 @@ FleeRequestSnapshot FleeManager::BuildSnapshot(Player* bot, float maxAllowedDist
     req.botCollisionHeight = bot->GetCollisionHeight();
     req.checkForEdges = MoveStyleValue::CheckForEdges(ai) || req.inInstance;
 
+    if (req.inInstance)
+    {
+        if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+        {
+            req.hasClearedBreadcrumb = squad->GetNearestClearedBreadcrumb(
+                req.mapId, req.startPos.getX(), req.startPos.getY(), req.startPos.getZ(),
+                req.breadcrumbX, req.breadcrumbY, req.breadcrumbZ);
+        }
+    }
+
     if (Unit* target = ai->GetUnit(ai->GetAiObjectContext()->GetValue<ObjectGuid>("current target")->Get()))
     {
         req.hasTarget = true;
@@ -307,7 +354,7 @@ std::optional<WorldPosition> FleeManager::CalculateDestinationSnapshot(const Fle
 
     bool hasBest = false;
     float bestX = 0.0f, bestY = 0.0f, bestZ = 0.0f;
-    float bestSumDist = 0.0f;
+    float bestScore = 0.0f;
 
     const float distIncrement = std::max(req.followDistance, (req.maxAllowedDistance - req.tooCloseDistance) / 10.0f);
     for (float dist = req.maxAllowedDistance; dist >= req.tooCloseDistance; dist -= distIncrement)
@@ -320,7 +367,7 @@ std::optional<WorldPosition> FleeManager::CalculateDestinationSnapshot(const Fle
                 bool blockedByEnemyOri = false;
                 for (const auto& enemy : req.enemies)
                 {
-                    if (std::abs(angle - enemy.ori) < angleIncrement)
+                    if (AngularDistance(angle, enemy.ori) < angleIncrement)
                     {
                         blockedByEnemyOri = true;
                         break;
@@ -386,13 +433,16 @@ std::optional<WorldPosition> FleeManager::CalculateDestinationSnapshot(const Fle
 
                 if (ptMinDist - startMinDist >= req.followDistance)
                 {
-                    if (!hasBest || ptSumDist > bestSumDist)
+                    float const ptScore = ptSumDist + (req.hasClearedBreadcrumb
+                        ? ComputeBreadcrumbBonus(botPosX, botPosY, x, y, req.breadcrumbX, req.breadcrumbY, req.enemies.size())
+                        : 0.0f);
+                    if (!hasBest || ptScore > bestScore)
                     {
                         hasBest = true;
                         bestX = x;
                         bestY = y;
                         bestZ = z;
-                        bestSumDist = ptSumDist;
+                        bestScore = ptScore;
                     }
                 }
             }

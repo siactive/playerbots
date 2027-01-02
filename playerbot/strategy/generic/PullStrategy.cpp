@@ -217,6 +217,16 @@ void PullStrategy::OnPullEnded()
 {
     pullStartTime = 0;
     SetTarget(nullptr);
+
+    if (SquadBlackboard* squad = ai->GetSquadBlackboard())
+    {
+        Player* bot = ai->GetBot();
+        if (bot && squad->GetPullState() == SquadPullState::Pulling &&
+            squad->GetPullerGuid() == bot->GetObjectGuid())
+        {
+            squad->SetPullState(bot->IsInCombat() ? SquadPullState::Engaged : SquadPullState::Idle);
+        }
+    }
 }
 
 void PullStrategy::RequestPull(Unit* target, bool resetTime)

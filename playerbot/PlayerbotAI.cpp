@@ -248,6 +248,11 @@ PlayerbotAI::~PlayerbotAI()
 {
     ReleaseAllGoalLeases(ai::GoalKind::None);
 
+    if (m_cachedSquad && bot)
+        m_cachedSquad->ClearIncomingHealFrom(bot->GetObjectGuid());
+    m_cachedSquad.reset();
+    m_cachedSquadKey = ai::SquadBoardKey{};
+
     if (indexedMasterGuid && bot)
         sRandomPlayerbotMgr.UpdateBotMasterIndex(bot->GetGUIDLow(), indexedMasterGuid, 0);
 
@@ -478,6 +483,36 @@ void PlayerbotAI::ReleaseAllGoalLeases(ai::GoalKind reason)
     }
 }
 
+void PlayerbotAI::SyncSquadBlackboard()
+{
+    if (ai::IsInParallelBotSense() || !bot)
+        return;
+
+    Group* group = bot->GetGroup();
+    ai::SquadBoardKey const key = ai::SquadBlackboardMgr::ComputeBoardKey(group, bot);
+    if (!key.IsValid())
+    {
+        if (m_cachedSquad)
+        {
+            m_cachedSquad->ClearIncomingHealFrom(bot->GetObjectGuid());
+            m_cachedSquad.reset();
+            m_cachedSquadKey = ai::SquadBoardKey{};
+        }
+        return;
+    }
+
+    if (key != m_cachedSquadKey || !m_cachedSquad)
+    {
+        if (m_cachedSquad)
+            m_cachedSquad->ClearIncomingHealFrom(bot->GetObjectGuid());
+        m_cachedSquad = sSquadBlackboardMgr.GetOrCreate(key);
+        m_cachedSquadKey = key;
+    }
+
+    if (m_cachedSquad && group && bot->IsInWorld())
+        m_cachedSquad->RefreshRosterIfNeeded(group, bot->GetMap());
+}
+
 namespace MapProf
 {
     static alignas(64) ContinentStats s_continentStats[2];
@@ -630,6 +665,8 @@ void PlayerbotAI::RunPreEngineMaintenance(uint32 elapsed, bool minimal)
 
     if (NeedsVehicleDetach(bot))
         DetachFromVehicle(bot);
+
+    SyncSquadBlackboard();
 
     // Reap expired GoalLease / TownErrandPlan and stale Battleground lease outside Stage A.
     if (!m_goalLease.IsEmpty() || !m_townPlan.IsEmpty())
@@ -1875,6 +1912,50 @@ void PlayerbotAI::OnCombatStarted()
         aiObjectContext->GetValue<std::list<ObjectGuid>>("attackers", 1)->Reset();
         aiObjectContext->GetValue<bool>("has attackers")->Reset();
 
+        if (m_cachedSquad && m_cachedSquad->GetPullState() == ai::SquadPullState::Pulling)
+        {
+            bool shouldEngage = false;
+            ObjectGuid const pullerGuid = m_cachedSquad->GetPullerGuid();
+            ObjectGuid const pullTargetGuid = m_cachedSquad->GetPullTargetGuid();
+            Unit* pullTarget = pullTargetGuid ? GetUnit(pullTargetGuid) : nullptr;
+            if (!pullTarget)
+            {
+                shouldEngage = true;
+            }
+            else
+            {
+                bool const isPuller = (bot->GetObjectGuid() == pullerGuid);
+                float const arriveDist = isPuller ? 10.0f : 12.0f;
+                if (sServerFacade.GetDistance2d(bot, pullTarget) <= arriveDist)
+                    shouldEngage = true;
+                else
+                {
+                    if (!isPuller)
+                    {
+                        if (Unit* puller = pullerGuid ? GetUnit(pullerGuid) : nullptr)
+                        {
+                            if (sServerFacade.GetDistance2d(puller, pullTarget) <= 10.0f)
+                                shouldEngage = true;
+                        }
+                    }
+                    if (!shouldEngage)
+                    {
+                        uint32 anchorMap = 0;
+                        float ax = 0.0f, ay = 0.0f, az = 0.0f;
+                        if (m_cachedSquad->GetPullAnchor(anchorMap, ax, ay, az) && pullTarget->GetMapId() == anchorMap)
+                        {
+                            float const dx = pullTarget->GetPositionX() - ax;
+                            float const dy = pullTarget->GetPositionY() - ay;
+                            if ((dx * dx + dy * dy) <= 100.0f)
+                                shouldEngage = true;
+                        }
+                    }
+                }
+            }
+            if (shouldEngage)
+                m_cachedSquad->SetPullState(ai::SquadPullState::Engaged);
+        }
+
         ChangeEngine(BotState::BOT_STATE_COMBAT);
         if (bot->IsSitState())
         {
@@ -1925,6 +2006,32 @@ void PlayerbotAI::OnCombatEnded()
             }
         }
 
+        if (m_cachedSquad && bot)
+        {
+            m_cachedSquad->ClearIncomingHealFrom(bot->GetObjectGuid());
+            if (Group* group = bot->GetGroup())
+            {
+                bool anyOtherInCombat = false;
+                uint32 const mapId = bot->GetMapId();
+                uint32 const instanceId = bot->GetInstanceId();
+                for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                {
+                    Player* member = ref->getSource();
+                    if (!member || member == bot || !member->IsInWorld() || !member->IsAlive())
+                        continue;
+                    if (member->GetMapId() != mapId || member->GetInstanceId() != instanceId)
+                        continue;
+                    if (member->IsInCombat())
+                    {
+                        anyOtherInCombat = true;
+                        break;
+                    }
+                }
+                if (!anyOtherInCombat)
+                    m_cachedSquad->OnGroupCombatEnded();
+            }
+        }
+
         ChangeEngine(BotState::BOT_STATE_NON_COMBAT);
     }
 }
@@ -1934,6 +2041,12 @@ void PlayerbotAI::OnDeath()
     if (!IsStateActive(BotState::BOT_STATE_DEAD) && !sServerFacade.IsAlive(bot))
     {
         StopMoving();
+
+        if (m_cachedSquad && bot)
+        {
+            m_cachedSquad->ClearIncomingHealFrom(bot->GetObjectGuid());
+            m_cachedSquad->ClearStickyTasksForAssignee(bot->GetObjectGuid());
+        }
 
         Player* master = GetMaster();
         AiObjectContext* context = aiObjectContext;
@@ -3499,6 +3612,9 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
 
 void PlayerbotAI::SpellInterrupted(uint32 spellid)
 {
+    if (m_cachedSquad && bot)
+        m_cachedSquad->ClearIncomingHealFrom(bot->GetObjectGuid());
+
     LastSpellCast& lastSpell = aiObjectContext->GetValue<LastSpellCast&>("last spell cast")->Get();
     if (!spellid || lastSpell.id != spellid)
         return;
@@ -6869,6 +6985,31 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     if (spell->GetCastTime() || (IsChanneledSpell(pSpellInfo) && GetSpellDuration(pSpellInfo) > 0))
         aiObjectContext->GetValue<LastSpellCast&>("last spell cast")->Get().Set(spellId, target->GetObjectGuid(), time(0));
 
+    if (m_cachedSquad && target && bot && spell->GetCastTime() > 0 && sServerFacade.IsFriendlyTo(bot, target))
+    {
+        uint32 estHeal = 0;
+        for (uint8 i = 0; i < MAX_EFFECT_INDEX; ++i)
+        {
+            uint32 const eff = pSpellInfo->Effect[i];
+            if (eff == SPELL_EFFECT_HEAL)
+            {
+                int32 const base = pSpellInfo->EffectBasePoints[i] + 1 +
+                    (pSpellInfo->EffectDieSides[i] > 1 ? (pSpellInfo->EffectDieSides[i] / 2) : 0);
+                if (base > 0)
+                {
+                    uint32 const done = bot->SpellHealingBonusDone(target, pSpellInfo, SpellEffectIndex(i), base, HEAL);
+                    estHeal += target->SpellHealingBonusTaken(bot, pSpellInfo, SpellEffectIndex(i), static_cast<int32>(done), HEAL);
+                }
+            }
+            else if (eff == SPELL_EFFECT_HEAL_MAX_HEALTH)
+            {
+                estHeal += target->GetMaxHealth();
+            }
+        }
+        if (estHeal > 0)
+            m_cachedSquad->RegisterIncomingHeal(bot->GetObjectGuid(), target->GetObjectGuid(), estHeal, spell->GetCastTime());
+    }
+
     aiObjectContext->GetValue<ai::PositionMap&>("position")->Get()["random"].Reset();
 
     if (oldSel)
@@ -7269,6 +7410,9 @@ void PlayerbotAI::InterruptSpell(bool withMeleeAndAuto)
 {
     if (IsPossessingRaidUnit())
         return;
+
+    if (m_cachedSquad && bot)
+        m_cachedSquad->ClearIncomingHealFrom(bot->GetObjectGuid());
 
     for (int type = CURRENT_MELEE_SPELL; type < CURRENT_CHANNELED_SPELL; type++)
     {
