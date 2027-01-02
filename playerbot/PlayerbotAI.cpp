@@ -50,6 +50,7 @@
 #include "Chat/ChannelMgr.h"
 #include "PlayerbotLLMInterface.h"
 #include "playerbot/AutonomousGuildMgr.h"
+#include "playerbot/BossEncounterDriver.h"
 #include "strategy/values/Stances.h"
 
 #include <boost/algorithm/string.hpp>
@@ -238,6 +239,8 @@ PlayerbotAI::PlayerbotAI(Player* bot) :
     botOutgoingPacketHandlers.AddHandler(SMSG_CAST_RESULT, "cast failed");
     botOutgoingPacketHandlers.AddHandler(SMSG_DUEL_REQUESTED, "duel requested");
     botOutgoingPacketHandlers.AddHandler(SMSG_INVENTORY_CHANGE_FAILURE, "inventory change failure");
+
+    sBossEncounterDriver.EnsureInitialized();
 
     if (!HasRealPlayerMaster() && bot->GetFreeTalentPoints() > 0)
     {
@@ -668,6 +671,7 @@ void PlayerbotAI::RunPreEngineMaintenance(uint32 elapsed, bool minimal)
         DetachFromVehicle(bot);
 
     SyncSquadBlackboard();
+    RefreshActiveEncounter();
 
     // Reap expired GoalLease / TownErrandPlan and stale Battleground lease outside Stage A.
     if (!m_goalLease.IsEmpty() || !m_townPlan.IsEmpty())
@@ -1858,6 +1862,109 @@ bool PlayerbotAI::IsHighFidelityCombat() const
     return false;
 }
 
+Unit* PlayerbotAI::GetActiveEncounterBoss() const
+{
+    if (!m_activeEncounter || !m_activeEncounterBossGuid || !bot || !bot->IsInWorld())
+        return nullptr;
+    Map* map = bot->GetMap();
+    if (!map)
+        return nullptr;
+    Unit* boss = map->GetUnit(m_activeEncounterBossGuid);
+    if (!boss || !boss->IsInWorld() || !sServerFacade.IsAlive(boss))
+        return nullptr;
+    return boss;
+}
+
+void PlayerbotAI::RefreshActiveEncounter()
+{
+    if (!bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->IsInCombat())
+    {
+        m_activeEncounter = nullptr;
+        m_activeEncounterBossGuid.Clear();
+        return;
+    }
+
+    Map* map = bot->GetMap();
+    if (!map)
+    {
+        m_activeEncounter = nullptr;
+        m_activeEncounterBossGuid.Clear();
+        return;
+    }
+
+    uint32 const mapId = map->GetId();
+    if (!sBossEncounterDriver.HasSpecsForMap(mapId))
+    {
+        m_activeEncounter = nullptr;
+        m_activeEncounterBossGuid.Clear();
+        return;
+    }
+
+    // Fast path: keep current cached encounter if the cached boss is still alive and in combat.
+    if (m_activeEncounter && m_activeEncounterBossGuid)
+    {
+        if (Unit* existingBoss = map->GetUnit(m_activeEncounterBossGuid))
+        {
+            if (existingBoss->IsInWorld() && sServerFacade.IsAlive(existingBoss) && existingBoss->IsInCombat())
+                return;
+        }
+    }
+
+    m_activeEncounter = nullptr;
+    m_activeEncounterBossGuid.Clear();
+
+    auto tryMatchUnit = [&](Unit* u) -> bool
+    {
+        if (!u || !u->IsInWorld() || !u->IsCreature() || !sServerFacade.IsAlive(u) || !u->IsInCombat())
+            return false;
+        if (ai::BossEncounterSpec const* spec = sBossEncounterDriver.FindSpec(mapId, u->GetEntry()))
+        {
+            if (spec->requireClassicRaidMechanics && !sPlayerbotAIConfig.classicRaidMechanics)
+                return false;
+            m_activeEncounter = spec;
+            m_activeEncounterBossGuid = u->GetObjectGuid();
+            return true;
+        }
+        return false;
+    };
+
+    if (AiObjectContext* context = aiObjectContext)
+    {
+        if (ObjectGuid curGuid = AI_VALUE(ObjectGuid, "current target"))
+        {
+            if (tryMatchUnit(map->GetUnit(curGuid)))
+                return;
+        }
+
+        std::list<ObjectGuid> const& attackers = AI_VALUE(std::list<ObjectGuid>, "attackers");
+        for (ObjectGuid const& guid : attackers)
+        {
+            if (tryMatchUnit(map->GetUnit(guid)))
+                return;
+        }
+    }
+
+    for (Unit* att : bot->getAttackers())
+    {
+        if (tryMatchUnit(att))
+            return;
+    }
+
+    if (Group* grp = bot->GetGroup())
+    {
+        for (GroupReference* ref = grp->GetFirstMember(); ref; ref = ref->next())
+        {
+            Player* mate = ref->getSource();
+            if (!mate || mate == bot || !mate->IsInWorld() || mate->GetMapId() != mapId)
+                continue;
+            if (tryMatchUnit(mate->GetVictim()))
+                return;
+            if (mate->GetSelectionGuid() && tryMatchUnit(map->GetUnit(mate->GetSelectionGuid())))
+                return;
+        }
+    }
+}
+
 PlayerTalentSpec PlayerbotAI::GetTalentSpec()
 {
     return aiObjectContext->GetValue<PlayerTalentSpec>("talent spec")->Get();
@@ -2078,6 +2185,9 @@ void PlayerbotAI::OnCombatStarted()
 
 void PlayerbotAI::OnCombatEnded()
 {
+    m_activeEncounter = nullptr;
+    m_activeEncounterBossGuid.Clear();
+
     if (!IsStateActive(BotState::BOT_STATE_NON_COMBAT))
     {
         // Reset the combat start timestamp
@@ -2152,6 +2262,8 @@ void PlayerbotAI::OnDeath()
 {
     if (!IsStateActive(BotState::BOT_STATE_DEAD) && !sServerFacade.IsAlive(bot))
     {
+        m_activeEncounter = nullptr;
+        m_activeEncounterBossGuid.Clear();
         StopMoving();
 
         if (m_cachedSquad && bot)

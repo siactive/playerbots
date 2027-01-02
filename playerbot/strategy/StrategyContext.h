@@ -170,15 +170,9 @@ namespace ai
             creators["nowar"] = [](PlayerbotAI* ai) { return new NoWarStrategy(ai); };
             creators["ai chat"] = [](PlayerbotAI* ai) { return new AIChatStrategy(ai); };
 
-            // Dungeon Strategies
+            // Dungeon Strategies (5-man bosses & world bosses are driven data-driven by BossEncounterDriver with zero mid-pull Engine::Init() resets)
             creators["dungeon"] = [](PlayerbotAI* ai) { return new DungeonStrategy(ai); };
             creators["scarlet monastery"] = [](PlayerbotAI* ai) { return new ScarletMonasteryDungeonStrategy(ai); };
-            creators["sm thalnos"] = [](PlayerbotAI* ai) { return new ThalnosFightStrategy(ai); };
-            creators["sm loksey"] = [](PlayerbotAI* ai) { return new LokseyFightStrategy(ai); };
-            creators["sm doan"] = [](PlayerbotAI* ai) { return new DoanFightStrategy(ai); };
-            creators["sm herod"] = [](PlayerbotAI* ai) { return new HerodFightStrategy(ai); };
-            creators["sm fairbanks"] = [](PlayerbotAI* ai) { return new FairbanksFightStrategy(ai); };
-            creators["sm cathedral"] = [](PlayerbotAI* ai) { return new MograineWhitemaneFightStrategy(ai); };
             creators["shadowfang keep"] = [](PlayerbotAI* ai) { return new ShadowfangKeepDungeonStrategy(ai); };
             creators["blackfathom deeps"] = [](PlayerbotAI* ai) { return new BlackfathomDeepsDungeonStrategy(ai); };
             creators["gnomeregan"] = [](PlayerbotAI* ai) { return new GnomereganDungeonStrategy(ai); };
@@ -187,89 +181,11 @@ namespace ai
             creators["zulfarrak"] = [](PlayerbotAI* ai) { return new ZulFarrakDungeonStrategy(ai); };
             creators["maraudon"] = [](PlayerbotAI* ai) { return new MaraudonDungeonStrategy(ai); };
             creators["sunken temple"] = [](PlayerbotAI* ai) { return new SunkenTempleDungeonStrategy(ai); };
-            creators["sfk arugal"] = [](PlayerbotAI* ai) { return new SfkArugalFightStrategy(ai); };
-            creators["sfk nandos"] = [](PlayerbotAI* ai) { return new SfkNandosFightStrategy(ai); };
-            creators["sfk odo"] = [](PlayerbotAI* ai) { return new SfkOdoFightStrategy(ai); };
-            creators["bfd kelris"] = [](PlayerbotAI* ai) { return new BfdKelrisFightStrategy(ai); };
-            creators["bfd akumai"] = [](PlayerbotAI* ai) { return new BfdAkumaiFightStrategy(ai); };
-            creators["gnomer electrocutioner"] = [](PlayerbotAI* ai) { return new GnomerElectrocutionerFightStrategy(ai); };
-            creators["gnomer pummeler"] = [](PlayerbotAI* ai) { return new GnomerPummelerFightStrategy(ai); };
-            creators["gnomer thermaplugg"] = [](PlayerbotAI* ai) { return new GnomerThermapluggFightStrategy(ai); };
-            creators["rfd amnennar"] = [](PlayerbotAI* ai) { return new RfdAmnennarFightStrategy(ai); };
-            creators["rfd plaguemaw"] = [](PlayerbotAI* ai) { return new RfdPlaguemawFightStrategy(ai); };
-            creators["rfd mordresh"] = [](PlayerbotAI* ai) { return new RfdMordreshFightStrategy(ai); };
-            creators["uld archaedas"] = [](PlayerbotAI* ai) { return new UldArchaedasFightStrategy(ai); };
-            creators["uld ironaya"] = [](PlayerbotAI* ai) { return new UldIronayaFightStrategy(ai); };
-            creators["uld stone keeper"] = [](PlayerbotAI* ai) { return new UldStoneKeeperFightStrategy(ai); };
-            creators["zf zumrah"] = [](PlayerbotAI* ai) { return new ZfZumrahFightStrategy(ai); };
-            creators["zf gahzrilla"] = [](PlayerbotAI* ai) { return new ZfGahzrillaFightStrategy(ai); };
-            creators["zf antusul"] = [](PlayerbotAI* ai) { return new ZfAntusulFightStrategy(ai); };
-            creators["zf ukorz"] = [](PlayerbotAI* ai) { return new ZfUkorzFightStrategy(ai); };
-            creators["mara princess"] = [](PlayerbotAI* ai) { return new MaraPrincessFightStrategy(ai); };
-            creators["mara noxxion"] = [](PlayerbotAI* ai) { return new MaraNoxxionFightStrategy(ai); };
-            creators["mara celebras"] = [](PlayerbotAI* ai) { return new MaraCelebrasFightStrategy(ai); };
-            creators["mara gizlock"] = [](PlayerbotAI* ai) { return new MaraGizlockFightStrategy(ai); };
-            creators["mara landslide"] = [](PlayerbotAI* ai) { return new MaraLandslideFightStrategy(ai); };
-            creators["st eranikus"] = [](PlayerbotAI* ai) { return new StEranikusFightStrategy(ai); };
-            creators["st jammalan"] = [](PlayerbotAI* ai) { return new StJammalanFightStrategy(ai); };
-            creators["st drakes"] = [](PlayerbotAI* ai) { return new StDrakesFightStrategy(ai); };
-
-            // Classic High-Tier Endgame Dungeon Strategies (5 dungeons, 45 boss strategies)
             creators["blackrock depths"] = [](PlayerbotAI* ai) { return new BlackrockDepthsDungeonStrategy(ai); };
             creators["blackrock spire"] = [](PlayerbotAI* ai) { return new BlackrockSpireDungeonStrategy(ai); };
             creators["dire maul"] = [](PlayerbotAI* ai) { return new DireMaulDungeonStrategy(ai); };
             creators["scholomance"] = [](PlayerbotAI* ai) { return new ScholomanceDungeonStrategy(ai); };
             creators["stratholme"] = [](PlayerbotAI* ai) { return new StratholmeDungeonStrategy(ai); };
-
-            creators["brd emperor"] = [](PlayerbotAI* ai) { return new BrdEmperorFightStrategy(ai); };
-            creators["brd flamelash"] = [](PlayerbotAI* ai) { return new BrdFlamelashFightStrategy(ai); };
-            creators["brd angerforge"] = [](PlayerbotAI* ai) { return new BrdAngerforgeFightStrategy(ai); };
-            creators["brd baelgar"] = [](PlayerbotAI* ai) { return new BrdBaelgarFightStrategy(ai); };
-            creators["brd loregrain"] = [](PlayerbotAI* ai) { return new BrdLoregrainFightStrategy(ai); };
-            creators["brd gerstahn"] = [](PlayerbotAI* ai) { return new BrdGerstahnFightStrategy(ai); };
-            creators["brd incendius"] = [](PlayerbotAI* ai) { return new BrdIncendiusFightStrategy(ai); };
-            creators["brd darkvire magmus"] = [](PlayerbotAI* ai) { return new BrdDarkvireMagmusFightStrategy(ai); };
-
-            creators["brs drakkisath"] = [](PlayerbotAI* ai) { return new BrsDrakkisathFightStrategy(ai); };
-            creators["brs rend gyth"] = [](PlayerbotAI* ai) { return new BrsRendGythFightStrategy(ai); };
-            creators["brs beast"] = [](PlayerbotAI* ai) { return new BrsBeastFightStrategy(ai); };
-            creators["brs emberseer"] = [](PlayerbotAI* ai) { return new BrsEmberseerFightStrategy(ai); };
-            creators["brs wyrmthalak"] = [](PlayerbotAI* ai) { return new BrsWyrmthalakFightStrategy(ai); };
-            creators["brs smolderweb"] = [](PlayerbotAI* ai) { return new BrsSmolderwebFightStrategy(ai); };
-            creators["brs voshgajin"] = [](PlayerbotAI* ai) { return new BrsVoshgajinFightStrategy(ai); };
-            creators["brs voone"] = [](PlayerbotAI* ai) { return new BrsVooneFightStrategy(ai); };
-            creators["brs omokk"] = [](PlayerbotAI* ai) { return new BrsOmokkFightStrategy(ai); };
-
-            creators["dm alzzin"] = [](PlayerbotAI* ai) { return new DmAlzzinFightStrategy(ai); };
-            creators["dm hydrospawn"] = [](PlayerbotAI* ai) { return new DmHydrospawnFightStrategy(ai); };
-            creators["dm zevrim"] = [](PlayerbotAI* ai) { return new DmZevrimFightStrategy(ai); };
-            creators["dm lethtendris"] = [](PlayerbotAI* ai) { return new DmLethtendrisFightStrategy(ai); };
-            creators["dm tendris"] = [](PlayerbotAI* ai) { return new DmTendrisFightStrategy(ai); };
-            creators["dm immolthar"] = [](PlayerbotAI* ai) { return new DmImmoltharFightStrategy(ai); };
-            creators["dm tortheldrin"] = [](PlayerbotAI* ai) { return new DmTortheldrinFightStrategy(ai); };
-            creators["dm kalendris"] = [](PlayerbotAI* ai) { return new DmKalendrisFightStrategy(ai); };
-            creators["dm gordok"] = [](PlayerbotAI* ai) { return new DmGordokFightStrategy(ai); };
-            creators["dm kromcrush"] = [](PlayerbotAI* ai) { return new DmKromcrushFightStrategy(ai); };
-            creators["dm guards"] = [](PlayerbotAI* ai) { return new DmGuardsFightStrategy(ai); };
-
-            creators["scholo jandice"] = [](PlayerbotAI* ai) { return new ScholoJandiceFightStrategy(ai); };
-            creators["scholo ras"] = [](PlayerbotAI* ai) { return new ScholoRasFightStrategy(ai); };
-            creators["scholo rattlegore"] = [](PlayerbotAI* ai) { return new ScholoRattlegoreFightStrategy(ai); };
-            creators["scholo kirtonos"] = [](PlayerbotAI* ai) { return new ScholoKirtonosFightStrategy(ai); };
-            creators["scholo vectus marduk"] = [](PlayerbotAI* ai) { return new ScholoVectusMardukFightStrategy(ai); };
-            creators["scholo minibosses"] = [](PlayerbotAI* ai) { return new ScholoMinibossesFightStrategy(ai); };
-            creators["scholo gandling"] = [](PlayerbotAI* ai) { return new ScholoGandlingFightStrategy(ai); };
-
-            creators["strat anastari"] = [](PlayerbotAI* ai) { return new StratAnastariFightStrategy(ai); };
-            creators["strat balnazzar"] = [](PlayerbotAI* ai) { return new StratBalnazzarFightStrategy(ai); };
-            creators["strat willey"] = [](PlayerbotAI* ai) { return new StratWilleyFightStrategy(ai); };
-            creators["strat ramstein"] = [](PlayerbotAI* ai) { return new StratRamsteinFightStrategy(ai); };
-            creators["strat rivendare"] = [](PlayerbotAI* ai) { return new StratRivendareFightStrategy(ai); };
-            creators["strat maleki"] = [](PlayerbotAI* ai) { return new StratMalekiFightStrategy(ai); };
-            creators["strat nerubenkan"] = [](PlayerbotAI* ai) { return new StratNerubenkanFightStrategy(ai); };
-            creators["strat barthilas"] = [](PlayerbotAI* ai) { return new StratBarthilasFightStrategy(ai); };
-            creators["strat galford"] = [](PlayerbotAI* ai) { return new StratGalfordFightStrategy(ai); };
-            creators["strat forresten timmy"] = [](PlayerbotAI* ai) { return new StratForrestenTimmyFightStrategy(ai); };
             creators["world boss"] = [](PlayerbotAI* ai) { return new WorldBossStrategy(ai); };
             creators["onyxias lair"] = [](PlayerbotAI* ai) { return new OnyxiasLairDungeonStrategy(ai); };
             creators["molten core"] = [](PlayerbotAI* ai) { return new MoltenCoreDungeonStrategy(ai); };
@@ -292,34 +208,12 @@ namespace ai
             creators["majordomo"] = [](PlayerbotAI* ai) { return new MajordomoFightStrategy(ai); };
             creators["ragnaros"] = [](PlayerbotAI* ai) { return new RagnarosFightStrategy(ai); };
 
-            // Classic Low-Tier 5-Man Dungeon Strategies (5 dungeons, 17 boss strategies)
+            // Classic Low-Tier 5-Man Dungeon Strategies (no-op top-level placeholders; bosses driven by BossEncounterDriver)
             creators["ragefire chasm"] = [](PlayerbotAI* ai) { return new RagefireChasmDungeonStrategy(ai); };
             creators["deadmines"] = [](PlayerbotAI* ai) { return new DeadminesDungeonStrategy(ai); };
             creators["wailing caverns"] = [](PlayerbotAI* ai) { return new WailingCavernsDungeonStrategy(ai); };
             creators["stockade"] = [](PlayerbotAI* ai) { return new StockadeDungeonStrategy(ai); };
             creators["razorfen kraul"] = [](PlayerbotAI* ai) { return new RazorfenKraulDungeonStrategy(ai); };
-
-            creators["rfc taragaman"] = [](PlayerbotAI* ai) { return new RfcTaragamanOggleflintFightStrategy(ai); };
-            creators["rfc jergosh"] = [](PlayerbotAI* ai) { return new RfcJergoshBazzalanFightStrategy(ai); };
-
-            creators["deadm rhahkzor"] = [](PlayerbotAI* ai) { return new DeadmRhahkzorGilnidFightStrategy(ai); };
-            creators["deadm sneed"] = [](PlayerbotAI* ai) { return new DeadmSneedFightStrategy(ai); };
-            creators["deadm smite"] = [](PlayerbotAI* ai) { return new DeadmSmiteFightStrategy(ai); };
-            creators["deadm greenskin"] = [](PlayerbotAI* ai) { return new DeadmGreenskinCookieFightStrategy(ai); };
-            creators["deadm vancleef"] = [](PlayerbotAI* ai) { return new DeadmVanCleefFightStrategy(ai); };
-
-            creators["wc fanglords"] = [](PlayerbotAI* ai) { return new WcFanglordsFightStrategy(ai); };
-            creators["wc verdan"] = [](PlayerbotAI* ai) { return new WcVerdanSkumKreshFightStrategy(ai); };
-            creators["wc mutanus"] = [](PlayerbotAI* ai) { return new WcMutanusFightStrategy(ai); };
-
-            creators["stock targorr"] = [](PlayerbotAI* ai) { return new StockTargorrKamBruegalFightStrategy(ai); };
-            creators["stock hamhock"] = [](PlayerbotAI* ai) { return new StockHamhockFightStrategy(ai); };
-            creators["stock bazil"] = [](PlayerbotAI* ai) { return new StockBazilDextrenFightStrategy(ai); };
-
-            creators["rfk halmgar"] = [](PlayerbotAI* ai) { return new RfkRoogugHalmgarFightStrategy(ai); };
-            creators["rfk jargba"] = [](PlayerbotAI* ai) { return new RfkAggemJargbaFightStrategy(ai); };
-            creators["rfk ramtusk"] = [](PlayerbotAI* ai) { return new RfkRamtuskAgathelosHunterFightStrategy(ai); };
-            creators["rfk charlga"] = [](PlayerbotAI* ai) { return new RfkCharlgaFightStrategy(ai); };
             creators["suppression room"] = [](PlayerbotAI* ai) { return new SuppressionRoomStrategy(ai); };
             creators["razorgore"] = [](PlayerbotAI* ai) { return new RazorgoreFightStrategy(ai); };
             creators["vaelastrasz"] = [](PlayerbotAI* ai) { return new VaelastraszFightStrategy(ai); };

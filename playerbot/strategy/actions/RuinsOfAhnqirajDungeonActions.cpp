@@ -1,5 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "RuinsOfAhnqirajDungeonActions.h"
+#include "playerbot/EncounterPrimitives.h"
 #include "Entities/GossipDef.h"
 #include "Maps/BotSenseState.h"
 #include "Maps/InstanceData.h"
@@ -46,57 +47,9 @@ namespace
             sServerFacade.SetFacingTo(bot, target);
     }
 
-    bool TryTankTauntOrSnap(PlayerbotAI* ai, Player* bot, Unit* target)
+    bool TryTankTauntOrSnap(PlayerbotAI* ai, Player* /*bot*/, Unit* target)
     {
-        if (!ai || !bot || !target || target->GetVictim() == bot)
-            return false;
-
-        FaceTargetImmediately(bot, target);
-
-        switch (bot->getClass())
-        {
-            case CLASS_WARRIOR:
-            {
-                if (bot->GetShapeshiftForm() != FORM_DEFENSIVESTANCE && bot->HasSpell(71) && ai->CanCastSpell(71, bot, 0))
-                    ai->CastSpell(71, bot);
-                if (ai->CanCastSpell(355, target, 0))
-                    return ai->CastSpell(355, target);
-                if (ai->CanCastSpell(694, target, 0))
-                    return ai->CastSpell(694, target);
-                if (ai->CanCastSpell(1161, bot, 0) && bot->IsWithinDistInMap(target, 10.0f))
-                    return ai->CastSpell(1161, bot);
-                break;
-            }
-            case CLASS_DRUID:
-            {
-                if (bot->GetShapeshiftForm() != FORM_DIREBEAR && bot->GetShapeshiftForm() != FORM_BEAR)
-                {
-                    if (bot->HasSpell(9634) && ai->CanCastSpell(9634, bot, 0))
-                        ai->CastSpell(9634, bot);
-                    else if (bot->HasSpell(5487) && ai->CanCastSpell(5487, bot, 0))
-                        ai->CastSpell(5487, bot);
-                }
-                if (ai->CanCastSpell(6795, target, 0))
-                    return ai->CastSpell(6795, target);
-                if (ai->CanCastSpell(5209, bot, 0) && bot->IsWithinDistInMap(target, 10.0f))
-                    return ai->CastSpell(5209, bot);
-                break;
-            }
-            case CLASS_PALADIN:
-            {
-                if (!bot->HasAura(25780) && bot->HasSpell(25780) && ai->CanCastSpell(25780, bot, 0))
-                    ai->CastSpell(25780, bot);
-                if (ai->CanCastSpell(20271, target, 0))
-                    return ai->CastSpell(20271, target);
-                if (ai->CanCastSpell(853, target, 0))
-                    return ai->CastSpell(853, target);
-                break;
-            }
-            default:
-                break;
-        }
-
-        return false;
+        return EncounterPrimitives::TrySnapTaunt(ai, target, false, true);
     }
 
     bool FindSafeAwayPoint(Player* bot, std::vector<WorldPosition> const& threats, float minThreatDist,
@@ -598,24 +551,14 @@ bool RajaxxPurgeEnlargeAction::isPossible()
 
 bool RajaxxPurgeEnlargeAction::Execute(Event& event)
 {
-    char const* dispelSpell = nullptr;
-    if (bot->getClass() == CLASS_SHAMAN && ai->HasSpell("purge"))
-        dispelSpell = "purge";
-    else if (bot->getClass() == CLASS_PRIEST && ai->HasSpell("dispel magic"))
-        dispelSpell = "dispel magic";
-
-    if (!dispelSpell)
+    if (bot->getClass() != CLASS_SHAMAN && bot->getClass() != CLASS_PRIEST)
         return false;
 
     Unit* target = nullptr;
-    std::list<Creature*> zerrans = RuinsOfAhnqiraj::FindAq20AliveCreatures(bot, RuinsOfAhnqiraj::NPC_COLONEL_ZERRAN, 40.0f);
-    for (Creature* z : zerrans)
+    if (Creature* z = EncounterPrimitives::FindCreatureByEntry(bot, RuinsOfAhnqiraj::NPC_COLONEL_ZERRAN, 40.0f, true))
     {
         if (z->HasAura(RuinsOfAhnqiraj::SPELL_ENLARGE))
-        {
             target = z;
-            break;
-        }
     }
 
     if (!target)
@@ -642,15 +585,11 @@ bool RajaxxPurgeEnlargeAction::Execute(Event& event)
         return false;
     }
 
-    FaceTargetImmediately(bot, target);
-    if (ai->CanCastSpell(dispelSpell, target, 0))
+    static constexpr uint32 kEnlarge[] = { RuinsOfAhnqiraj::SPELL_ENLARGE };
+    if (EncounterPrimitives::TryPriorityPurge(ai, target, kEnlarge, 1))
     {
-        uint32 spellDuration = sPlayerbotAIConfig.globalCoolDown;
-        if (ai->CastSpell(dispelSpell, target, nullptr, false, &spellDuration))
-        {
-            SetDuration(spellDuration);
-            return true;
-        }
+        SetDuration(sPlayerbotAIConfig.globalCoolDown);
+        return true;
     }
 
     return false;
@@ -1411,19 +1350,10 @@ bool OssirianDecurseAction::isPossible()
 
 bool OssirianDecurseAction::Execute(Event& event)
 {
-    char const* decurseSpell = nullptr;
-    float maxRange = 30.0f;
-    if (bot->getClass() == CLASS_MAGE && ai->HasSpell("remove lesser curse"))
-        decurseSpell = "remove lesser curse";
-    else if (bot->getClass() == CLASS_DRUID && ai->HasSpell("remove curse"))
-    {
-        decurseSpell = "remove curse";
-        maxRange = 40.0f;
-    }
-
-    if (!decurseSpell)
+    if (bot->getClass() != CLASS_MAGE && bot->getClass() != CLASS_DRUID)
         return false;
 
+    float const maxRange = (bot->getClass() == CLASS_DRUID) ? 40.0f : 30.0f;
     Player* bestTarget = nullptr;
     int bestScore = -1;
 
@@ -1473,15 +1403,10 @@ bool OssirianDecurseAction::Execute(Event& event)
         return false;
     }
 
-    FaceTargetImmediately(bot, bestTarget);
-    if (ai->CanCastSpell(decurseSpell, bestTarget, 0))
+    if (EncounterPrimitives::TryPriorityDispel(ai, bestTarget, DISPEL_CURSE))
     {
-        uint32 spellDuration = sPlayerbotAIConfig.globalCoolDown;
-        if (ai->CastSpell(decurseSpell, bestTarget, nullptr, false, &spellDuration))
-        {
-            SetDuration(spellDuration);
-            return true;
-        }
+        SetDuration(sPlayerbotAIConfig.globalCoolDown);
+        return true;
     }
 
     return false;

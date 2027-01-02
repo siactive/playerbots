@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/BossEncounterDriver.h"
 #include "PartyMemberToHeal.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
@@ -248,7 +249,7 @@ ObjectGuid PartyMemberToHeal::Calculate()
                         }
 
                         uint32 const charmEntry = charm->GetEntry();
-                        if ((charmEntry == 16803 || charmEntry == 12435) && bot->IsInGroup(player))
+                        if (sBossEncounterDriver.IsSpecialCharmedTankHealTarget(bot->GetMapId(), charmEntry) && bot->IsInGroup(player))
                         {
                             tankTargets.push_back(charm);
                         }
@@ -263,22 +264,23 @@ ObjectGuid PartyMemberToHeal::Calculate()
         }
     }
 
-    if (sPlayerbotAIConfig.classicRaidMechanics && bot->IsInWorld() && !bot->IsBeingTeleported() && bot->GetMapId() == 509)
+    if (bot->IsInWorld() && !bot->IsBeingTeleported())
     {
-        IsTargetOfHealingSpell andorovPred;
-        std::list<Unit*> andorovList;
-        MaNGOS::AllCreaturesOfEntryInRangeCheck u_check(bot, 15471, sPlayerbotAIConfig.sightDistance);
-        MaNGOS::UnitListSearcher<MaNGOS::AllCreaturesOfEntryInRangeCheck> searcher(andorovList, u_check);
-        Cell::VisitAllObjects(bot, searcher, sPlayerbotAIConfig.sightDistance, ai::IsInParallelBotSense());
-        for (Unit* u : andorovList)
+        std::vector<Unit*> specialHealTargets;
+        sBossEncounterDriver.CollectSpecialHealTargets(ai, specialHealTargets);
+        if (!specialHealTargets.empty())
         {
-            if (u && u->IsAlive() && u->IsInCombat() && !sServerFacade.IsHostileTo(bot, u) && Check(u))
+            IsTargetOfHealingSpell specialPred;
+            for (Unit* u : specialHealTargets)
             {
+                if (!u || !Check(u))
+                    continue;
                 uint8 const hPct = u->GetHealthPercent();
                 if (hPct < sPlayerbotAIConfig.almostFullHealth &&
-                    (!IsTargetOfSpellCast(u, andorovPred) || hPct < sPlayerbotAIConfig.criticalHealth))
+                    (!IsTargetOfSpellCast(u, specialPred) || hPct < sPlayerbotAIConfig.criticalHealth))
                 {
-                    needHeals.push_back(u);
+                    if (std::find(needHeals.begin(), needHeals.end(), u) == needHeals.end())
+                        needHeals.push_back(u);
                 }
             }
         }
@@ -338,7 +340,7 @@ ObjectGuid PartyMemberToHeal::Calculate()
                 c.tankSlot = squad->GetTankSlotIndex(u->GetObjectGuid());
                 c.isTank = (c.tankSlot >= 0) || ai->IsTank(static_cast<Player*>(u));
             }
-            else if (u->GetEntry() == 16803 || u->GetEntry() == 12435)
+            else if (sBossEncounterDriver.IsSpecialCharmedTankHealTarget(bot->GetMapId(), u->GetEntry()))
             {
                 c.isTank = true;
             }

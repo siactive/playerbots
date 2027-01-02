@@ -1,5 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "NaxxramasDungeonActions.h"
+#include "playerbot/EncounterPrimitives.h"
 #include "Maps/BotSenseState.h"
 #include "Maps/InstanceData.h"
 #include "playerbot/ServerFacade.h"
@@ -162,18 +163,7 @@ namespace
 
     Creature* FindClosestAliveNaxxCreature(Player* bot, uint32 entry, float maxRange)
     {
-        Creature* best = nullptr;
-        float bestDist = FLT_MAX;
-        for (Creature* c : FindAliveNaxxCreatures(bot, entry, maxRange))
-        {
-            float const d = bot->GetDistance(c);
-            if (d < bestDist)
-            {
-                bestDist = d;
-                best = c;
-            }
-        }
-        return best;
+        return EncounterPrimitives::FindCreatureByEntry(bot, entry, maxRange, true);
     }
 
     void FaceImmediately(Player* bot, Unit* target)
@@ -182,53 +172,16 @@ namespace
             sServerFacade.SetFacingTo(bot, target);
     }
 
-    void SetCombatTarget(PlayerbotAI* ai, Player* bot, Unit* target)
+    void SetCombatTarget(PlayerbotAI* ai, Player* /*bot*/, Unit* target)
     {
-        if (!ai || !bot || !target)
-            return;
-        ObjectGuid const guid = target->GetObjectGuid();
-        AiObjectContext* context = ai->GetAiObjectContext();
-        if (AI_VALUE(ObjectGuid, "current target") != guid)
-        {
-            bot->SetSelectionGuid(guid);
-            SET_AI_VALUE(ObjectGuid, "current target", guid);
-            SET_AI_VALUE(ObjectGuid, "attack target", guid);
-        }
+        EncounterPrimitives::TrySwitchTarget(ai, target);
+        if (ai && target && ai->GetAiObjectContext())
+            ai->GetAiObjectContext()->GetValue<ObjectGuid>("attack target")->Set(target->GetObjectGuid());
     }
 
-    bool TryNaxxTankTaunt(PlayerbotAI* ai, Player* bot, Unit* target)
+    bool TryNaxxTankTaunt(PlayerbotAI* ai, Player* /*bot*/, Unit* target)
     {
-        if (!ai || !bot || !target || target->GetVictim() == bot)
-            return false;
-        FaceImmediately(bot, target);
-        switch (bot->getClass())
-        {
-            case CLASS_WARRIOR:
-                if (ai->CanCastSpell(355, target, 0))
-                    return ai->CastSpell(355, target);
-                if (ai->CanCastSpell(694, target, 0))
-                    return ai->CastSpell(694, target);
-                if (bot->IsWithinDistInMap(target, 10.0f) && ai->CanCastSpell(1161, bot, 0))
-                    return ai->CastSpell(1161, bot);
-                break;
-            case CLASS_DRUID:
-                if (ai->CanCastSpell(6795, target, 0))
-                    return ai->CastSpell(6795, target);
-                if (bot->IsWithinDistInMap(target, 10.0f) && ai->CanCastSpell(5209, bot, 0))
-                    return ai->CastSpell(5209, bot);
-                break;
-            case CLASS_PALADIN:
-                if (!bot->HasAura(25780) && ai->CanCastSpell(25780, bot, 0))
-                    ai->CastSpell(25780, bot);
-                if (ai->CanCastSpell(20271, target, 0))
-                    return ai->CastSpell(20271, target);
-                if (ai->CanCastSpell(853, target, 0))
-                    return ai->CastSpell(853, target);
-                break;
-            default:
-                break;
-        }
-        return false;
+        return EncounterPrimitives::TrySnapTaunt(ai, target, false, true);
     }
 
     bool CastCharmedSpell(Player* bot, Unit* charm, uint32 spellId, Unit* target)
@@ -757,15 +710,7 @@ bool MaexxnaWebSprayPrepAction::Execute(Event& event)
     FaceImmediately(bot, victim);
     if (victim->HasAura(NAXX_SPELL_NECROTIC_POISON))
     {
-        uint32 dispelSpell = 0;
-        switch (bot->getClass())
-        {
-            case CLASS_PALADIN: dispelSpell = 4987; break;
-            case CLASS_SHAMAN:  dispelSpell = 526; break;
-            case CLASS_DRUID:   dispelSpell = bot->HasSpell(2893) ? 2893 : 8946; break;
-            default: break;
-        }
-        if (dispelSpell && ai->CanCastSpell(dispelSpell, victim, 0) && ai->CastSpell(dispelSpell, victim))
+        if (EncounterPrimitives::TryPriorityDispel(ai, victim, DISPEL_POISON))
         {
             SetDuration(sPlayerbotAIConfig.globalCoolDown);
             return true;
@@ -824,10 +769,10 @@ bool MaexxnaSpiderlingsAction::Execute(Event& event)
 
 bool NothDecurseAction::Execute(Event& event)
 {
-    uint32 const decurseSpell = (bot->getClass() == CLASS_MAGE) ? 475 : (bot->getClass() == CLASS_DRUID ? 2782 : 0);
-    if (!decurseSpell)
+    if (bot->getClass() != CLASS_MAGE && bot->getClass() != CLASS_DRUID)
         return false;
 
+    // Prioritize shortest remaining duration on Curse of the Plaguebringer before it explodes.
     Player* best = nullptr;
     int32 bestDur = INT32_MAX;
     auto checkMember = [&](Player* m)
@@ -853,8 +798,7 @@ bool NothDecurseAction::Execute(Event& event)
         return false;
     if (!bot->IsWithinDistInMap(best, 30.0f) && ai->CanMove())
         return MoveNear(best, 26.0f);
-    FaceImmediately(bot, best);
-    if (ai->CanCastSpell(decurseSpell, best, 0) && ai->CastSpell(decurseSpell, best))
+    if (EncounterPrimitives::TryPriorityDispel(ai, best, DISPEL_CURSE))
     {
         SetDuration(sPlayerbotAIConfig.globalCoolDown);
         return true;
@@ -864,36 +808,12 @@ bool NothDecurseAction::Execute(Event& event)
 
 bool NothCrippleDispelAction::Execute(Event& event)
 {
-    uint32 dispelSpell = 0;
-    if (bot->getClass() == CLASS_PRIEST)
-        dispelSpell = bot->HasSpell(988) ? 988 : 527;
-    else if (bot->getClass() == CLASS_PALADIN)
-        dispelSpell = 4987;
-    if (!dispelSpell)
+    if (bot->getClass() != CLASS_PRIEST && bot->getClass() != CLASS_PALADIN)
         return false;
-
-    Player* target = bot->HasAura(NAXX_SPELL_CRIPPLE) ? bot : nullptr;
-    if (!target)
-    {
-        if (Group* group = bot->GetGroup())
-        {
-            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
-            {
-                Player* m = ref->getSource();
-                if (m && m->IsInWorld() && m->GetMapId() == NAXX_MAP_ID && sServerFacade.IsAlive(m) &&
-                    m->HasAura(NAXX_SPELL_CRIPPLE) && bot->IsWithinDistInMap(m, 40.0f))
-                {
-                    target = m;
-                    if (PlayerbotAI::IsTank(m))
-                        break;
-                }
-            }
-        }
-    }
-    if (!target)
-        return false;
-    FaceImmediately(bot, target);
-    if (ai->CanCastSpell(dispelSpell, target, 0) && ai->CastSpell(dispelSpell, target))
+    static constexpr uint32 kCripple[] = { NAXX_SPELL_CRIPPLE };
+    float const maxRange = (bot->getClass() == CLASS_PALADIN) ? 40.0f : 30.0f;
+    Unit* target = EncounterPrimitives::FindGroupMemberNeedingDispel(ai, DISPEL_MAGIC, kCripple, 1, nullptr, 0, true, maxRange);
+    if (target && EncounterPrimitives::TryPriorityDispel(ai, target, DISPEL_MAGIC))
     {
         SetDuration(sPlayerbotAIConfig.globalCoolDown);
         return true;
@@ -988,37 +908,12 @@ bool HeiganDanceAction::Execute(Event& event)
 
 bool HeiganDecrepitFeverCleanseAction::Execute(Event& event)
 {
-    uint32 cleanseSpell = 0;
-    if (bot->getClass() == CLASS_PRIEST)
-        cleanseSpell = bot->HasSpell(552) ? 552 : 528;
-    else if (bot->getClass() == CLASS_PALADIN)
-        cleanseSpell = bot->HasSpell(4987) ? 4987 : 1152;
-    else if (bot->getClass() == CLASS_SHAMAN)
-        cleanseSpell = 2870;
-    if (!cleanseSpell)
+    if (bot->getClass() != CLASS_PRIEST && bot->getClass() != CLASS_PALADIN && bot->getClass() != CLASS_SHAMAN)
         return false;
-
-    Player* target = bot->HasAura(NAXX_SPELL_DECREPIT_FEVER) ? bot : nullptr;
-    if (!target)
-    {
-        if (Group* group = bot->GetGroup())
-        {
-            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
-            {
-                Player* m = ref->getSource();
-                if (m && m->IsInWorld() && m->GetMapId() == NAXX_MAP_ID && sServerFacade.IsAlive(m) &&
-                    m->HasAura(NAXX_SPELL_DECREPIT_FEVER) && bot->IsWithinDistInMap(m, 40.0f))
-                {
-                    target = m;
-                    break;
-                }
-            }
-        }
-    }
-    if (!target)
-        return false;
-    FaceImmediately(bot, target);
-    if (ai->CanCastSpell(cleanseSpell, target, 0) && ai->CastSpell(cleanseSpell, target))
+    static constexpr uint32 kDecrepitFever[] = { NAXX_SPELL_DECREPIT_FEVER };
+    float const maxRange = (bot->getClass() == CLASS_PALADIN) ? 40.0f : 30.0f;
+    Unit* target = EncounterPrimitives::FindGroupMemberNeedingDispel(ai, DISPEL_DISEASE, kDecrepitFever, 1, nullptr, 0, true, maxRange);
+    if (target && EncounterPrimitives::TryPriorityDispel(ai, target, DISPEL_DISEASE))
     {
         SetDuration(sPlayerbotAIConfig.globalCoolDown);
         return true;
@@ -1612,16 +1507,10 @@ bool GluthFrenzyTranqAction::Execute(Event& event)
     if (!boss || !boss->HasAura(NAXX_SPELL_GLUTH_FRENZY))
         return false;
 
-    SetCombatTarget(ai, bot, boss);
-    FaceImmediately(bot, boss);
-    if (ai->CanCastSpell(NAXX_SPELL_TRANQUILIZING_SHOT, boss, 0))
+    if (EncounterPrimitives::TryTranqShot(ai, boss))
     {
-        uint32 dur = sPlayerbotAIConfig.globalCoolDown;
-        if (ai->CastSpell(NAXX_SPELL_TRANQUILIZING_SHOT, boss, nullptr, false, &dur))
-        {
-            SetDuration(dur);
-            return true;
-        }
+        SetDuration(sPlayerbotAIConfig.globalCoolDown);
+        return true;
     }
     return false;
 }
@@ -1870,33 +1759,15 @@ bool SapphironAirIceblockLosAction::Execute(Event& event)
 
 bool SapphironDecurseAction::Execute(Event& event)
 {
-    uint32 const decurseSpell = (bot->getClass() == CLASS_MAGE) ? 475 : (bot->getClass() == CLASS_DRUID ? 2782 : 0);
-    if (!decurseSpell)
+    if (bot->getClass() != CLASS_MAGE && bot->getClass() != CLASS_DRUID)
         return false;
-
-    Player* target = bot->HasAura(NAXX_SPELL_LIFE_DRAIN) ? bot : nullptr;
-    if (!target)
-    {
-        if (Group* group = bot->GetGroup())
-        {
-            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
-            {
-                Player* m = ref->getSource();
-                if (m && m->IsInWorld() && m->GetMapId() == NAXX_MAP_ID && sServerFacade.IsAlive(m) &&
-                    m->HasAura(NAXX_SPELL_LIFE_DRAIN) && bot->IsWithinDistInMap(m, 40.0f))
-                {
-                    target = m;
-                    break;
-                }
-            }
-        }
-    }
+    static constexpr uint32 kLifeDrain[] = { NAXX_SPELL_LIFE_DRAIN };
+    Unit* target = EncounterPrimitives::FindGroupMemberNeedingDispel(ai, DISPEL_CURSE, kLifeDrain, 1, nullptr, 0, false, 40.0f);
     if (!target)
         return false;
     if (!bot->IsWithinDistInMap(target, 30.0f) && ai->CanMove())
         return MoveNear(target, 26.0f);
-    FaceImmediately(bot, target);
-    if (ai->CanCastSpell(decurseSpell, target, 0) && ai->CastSpell(decurseSpell, target))
+    if (EncounterPrimitives::TryPriorityDispel(ai, target, DISPEL_CURSE))
     {
         SetDuration(sPlayerbotAIConfig.globalCoolDown);
         return true;
@@ -1955,24 +1826,10 @@ bool KelThuzadFrostboltKickAction::Execute(Event& event)
     if (!boss)
         return false;
 
-    FaceImmediately(bot, boss);
-    uint32 kickSpell = 0;
-    switch (bot->getClass())
+    if (EncounterPrimitives::TryPriorityInterrupt(ai, boss))
     {
-        case CLASS_ROGUE:   kickSpell = 1766; break;
-        case CLASS_WARRIOR: kickSpell = bot->HasSpell(6552) && bot->IsSpellReady(6552) ? 6552 : 72; break;
-        case CLASS_MAGE:    kickSpell = 2139; break;
-        case CLASS_SHAMAN:  kickSpell = 8042; break;
-        default: break;
-    }
-    if (kickSpell && ai->CanCastSpell(kickSpell, boss, 0))
-    {
-        uint32 dur = sPlayerbotAIConfig.globalCoolDown;
-        if (ai->CastSpell(kickSpell, boss, nullptr, false, &dur))
-        {
-            SetDuration(dur);
-            return true;
-        }
+        SetDuration(sPlayerbotAIConfig.globalCoolDown);
+        return true;
     }
     return false;
 }

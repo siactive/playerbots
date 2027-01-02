@@ -1,5 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "MoltenCoreDungeonActions.h"
+#include "playerbot/EncounterPrimitives.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/values/HazardsValue.h"
@@ -178,61 +179,16 @@ namespace
             sServerFacade.SetFacingTo(bot, target);
     }
 
-    void SwitchCombatTarget(PlayerbotAI* ai, Player* bot, Unit* target)
+    void SwitchCombatTarget(PlayerbotAI* ai, Player* /*bot*/, Unit* target)
     {
-        if (!ai || !bot || !target)
-            return;
-
-        ObjectGuid const targetGuid = target->GetObjectGuid();
-        if (ai->GetAiObjectContext()->GetValue<ObjectGuid>("current target")->Get() != targetGuid)
-        {
-            bot->SetSelectionGuid(targetGuid);
-            ai->GetAiObjectContext()->GetValue<ObjectGuid>("current target")->Set(targetGuid);
-            ai->GetAiObjectContext()->GetValue<ObjectGuid>("attack target")->Set(targetGuid);
-        }
+        EncounterPrimitives::TrySwitchTarget(ai, target);
+        if (ai && target && ai->GetAiObjectContext())
+            ai->GetAiObjectContext()->GetValue<ObjectGuid>("attack target")->Set(target->GetObjectGuid());
     }
 
-    bool TryTankTauntTarget(PlayerbotAI* ai, Player* bot, Unit* target)
+    bool TryTankTauntTarget(PlayerbotAI* ai, Player* /*bot*/, Unit* target)
     {
-        if (!ai || !bot || !target || target->GetVictim() == bot)
-            return false;
-
-        FaceTargetImmediately(bot, target);
-
-        switch (bot->getClass())
-        {
-            case CLASS_WARRIOR:
-            {
-                if (ai->CanCastSpell(MC_SPELL_TAUNT, target, 0))
-                    return ai->CastSpell(MC_SPELL_TAUNT, target);
-                if (ai->CanCastSpell(MC_SPELL_MOCKING_BLOW, target, 0))
-                    return ai->CastSpell(MC_SPELL_MOCKING_BLOW, target);
-                if (ai->CanCastSpell(MC_SPELL_CHALLENGING_SHOUT, bot, 0) && bot->IsWithinDistInMap(target, 10.0f))
-                    return ai->CastSpell(MC_SPELL_CHALLENGING_SHOUT, bot);
-                break;
-            }
-            case CLASS_DRUID:
-            {
-                if (ai->CanCastSpell(MC_SPELL_GROWL, target, 0))
-                    return ai->CastSpell(MC_SPELL_GROWL, target);
-                if (ai->CanCastSpell(MC_SPELL_CHALLENGING_ROAR, bot, 0) && bot->IsWithinDistInMap(target, 10.0f))
-                    return ai->CastSpell(MC_SPELL_CHALLENGING_ROAR, bot);
-                break;
-            }
-            case CLASS_PALADIN:
-            {
-                if (!bot->HasAura(MC_SPELL_RIGHTEOUS_FURY) && ai->CanCastSpell(MC_SPELL_RIGHTEOUS_FURY, bot, 0))
-                    ai->CastSpell(MC_SPELL_RIGHTEOUS_FURY, bot);
-                if (ai->CanCastSpell(MC_SPELL_JUDGEMENT, target, 0))
-                    return ai->CastSpell(MC_SPELL_JUDGEMENT, target);
-                if (ai->CanCastSpell(MC_SPELL_HAMMER_OF_JUSTICE, target, 0))
-                    return ai->CastSpell(MC_SPELL_HAMMER_OF_JUSTICE, target);
-                break;
-            }
-            default:
-                break;
-        }
-        return false;
+        return EncounterPrimitives::TrySnapTaunt(ai, target, false, true);
     }
 
     bool IsPrimaryMcTank(PlayerbotAI* ai, Player* bot)
@@ -314,17 +270,10 @@ bool MagmadarTranquilizingShotAction::Execute(Event& event)
     if (!boss || !boss->HasAura(MC_SPELL_MAGMADAR_FRENZY))
         return false;
 
-    SwitchCombatTarget(ai, bot, boss);
-    FaceTargetImmediately(bot, boss);
-
-    if (ai->CanCastSpell(MC_SPELL_TRANQUILIZING_SHOT, boss, 0))
+    if (EncounterPrimitives::TryTranqShot(ai, boss))
     {
-        uint32 spellDuration = sPlayerbotAIConfig.globalCoolDown;
-        if (ai->CastSpell(MC_SPELL_TRANQUILIZING_SHOT, boss, nullptr, false, &spellDuration))
-        {
-            SetDuration(spellDuration);
-            return true;
-        }
+        SetDuration(sPlayerbotAIConfig.globalCoolDown);
+        return true;
     }
 
     if (ai->CanMove() && bot->GetDistance(boss) > 35.0f)
@@ -353,73 +302,10 @@ bool MagmadarPanicCounterAction::Execute(Event& event)
     if (!boss)
         return false;
 
-    if (bot->getClass() == CLASS_PRIEST && bot->HasSpell(MC_SPELL_FEAR_WARD) && bot->IsSpellReady(MC_SPELL_FEAR_WARD))
+    if (EncounterPrimitives::TryFearCounter(ai, boss))
     {
-        Unit* target = nullptr;
-        if (Group* group = bot->GetGroup())
-        {
-            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
-            {
-                Player* member = ref->getSource();
-                if (!member || !member->IsInWorld() || member->GetMap() != bot->GetMap() || !sServerFacade.IsAlive(member))
-                    continue;
-                if (!bot->IsWithinDistInMap(member, 30.0f) || member->HasAura(MC_SPELL_FEAR_WARD))
-                    continue;
-                if (PlayerbotAI::IsTank(member))
-                {
-                    target = member;
-                    break;
-                }
-                if (!target && PlayerbotAI::IsHeal(member))
-                    target = member;
-            }
-        }
-
-        if (!target && !bot->HasAura(MC_SPELL_FEAR_WARD))
-            target = bot;
-
-        if (target && ai->CanCastSpell(MC_SPELL_FEAR_WARD, target, 0))
-        {
-            FaceTargetImmediately(bot, target);
-            uint32 spellDuration = sPlayerbotAIConfig.globalCoolDown;
-            if (ai->CastSpell(MC_SPELL_FEAR_WARD, target, nullptr, false, &spellDuration))
-            {
-                SetDuration(spellDuration);
-                return true;
-            }
-        }
-    }
-
-    if (bot->getClass() == CLASS_SHAMAN && bot->HasSpell(MC_SPELL_TREMOR_TOTEM) && bot->IsSpellReady(MC_SPELL_TREMOR_TOTEM))
-    {
-        if (ai->CanCastSpell(MC_SPELL_TREMOR_TOTEM, bot, 0))
-        {
-            uint32 spellDuration = sPlayerbotAIConfig.globalCoolDown;
-            if (ai->CastSpell(MC_SPELL_TREMOR_TOTEM, bot, nullptr, false, &spellDuration))
-            {
-                SetDuration(spellDuration);
-                return true;
-            }
-        }
-    }
-
-    if (bot->getClass() == CLASS_WARRIOR && bot->HasSpell(MC_SPELL_BERSERKER_RAGE) && bot->IsSpellReady(MC_SPELL_BERSERKER_RAGE) && !bot->HasAura(MC_SPELL_BERSERKER_RAGE))
-    {
-        if (!bot->HasAura(MC_SPELL_BERSERKER_STANCE) && !bot->hasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL) && bot->HasSpell(MC_SPELL_BERSERKER_STANCE))
-        {
-            if (ai->CanCastSpell(MC_SPELL_BERSERKER_STANCE, bot, 0))
-                ai->CastSpell(MC_SPELL_BERSERKER_STANCE, bot);
-        }
-
-        if (bot->HasAura(MC_SPELL_BERSERKER_STANCE) && ai->CanCastSpell(MC_SPELL_BERSERKER_RAGE, bot, 0))
-        {
-            if (ai->CastSpell(MC_SPELL_BERSERKER_RAGE, bot))
-            {
-                if (ai->IsTank(bot) && !bot->HasAura(MC_SPELL_DEFENSIVE_STANCE) && bot->HasSpell(MC_SPELL_DEFENSIVE_STANCE) && ai->CanCastSpell(MC_SPELL_DEFENSIVE_STANCE, bot, 0))
-                    ai->CastSpell(MC_SPELL_DEFENSIVE_STANCE, bot);
-                return true;
-            }
-        }
+        SetDuration(sPlayerbotAIConfig.globalCoolDown);
+        return true;
     }
 
     return false;
@@ -528,23 +414,10 @@ bool GeddonLivingBombAction::Execute(Event& event)
 
 bool GeddonIgniteManaDispelAction::Execute(Event& event)
 {
-    uint32 dispelSpell = 0;
-    float maxRange = 30.0f;
-    if (bot->getClass() == CLASS_PRIEST)
-    {
-        if (bot->HasSpell(MC_SPELL_DISPEL_MAGIC_R2) && bot->IsSpellReady(MC_SPELL_DISPEL_MAGIC_R2))
-            dispelSpell = MC_SPELL_DISPEL_MAGIC_R2;
-        else if (bot->HasSpell(MC_SPELL_DISPEL_MAGIC_R1) && bot->IsSpellReady(MC_SPELL_DISPEL_MAGIC_R1))
-            dispelSpell = MC_SPELL_DISPEL_MAGIC_R1;
-    }
-    else if (bot->getClass() == CLASS_PALADIN && bot->HasSpell(MC_SPELL_CLEANSE) && bot->IsSpellReady(MC_SPELL_CLEANSE))
-    {
-        dispelSpell = MC_SPELL_CLEANSE;
-        maxRange = 40.0f;
-    }
-
-    if (!dispelSpell)
+    if (bot->getClass() != CLASS_PRIEST && bot->getClass() != CLASS_PALADIN)
         return false;
+
+    float const maxRange = (bot->getClass() == CLASS_PALADIN) ? 40.0f : 30.0f;
 
     Player* bestTarget = nullptr;
     int bestScore = -1;
@@ -595,15 +468,10 @@ bool GeddonIgniteManaDispelAction::Execute(Event& event)
         return false;
     }
 
-    FaceTargetImmediately(bot, bestTarget);
-    if (ai->CanCastSpell(dispelSpell, bestTarget, 0))
+    if (EncounterPrimitives::TryPriorityDispel(ai, bestTarget, DISPEL_MAGIC))
     {
-        uint32 spellDuration = sPlayerbotAIConfig.globalCoolDown;
-        if (ai->CastSpell(dispelSpell, bestTarget, nullptr, false, &spellDuration))
-        {
-            SetDuration(spellDuration);
-            return true;
-        }
+        SetDuration(sPlayerbotAIConfig.globalCoolDown);
+        return true;
     }
 
     return false;
@@ -1024,21 +892,16 @@ namespace
 
     bool IsMcActCasting(Unit const* unit, uint32 spellId)
     {
-        if (!unit)
-            return false;
-        if (Spell const* sp = unit->GetCurrentSpell(CURRENT_GENERIC_SPELL))
-            if (sp->m_spellInfo && sp->m_spellInfo->Id == spellId && sp->getState() != SPELL_STATE_FINISHED)
-                return true;
-        if (Spell const* sp = unit->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
-            if (sp->m_spellInfo && sp->m_spellInfo->Id == spellId && sp->getState() != SPELL_STATE_FINISHED)
-                return true;
-        return false;
+        return EncounterPrimitives::IsCastingAnySpell(unit, &spellId, 1);
     }
 
     bool TryMcInterruptTarget(PlayerbotAI* ai, Player* bot, Unit* target, bool physicalOnly = false)
     {
         if (!ai || !bot || !target)
             return false;
+
+        if (!physicalOnly)
+            return EncounterPrimitives::TryPriorityInterrupt(ai, target);
 
         FaceTargetImmediately(bot, target);
         static constexpr uint32 kMelee[] = {
@@ -1056,59 +919,15 @@ namespace
                     return true;
             }
         }
-
-        if (physicalOnly)
-            return false;
-
-        static constexpr uint32 kRanged[] = {
-            2139u,                                              // Counterspell
-            10414u, 10413u, 10412u, 8046u, 8045u, 8044u, 8042u, // Earth Shock
-            15487u                                              // Silence
-        };
-        for (uint32 id : kRanged)
-        {
-            if (bot->HasSpell(id) && bot->IsSpellReady(id) && ai->CanCastSpell(id, target, 0))
-            {
-                if (bot->IsNonMeleeSpellCasted(false))
-                    bot->InterruptNonMeleeSpells(false);
-                if (ai->CastSpell(id, target))
-                    return true;
-            }
-        }
         return false;
     }
 
-    bool TryMcOffensivePurge(PlayerbotAI* ai, Player* bot, Unit* target, uint32& outDuration)
+    bool TryMcOffensivePurge(PlayerbotAI* ai, Player* /*bot*/, Unit* target, uint32& outDuration)
     {
-        if (!ai || !bot || !target)
-            return false;
-
-        uint32 purgeSpell = 0;
-        if (bot->getClass() == CLASS_SHAMAN)
+        if (EncounterPrimitives::TryPriorityPurge(ai, target))
         {
-            if (bot->HasSpell(MC_SPELL_PURGE_R2) && bot->IsSpellReady(MC_SPELL_PURGE_R2))
-                purgeSpell = MC_SPELL_PURGE_R2;
-            else if (bot->HasSpell(MC_SPELL_PURGE_R1) && bot->IsSpellReady(MC_SPELL_PURGE_R1))
-                purgeSpell = MC_SPELL_PURGE_R1;
-        }
-        else if (bot->getClass() == CLASS_PRIEST)
-        {
-            if (bot->HasSpell(MC_SPELL_DISPEL_MAGIC_R2) && bot->IsSpellReady(MC_SPELL_DISPEL_MAGIC_R2))
-                purgeSpell = MC_SPELL_DISPEL_MAGIC_R2;
-            else if (bot->HasSpell(MC_SPELL_DISPEL_MAGIC_R1) && bot->IsSpellReady(MC_SPELL_DISPEL_MAGIC_R1))
-                purgeSpell = MC_SPELL_DISPEL_MAGIC_R1;
-        }
-
-        if (!purgeSpell)
-            return false;
-
-        FaceTargetImmediately(bot, target);
-        if (ai->CanCastSpell(purgeSpell, target, 0))
-        {
-            if (bot->IsNonMeleeSpellCasted(false))
-                bot->InterruptNonMeleeSpells(false);
             outDuration = sPlayerbotAIConfig.globalCoolDown;
-            return ai->CastSpell(purgeSpell, target, nullptr, false, &outDuration);
+            return true;
         }
         return false;
     }
@@ -1172,13 +991,7 @@ namespace
     bool ExecuteMcDecurse(McRaidMovementAction* act, PlayerbotAI* ai, Player* bot, std::initializer_list<uint32> auraIds,
                           bool prioTank, bool prioHealer, bool prioLowHp, bool prioMelee = false)
     {
-        uint32 spellId = 0;
-        if (bot->getClass() == CLASS_MAGE && bot->HasSpell(MC_SPELL_REMOVE_LESSER_CURSE) && bot->IsSpellReady(MC_SPELL_REMOVE_LESSER_CURSE))
-            spellId = MC_SPELL_REMOVE_LESSER_CURSE;
-        else if (bot->getClass() == CLASS_DRUID && bot->HasSpell(MC_SPELL_REMOVE_CURSE) && bot->IsSpellReady(MC_SPELL_REMOVE_CURSE))
-            spellId = MC_SPELL_REMOVE_CURSE;
-
-        if (!spellId)
+        if (bot->getClass() != CLASS_MAGE && bot->getClass() != CLASS_DRUID)
             return false;
 
         constexpr float kMaxRange = 30.0f;
@@ -1189,15 +1002,10 @@ namespace
         if (!bot->IsWithinDistInMap(target, kMaxRange))
             return ai->CanMove() && act->MoveNear(target, kMaxRange - 4.0f);
 
-        FaceTargetImmediately(bot, target);
-        if (ai->CanCastSpell(spellId, target, 0))
+        if (EncounterPrimitives::TryPriorityDispel(ai, target, DISPEL_CURSE))
         {
-            uint32 dur = sPlayerbotAIConfig.globalCoolDown;
-            if (ai->CastSpell(spellId, target, nullptr, false, &dur))
-            {
-                act->SetDuration(dur);
-                return true;
-            }
+            act->SetDuration(sPlayerbotAIConfig.globalCoolDown);
+            return true;
         }
         return false;
     }
@@ -1205,24 +1013,10 @@ namespace
     bool ExecuteMcFriendlyMagicDispel(McRaidMovementAction* act, PlayerbotAI* ai, Player* bot, std::initializer_list<uint32> auraIds,
                                       bool prioTank, bool prioHealer, bool prioLowHp)
     {
-        uint32 spellId = 0;
-        float maxRange = 30.0f;
-        if (bot->getClass() == CLASS_PRIEST)
-        {
-            if (bot->HasSpell(MC_SPELL_DISPEL_MAGIC_R2) && bot->IsSpellReady(MC_SPELL_DISPEL_MAGIC_R2))
-                spellId = MC_SPELL_DISPEL_MAGIC_R2;
-            else if (bot->HasSpell(MC_SPELL_DISPEL_MAGIC_R1) && bot->IsSpellReady(MC_SPELL_DISPEL_MAGIC_R1))
-                spellId = MC_SPELL_DISPEL_MAGIC_R1;
-        }
-        else if (bot->getClass() == CLASS_PALADIN && bot->HasSpell(MC_SPELL_CLEANSE) && bot->IsSpellReady(MC_SPELL_CLEANSE))
-        {
-            spellId = MC_SPELL_CLEANSE;
-            maxRange = 40.0f;
-        }
-
-        if (!spellId)
+        if (bot->getClass() != CLASS_PRIEST && bot->getClass() != CLASS_PALADIN)
             return false;
 
+        float const maxRange = (bot->getClass() == CLASS_PALADIN) ? 40.0f : 30.0f;
         Player* target = SelectBestMcRaidCleanseTarget(bot, maxRange, auraIds, prioTank, prioHealer, prioLowHp);
         if (!target)
             return false;
@@ -1230,15 +1024,10 @@ namespace
         if (!bot->IsWithinDistInMap(target, maxRange))
             return ai->CanMove() && act->MoveNear(target, maxRange - 4.0f);
 
-        FaceTargetImmediately(bot, target);
-        if (ai->CanCastSpell(spellId, target, 0))
+        if (EncounterPrimitives::TryPriorityDispel(ai, target, DISPEL_MAGIC))
         {
-            uint32 dur = sPlayerbotAIConfig.globalCoolDown;
-            if (ai->CastSpell(spellId, target, nullptr, false, &dur))
-            {
-                act->SetDuration(dur);
-                return true;
-            }
+            act->SetDuration(sPlayerbotAIConfig.globalCoolDown);
+            return true;
         }
         return false;
     }
@@ -1247,6 +1036,12 @@ namespace
     {
         if (!act || !ai || !bot || !danger || !ai->CanMove())
             return false;
+
+        if (Unit* dangerUnit = const_cast<Unit*>(dynamic_cast<Unit const*>(danger)))
+        {
+            if (EncounterPrimitives::TryEvadeRadius(ai, dangerUnit, safeDist))
+                return true;
+        }
 
         WorldPosition const botPos(bot);
         WorldPosition const dangerPos(danger);
@@ -1675,16 +1470,13 @@ bool GarrFireswornControlAction::Execute(Event& /*event*/)
 
 bool GarrDispelAction::Execute(Event& /*event*/)
 {
-    if (bot->getClass() == CLASS_PALADIN && bot->HasSpell(MC_SPELL_FREEDOM) && bot->IsSpellReady(MC_SPELL_FREEDOM))
+    if (bot->getClass() == CLASS_PALADIN)
     {
-        Player* snaredTank = SelectBestMcRaidCleanseTarget(bot, 30.0f, { MC_SPELL_MAGMA_SHACKLES }, true, false, false, true);
-        if (snaredTank && bot->IsWithinDistInMap(snaredTank, 30.0f) && ai->CanCastSpell(MC_SPELL_FREEDOM, snaredTank, 0))
+        if (Player* snaredTank = SelectBestMcRaidCleanseTarget(bot, 30.0f, { MC_SPELL_MAGMA_SHACKLES }, true, false, false, true))
         {
-            FaceTargetImmediately(bot, snaredTank);
-            uint32 dur = sPlayerbotAIConfig.globalCoolDown;
-            if (ai->CastSpell(MC_SPELL_FREEDOM, snaredTank, nullptr, false, &dur))
+            if (EncounterPrimitives::TryFreedomOnRoot(ai, snaredTank))
             {
-                SetDuration(dur);
+                SetDuration(sPlayerbotAIConfig.globalCoolDown);
                 return true;
             }
         }
@@ -1782,19 +1574,11 @@ bool ShazzrahMeleeEvadeAction::Execute(Event& /*event*/)
 // --- 7. Sulfuron Harbinger (12098 + 4x 11662 Flamewaker Priest) ---
 bool SulfuronInterruptHealAction::Execute(Event& /*event*/)
 {
-    SquadBlackboard* squad = ai->GetSquadBlackboard();
+    static constexpr uint32 kDarkMending[] = { MC_SPELL_DARK_MENDING };
     for (Creature* priest : FindAliveMcCreaturesActSorted(bot, MC_NPC_FLAMEWAKER_PRIEST, 45.0f))
     {
-        if (!IsMcActCasting(priest, MC_SPELL_DARK_MENDING))
-            continue;
-        if (squad && squad->IsInterruptAlreadyClaimed(priest->GetObjectGuid(), MC_SPELL_DARK_MENDING, bot->GetObjectGuid()))
-            continue;
-        if (TryMcInterruptTarget(ai, bot, priest))
-        {
-            if (squad)
-                squad->TryClaimInterrupt(priest->GetObjectGuid(), MC_SPELL_DARK_MENDING, bot->GetObjectGuid(), InterruptPriority::HealOrCc, 2000u);
+        if (EncounterPrimitives::TryPriorityInterrupt(ai, priest, kDarkMending, 1))
             return true;
-        }
     }
     return false;
 }

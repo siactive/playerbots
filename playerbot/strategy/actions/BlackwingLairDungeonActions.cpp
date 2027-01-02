@@ -1,5 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "BlackwingLairDungeonActions.h"
+#include "playerbot/EncounterPrimitives.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "Maps/BotSenseState.h"
@@ -9,35 +10,12 @@
 #include "Groups/Group.h"
 #include "Spells/Spell.h"
 #include "Spells/SpellMgr.h"
+#include <iterator>
 
 using namespace ai;
 
 namespace
 {
-    Creature* FindBwlCreature(Player* bot, uint32 entry, float range, bool aliveOnly = true)
-    {
-        if (!bot || !bot->IsInWorld())
-            return nullptr;
-        std::list<Unit*> units;
-        MaNGOS::AllCreaturesOfEntryInRangeCheck u_check(bot, entry, range);
-        MaNGOS::UnitListSearcher<MaNGOS::AllCreaturesOfEntryInRangeCheck> searcher(units, u_check);
-        Cell::VisitAllObjects(bot, searcher, range, ai::IsInParallelBotSense());
-        Creature* best = nullptr;
-        float bestDist = FLT_MAX;
-        for (Unit* u : units)
-        {
-            if (!u || (aliveOnly && !u->IsAlive()))
-                continue;
-            float const d = bot->GetDistance(u);
-            if (d < bestDist)
-            {
-                bestDist = d;
-                best = static_cast<Creature*>(u);
-            }
-        }
-        return best;
-    }
-
     GameObject* FindBwlGameObject(Player* bot, uint32 entry, float range)
     {
         if (!bot || !bot->IsInWorld())
@@ -61,19 +39,6 @@ namespace
             }
         }
         return best;
-    }
-
-    bool TryTauntUnit(PlayerbotAI* ai, Player* bot, Unit* target)
-    {
-        if (!ai || !bot || !target || !target->IsAlive())
-            return false;
-        static constexpr uint32 kTauntSpells[] = { 355u /*Taunt*/, 6795u /*Growl*/, 20736u /*Distracting Shot*/, 20271u /*Judgement*/, 694u /*Mocking Blow*/ };
-        for (uint32 spellId : kTauntSpells)
-        {
-            if (bot->HasSpell(spellId) && sServerFacade.IsSpellReady(bot, spellId) && ai->CastSpell(spellId, target))
-                return true;
-        }
-        return false;
     }
 
     Item* FindBagItemByEntry(Player* bot, uint32 entry)
@@ -108,25 +73,11 @@ namespace
 
 bool BwlInterruptTaskmasterAction::Execute(Event& event)
 {
-    Creature* taskmaster = FindBwlCreature(bot, 12458, 35.0f, true);
+    Creature* taskmaster = EncounterPrimitives::FindCreatureByEntry(bot, 12458, 35.0f, true);
     if (!taskmaster)
         return false;
 
-    SquadBlackboard* squad = ai->GetSquadBlackboard();
-    if (squad && squad->IsInterruptAlreadyClaimed(taskmaster->GetObjectGuid(), 0, bot->GetObjectGuid()))
-        return false;
-
-    static constexpr uint32 kInterruptSpells[] = { 6552u /*Pummel*/, 72u /*Shield Bash*/, 1766u /*Kick*/, 2139u /*Counterspell*/, 8042u /*Earth Shock*/, 15487u /*Silence*/ };
-    for (uint32 spellId : kInterruptSpells)
-    {
-        if (bot->HasSpell(spellId) && sServerFacade.IsSpellReady(bot, spellId) && ai->CastSpell(spellId, taskmaster))
-        {
-            if (squad)
-                squad->TryClaimInterrupt(taskmaster->GetObjectGuid(), 0, bot->GetObjectGuid(), InterruptPriority::HealOrCc, 1500u);
-            return true;
-        }
-    }
-    return false;
+    return EncounterPrimitives::TryPriorityInterrupt(ai, taskmaster);
 }
 
 bool BwlEquipOnyxiaCloakAction::Execute(Event& event)
@@ -274,9 +225,10 @@ bool BwlRazorgoreAddTargetAction::Execute(Event& event)
 
     if (!chosen)
     {
-        for (uint32 entry : { 12557u /*Grethok*/, 12420u /*Blackwing Mage*/, 12416u /*Legionnaire*/, 12422u /*Dragonspawn*/ })
+        static constexpr uint32 kRazorgoreAdds[] = { 12557u /*Grethok*/, 12420u /*Blackwing Mage*/, 12416u /*Legionnaire*/, 12422u /*Dragonspawn*/ };
+        for (uint32 entry : kRazorgoreAdds)
         {
-            if (Creature* add = FindBwlCreature(bot, entry, 90.0f, true))
+            if (Creature* add = EncounterPrimitives::FindCreatureByEntry(bot, entry, 90.0f, true))
             {
                 chosen = add;
                 break;
@@ -287,11 +239,9 @@ bool BwlRazorgoreAddTargetAction::Execute(Event& event)
     if (!chosen)
         return false;
 
-    AiObjectContext* context = ai->GetAiObjectContext();
-    context->GetValue<ObjectGuid>("current target")->Set(chosen->GetObjectGuid());
-    bot->SetSelectionGuid(chosen->GetObjectGuid());
+    EncounterPrimitives::TrySwitchTarget(ai, chosen);
     if (PlayerbotAI::IsTank(bot) && chosen->GetVictim() != bot && bot->IsWithinDistInMap(chosen, 15.0f))
-        TryTauntUnit(ai, bot, chosen);
+        EncounterPrimitives::TrySnapTaunt(ai, chosen, false, true);
     return true;
 }
 
@@ -299,14 +249,12 @@ bool BwlTauntBossAction::Execute(Event& event)
 {
     for (uint32 entry : { 14601u /*Ebonroc*/, 13020u /*Vael*/, 11983u /*Firemaw*/, 12435u /*Razorgore*/, 11583u /*Nefarian*/ })
     {
-        if (Creature* boss = FindBwlCreature(bot, entry, 55.0f, true))
+        if (Creature* boss = EncounterPrimitives::FindCreatureByEntry(bot, entry, 55.0f, true))
         {
             if (boss->GetVictim() && boss->GetVictim() != bot)
             {
-                AiObjectContext* context = ai->GetAiObjectContext();
-                context->GetValue<ObjectGuid>("current target")->Set(boss->GetObjectGuid());
-                bot->SetSelectionGuid(boss->GetObjectGuid());
-                if (TryTauntUnit(ai, bot, boss))
+                EncounterPrimitives::TrySwitchTarget(ai, boss);
+                if (EncounterPrimitives::TrySnapTaunt(ai, boss, false, true))
                     return true;
             }
         }
@@ -316,7 +264,7 @@ bool BwlTauntBossAction::Execute(Event& event)
 
 bool BwlVaelFlankAction::Execute(Event& event)
 {
-    Creature* vael = FindBwlCreature(bot, 13020, 45.0f, true);
+    Creature* vael = EncounterPrimitives::FindCreatureByEntry(bot, 13020, 45.0f, true);
     if (!vael)
         return false;
 
@@ -337,25 +285,15 @@ bool BwlVaelFlankAction::Execute(Event& event)
 
 bool BwlVaelBurningAdrenalineAction::Execute(Event& event)
 {
-    Creature* vael = FindBwlCreature(bot, 13020, 60.0f, true);
-    float dx = 0.0f;
-    float dy = 0.0f;
-    if (vael)
-    {
-        dx = bot->GetPositionX() - vael->GetPositionX();
-        dy = bot->GetPositionY() - vael->GetPositionY();
-    }
-    float len = std::sqrt(dx * dx + dy * dy);
-    if (len < 0.5f)
-    {
-        float const angle = static_cast<float>(bot->GetObjectGuid().GetCounter() % 8) * (M_PI_F / 4.0f);
-        dx = std::cos(angle);
-        dy = std::sin(angle);
-        len = 1.0f;
-    }
-    float const tx = bot->GetPositionX() + (dx / len) * 22.0f;
-    float const ty = bot->GetPositionY() + (dy / len) * 22.0f;
-    return MoveTo(bot->GetMapId(), tx, ty, bot->GetPositionZ());
+    Creature* vael = EncounterPrimitives::FindCreatureByEntry(bot, 13020, 60.0f, true);
+    if (vael && EncounterPrimitives::TryEvadeRadius(ai, vael, 22.0f))
+        return true;
+
+    float const angle = vael ? vael->GetAngle(bot) : static_cast<float>(bot->GetObjectGuid().GetCounter() % 8) * (M_PI_F / 4.0f);
+    return MoveTo(bot->GetMapId(),
+                  bot->GetPositionX() + std::cos(angle) * 22.0f,
+                  bot->GetPositionY() + std::sin(angle) * 22.0f,
+                  bot->GetPositionZ());
 }
 
 bool BwlBroodlordWallTankAction::Execute(Event& event)
@@ -365,19 +303,15 @@ bool BwlBroodlordWallTankAction::Execute(Event& event)
 
 bool BwlBroodlordRangeAction::Execute(Event& event)
 {
-    Creature* broodlord = FindBwlCreature(bot, 12017, 45.0f, true);
+    Creature* broodlord = EncounterPrimitives::FindCreatureByEntry(bot, 12017, 45.0f, true);
     if (!broodlord)
         return false;
-    float const angle = broodlord->GetAngle(bot);
-    return MoveTo(broodlord->GetMapId(),
-                  broodlord->GetPositionX() + std::cos(angle) * 20.0f,
-                  broodlord->GetPositionY() + std::sin(angle) * 20.0f,
-                  broodlord->GetPositionZ());
+    return EncounterPrimitives::TryEvadeRadius(ai, broodlord, 20.0f);
 }
 
 bool BwlBroodlordMsHealAction::Execute(Event& event)
 {
-    Creature* broodlord = FindBwlCreature(bot, 12017, 60.0f, true);
+    Creature* broodlord = EncounterPrimitives::FindCreatureByEntry(bot, 12017, 60.0f, true);
     if (!broodlord || !broodlord->GetVictim() || !broodlord->GetVictim()->IsAlive())
         return false;
     Unit* tank = broodlord->GetVictim();
@@ -397,14 +331,11 @@ bool BwlFiremawLosDropAction::Execute(Event& event)
 
 bool BwlTranqBossAction::Execute(Event& event)
 {
-    if (bot->getClass() != CLASS_HUNTER || !bot->HasSpell(19801))
-        return false;
-
     for (uint32 entry : { 11981u /*Flamegor*/, 14020u /*Chromaggus*/ })
     {
-        Creature* boss = FindBwlCreature(bot, entry, 45.0f, true);
+        Creature* boss = EncounterPrimitives::FindCreatureByEntry(bot, entry, 45.0f, true);
         if (boss && (boss->HasAura(23342) || boss->HasAura(23128)))
-            return ai->CastSpell(19801, boss);
+            return EncounterPrimitives::TryTranqShot(ai, boss);
     }
     return false;
 }
@@ -510,56 +441,24 @@ bool BwlNefarianP1Action::Execute(Event& event)
         }
     }
 
-    for (uint32 drakEntry : { 14261u, 14262u, 14263u, 14264u, 14265u, 14302u })
-    {
-        if (Creature* drak = FindBwlCreature(bot, drakEntry, 90.0f, true))
-        {
-            AiObjectContext* context = ai->GetAiObjectContext();
-            context->GetValue<ObjectGuid>("current target")->Set(drak->GetObjectGuid());
-            bot->SetSelectionGuid(drak->GetObjectGuid());
-            return true;
-        }
-    }
+    static constexpr uint32 kDrakEntries[] = { 14261u, 14262u, 14263u, 14264u, 14265u, 14302u };
+    if (Creature* drak = EncounterPrimitives::FindNearestByEntries(bot, kDrakEntries, std::size(kDrakEntries), 90.0f, true))
+        return EncounterPrimitives::TrySwitchTarget(ai, drak);
     return false;
 }
 
 bool BwlNefarianFearCounterAction::Execute(Event& event)
 {
-    if (bot->getClass() == CLASS_PRIEST && bot->HasSpell(6346) && sServerFacade.IsSpellReady(bot, 6346))
-    {
-        if (Creature* nef = FindBwlCreature(bot, 11583, 60.0f, true))
-        {
-            if (Unit* tank = nef->GetVictim())
-                return ai->CastSpell(6346, tank);
-        }
-    }
-    if (bot->getClass() == CLASS_SHAMAN && bot->HasSpell(8143) && sServerFacade.IsSpellReady(bot, 8143))
-        return ai->CastSpell(8143, bot);
-    if (bot->getClass() == CLASS_WARRIOR && bot->HasSpell(18499) && sServerFacade.IsSpellReady(bot, 18499))
-        return ai->CastSpell(18499, bot);
-    return false;
+    return EncounterPrimitives::TryFearCounter(ai, EncounterPrimitives::FindCreatureByEntry(bot, 11583, 60.0f, true));
 }
 
 bool BwlNefarianDecurseAction::Execute(Event& event)
 {
-    Group* group = bot->GetGroup();
-    if (!group)
+    if (bot->getClass() != CLASS_MAGE && bot->getClass() != CLASS_DRUID)
         return false;
-
-    uint32 const decurseSpell = (bot->getClass() == CLASS_MAGE) ? 475u : 2782u;
-    if (!bot->HasSpell(decurseSpell))
-        return false;
-
-    for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
-    {
-        Player* member = ref->getSource();
-        if (member && member->IsInWorld() && member->GetMap() == bot->GetMap() && sServerFacade.IsAlive(member) &&
-            bot->GetDistance(member) <= 35.0f && member->HasAura(22687))
-        {
-            if (ai->CastSpell(decurseSpell, member))
-                return true;
-        }
-    }
+    static constexpr uint32 kVeilOfShadow[] = { 22687u };
+    if (Unit* target = EncounterPrimitives::FindGroupMemberNeedingDispel(ai, DISPEL_CURSE, kVeilOfShadow, 1, nullptr, 0, true, 30.0f))
+        return EncounterPrimitives::TryPriorityDispel(ai, target, DISPEL_CURSE);
     return false;
 }
 
@@ -581,19 +480,12 @@ bool BwlNefarianClassCallAction::Execute(Event& event)
     }
 
     // 2. Corrupted Shaman totems (14662..14667): 1-shot focus target
-    for (uint32 totemEntry : { 14662u, 14663u, 14664u, 14666u, 14667u })
-    {
-        if (Creature* totem = FindBwlCreature(bot, totemEntry, 60.0f, true))
-        {
-            AiObjectContext* context = ai->GetAiObjectContext();
-            context->GetValue<ObjectGuid>("current target")->Set(totem->GetObjectGuid());
-            bot->SetSelectionGuid(totem->GetObjectGuid());
-            return true;
-        }
-    }
+    static constexpr uint32 kCorruptTotems[] = { 14662u, 14663u, 14664u, 14666u, 14667u };
+    if (Creature* totem = EncounterPrimitives::FindNearestByEntries(bot, kCorruptTotems, std::size(kCorruptTotems), 60.0f, true))
+        return EncounterPrimitives::TrySwitchTarget(ai, totem);
 
     // 3. Corrupted Infernals (14668): OTs / AoE switch target (primary tank holds Nefarian if >= 2 tanks).
-    if (Creature* infernal = FindBwlCreature(bot, 14668, 60.0f, true))
+    if (Creature* infernal = EncounterPrimitives::FindCreatureByEntry(bot, 14668, 60.0f, true))
     {
         bool holdNefarianAsPrimaryTank = false;
         if (PlayerbotAI::IsTank(bot))
@@ -602,7 +494,7 @@ bool BwlNefarianClassCallAction::Execute(Event& event)
             {
                 if (squad->GetAssignedTankCount() >= 2 && squad->IsPrimaryTank(bot->GetObjectGuid()))
                 {
-                    if (Creature* nef = FindBwlCreature(bot, 11583, 60.0f, true))
+                    if (Creature* nef = EncounterPrimitives::FindCreatureByEntry(bot, 11583, 60.0f, true))
                         holdNefarianAsPrimaryTank = (nef->GetVictim() == bot);
                 }
             }
@@ -610,11 +502,9 @@ bool BwlNefarianClassCallAction::Execute(Event& event)
 
         if (!holdNefarianAsPrimaryTank && (PlayerbotAI::IsTank(bot) || !ai->IsHeal(bot)))
         {
-            AiObjectContext* context = ai->GetAiObjectContext();
-            context->GetValue<ObjectGuid>("current target")->Set(infernal->GetObjectGuid());
-            bot->SetSelectionGuid(infernal->GetObjectGuid());
+            EncounterPrimitives::TrySwitchTarget(ai, infernal);
             if (PlayerbotAI::IsTank(bot) && infernal->GetVictim() != bot)
-                TryTauntUnit(ai, bot, infernal);
+                EncounterPrimitives::TrySnapTaunt(ai, infernal, false, true);
             return true;
         }
     }
@@ -622,29 +512,23 @@ bool BwlNefarianClassCallAction::Execute(Event& event)
     // 4. Mage Call (23603): dispel Wild Polymorph
     if (bot->getClass() == CLASS_PRIEST || bot->getClass() == CLASS_PALADIN)
     {
-        uint32 const dispelSpell = (bot->getClass() == CLASS_PRIEST) ? 988u : 4987u;
-        if (bot->HasSpell(dispelSpell))
+        static constexpr uint32 kWildPolymorph[] = { 23603u };
+        float const maxRange = (bot->getClass() == CLASS_PALADIN) ? 40.0f : 30.0f;
+        if (Unit* polyMember = EncounterPrimitives::FindGroupMemberNeedingDispel(ai, DISPEL_MAGIC, kWildPolymorph, 1, nullptr, 0, true, maxRange))
         {
-            if (Group* group = bot->GetGroup())
-            {
-                for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
-                {
-                    Player* member = ref->getSource();
-                    if (member && member->IsInWorld() && member->GetMap() == bot->GetMap() && member->HasAura(23603))
-                        return ai->CastSpell(dispelSpell, member);
-                }
-            }
+            if (EncounterPrimitives::TryPriorityDispel(ai, polyMember, DISPEL_MAGIC))
+                return true;
         }
     }
 
     // 5. Druid Call (23398): OT taunt Nefarian if MT Druid is forced cat
     if (PlayerbotAI::IsTank(bot) && !bot->HasAura(23398))
     {
-        if (Creature* nef = FindBwlCreature(bot, 11583, 60.0f, true))
+        if (Creature* nef = EncounterPrimitives::FindCreatureByEntry(bot, 11583, 60.0f, true))
         {
             Unit* victim = nef->GetVictim();
             if (victim && victim != bot && victim->HasAura(23398))
-                return TryTauntUnit(ai, bot, nef);
+                return EncounterPrimitives::TrySnapTaunt(ai, nef, false, true);
 
             // 6. Rogue Call (23414): active tank shifts sideways to turn Nefarian cleanly away
             if (victim == bot)
@@ -672,7 +556,7 @@ bool BwlNefarianClassCallAction::Execute(Event& event)
     // 7. Warrior Class Call (23397): prioritize extra/emergency heals on Warrior MT stuck in Berserker Stance
     if (ai->IsHeal(bot))
     {
-        if (Creature* nef = FindBwlCreature(bot, 11583, 60.0f, true))
+        if (Creature* nef = EncounterPrimitives::FindCreatureByEntry(bot, 11583, 60.0f, true))
         {
             Unit* victim = nef->GetVictim();
             if (Group* group = bot->GetGroup())
@@ -710,14 +594,12 @@ bool BwlNefarianClassCallAction::Execute(Event& event)
 
 bool BwlNefarianConstructAction::Execute(Event& event)
 {
-    Creature* construct = FindBwlCreature(bot, 14605, 60.0f, true);
+    Creature* construct = EncounterPrimitives::FindCreatureByEntry(bot, 14605, 60.0f, true);
     if (!construct)
         return false;
 
-    AiObjectContext* context = ai->GetAiObjectContext();
-    context->GetValue<ObjectGuid>("current target")->Set(construct->GetObjectGuid());
-    bot->SetSelectionGuid(construct->GetObjectGuid());
+    EncounterPrimitives::TrySwitchTarget(ai, construct);
     if (PlayerbotAI::IsTank(bot) && construct->GetVictim() != bot)
-        TryTauntUnit(ai, bot, construct);
+        EncounterPrimitives::TrySnapTaunt(ai, construct, false, true);
     return true;
 }

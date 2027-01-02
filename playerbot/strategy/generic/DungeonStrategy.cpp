@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "DungeonStrategy.h"
+#include "playerbot/BossEncounterDriver.h"
 #include "playerbot/strategy/triggers/DungeonTriggers.h"
 #include "playerbot/CapitalDungeonLfmMgr.h"
 #include "playerbot/RandomPlayerbotMgr.h"
@@ -3281,6 +3282,12 @@ bool SyncDungeonStrategyAction::Execute(Event& event)
 
 void DungeonStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
+    sBossEncounterDriver.EnsureInitialized();
+
+    triggers.push_back(new TriggerNode(
+        "encounter driver",
+        NextAction::array(0, new NextAction("encounter driver", 62.0f), NULL)));
+
     triggers.push_back(new TriggerNode(
         "classic dungeon combat",
         NextAction::array(0, new NextAction("classic dungeon combat", 55.0f), NULL)));
@@ -3289,6 +3296,11 @@ void DungeonStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "sync dungeon strategy",
         NextAction::array(0, new NextAction("sync dungeon strategy", 100.0f), NULL)));
+}
+
+void DungeonStrategy::InitCombatMultipliers(std::list<Multiplier*>& multipliers)
+{
+    multipliers.push_back(new BossEncounterMultiplier(ai));
 }
 
 void DungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

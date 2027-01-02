@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/BossEncounterDriver.h"
 #include "DpsTargetValue.h"
 #include "LeastHpTargetValue.h"
 #include "RtiValue.h"
@@ -10,73 +11,6 @@
 #include <cmath>
 
 using namespace ai;
-
-namespace
-{
-    bool IsMcDeathPreventedDpsTarget(Player* bot, PlayerbotAI* ai, Unit const* candidate)
-    {
-        if (!bot || !ai || !candidate || bot->GetMapId() != 409 || ai->IsTank(bot))
-            return false;
-
-        uint32 const entry = candidate->GetEntry();
-        if (entry != 11672 /*Core Rager*/ && entry != 12018 /*Majordomo Executus*/)
-            return false;
-
-        std::list<ObjectGuid> const& allAttackers = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get();
-        for (ObjectGuid const& guid : allAttackers)
-        {
-            Unit* u = ai->GetUnit(guid);
-            if (!u || !u->IsInWorld() || u->GetMapId() != 409 || !sServerFacade.IsAlive(u) || sServerFacade.IsFriendlyTo(u, bot))
-                continue;
-
-            uint32 const otherEntry = u->GetEntry();
-            if (entry == 11672 && otherEntry == 11988 /*Golemagg the Incinerator*/)
-                return true;
-            if (entry == 12018 && (otherEntry == 11663 /*Flamewaker Healer*/ || otherEntry == 11664 /*Flamewaker Elite*/))
-                return true;
-        }
-        return false;
-    }
-
-    Unit* FindMcKillableFallbackTarget(Player* bot, PlayerbotAI* ai)
-    {
-        if (!bot || !ai || bot->GetMapId() != 409)
-            return nullptr;
-
-        Unit* bestPossible = nullptr;
-        std::list<ObjectGuid> const& possible = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
-        for (ObjectGuid const& guid : possible)
-        {
-            Unit* u = ai->GetUnit(guid);
-            if (!u || !u->IsInWorld() || u->GetMapId() != 409 || !sServerFacade.IsAlive(u) || sServerFacade.IsFriendlyTo(u, bot))
-                continue;
-            if (IsMcDeathPreventedDpsTarget(bot, ai, u) || PossibleAttackTargetsValue::IsImmuneToDamage(u, bot))
-                continue;
-            if (!bestPossible || u->GetHealth() < bestPossible->GetHealth())
-                bestPossible = u;
-        }
-        if (bestPossible)
-            return bestPossible;
-
-        // If only Polymorphed Flamewaker Healers remain alongside unkillable Majordomo, break one together by lowest GUID.
-        Unit* bestCcHealer = nullptr;
-        std::list<ObjectGuid> const& allAttackers = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get();
-        for (ObjectGuid const& guid : allAttackers)
-        {
-            Unit* u = ai->GetUnit(guid);
-            if (!u || !u->IsInWorld() || u->GetMapId() != 409 || !sServerFacade.IsAlive(u) || sServerFacade.IsFriendlyTo(u, bot))
-                continue;
-            if (u->GetEntry() != 11663 && u->GetEntry() != 11664)
-                continue;
-            if (PossibleAttackTargetsValue::IsImmuneToDamage(u, bot))
-                continue;
-            if (!bestCcHealer || u->GetObjectGuid() < bestCcHealer->GetObjectGuid())
-                bestCcHealer = u;
-        }
-        return bestCcHealer;
-    }
-}
-
 
 ObjectGuid DpsTargetValue::Calculate()
 {
@@ -173,7 +107,7 @@ ObjectGuid DpsTargetValue::Calculate()
                 sServerFacade.IsAlive(focusUnit) && focusUnit->IsInCombat() &&
                 !sServerFacade.IsFriendlyTo(focusUnit, bot) &&
                 !PossibleTargetsValue::IsHiddenFrom(focusUnit, bot) &&
-                !IsMcDeathPreventedDpsTarget(bot, ai, focusUnit) &&
+                !sBossEncounterDriver.ShouldAvoidDpsTarget(ai, focusUnit) &&
                 !PossibleAttackTargetsValue::IsImmuneToDamage(focusUnit, bot) &&
                 !focusUnit->HasBreakableByDamageCrowdControlAura() &&
                 !PossibleAttackTargetsValue::HasBreakableCC(focusUnit, bot) &&
@@ -204,7 +138,7 @@ ObjectGuid DpsTargetValue::Calculate()
             if (tankTarget && sServerFacade.IsAlive(tankTarget) && tankTarget->IsInCombat() &&
                 !sServerFacade.IsFriendlyTo(tankTarget, bot) &&
                 !PossibleTargetsValue::IsHiddenFrom(tankTarget, bot) &&
-                !IsMcDeathPreventedDpsTarget(bot, ai, tankTarget) &&
+                !sBossEncounterDriver.ShouldAvoidDpsTarget(ai, tankTarget) &&
                 !PossibleAttackTargetsValue::IsImmuneToDamage(tankTarget, bot) &&
                 !tankTarget->HasBreakableByDamageCrowdControlAura() &&
                 !PossibleAttackTargetsValue::HasBreakableCC(tankTarget, bot) &&
@@ -219,9 +153,9 @@ ObjectGuid DpsTargetValue::Calculate()
 
     FindLeastHpTargetStrategy strategy(ai);
     Unit* target = TargetValue::FindTarget(&strategy);
-    if (target && IsMcDeathPreventedDpsTarget(bot, ai, target))
+    if (target && sBossEncounterDriver.ShouldAvoidDpsTarget(ai, target))
     {
-        if (Unit* fallback = FindMcKillableFallbackTarget(bot, ai))
+        if (Unit* fallback = sBossEncounterDriver.FindKillableFallbackTarget(ai))
             return fallback->GetObjectGuid();
     }
     if (target && (isCcClaimed(target) || isPullHeld(target)))
@@ -233,7 +167,7 @@ ObjectGuid DpsTargetValue::Calculate()
             Unit* u = ai->GetUnit(guid);
             if (!u || !u->IsInWorld() || u->GetMapId() != bot->GetMapId() || !sServerFacade.IsAlive(u) || sServerFacade.IsFriendlyTo(u, bot))
                 continue;
-            if (IsMcDeathPreventedDpsTarget(bot, ai, u) || PossibleAttackTargetsValue::IsImmuneToDamage(u, bot))
+            if (sBossEncounterDriver.ShouldAvoidDpsTarget(ai, u) || PossibleAttackTargetsValue::IsImmuneToDamage(u, bot))
                 continue;
             if (u->HasBreakableByDamageCrowdControlAura() || PossibleAttackTargetsValue::HasBreakableCC(u, bot))
                 continue;

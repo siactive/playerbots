@@ -1,5 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "OnyxiasLairDungeonActions.h"
+#include "playerbot/EncounterPrimitives.h"
 #include "playerbot/strategy/generic/OnyxiasLairDungeonStrategies.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/AiObjectContext.h"
@@ -172,12 +173,7 @@ bool OnyxiaWhelpFocusAction::Execute(Event& event)
     bool attacked = Attack(requester, bestWhelp);
 
     if (isTank && bestWhelp->GetVictim() != bot && bot->IsWithinDistInMap(bestWhelp, 10.0f))
-    {
-        if (bot->getClass() == CLASS_WARRIOR && bot->HasSpell(355) && bot->IsSpellReady(355))
-            ai->CastSpell(355, bestWhelp);
-        else if (bot->getClass() == CLASS_DRUID && bot->HasSpell(6795) && bot->IsSpellReady(6795))
-            ai->CastSpell(6795, bestWhelp);
-    }
+        EncounterPrimitives::TrySnapTaunt(ai, bestWhelp, false, true);
 
     return attacked;
 }
@@ -380,87 +376,11 @@ bool OnyxiaDodgeDeepBreathAction::Execute(Event& event)
 
 bool OnyxiaFearCounterAction::Execute(Event& event)
 {
-    if (bot->getClass() == CLASS_WARRIOR &&
-        bot->HasSpell(OnyxiasLair::SPELL_BERSERKER_RAGE) &&
-        bot->IsSpellReady(OnyxiasLair::SPELL_BERSERKER_RAGE) &&
-        !bot->HasAura(OnyxiasLair::SPELL_BERSERKER_RAGE))
+    if (EncounterPrimitives::TryFearCounter(ai, OnyxiasLair::FindOnyxia(ai)))
     {
-        if (bot->GetShapeshiftForm() != FORM_BERSERKERSTANCE && bot->HasSpell(2458))
-            ai->CastSpell(2458, bot);
-
-        if (ai->CastSpell(OnyxiasLair::SPELL_BERSERKER_RAGE, bot))
-        {
-            SetDuration(sPlayerbotAIConfig.globalCoolDown);
-            return true;
-        }
+        SetDuration(sPlayerbotAIConfig.globalCoolDown);
+        return true;
     }
-
-    if (bot->getClass() == CLASS_PRIEST &&
-        bot->HasSpell(OnyxiasLair::SPELL_FEAR_WARD) &&
-        bot->IsSpellReady(OnyxiasLair::SPELL_FEAR_WARD))
-    {
-        Player* target = nullptr;
-        if (Group const* group = bot->GetGroup())
-        {
-            ObjectGuid const mtGuid = group->GetMainTankGuid();
-            if (mtGuid)
-            {
-                if (Player* mt = sObjectMgr.GetPlayer(mtGuid))
-                {
-                    if (mt->IsInWorld() && !mt->IsBeingTeleported() &&
-                        mt->GetMapId() == bot->GetMapId() && mt->GetInstanceId() == bot->GetInstanceId() &&
-                        sServerFacade.IsAlive(mt) && bot->IsWithinDistInMap(mt, 30.0f) &&
-                        !mt->HasAura(OnyxiasLair::SPELL_FEAR_WARD))
-                    {
-                        target = mt;
-                    }
-                }
-            }
-
-            if (!target)
-            {
-                for (Group::MemberSlot const& slot : group->GetMemberSlots())
-                {
-                    Player* member = sObjectMgr.GetPlayer(slot.guid);
-                    if (!member || !member->IsInWorld() || member->IsBeingTeleported())
-                        continue;
-
-                    if (member->GetMapId() != bot->GetMapId() || member->GetInstanceId() != bot->GetInstanceId())
-                        continue;
-
-                    if (!sServerFacade.IsAlive(member) || !PlayerbotAI::IsTank(member))
-                        continue;
-
-                    if (bot->IsWithinDistInMap(member, 30.0f) && !member->HasAura(OnyxiasLair::SPELL_FEAR_WARD))
-                    {
-                        target = member;
-                        break;
-                    }
-                }
-            }
-        }
-
-        if (!target && !bot->HasAura(OnyxiasLair::SPELL_FEAR_WARD))
-            target = bot;
-
-        if (target && ai->CastSpell(OnyxiasLair::SPELL_FEAR_WARD, target))
-        {
-            SetDuration(sPlayerbotAIConfig.globalCoolDown);
-            return true;
-        }
-    }
-
-    if (bot->getClass() == CLASS_SHAMAN &&
-        bot->HasSpell(OnyxiasLair::SPELL_TREMOR_TOTEM) &&
-        bot->IsSpellReady(OnyxiasLair::SPELL_TREMOR_TOTEM))
-    {
-        if (ai->CastSpell(OnyxiasLair::SPELL_TREMOR_TOTEM, bot))
-        {
-            SetDuration(sPlayerbotAIConfig.globalCoolDown);
-            return true;
-        }
-    }
-
     return false;
 }
 
@@ -472,79 +392,38 @@ bool OnyxiaPhase3TauntAction::Execute(Event& event)
 
     ObjectGuid const bossGuid = boss->GetObjectGuid();
     bool const startingAttack = (AI_VALUE(ObjectGuid, "current target") != bossGuid) || (bot->GetVictim() != boss);
-    bot->SetSelectionGuid(bossGuid);
-    SET_AI_VALUE(ObjectGuid, "current target", bossGuid);
+    EncounterPrimitives::TrySwitchTarget(ai, boss);
     sServerFacade.SetFacingTo(bot, boss);
 
     bool acted = false;
     bool const inMelee = bot->CanReachWithMeleeAttack(boss);
 
-    if (bot->getClass() == CLASS_WARRIOR)
+    if (!inMelee)
     {
-        if (!inMelee)
+        if (bot->getClass() == CLASS_WARRIOR && bot->HasSpell(20252) && bot->IsSpellReady(20252) &&
+            bot->GetShapeshiftForm() == FORM_BERSERKERSTANCE &&
+            sServerFacade.GetDistance2d(bot, boss) >= 8.0f && sServerFacade.GetDistance2d(bot, boss) <= 25.0f)
         {
-            if (bot->HasSpell(20252) && bot->IsSpellReady(20252) &&
-                bot->GetShapeshiftForm() == FORM_BERSERKERSTANCE &&
-                sServerFacade.GetDistance2d(bot, boss) >= 8.0f && sServerFacade.GetDistance2d(bot, boss) <= 25.0f)
-            {
-                acted = ai->CastSpell(20252, boss);
-            }
-            if (!acted && ai->CanMove())
-                acted = MoveNear(boss, boss->GetCombatReach() + 1.0f);
+            acted = ai->CastSpell(20252, boss);
+        }
+        else if (bot->getClass() == CLASS_DRUID && bot->HasSpell(16979) && bot->IsSpellReady(16979) &&
+            sServerFacade.GetDistance2d(bot, boss) >= 8.0f && sServerFacade.GetDistance2d(bot, boss) <= 25.0f)
+        {
+            acted = ai->CastSpell(16979, boss);
         }
 
-        if (bot->GetShapeshiftForm() != FORM_DEFENSIVESTANCE && bot->HasSpell(71) && bot->IsSpellReady(71))
-            acted = ai->CastSpell(71, bot) || acted;
-
-        if (bot->HasSpell(355) && bot->IsSpellReady(355) && ai->CanCastSpell(355, boss, 0))
-            acted = ai->CastSpell(355, boss) || acted;
-        else if (bot->HasSpell(1161) && bot->IsSpellReady(1161) && bot->IsWithinDistInMap(boss, 12.0f))
-            acted = ai->CastSpell(1161, boss) || acted;
-        else if (bot->HasSpell(694) && bot->IsSpellReady(694) && ai->CanCastSpell(694, boss, 0))
-            acted = ai->CastSpell(694, boss) || acted;
-    }
-    else if (bot->getClass() == CLASS_DRUID)
-    {
-        if (bot->GetShapeshiftForm() != FORM_DIREBEAR && bot->GetShapeshiftForm() != FORM_BEAR)
-        {
-            if (bot->HasSpell(9634) && bot->IsSpellReady(9634))
-                acted = ai->CastSpell(9634, bot) || acted;
-            else if (bot->HasSpell(5487) && bot->IsSpellReady(5487))
-                acted = ai->CastSpell(5487, bot) || acted;
-        }
-
-        if (!inMelee)
-        {
-            if (bot->HasSpell(16979) && bot->IsSpellReady(16979) &&
-                sServerFacade.GetDistance2d(bot, boss) >= 8.0f && sServerFacade.GetDistance2d(bot, boss) <= 25.0f)
-            {
-                acted = ai->CastSpell(16979, boss);
-            }
-            if (!acted && ai->CanMove())
-                acted = MoveNear(boss, boss->GetCombatReach() + 1.0f);
-        }
-
-        if (bot->HasSpell(6795) && bot->IsSpellReady(6795) && ai->CanCastSpell(6795, boss, 0))
-            acted = ai->CastSpell(6795, boss) || acted;
-        else if (bot->HasSpell(5209) && bot->IsSpellReady(5209) && bot->IsWithinDistInMap(boss, 12.0f))
-            acted = ai->CastSpell(5209, boss) || acted;
-    }
-    else if (bot->getClass() == CLASS_PALADIN)
-    {
-        if (!bot->HasAura(25780) && bot->HasSpell(25780) && bot->IsSpellReady(25780))
-            acted = ai->CastSpell(25780, bot) || acted;
-
-        if (!inMelee && ai->CanMove())
+        if (!acted && ai->CanMove())
             acted = MoveNear(boss, boss->GetCombatReach() + 1.0f);
+    }
 
-        if (bot->HasSpell(20271) && bot->IsSpellReady(20271) && ai->CanCastSpell(20271, boss, 0))
-            acted = ai->CastSpell(20271, boss) || acted;
-        else if (bot->HasSpell(853) && bot->IsSpellReady(853) && ai->CanCastSpell(853, boss, 0))
-            acted = ai->CastSpell(853, boss) || acted;
-        else if (bot->HasSpell(20925) && bot->IsSpellReady(20925) && !bot->HasAura(20925))
-            acted = ai->CastSpell(20925, bot) || acted;
+    acted = EncounterPrimitives::TrySnapTaunt(ai, boss, false, true) || acted;
+
+    if (!acted && bot->getClass() == CLASS_PALADIN)
+    {
+        if (bot->HasSpell(20925) && bot->IsSpellReady(20925) && !bot->HasAura(20925))
+            acted = ai->CastSpell(20925, bot);
         else if (bot->HasSpell(26573) && bot->IsSpellReady(26573) && inMelee)
-            acted = ai->CastSpell(26573, bot) || acted;
+            acted = ai->CastSpell(26573, bot);
     }
 
     if (startingAttack && bot->Attack(boss, true))

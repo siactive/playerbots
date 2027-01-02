@@ -1,5 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "TempleOfAhnqirajDungeonActions.h"
+#include "playerbot/EncounterPrimitives.h"
 #include "playerbot/strategy/generic/TempleOfAhnqirajDungeonStrategies.h"
 #include "playerbot/strategy/actions/EquipAction.h"
 #include "playerbot/strategy/values/HazardsValue.h"
@@ -31,17 +32,11 @@ namespace
             sServerFacade.SetFacingTo(bot, target);
     }
 
-    void SwitchAQ40Target(PlayerbotAI* ai, Player* bot, Unit* target)
+    void SwitchAQ40Target(PlayerbotAI* ai, Player* /*bot*/, Unit* target)
     {
-        if (!ai || !bot || !target)
-            return;
-        ObjectGuid const guid = target->GetObjectGuid();
-        if (ai->GetAiObjectContext()->GetValue<ObjectGuid>("current target")->Get() != guid)
-        {
-            bot->SetSelectionGuid(guid);
-            ai->GetAiObjectContext()->GetValue<ObjectGuid>("current target")->Set(guid);
-            ai->GetAiObjectContext()->GetValue<ObjectGuid>("attack target")->Set(guid);
-        }
+        EncounterPrimitives::TrySwitchTarget(ai, target);
+        if (ai && target && ai->GetAiObjectContext())
+            ai->GetAiObjectContext()->GetValue<ObjectGuid>("attack target")->Set(target->GetObjectGuid());
     }
 
     std::list<Creature*> FindAliveAQ40Creatures(Player* bot, uint32 entry, float maxRange)
@@ -77,23 +72,14 @@ namespace
         return false;
     }
 
-    bool TryInterruptUnit(PlayerbotAI* ai, Player* bot, Unit* target, uint32& outDuration)
+    bool TryInterruptUnit(PlayerbotAI* ai, Player* /*bot*/, Unit* target, uint32& outDuration)
     {
-        if (!ai || !bot || !target)
-            return false;
-
-        FaceAQ40Target(bot, target);
-        switch (bot->getClass())
+        if (EncounterPrimitives::TryPriorityInterrupt(ai, target))
         {
-            case CLASS_ROGUE:   return TryCastFirstReadySpell(ai, bot, target, { 1766, 1767, 1768, 1769 }, outDuration);
-            case CLASS_WARRIOR: return TryCastFirstReadySpell(ai, bot, target, { 6552, 6554, 72, 1671, 1672 }, outDuration);
-            case CLASS_MAGE:    return TryCastFirstReadySpell(ai, bot, target, { 2139 }, outDuration);
-            case CLASS_SHAMAN:  return TryCastFirstReadySpell(ai, bot, target, { 8042, 8044, 8045, 8046, 10412, 10413, 10414 }, outDuration);
-            case CLASS_PALADIN: return TryCastFirstReadySpell(ai, bot, target, { 10308, 5589, 5588, 853 }, outDuration);
-            case CLASS_PRIEST:  return TryCastFirstReadySpell(ai, bot, target, { 15487 }, outDuration);
-            case CLASS_DRUID:   return TryCastFirstReadySpell(ai, bot, target, { 16979, 8983, 6798, 5211 }, outDuration);
-            default:            return false;
+            outDuration = sPlayerbotAIConfig.globalCoolDown;
+            return true;
         }
+        return false;
     }
 
     bool TryStunUnit(PlayerbotAI* ai, Player* bot, Unit* target, uint32& outDuration)
@@ -112,53 +98,9 @@ namespace
         }
     }
 
-    bool TryAQ40TankTaunt(PlayerbotAI* ai, Player* bot, Unit* target)
+    bool TryAQ40TankTaunt(PlayerbotAI* ai, Player* /*bot*/, Unit* target)
     {
-        if (!ai || !bot || !target || target->GetVictim() == bot)
-            return false;
-
-        FaceAQ40Target(bot, target);
-        switch (bot->getClass())
-        {
-            case CLASS_WARRIOR:
-            {
-                if (bot->GetShapeshiftForm() != FORM_DEFENSIVESTANCE && bot->HasSpell(71) && ai->CanCastSpell(71, bot, 0))
-                    ai->CastSpell(71, bot);
-                if (ai->CanCastSpell(355, target, 0) && ai->CastSpell(355, target))
-                    return true;
-                if (ai->CanCastSpell(694, target, 0) && ai->CastSpell(694, target))
-                    return true;
-                if (bot->IsWithinDistInMap(target, 10.0f) && ai->CanCastSpell(1161, bot, 0) && ai->CastSpell(1161, bot))
-                    return true;
-                break;
-            }
-            case CLASS_DRUID:
-            {
-                if (bot->GetShapeshiftForm() != FORM_DIREBEAR && bot->GetShapeshiftForm() != FORM_BEAR)
-                {
-                    if (bot->HasSpell(9634)) ai->CastSpell(9634, bot);
-                    else if (bot->HasSpell(5487)) ai->CastSpell(5487, bot);
-                }
-                if (ai->CanCastSpell(6795, target, 0) && ai->CastSpell(6795, target))
-                    return true;
-                if (bot->IsWithinDistInMap(target, 10.0f) && ai->CanCastSpell(5209, bot, 0) && ai->CastSpell(5209, bot))
-                    return true;
-                break;
-            }
-            case CLASS_PALADIN:
-            {
-                if (!bot->HasAura(25780) && ai->CanCastSpell(25780, bot, 0))
-                    ai->CastSpell(25780, bot);
-                if (ai->CanCastSpell(20271, target, 0) && ai->CastSpell(20271, target))
-                    return true;
-                if (ai->CanCastSpell(853, target, 0) && ai->CastSpell(853, target))
-                    return true;
-                break;
-            }
-            default:
-                break;
-        }
-        return false;
+        return EncounterPrimitives::TrySnapTaunt(ai, target, false, true);
     }
 
     bool IsPointNearAQ40Hazards(WorldPosition const& point, std::list<HazardPosition> const& hazards)
@@ -643,47 +585,10 @@ bool BugTrioInterruptHealAction::Execute(Event& event)
 
 bool BugTrioFearCounterAction::Execute(Event& event)
 {
-    uint32 spellDuration = sPlayerbotAIConfig.globalCoolDown;
-    if (bot->getClass() == CLASS_PRIEST && bot->HasSpell(SPELL_FEAR_WARD) && bot->IsSpellReady(SPELL_FEAR_WARD))
+    if (EncounterPrimitives::TryFearCounter(ai, FindAQ40CreatureInCombat(ai, NPC_YAUJ, 80.0f)))
     {
-        Player* target = nullptr;
-        if (Group const* group = bot->GetGroup())
-        {
-            for (Group::MemberSlot const& slot : group->GetMemberSlots())
-            {
-                Player* member = sObjectMgr.GetPlayer(slot.guid);
-                if (member && member->IsInWorld() && member->GetMap() == bot->GetMap() && sServerFacade.IsAlive(member) &&
-                    PlayerbotAI::IsTank(member) && bot->IsWithinDistInMap(member, 30.0f) && !member->HasAura(SPELL_FEAR_WARD))
-                {
-                    target = member;
-                    break;
-                }
-            }
-        }
-        if (!target && !bot->HasAura(SPELL_FEAR_WARD))
-            target = bot;
-        if (target && ai->CanCastSpell(SPELL_FEAR_WARD, target, 0) &&
-            ai->CastSpell(SPELL_FEAR_WARD, target, nullptr, false, &spellDuration))
-        {
-            SetDuration(spellDuration);
-            return true;
-        }
-    }
-    if (bot->getClass() == CLASS_SHAMAN && bot->HasSpell(SPELL_TREMOR_TOTEM) && bot->IsSpellReady(SPELL_TREMOR_TOTEM) &&
-        ai->CanCastSpell(SPELL_TREMOR_TOTEM, bot, 0) && ai->CastSpell(SPELL_TREMOR_TOTEM, bot, nullptr, false, &spellDuration))
-    {
-        SetDuration(spellDuration);
+        SetDuration(sPlayerbotAIConfig.globalCoolDown);
         return true;
-    }
-    if (bot->getClass() == CLASS_WARRIOR && bot->HasSpell(SPELL_BERSERKER_RAGE) && bot->IsSpellReady(SPELL_BERSERKER_RAGE))
-    {
-        if (bot->GetShapeshiftForm() != FORM_BERSERKERSTANCE && bot->HasSpell(2458))
-            ai->CastSpell(2458, bot);
-        if (ai->CastSpell(SPELL_BERSERKER_RAGE, bot, nullptr, false, &spellDuration))
-        {
-            SetDuration(spellDuration);
-            return true;
-        }
     }
     return false;
 }
@@ -758,25 +663,7 @@ bool SarturaWhirlwindRunOutAction::Execute(Event& event)
     if (!hazard)
         return false;
 
-    WorldPosition const botPos(bot);
-    WorldPosition const hazPos(hazard);
-    float const baseAngle = hazPos.getAngleTo(botPos);
-    for (uint8 i = 0; i < 10; ++i)
-    {
-        float const angle = baseAngle + (i % 2 == 0 ? 1.0f : -1.0f) * static_cast<float>((i + 1) / 2) * (M_PI_F / 5.0f);
-        WorldPosition safePos = hazPos + WorldPosition(0, 17.0f * std::cos(angle), 17.0f * std::sin(angle), 1.0f);
-        safePos.setZ(safePos.getHeight());
-        if (botPos.canPathTo(safePos, bot))
-        {
-            if (MoveTo(bot->GetMapId(), safePos.getX(), safePos.getY(), safePos.getZ(), false, IsReaction(), false, true))
-            {
-                if (!IsReaction())
-                    WaitForReach(botPos.distance(safePos));
-                return true;
-            }
-        }
-    }
-    return false;
+    return EncounterPrimitives::TryEvadeRadius(ai, hazard, 17.0f);
 }
 
 // --- 4. Fankriss ---
@@ -928,13 +815,9 @@ bool HuhuranFrenzyAction::Execute(Event& event)
     if (!boss || !boss->HasAura(SPELL_HUHURAN_FRENZY))
         return false;
 
-    SwitchAQ40Target(ai, bot, boss);
-    FaceAQ40Target(bot, boss);
-    uint32 spellDuration = sPlayerbotAIConfig.globalCoolDown;
-    if (ai->CanCastSpell(SPELL_TRANQUILIZING_SHOT, boss, 0) &&
-        ai->CastSpell(SPELL_TRANQUILIZING_SHOT, boss, nullptr, false, &spellDuration))
+    if (EncounterPrimitives::TryTranqShot(ai, boss))
     {
-        SetDuration(spellDuration);
+        SetDuration(sPlayerbotAIConfig.globalCoolDown);
         return true;
     }
     return false;
@@ -946,6 +829,7 @@ bool HuhuranWyvernTankDispelAction::Execute(Event& event)
     if (!boss)
         return false;
 
+    // Strictly tank-only Wyvern Sting dispel: never wake sleeping non-tank DPS.
     Player* tankTarget = nullptr;
     if (Group const* group = bot->GetGroup())
     {
@@ -971,19 +855,9 @@ bool HuhuranWyvernTankDispelAction::Execute(Event& event)
     if (!bot->IsWithinDistInMap(tankTarget, 30.0f) && ai->CanMove())
         return MoveNear(tankTarget, 25.0f);
 
-    FaceAQ40Target(bot, tankTarget);
-    uint32 spellDuration = sPlayerbotAIConfig.globalCoolDown;
-    bool cast = false;
-    switch (bot->getClass())
+    if (EncounterPrimitives::TryPriorityDispel(ai, tankTarget, DISPEL_POISON))
     {
-        case CLASS_DRUID:   cast = TryCastFirstReadySpell(ai, bot, tankTarget, { 2893, 8946 }, spellDuration); break;
-        case CLASS_PALADIN: cast = TryCastFirstReadySpell(ai, bot, tankTarget, { 4987, 1152 }, spellDuration); break;
-        case CLASS_SHAMAN:  cast = TryCastFirstReadySpell(ai, bot, tankTarget, { 526 }, spellDuration); break;
-        default:            break;
-    }
-    if (cast)
-    {
-        SetDuration(spellDuration);
+        SetDuration(sPlayerbotAIConfig.globalCoolDown);
         return true;
     }
     return false;

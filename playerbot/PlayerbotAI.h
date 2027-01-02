@@ -26,6 +26,11 @@ class PlayerbotMgr;
 class ChatHandler;
 class Group;
 
+namespace ai
+{
+    struct BossEncounterSpec;
+}
+
 using namespace ai;
 
 bool IsAlliance(uint8 race);
@@ -776,6 +781,10 @@ public:
     ai::SquadBlackboard* GetSquadBlackboard() const { return m_cachedSquad.get(); }
     void SyncSquadBlackboard();
 
+    // Active declarative BossEncounterSpec cache (refreshed outside Stage A; zero mid-pull Engine::Init() resets).
+    ai::BossEncounterSpec const* GetActiveEncounter() const { return m_activeEncounter; }
+    Unit* GetActiveEncounterBoss() const;
+
     AiObjectContext* GetAiObjectContext() { return aiObjectContext; }
     void SetAiObjectContext(AiObjectContext* aiObjectContext) { this->aiObjectContext = aiObjectContext; }
     ChatHelper* GetChatHelper() { return &chatHelper; }
@@ -863,6 +872,7 @@ public:
 
 private:
     void RunPreEngineMaintenance(uint32 elapsed, bool minimal);
+    void RefreshActiveEncounter();
     bool PrepareInternalAIUpdate(bool& outMainMinimal);
     void RunPostDoNextActionCleanup(bool minimal);
     bool UpdateAIReaction(uint32 elapsed, bool minimal, bool isStunned);
@@ -942,6 +952,8 @@ protected:
     ai::TownErrandPlan m_townPlan;
     ai::SquadBoardKey m_cachedSquadKey{};
     std::shared_ptr<ai::SquadBlackboard> m_cachedSquad;
+    ai::BossEncounterSpec const* m_activeEncounter = nullptr;
+    ObjectGuid m_activeEncounterBossGuid;
 
 public:
     bool IsDebugActionLoggingEnabled() const { return m_debugActionLogging; }
