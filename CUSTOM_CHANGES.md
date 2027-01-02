@@ -607,4 +607,13 @@ Paired with `siactive/mangos-classic@464e51c6b` (`22` PlayerBots files, `+4,656 
 
 ---
 
+## 5g. Post-Phase-2 Soak Fix: Organic Rogue Poison Brewing & `TownErrandPlan` Buy Protection (`89ffc1fb`, `living-azeroth`)
+
+`PlayerBots`-only update (`7` files, `+41 / -15`, `0` core edits, `SenseThreads = 8`-safe). Diagnosed after a 12.5-hour live Phase 2 soak revealed L20+ Rogue poison coverage drifting down (`96.4% → 83.2%`, `avg 42.9 → 26.1` vials) with `0` `Dust of Decay` / `Essence of Pain` bought because `HasReagentsForValue` bypassed real reagent counts for `SKILL_POISONS`; live post-fix verification confirmed immediate organic reagent purchases (`10x Dust of Decay` + `10x Empty Vial`) and full batch-brewing (`Instant Poison`) within `T+6.5m` of reboot (`83.2% → 85.3%`, `ActiveWeaponTempEnchants +26`, `0` errors).
+
+- **Real Reagent Counting for `SKILL_POISONS` (`PlayerbotAI.{h,cpp}`, `CraftValues.cpp`, `DungeonStrategy.cpp`):** Exposed `PlayerbotAI::IsRoguePoisonSpell(uint32)` so `HasReagentsForValue` (and `DungeonStrategy::HasRequiredSpellTotems`) enforces real reagent counts whenever `CheatFreePoisons = 0` — stopping false `RpgCraftTrigger` (`1.065f`) activations from hijacking/cancelling `rpg buy` (`1.030f`) and `rpg ah buy` (`1.035f`) with `0` reagents and restoring full multi-vial batch brewing (`castCount = N` instead of `1`).
+- **Bag-Space Deadlock, Errand Step Gating, Craft Priority & Rank-Gap Retention (`ItemUsageValue.cpp`, `RpgStrategy.cpp`, `CastCustomSpellAction.cpp`):** Bypassed the `> 80%` `checkAllReagents` chicken-and-egg reagent deadlock for Rogue poison reagents while `NeedsPoisonRestock() && bagSpace < 95`; suppressed non-chained `"rpg craft"` during non-`CraftStation` `TownErrandPlan` steps in `RpgActionMultiplier` (preserving the explicit post-buy `nextAction = "rpg craft"` poison chain); prioritized ready Rogue poison recipes in `CraftRandomItemAction` when `NeedsPoisonRestock()`; and extended `ItemUsageValue` retention windows for wide Vanilla poison rank gaps (`3775` Crippling Poison I up to L51, `5237`/`6951` Mind-numbing Poison I/II up to L39/L53).
+
+---
+
 </details>
