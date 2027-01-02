@@ -1,11 +1,14 @@
 
 #include "playerbot/playerbot.h"
 #include "AhAction.h"
+#include "playerbot/BotBudgetPlanner.h"
+#include "playerbot/FactionMarketLedger.h"
 #include "playerbot/strategy/values/ItemCountValue.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/strategy/values/BudgetValues.h"
 #include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
+#include <algorithm>
 #include <unordered_set>
 
 using namespace ai;
@@ -161,15 +164,33 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
                             : std::max<uint32>(proto->SellPrice * 12u, 20u);
                         maxPrice = std::max<uint32>(floorPrice, std::min<uint32>(maxPrice, saneWhiteCap));
                     }
-                    uint32 const factionLots = ItemUsageValue::GetFactionAHListingCount(proto, bot);
-                    uint32 const lowestFaction = ItemUsageValue::GetFactionAHLowestBuyoutPerItem(proto, bot);
+                    MarketFaction const sellFaction = GetMarketFactionForHouse(auctionHouseEntry->houseId);
+                    ItemMarketStats marketStats;
+                    bool const hasMarketStats = sFactionMarketLedger.GetItemStats(sellFaction, proto->ItemId, marketStats);
+                    uint32 const factionLots = hasMarketStats ? marketStats.activeListingCount : 0u;
+                    uint32 const lowestFaction = hasMarketStats ? marketStats.lowestUnitBuyout : 0u;
+                    uint32 const medianFaction = hasMarketStats ? marketStats.medianUnitBuyout : 0u;
+                    uint32 const clearingPrice = hasMarketStats ? marketStats.ewmaClearingPrice : 0u;
+                    float const scarcity = hasMarketStats ? marketStats.scarcityScore : 1.35f;
+
+                    uint32 const marketAnchor = (clearingPrice > 0 && medianFaction > 0)
+                        ? static_cast<uint32>((static_cast<uint64>(clearingPrice) * 6ull + static_cast<uint64>(medianFaction) * 4ull) / 10ull)
+                        : (clearingPrice > 0 ? clearingPrice : medianFaction);
+                    // Anti-undercut-cliff guard: if the cheapest listing is an outlier < 70% of clearing/median,
+                    // price against the clearing/median anchor instead of spiraling down to vendor floor.
+                    bool const lowestIsOutlier = (marketAnchor > floorPrice && lowestFaction > 0 && lowestFaction < (marketAnchor * 70u) / 100u);
 
                     if (isRawTradeGood && factionLots < 12)
                     {
-                        if (lowestFaction == 0)
+                        if (lowestFaction == 0 && marketAnchor == 0)
                         {
                             uint32 const baseVal = std::max<uint32>(floorPrice, ItemUsageValue::GetItemBaseValue(proto));
                             pricePerItem = (baseVal * urand(140, 190)) / 100u;
+                        }
+                        else if (lowestIsOutlier || lowestFaction == 0)
+                        {
+                            uint32 const pct = std::clamp<uint32>(static_cast<uint32>(95.0f + scarcity * 10.0f), 98u, 120u);
+                            pricePerItem = std::max<uint32>(floorPrice, (marketAnchor * urand(pct - 3u, pct + 3u)) / 100u);
                         }
                         else
                         {
@@ -178,12 +199,25 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
                     }
                     else if (factionLots < 5 && lowestFaction == 0)
                     {
-                        uint32 const baseVal = std::max<uint32>(1u, ItemUsageValue::GetItemBaseValue(proto));
-                        pricePerItem = (baseVal * urand(125, 175)) / 100u;
+                        uint32 const baseVal = marketAnchor > floorPrice
+                            ? marketAnchor
+                            : std::max<uint32>(1u, ItemUsageValue::GetItemBaseValue(proto));
+                        uint32 const pct = marketAnchor > floorPrice
+                            ? std::clamp<uint32>(static_cast<uint32>(98.0f + scarcity * 10.0f), 100u, 125u)
+                            : urand(125, 175);
+                        pricePerItem = (baseVal * pct) / 100u;
+                    }
+                    else if (lowestIsOutlier)
+                    {
+                        pricePerItem = (marketAnchor * urand(94, 102)) / 100u;
                     }
                     else if (lowestFaction > floorPrice)
                     {
                         pricePerItem = (lowestFaction * urand(95, 99)) / 100u;
+                    }
+                    else if (marketAnchor > floorPrice)
+                    {
+                        pricePerItem = (marketAnchor * urand(92, 100)) / 100u;
                     }
                     else
                     {
@@ -410,6 +444,9 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             return sPlayerbotAIConfig.randomBotRaidNearby || (bot->GetLevel() >= 60 && !bot->InBattleGround());
         };
 
+        BotBudgetSnapshot const budgetSnap = BotBudgetPlanner::ComputeBudget(ai);
+        uint32 const baseReserve = budgetSnap.repairReserve + budgetSnap.ammoReserve + budgetSnap.sustenanceReserve + budgetSnap.poisonReserve;
+
         auto getAhBuyBudget = [&](ItemUsage u, ItemPrototype const* buyProto = nullptr) -> uint32
         {
             auto it = freeMoney.find(u);
@@ -455,145 +492,306 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 bool const isReserveTankShield = isReserveTankShieldBuy(buyProto) &&
                     (u == ItemUsage::ITEM_USAGE_EQUIP || u == ItemUsage::ITEM_USAGE_BAD_EQUIP);
 
-                if (useSkillSlice || useDeBootstrapSlice || isBagUpgrade || isHunterRangedUpgrade || isCasterWandUpgrade || isBareHandedMainhand || isGreenGearUpgrade || isReserveTankShield || isProtPotionUseSlice)
+                if (u == ItemUsage::ITEM_USAGE_AMMO)
                 {
-                    uint32 const reserve = AI_VALUE(uint32, "max repair cost") + AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
-                    uint32 const rawMoney = bot->GetMoney();
-                    if (rawMoney > reserve)
+                    return std::max<uint32>(budget, BotBudgetPlanner::GetFreeMoneyFor(ai, BudgetCategory::Ammo, budgetSnap));
+                }
+
+                uint32 const rawMoney = bot->GetMoney();
+                uint32 const lvl = bot->GetLevel();
+                uint32 const tradeBudget = BotBudgetPlanner::GetFreeMoneyFor(ai, BudgetCategory::AhTradeGoods, budgetSnap);
+                uint32 const gearBudget = BotBudgetPlanner::GetFreeMoneyFor(ai, BudgetCategory::GearUpgrade, budgetSnap);
+
+                if (useSkillSlice)
+                {
+                    uint32 const endgameSkillCap = sPlayerbotAIConfig.endgameEconomyAndResistance
+                        ? (lvl < 50 ? 30000u : 250000u)
+                        : 10000u;
+                    uint32 const levelCap = isEndgameRecipeSkill ? 100000u : (lvl < 20 ? 1500u : (budgetSnap.inMountRamp ? 3500u : (lvl < 40 ? 2500u : endgameSkillCap)));
+                    budget = std::max<uint32>(budget, std::min<uint32>(tradeBudget, levelCap));
+                }
+                else if (isProtPotionUseSlice)
+                {
+                    uint32 const protSlice = (rawMoney > baseReserve) ? ((rawMoney - baseReserve) / 4u) : 0u;
+                    budget = std::max<uint32>(budget, std::min<uint32>(protSlice, 50000u));
+                }
+                else if (useDeBootstrapSlice)
+                {
+                    uint32 const levelCap = lvl < 20 ? 1800u : (budgetSnap.inMountRamp ? 2000u : (lvl < 40 ? 2500u : 10000u));
+                    budget = std::max<uint32>(budget, std::min<uint32>(tradeBudget, levelCap));
+                }
+                else if (isBagUpgrade && (!budgetSnap.inMountRamp ? (lvl < 38 || budgetSnap.mountVaultReserve == 0) : (lvl < 36)))
+                {
+                    uint32 const levelCap = lvl < 20 ? 1000u : (budgetSnap.inMountRamp ? 2500u : (lvl < 40 ? 5000u : 25000u));
+                    budget = std::max<uint32>(budget, std::min<uint32>(gearBudget, levelCap));
+                }
+                else if (isHunterRangedUpgrade || isCasterWandUpgrade || isBareHandedMainhand)
+                {
+                    Item* eqItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+                    ItemPrototype const* eqProto = eqItem ? eqItem->GetProto() : nullptr;
+                    bool const mountGuardOk = (isBareHandedMainhand ||
+                        lvl < 38 ||
+                        budgetSnap.mountVaultReserve == 0 ||
+                        !eqProto ||
+                        eqProto->Quality == ITEM_QUALITY_POOR ||
+                        buyProto->ItemLevel >= eqProto->ItemLevel + 10);
+                    if (mountGuardOk)
                     {
-                        uint32 spare = rawMoney - reserve;
-                        uint32 const lvl = bot->GetLevel();
-                        bool inMountVaultRamp = false;
-                        if (sPlayerbotAIConfig.livingEconomyOverhaul && lvl >= 30 &&
-                            (useSkillSlice || useDeBootstrapSlice || isBagUpgrade || isGreenGearUpgrade || (isReserveTankShield && !PlayerbotAI::IsTank(bot))))
+                        uint32 const essentialReserve = baseReserve + std::min<uint32>(budgetSnap.classSpellsReserve, rawMoney / 3u);
+                        if (rawMoney > essentialReserve)
                         {
-                            uint32 const mountNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount);
-                            if (mountNeed > 0)
-                            {
-                                if (rawMoney > reserve + mountNeed)
-                                {
-                                    spare = rawMoney - reserve - mountNeed;
-                                }
-                                else if (lvl < 40 && rawMoney > reserve + 2 * GOLD &&
-                                         (useSkillSlice || useDeBootstrapSlice || (lvl < 36 && (isBagUpgrade || isGreenGearUpgrade))))
-                                {
-                                    // 85% Protected Mount Vault during lvl 30-39: lock 85%+ of gold for lvl 40 mount while keeping
-                                    // capped <= 35s raw crafting material turnover alive (and tapering discretionary gear/bags to 0 at 36-39).
-                                    uint32 const protectedVault = std::max<uint32>(reserve, static_cast<uint32>((static_cast<uint64>(rawMoney) * 85ull) / 100ull));
-                                    spare = rawMoney > protectedVault ? (rawMoney - protectedVault) : 0u;
-                                    inMountVaultRamp = true;
-                                }
-                                else
-                                {
-                                    spare = 0u;
-                                }
-                            }
-                        }
-                        if (useSkillSlice)
-                        {
-                            uint32 const craftSlice = inMountVaultRamp ? spare : (spare / 2u);
-                            uint32 const endgameSkillCap = sPlayerbotAIConfig.endgameEconomyAndResistance
-                                ? (lvl < 50 ? 30000u : 250000u)
-                                : 10000u;
-                            uint32 const levelCap = isEndgameRecipeSkill ? 100000u : (lvl < 20 ? 1500u : (inMountVaultRamp ? 3500u : (lvl < 40 ? 2500u : endgameSkillCap)));
-                            budget = std::max<uint32>(budget, std::min<uint32>(craftSlice, levelCap));
-                        }
-                        else if (isProtPotionUseSlice)
-                        {
-                            uint32 const protSlice = spare / 4u;
-                            budget = std::max<uint32>(budget, std::min<uint32>(protSlice, 50000u));
-                        }
-                        else if (useDeBootstrapSlice)
-                        {
-                            uint32 const deSlice = inMountVaultRamp ? spare : static_cast<uint32>((static_cast<uint64>(spare) * 3u) / 4u);
-                            uint32 const levelCap = lvl < 20 ? 1800u : (inMountVaultRamp ? 2000u : (lvl < 40 ? 2500u : 10000u));
-                            budget = std::max<uint32>(budget, std::min<uint32>(deSlice, levelCap));
-                        }
-                        else if (isBagUpgrade && (!inMountVaultRamp ? (lvl < 38 || AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount) == 0) : (lvl < 36)))
-                        {
-                            uint32 const bagSlice = inMountVaultRamp ? spare : (spare / 2u);
-                            uint32 const levelCap = lvl < 20 ? 1000u : (inMountVaultRamp ? 2500u : (lvl < 40 ? 5000u : 25000u));
-                            budget = std::max<uint32>(budget, std::min<uint32>(bagSlice, levelCap));
-                        }
-                        else if (isHunterRangedUpgrade || isCasterWandUpgrade || isBareHandedMainhand)
-                        {
-                            Item* eqItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
-                            ItemPrototype const* eqProto = eqItem ? eqItem->GetProto() : nullptr;
-                            bool const mountGuardOk = (isBareHandedMainhand ||
-                                lvl < 38 ||
-                                AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount) == 0 ||
-                                !eqProto ||
-                                eqProto->Quality == ITEM_QUALITY_POOR ||
-                                buyProto->ItemLevel >= eqProto->ItemLevel + 10);
-                            if (mountGuardOk)
-                            {
-                                uint32 const spellNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::spells);
-                                uint32 const hunterReserve = reserve + std::min<uint32>(spellNeed, rawMoney / 3u);
-                                if (rawMoney > hunterReserve)
-                                {
-                                    uint32 const hunterSpare = rawMoney - hunterReserve;
-                                    uint32 const hunterSlice = (hunterSpare * 55u) / 100u;
-                                    uint32 const levelCap = lvl < 20 ? 3500u : (lvl < 38 ? 15000u : 50000u);
-                                    budget = std::max<uint32>(budget, std::min<uint32>(hunterSlice, levelCap));
-                                }
-                            }
-                        }
-                        else if (isReserveTankShield)
-                        {
-                            uint32 const shieldSlice = (spare * 45u) / 100u;
-                            uint32 const levelCap = lvl < 20 ? 2000u : (lvl < 30 ? 6000u : (lvl < 40 ? 15000u : 40000u));
-                            budget = std::max<uint32>(budget, std::min<uint32>(shieldSlice, levelCap));
-                        }
-                        else if (isGreenGearUpgrade && (inMountVaultRamp ? (lvl < 36) : (lvl < 38)))
-                        {
-                            uint32 const gearSlice = inMountVaultRamp ? spare : ((spare * 35u) / 100u);
-                            uint32 const lowCap = (buyProto->Class == ITEM_CLASS_WEAPON) ? 2500u : 1000u;
-                            uint32 const levelCap = lvl < 20 ? lowCap : (inMountVaultRamp ? 2500u : 5000u);
-                            budget = std::max<uint32>(budget, std::min<uint32>(gearSlice, levelCap));
+                            uint32 const hunterSlice = ((rawMoney - essentialReserve) * 55u) / 100u;
+                            uint32 const levelCap = lvl < 20 ? 3500u : (lvl < 38 ? 15000u : 50000u);
+                            budget = std::max<uint32>(budget, std::min<uint32>(hunterSlice, levelCap));
                         }
                     }
+                }
+                else if (isReserveTankShield)
+                {
+                    uint32 const shieldPool = PlayerbotAI::IsTank(bot)
+                        ? (rawMoney > baseReserve ? ((rawMoney - baseReserve) * 45u) / 100u : 0u)
+                        : gearBudget;
+                    uint32 const levelCap = lvl < 20 ? 2000u : (lvl < 30 ? 6000u : (lvl < 40 ? 15000u : 40000u));
+                    budget = std::max<uint32>(budget, std::min<uint32>(shieldPool, levelCap));
+                }
+                else if (isGreenGearUpgrade && (budgetSnap.inMountRamp ? (lvl < 36) : (lvl < 38)))
+                {
+                    uint32 const lowCap = (buyProto->Class == ITEM_CLASS_WEAPON) ? 2500u : 1000u;
+                    uint32 const levelCap = lvl < 20 ? lowCap : (budgetSnap.inMountRamp ? 2500u : 5000u);
+                    budget = std::max<uint32>(budget, std::min<uint32>(gearBudget, levelCap));
                 }
             }
             return budget;
         };
 
-        bool const linearScan = sPlayerbotAIConfig.livingEconomyOverhaul &&
-            !sPlayerbotAIConfig.botCheckAllAuctionListings &&
-            map.size() <= 2500;
+        // O(1)/O(K) pre-indexed candidate selection via FactionMarketLedger (zero O(N) std::map::next sampling).
+        MarketFaction const ahFaction = GetMarketFactionForHouse(auctionHouseEntry->houseId);
+        std::shared_ptr<const MarketSnapshot> marketSnap = sFactionMarketLedger.GetSnapshot();
+        std::vector<uint32> candidateAuctionIds;
+        std::unordered_set<uint32> seenAuctionIds;
+        candidateAuctionIds.reserve(320);
 
-        uint32 checkNumAuctions = static_cast<uint32>(map.size());
-        if (!linearScan && !sPlayerbotAIConfig.botCheckAllAuctionListings)
+        auto addCandidateId = [&](uint32 auctionId)
         {
-            checkNumAuctions = urand(50, 250);
+            if (auctionId && seenAuctionIds.insert(auctionId).second)
+                candidateAuctionIds.push_back(auctionId);
+        };
+
+        uint32 const botGuidLow = bot->GetGUIDLow();
+        uint32 const botLevel = bot->GetLevel();
+        FactionMarketData const* market = marketSnap ? &marketSnap->GetFaction(ahFaction) : nullptr;
+
+        if (market && !market->items.empty() && !sPlayerbotAIConfig.botCheckAllAuctionListings)
+        {
+            // 1. Targeted O(1) lookup for reagents of this bot's active crafting spells
+            std::unordered_set<uint32> neededCraftReagents;
+            for (uint32 sid : AI_VALUE(std::vector<uint32>, "craft spells"))
+            {
+                SpellEntry const* spInfo = sServerFacade.LookupSpellInfo(sid);
+                if (!spInfo)
+                    continue;
+                for (uint8 r = 0; r < MAX_SPELL_REAGENTS; ++r)
+                {
+                    if (spInfo->Reagent[r] > 0 && spInfo->ReagentCount[r] > 0)
+                        neededCraftReagents.insert(static_cast<uint32>(spInfo->Reagent[r]));
+                }
+            }
+            for (uint32 reagentId : neededCraftReagents)
+            {
+                auto it = market->auctionsByItem.find(reagentId);
+                if (it == market->auctionsByItem.end())
+                    continue;
+                uint32 added = 0;
+                for (IndexedAuctionEntry const& e : it->second)
+                {
+                    if (e.ownerGuidLow == botGuidLow)
+                        continue;
+                    addCandidateId(e.auctionId);
+                    if (++added >= 2u)
+                        break;
+                }
+            }
+
+            // 2. Targeted O(1) lookups for lvl 55-60 endgame protection potions & endgame recipes
+            if (botLevel >= 55)
+            {
+                if (!sPlayerbotAIConfig.cheatFreePotions)
+                {
+                    static constexpr uint32 kProtPotIds[] = { 13457, 13456, 13458, 13459 };
+                    for (uint32 potId : kProtPotIds)
+                    {
+                        auto it = market->auctionsByItem.find(potId);
+                        if (it == market->auctionsByItem.end())
+                            continue;
+                        uint32 added = 0;
+                        for (IndexedAuctionEntry const& e : it->second)
+                        {
+                            if (e.ownerGuidLow == botGuidLow)
+                                continue;
+                            addCandidateId(e.auctionId);
+                            if (++added >= 2u)
+                                break;
+                        }
+                    }
+                }
+                if (ai->HasSkill(SKILL_ALCHEMY) || ai->HasSkill(SKILL_ENCHANTING))
+                {
+                    static constexpr uint32 kEndgameRecIds[] = { 13494, 13495, 13496, 13497, 13499, 13518, 13519, 13520, 13521, 13522, 16252 };
+                    for (uint32 recId : kEndgameRecIds)
+                    {
+                        auto it = market->auctionsByItem.find(recId);
+                        if (it == market->auctionsByItem.end())
+                            continue;
+                        for (IndexedAuctionEntry const& e : it->second)
+                        {
+                            if (e.ownerGuidLow == botGuidLow)
+                                continue;
+                            addCandidateId(e.auctionId);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // 3. Ammo slice when organic ammo is enabled and bot uses bows/guns/crossbows
+            if (!sPlayerbotAIConfig.cheatFreeAmmo && !market->ammoAuctions.empty())
+            {
+                if (Item* rangedItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
+                {
+                    ItemPrototype const* rProto = rangedItem->GetProto();
+                    uint32 wantAmmoSub = 0xFFFFFFFFu;
+                    if (rProto->SubClass == ITEM_SUBCLASS_WEAPON_BOW || rProto->SubClass == ITEM_SUBCLASS_WEAPON_CROSSBOW)
+                        wantAmmoSub = ITEM_SUBCLASS_ARROW;
+                    else if (rProto->SubClass == ITEM_SUBCLASS_WEAPON_GUN)
+                        wantAmmoSub = ITEM_SUBCLASS_BULLET;
+
+                    if (wantAmmoSub != 0xFFFFFFFFu)
+                    {
+                        uint32 added = 0;
+                        for (IndexedAuctionEntry const& e : market->ammoAuctions)
+                        {
+                            if (e.ownerGuidLow == botGuidLow || e.itemSubClass != wantAmmoSub || e.reqLevel > botLevel)
+                                continue;
+                            if (botLevel > 15 && e.reqLevel + 20 < botLevel)
+                                continue;
+                            addCandidateId(e.auctionId);
+                            if (++added >= 24u)
+                                break;
+                        }
+                    }
+                }
+            }
+
+            // 4. Bags (up to 24 cheapest)
+            {
+                uint32 added = 0;
+                for (IndexedAuctionEntry const& e : market->bagAuctions)
+                {
+                    if (e.ownerGuidLow == botGuidLow || e.reqLevel > botLevel)
+                        continue;
+                    addCandidateId(e.auctionId);
+                    if (++added >= 24u)
+                        break;
+                }
+            }
+
+            // 5. Consumables (organic food/water/pet-food/potions/elixirs/poisons, up to 50 level-appropriate lots)
+            {
+                uint32 added = 0;
+                for (IndexedAuctionEntry const& e : market->consumableAuctions)
+                {
+                    if (e.ownerGuidLow == botGuidLow || e.reqLevel > botLevel)
+                        continue;
+                    if (e.reqLevel > 1 && e.reqLevel + 15 < botLevel)
+                        continue;
+                    addCandidateId(e.auctionId);
+                    if (++added >= 50u)
+                        break;
+                }
+            }
+
+            // 6. Recipes (up to 40 level-appropriate lots)
+            {
+                uint32 added = 0;
+                for (IndexedAuctionEntry const& e : market->recipeAuctions)
+                {
+                    if (e.ownerGuidLow == botGuidLow || e.reqLevel > botLevel)
+                        continue;
+                    addCandidateId(e.auctionId);
+                    if (++added >= 40u)
+                        break;
+                }
+            }
+
+            // 7. Equipment upgrades (+ Enchanter disenchant greens, up to 120 level-appropriate lots)
+            {
+                bool const isEnchanter = ai->HasSkill(SKILL_ENCHANTING);
+                bool const needsWand = (bot->getClass() == CLASS_PRIEST || bot->getClass() == CLASS_MAGE || bot->getClass() == CLASS_WARLOCK) &&
+                    !bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+                uint32 addedEquip = 0;
+                uint32 addedDe = 0;
+                for (IndexedAuctionEntry const& e : market->equipAuctions)
+                {
+                    if (e.ownerGuidLow == botGuidLow || e.reqLevel > botLevel)
+                        continue;
+                    bool const isLevelMatch = (botLevel <= 15) || (e.reqLevel + 14 >= botLevel) || isBareHanded ||
+                        (needsWand && e.itemClass == ITEM_CLASS_WEAPON && e.itemSubClass == ITEM_SUBCLASS_WEAPON_WAND) ||
+                        (e.itemClass == ITEM_CLASS_ARMOR && e.itemSubClass == ITEM_SUBCLASS_ARMOR_SHIELD);
+                    if (isLevelMatch && addedEquip < 100u)
+                    {
+                        addCandidateId(e.auctionId);
+                        ++addedEquip;
+                    }
+                    else if (isEnchanter && e.quality == ITEM_QUALITY_UNCOMMON && addedDe < 20u)
+                    {
+                        addCandidateId(e.auctionId);
+                        ++addedDe;
+                    }
+                    if (addedEquip >= 100u && (!isEnchanter || addedDe >= 20u))
+                        break;
+                }
+            }
+
+            // 8. Trade goods slice (general flipping / unindexed crafting demand, up to 60 lots via O(1) vector indexing)
+            if (!market->tradeGoodAuctions.empty())
+            {
+                size_t const tgSize = market->tradeGoodAuctions.size();
+                size_t const take = std::min<size_t>(tgSize, 60u);
+                size_t const stride = std::max<size_t>(1u, tgSize / take);
+                size_t const offset = urand(0u, static_cast<uint32>(stride - 1u));
+                for (size_t idx = offset; idx < tgSize; idx += stride)
+                {
+                    IndexedAuctionEntry const& e = market->tradeGoodAuctions[idx];
+                    if (e.ownerGuidLow != botGuidLow)
+                        addCandidateId(e.auctionId);
+                }
+            }
+        }
+        else
+        {
+            // Boot-window or botCheckAllAuctionListings fallback: linear iterator pass (zero O(N) std::next).
+            size_t const maxFallback = sPlayerbotAIConfig.botCheckAllAuctionListings ? map.size() : std::min<size_t>(map.size(), 250u);
+            size_t const stride = maxFallback ? std::max<size_t>(1u, map.size() / maxFallback) : 1u;
+            size_t idx = 0;
+            for (auto const& kv : map)
+            {
+                if ((idx++ % stride) != 0)
+                    continue;
+                if (kv.second && kv.second->owner != botGuidLow)
+                    addCandidateId(kv.second->Id);
+                if (candidateAuctionIds.size() >= maxFallback)
+                    break;
+            }
         }
 
-        auto linearIt = std::begin(map);
-        for (uint32 i = 0; i < checkNumAuctions; i++)
+        for (uint32 candidateId : candidateAuctionIds)
         {
-            if (linearScan)
-            {
-                if (linearIt == std::end(map))
-                    break;
-                auction = (linearIt++)->second;
-            }
-            else
-            {
-                auto curAuction = std::next(std::begin(map), urand(0, static_cast<uint32>(map.size() - 1)));
-                auction = curAuction->second;
-            }
+            auction = auctionHouse->GetAuction(candidateId);
 
             if (!auction)
                 continue;
 
-            if (!linearScan && std::find_if(auctionPowers.begin(), auctionPowers.end(), [auction](std::pair<AuctionEntry*, uint32> i){return i.first == auction;}) != auctionPowers.end())
-                continue;
-
-            auction = auctionHouse->GetAuction(auction->Id);
-
-            if (!auction)
-                continue;
-
-            if (auction->owner == bot->GetGUIDLow())
+            if (auction->owner == botGuidLow)
                 continue;
 
             // Resolved once for the whole iteration, so every use below is
@@ -652,9 +850,12 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                         power = std::max<uint32>(power, 1200u);
                 }
                 break;
+            case ItemUsage::ITEM_USAGE_AMMO:
+                power = 700u;
+                break;
             case ItemUsage::ITEM_USAGE_USE:
                 power = sPlayerbotAIConfig.livingEconomyOverhaul
-                    ? (isProtPotionBuy ? 900u : 400u)
+                    ? (isProtPotionBuy ? 900u : 450u)
                     : 1u;
                 break;
             case ItemUsage::ITEM_USAGE_SKILL:
@@ -745,7 +946,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             case ItemUsage::ITEM_USAGE_AH:
             {
                 auto pmo = sPerformanceMonitor.start(PERF_MON_VALUE, "IsWorthBuyingFromAhToResellAtAH", ai);
-                bool isWorthBuyingFromAhToResellAtAH = ItemUsageValue::IsWorthBuyingFromAhToResellAtAH(proto, totalCost, auction->itemCount);
+                bool isWorthBuyingFromAhToResellAtAH = ItemUsageValue::IsWorthBuyingFromAhToResellAtAH(proto, totalCost, auction->itemCount, bot);
                 pmo.reset();
 
                 if (!isWorthBuyingFromAhToResellAtAH)

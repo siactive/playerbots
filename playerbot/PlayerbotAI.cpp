@@ -907,7 +907,8 @@ void PlayerbotAI::RunPreEngineMaintenance(uint32 elapsed, bool minimal)
         {
             bot->SetWaterBreathingIntervalMultiplier(0);
         }
-        if (HasCheat(BotCheatMask::item) && (bot->getClass() == CLASS_HUNTER || bot->getClass() == CLASS_ROGUE || bot->getClass() == CLASS_WARRIOR))
+        if (HasCheat(BotCheatMask::item) && sPlayerbotAIConfig.cheatFreeAmmo &&
+            (bot->getClass() == CLASS_HUNTER || bot->getClass() == CLASS_ROGUE || bot->getClass() == CLASS_WARRIOR))
         {
             if (m_ammoCheckTimer > elapsed)
                 m_ammoCheckTimer -= elapsed;
@@ -947,6 +948,95 @@ void PlayerbotAI::RunPreEngineMaintenance(uint32 elapsed, bool minimal)
                         else
                         {
                             PlayerbotFactory(bot, bot->GetLevel(), 0).InitAmmo();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Organic ammo management: auto-equip best compatible bag/quiver ammo when current stack depletes,
+    // and provide a basic white-arrow emergency fallback ONLY for Hunters inside an active Battleground.
+    if (bot->IsAlive() && !sPlayerbotAIConfig.cheatFreeAmmo &&
+        (bot->getClass() == CLASS_HUNTER || bot->getClass() == CLASS_ROGUE || bot->getClass() == CLASS_WARRIOR))
+    {
+        if (m_ammoCheckTimer > elapsed)
+            m_ammoCheckTimer -= elapsed;
+        else
+        {
+            m_ammoCheckTimer = 5000;
+            if (Item* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
+            {
+                ItemPrototype const* rProto = ranged->GetProto();
+                uint32 reqAmmoSubClass = 0;
+                if (rProto)
+                {
+                    if (rProto->SubClass == ITEM_SUBCLASS_WEAPON_BOW || rProto->SubClass == ITEM_SUBCLASS_WEAPON_CROSSBOW)
+                        reqAmmoSubClass = ITEM_SUBCLASS_ARROW;
+                    else if (rProto->SubClass == ITEM_SUBCLASS_WEAPON_GUN)
+                        reqAmmoSubClass = ITEM_SUBCLASS_BULLET;
+                }
+
+                if (reqAmmoSubClass != 0)
+                {
+                    uint32 const curAmmoId = bot->GetUInt32Value(PLAYER_AMMO_ID);
+                    ItemPrototype const* curAmmoProto = curAmmoId ? sObjectMgr.GetItemPrototype(curAmmoId) : nullptr;
+                    bool const curValid = curAmmoProto &&
+                        curAmmoProto->Class == ITEM_CLASS_PROJECTILE &&
+                        curAmmoProto->SubClass == reqAmmoSubClass &&
+                        curAmmoProto->RequiredLevel <= bot->GetLevel() &&
+                        bot->GetItemCount(curAmmoId) > 0;
+
+                    if (!curValid)
+                    {
+                        uint32 bestAmmoId = 0;
+                        float bestDps = -1.0f;
+                        uint8 const level = bot->GetLevel();
+
+                        auto considerItem = [&](Item const* it)
+                        {
+                            if (!it || it->GetCount() == 0)
+                                return;
+                            ItemPrototype const* p = it->GetProto();
+                            if (!p || p->Class != ITEM_CLASS_PROJECTILE || p->SubClass != reqAmmoSubClass)
+                                return;
+                            if (p->RequiredLevel > level)
+                                return;
+                            float const dps = (p->Damage[0].DamageMin + p->Damage[0].DamageMax) * 0.5f;
+                            if (dps > bestDps)
+                            {
+                                bestDps = dps;
+                                bestAmmoId = p->ItemId;
+                            }
+                        };
+
+                        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+                            considerItem(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+                        for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+                        {
+                            if (Bag const* bag = dynamic_cast<Bag const*>(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot)))
+                            {
+                                uint32 const sz = bag->GetBagSize();
+                                for (uint8 s = 0; s < sz; ++s)
+                                    considerItem(bag->GetItemByPos(s));
+                            }
+                        }
+
+                        if (bestAmmoId != 0)
+                        {
+                            bot->SetAmmo(bestAmmoId);
+                        }
+                        else if (bot->getClass() == CLASS_HUNTER && bot->InBattleGround())
+                        {
+                            // BG-only emergency basic white-ammo fallback so a 2-hour AV never softlocks a Hunter.
+                            uint32 emergencyId = 0;
+                            if (reqAmmoSubClass == ITEM_SUBCLASS_ARROW)
+                                emergencyId = (level < 10) ? 2512u : (level < 25 ? 2515u : (level < 40 ? 3030u : 11285u));
+                            else
+                                emergencyId = (level < 10) ? 2516u : (level < 25 ? 2519u : (level < 40 ? 3033u : 11284u));
+
+                            if (emergencyId && bot->StoreNewItemInInventorySlot(emergencyId, 200))
+                                bot->SetAmmo(emergencyId);
                         }
                     }
                 }
@@ -7734,83 +7824,333 @@ bool PlayerbotAI::HasFreeCraftingCheat() const
     return HasCheat(BotCheatMask::item) && sPlayerbotAIConfig.cheatFreeCrafting;
 }
 
-bool PlayerbotAI::HasSpellItems(uint32 spellId, const Item* castItem) const
+namespace
 {
-    const SpellEntry* spellEntry = sSpellTemplate.LookupEntry<SpellEntry>(spellId);
-    if (spellEntry)
+    bool IsRoguePoisonSpell(uint32 spellId)
     {
-        if (HasCheat(BotCheatMask::item))
+        SkillLineAbilityMapBounds bounds = sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(spellId);
+        for (SkillLineAbilityMap::const_iterator itr = bounds.first; itr != bounds.second; ++itr)
         {
-            if (sPlayerbotAIConfig.cheatFreeCrafting || !IsTradeCraftSpell(spellId))
+            if (itr->second && itr->second->skillId == SKILL_POISONS)
                 return true;
         }
-        else
+        return false;
+    }
+
+    bool IsVanillaRoguePoisonItem(uint32 itemId)
+    {
+        switch (itemId)
         {
-            if (!bot->CanNoReagentCast(spellEntry))
-            {
-                for (uint32 i = 0; i < MAX_SPELL_REAGENTS; ++i)
-                {
-                    if (spellEntry->Reagent[i] <= 0)
-                    {
-                        continue;
-                    }
-
-                    uint32 itemid = spellEntry->Reagent[i];
-                    uint32 itemcount = spellEntry->ReagentCount[i];
-
-                    // if CastItem is also spell reagent
-                    if (castItem && castItem->GetEntry() == itemid)
-                    {
-                        const ItemPrototype* proto = castItem->GetProto();
-                        if (!proto)
-                        {
-                            return false;
-                        }
-
-                        for (uint8 s = 0; s < MAX_ITEM_PROTO_SPELLS; ++s)
-                        {
-                            // CastItem will be used up and does not count as reagent
-                            int32 charges = castItem->GetSpellCharges(s);
-                            if (proto->Spells[s].SpellCharges < 0 && abs(charges) < 2)
-                            {
-                                ++itemcount;
-                                break;
-                            }
-                        }
-                    }
-
-                    if (!bot->HasItemCount(itemid, itemcount))
-                    {
-                        return false;
-                    }
-                }
-            }
-
-            // check totem-item requirements (items presence in inventory)
-            uint32 totems = MAX_SPELL_TOTEMS;
-            for (auto i : spellEntry->Totem)
-            {
-                if (i != 0)
-                {
-                    if (bot->HasItemCount(i, 1))
-                    {
-                        totems -= 1;
-                    }
-                }
-                else
-                {
-                    totems -= 1;
-                }
-            }
-
-            if (totems != 0)
-            {
+            // Instant Poison I-VI
+            case 6947: case 6949: case 6950: case 8926: case 8927: case 8928:
+            // Deadly Poison I-V
+            case 2892: case 2893: case 8984: case 8985: case 20844:
+            // Crippling Poison I-II
+            case 3775: case 3776:
+            // Mind-numbing Poison I-III
+            case 5237: case 6951: case 9186:
+            // Wound Poison I-IV
+            case 10918: case 10920: case 10921: case 10922:
+                return true;
+            default:
                 return false;
+        }
+    }
+}
+
+uint32 PlayerbotAI::GetEquippedAmmoCount() const
+{
+    if (!bot)
+        return 0;
+
+    Item const* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    if (!ranged)
+        return 0;
+
+    ItemPrototype const* rProto = ranged->GetProto();
+    if (!rProto)
+        return 0;
+
+    if (rProto->SubClass == ITEM_SUBCLASS_WEAPON_THROWN && bot->getClass() != CLASS_HUNTER)
+    {
+        uint32 total = ranged->GetCount();
+        uint32 const entry = rProto->ItemId;
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        {
+            if (Item const* it = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                if (it->GetEntry() == entry)
+                    total += it->GetCount();
+        }
+        for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+        {
+            if (Bag const* bag = dynamic_cast<Bag const*>(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot)))
+            {
+                uint32 const sz = bag->GetBagSize();
+                for (uint8 s = 0; s < sz; ++s)
+                {
+                    if (Item const* it = bag->GetItemByPos(s))
+                        if (it->GetEntry() == entry)
+                            total += it->GetCount();
+                }
             }
+        }
+        return total;
+    }
+
+    uint32 reqAmmoSubClass = 0;
+    if (rProto->SubClass == ITEM_SUBCLASS_WEAPON_BOW || rProto->SubClass == ITEM_SUBCLASS_WEAPON_CROSSBOW)
+        reqAmmoSubClass = ITEM_SUBCLASS_ARROW;
+    else if (rProto->SubClass == ITEM_SUBCLASS_WEAPON_GUN)
+        reqAmmoSubClass = ITEM_SUBCLASS_BULLET;
+    else
+        return 0;
+
+    uint32 total = 0;
+    uint8 const level = bot->GetLevel();
+    auto countAmmo = [&](Item const* it)
+    {
+        if (!it)
+            return;
+        ItemPrototype const* p = it->GetProto();
+        if (p && p->Class == ITEM_CLASS_PROJECTILE && p->SubClass == reqAmmoSubClass && p->RequiredLevel <= level)
+            total += it->GetCount();
+    };
+
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        countAmmo(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+    for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+    {
+        if (Bag const* bag = dynamic_cast<Bag const*>(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot)))
+        {
+            uint32 const sz = bag->GetBagSize();
+            for (uint8 s = 0; s < sz; ++s)
+                countAmmo(bag->GetItemByPos(s));
         }
     }
 
+    return total;
+}
+
+bool PlayerbotAI::NeedsAmmoRestock(uint32 threshold) const
+{
+    if (sPlayerbotAIConfig.cheatFreeAmmo || !bot || HasRealPlayerMaster())
+        return false;
+
+    uint8 const cls = bot->getClass();
+    if (cls != CLASS_HUNTER && cls != CLASS_WARRIOR && cls != CLASS_ROGUE)
+        return false;
+
+    Item const* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    if (!ranged || !ranged->GetProto())
+        return false;
+
+    uint32 const sub = ranged->GetProto()->SubClass;
+    if (cls == CLASS_HUNTER)
+    {
+        if (sub != ITEM_SUBCLASS_WEAPON_BOW && sub != ITEM_SUBCLASS_WEAPON_CROSSBOW && sub != ITEM_SUBCLASS_WEAPON_GUN)
+            return false;
+        return GetEquippedAmmoCount() < threshold;
+    }
+
+    if (sub != ITEM_SUBCLASS_WEAPON_BOW && sub != ITEM_SUBCLASS_WEAPON_CROSSBOW &&
+        sub != ITEM_SUBCLASS_WEAPON_GUN && sub != ITEM_SUBCLASS_WEAPON_THROWN)
+        return false;
+
+    uint32 const pullThreshold = std::min<uint32>(threshold, 40u);
+    return GetEquippedAmmoCount() < pullThreshold;
+}
+
+bool PlayerbotAI::IsAmmoReadyForGroup(uint32 minAmmo) const
+{
+    if (sPlayerbotAIConfig.cheatFreeAmmo || !bot || bot->getClass() != CLASS_HUNTER)
+        return true;
+
+    Item const* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    if (!ranged || !ranged->GetProto())
+        return true;
+
+    uint32 const sub = ranged->GetProto()->SubClass;
+    if (sub != ITEM_SUBCLASS_WEAPON_BOW && sub != ITEM_SUBCLASS_WEAPON_CROSSBOW && sub != ITEM_SUBCLASS_WEAPON_GUN)
+        return true;
+
+    return GetEquippedAmmoCount() >= minAmmo;
+}
+
+bool PlayerbotAI::NeedsFoodOrWaterRestock() const
+{
+    if (sPlayerbotAIConfig.cheatFreeFoodAndWater || !bot || HasRealPlayerMaster())
+        return false;
+
+    uint8 const cls   = bot->getClass();
+    uint8 const level = bot->GetLevel();
+    // Mages conjure their own food/water.
+    bool const needsFood  = !(cls == CLASS_MAGE && level >= 6);
+    bool const needsWater = (cls != CLASS_WARRIOR && cls != CLASS_ROGUE && !(cls == CLASS_MAGE && level >= 4));
+    Pet const* pet = (cls == CLASS_HUNTER) ? bot->GetPet() : nullptr;
+    bool const needsPetFood = (pet != nullptr);
+
+    if (!needsFood && !needsWater && !needsPetFood)
+        return false;
+
+    uint32 foodCount = 0;
+    uint32 waterCount = 0;
+    uint32 petFoodCount = 0;
+
+    auto inspectItem = [&](Item const* it)
+    {
+        if (!it || it->GetCount() == 0)
+            return;
+        ItemPrototype const* p = it->GetProto();
+        if (!p || p->RequiredLevel > level)
+            return;
+
+        if (needsPetFood && p->FoodType != 0 && pet->HaveInDiet(p))
+            petFoodCount += it->GetCount();
+
+        if (p->Class != ITEM_CLASS_CONSUMABLE)
+            return;
+
+        uint32 const spId = p->Spells[0].SpellId;
+        if (!spId)
+            return;
+        SpellEntry const* sp = sSpellTemplate.LookupEntry<SpellEntry>(spId);
+        if (!sp)
+            return;
+
+        bool isDrink = (sp->Category == 59);
+        bool isFood  = (sp->Category == 11);
+        if (!isDrink && !isFood)
+        {
+            for (uint8 i = 0; i < MAX_EFFECT_INDEX; ++i)
+            {
+                if (sp->Effect[i] == SPELL_EFFECT_APPLY_AURA)
+                {
+                    if (sp->EffectApplyAuraName[i] == SPELL_AURA_MOD_POWER_REGEN)
+                        isDrink = true;
+                    else if (sp->EffectApplyAuraName[i] == SPELL_AURA_MOD_REGEN)
+                        isFood = true;
+                }
+            }
+        }
+
+        if (isDrink)
+            waterCount += it->GetCount();
+        else if (isFood)
+            foodCount += it->GetCount();
+    };
+
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        inspectItem(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+    for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+    {
+        if (Bag const* bag = dynamic_cast<Bag const*>(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot)))
+        {
+            uint32 const sz = bag->GetBagSize();
+            for (uint8 s = 0; s < sz; ++s)
+                inspectItem(bag->GetItemByPos(s));
+        }
+    }
+
+    if (needsFood && foodCount < 5u)
+        return true;
+    if (needsWater && waterCount < 5u)
+        return true;
+    if (needsPetFood && petFoodCount < 3u)
+        return true;
     return false;
+}
+
+bool PlayerbotAI::NeedsPoisonRestock() const
+{
+    if (sPlayerbotAIConfig.cheatFreePoisons || !bot || HasRealPlayerMaster())
+        return false;
+
+    if (bot->getClass() != CLASS_ROGUE || bot->GetLevel() < 20)
+        return false;
+
+    uint32 poisonCount = 0;
+    uint8 const level = bot->GetLevel();
+    auto inspectItem = [&](Item const* it)
+    {
+        if (!it || it->GetCount() == 0)
+            return;
+        ItemPrototype const* p = it->GetProto();
+        if (p && p->RequiredLevel <= level && IsVanillaRoguePoisonItem(p->ItemId))
+            poisonCount += it->GetCount();
+    };
+
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        inspectItem(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+    for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+    {
+        if (Bag const* bag = dynamic_cast<Bag const*>(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot)))
+        {
+            uint32 const sz = bag->GetBagSize();
+            for (uint8 s = 0; s < sz; ++s)
+                inspectItem(bag->GetItemByPos(s));
+        }
+    }
+
+    return poisonCount < 4u;
+}
+
+bool PlayerbotAI::HasSpellItems(uint32 spellId, const Item* castItem) const
+{
+    // Note: Returning true causes Spell::IgnoreItemRequirements() to skip BOTH reagent checks
+    // and reagent consumption. Only return true when BotCheatMask::item + the matching granular
+    // cheatFree* config flag explicitly exempts this spell's reagents/totems.
+    if (!HasCheat(BotCheatMask::item))
+        return false;
+
+    // Never bypass item requirements for consumables/potions/food/water/oils/stones/poisons cast from an item.
+    if (castItem)
+        return false;
+
+    const SpellEntry* spellEntry = sSpellTemplate.LookupEntry<SpellEntry>(spellId);
+    if (!spellEntry)
+        return false;
+
+    // Rogue Poison brewing respects cheatFreePoisons (organic when 0).
+    if (IsRoguePoisonSpell(spellId))
+        return sPlayerbotAIConfig.cheatFreePoisons;
+
+    // Profession crafting/enchanting respects cheatFreeCrafting (organic when 0).
+    if (IsTradeCraftSpell(spellId))
+        return sPlayerbotAIConfig.cheatFreeCrafting;
+
+    // Non-craft class spells: exempt Soul Shards (6265) under cheatFreeSoulShards,
+    // and vendor class spell reagents / Shaman totems under cheatFreeClassReagents.
+    bool hasAnyRequirement = false;
+    for (uint32 i = 0; i < MAX_SPELL_REAGENTS; ++i)
+    {
+        if (spellEntry->Reagent[i] <= 0)
+            continue;
+
+        hasAnyRequirement = true;
+        uint32 const itemId = static_cast<uint32>(spellEntry->Reagent[i]);
+        if (itemId == 6265u)
+        {
+            if (!sPlayerbotAIConfig.cheatFreeSoulShards)
+                return false;
+        }
+        else
+        {
+            if (!sPlayerbotAIConfig.cheatFreeClassReagents)
+                return false;
+        }
+    }
+
+    for (uint32 totemId : spellEntry->Totem)
+    {
+        if (totemId != 0)
+        {
+            hasAnyRequirement = true;
+            if (!sPlayerbotAIConfig.cheatFreeClassReagents)
+                return false;
+        }
+    }
+
+    return hasAnyRequirement;
 }
 
 void PlayerbotAI::DurabilityLoss(Item* item, double percent)

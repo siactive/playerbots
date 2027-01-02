@@ -6,13 +6,16 @@
 #include "BudgetValues.h"
 #include "GuildValues.h"
 
+#include "playerbot/FactionMarketLedger.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/ServerFacade.h"
+#include "Entities/Pet.h"
 #include "Maps/BotSenseState.h"
 #include "Maps/InstanceData.h"
 #include "Grids/GridNotifiers.h"
 #include "Grids/GridNotifiersImpl.h"
 #include "Grids/CellImpl.h"
+#include <algorithm>
 
 using namespace ai;
 
@@ -919,9 +922,13 @@ ItemUsage ItemUsageValue::Calculate()
         {
             uint8 const reagentBagThreshold = sPlayerbotAIConfig.professionProgressionFixes ? 80 : 50;
             bool lowBagSpace = AI_VALUE(uint8, "bag space") > reagentBagThreshold;
+            bool const isRoguePoisonMat = !sPlayerbotAIConfig.cheatFreePoisons &&
+                bot->getClass() == CLASS_ROGUE &&
+                ai->HasSkill(SKILL_POISONS) &&
+                IsItemUsedBySkill(proto, SKILL_POISONS);
 
             if (proto->Class == ITEM_CLASS_TRADE_GOODS || proto->Class == ITEM_CLASS_MISC || proto->Class == ITEM_CLASS_REAGENT)
-                needItem = !ai->HasFreeCraftingCheat() && IsItemNeededForUsefullCraft(proto, lowBagSpace, &usedByNonFirstAid);
+                needItem = (!ai->HasFreeCraftingCheat() || isRoguePoisonMat) && IsItemNeededForUsefullCraft(proto, lowBagSpace, &usedByNonFirstAid);
             else if (proto->Class == ITEM_CLASS_RECIPE)
             {
                 uint32 const recipeSpell = GetRecipeSpell(proto);
@@ -972,8 +979,19 @@ ItemUsage ItemUsageValue::Calculate()
                 uint32 const heldCount = ai->GetInventoryItemsCountWithId(proto->ItemId);
                 uint32 const buyStep = std::max<uint32>(1u, proto->BuyCount);
                 uint32 const maxStack = std::max<uint32>(1u, proto->GetMaxStackSize());
+                bool const isRoguePoisonVendorMat = !sPlayerbotAIConfig.cheatFreePoisons &&
+                    bot->getClass() == CLASS_ROGUE &&
+                    ai->HasSkill(SKILL_POISONS) &&
+                    IsItemUsedBySkill(proto, SKILL_POISONS);
 
-                if (IsItemUsedBySkill(proto, SKILL_COOKING))
+                if (isRoguePoisonVendorMat)
+                {
+                    if (heldCount < 10u && heldCount + buyStep <= maxStack)
+                        return ItemUsage::ITEM_USAGE_SKILL;
+                    else if (heldCount <= 20u && heldCount <= maxStack)
+                        return ItemUsage::ITEM_USAGE_KEEP;
+                }
+                else if (IsItemUsedBySkill(proto, SKILL_COOKING))
                 {
                     if (heldCount < 5u && heldCount + buyStep <= maxStack)
                         return ItemUsage::ITEM_USAGE_SKILL;
@@ -1019,7 +1037,8 @@ ItemUsage ItemUsageValue::Calculate()
     }
 
     bool const allowPotionUsage = !sPlayerbotAIConfig.cheatFreePotions && (IsHealingPotion(proto) || IsManaPotion(proto) || IsBandage(proto));
-    if (proto->Class == ITEM_CLASS_CONSUMABLE && (!ai->HasCheat(BotCheatMask::item) || allowPotionUsage))
+    bool const allowFoodWaterUsage = !sPlayerbotAIConfig.cheatFreeFoodAndWater && (IsHpFoodOrDrink(proto) || IsManaFoodOrDrink(proto));
+    if (proto->Class == ITEM_CLASS_CONSUMABLE && (!ai->HasCheat(BotCheatMask::item) || allowPotionUsage || allowFoodWaterUsage))
     {
         std::string foodType = "";
 
@@ -1053,7 +1072,16 @@ ItemUsage ItemUsageValue::Calculate()
         bool isAppropriateConsumable = isAppropriateConsumableLevel
             && (IsHpFoodOrDrink(proto) || IsHealingPotion(proto) || (IsBandage(proto) && !botHasHealingSpells) || (bot->HasMana() && (IsManaFoodOrDrink(proto) || IsManaPotion(proto))));
 
-        if (isAppropriateConsumable && bot->CanUseItem(proto) == EQUIP_ERR_OK)
+        // Mages conjure their own basic food and water from level 4+; skip buying plain vendor bread/water
+        // while still keeping conjured items and crafted buff food.
+        bool const skipMageVendorFoodWater = !sPlayerbotAIConfig.cheatFreeFoodAndWater &&
+            bot->getClass() == CLASS_MAGE &&
+            bot->GetLevel() >= 4 &&
+            !(proto->Flags & ITEM_FLAG_CONJURED) &&
+            IsItemSoldByAnyVendor(proto) &&
+            (IsHpFoodOrDrink(proto) || IsManaFoodOrDrink(proto));
+
+        if (isAppropriateConsumable && !skipMageVendorFoodWater && bot->CanUseItem(proto) == EQUIP_ERR_OK)
         {
             float stacks = BetterStacks(proto, foodType);
 
@@ -1063,14 +1091,72 @@ ItemUsage ItemUsageValue::Calculate()
 
                 if (stacks < 1)
                     return ItemUsage::ITEM_USAGE_USE; //Buy some to get to 1 stack
-                else if (stacks < 2)       
+                else if (stacks < 2)
                     return ItemUsage::ITEM_USAGE_KEEP; //Keep the item if less than 2 stack
             }
         }
     }
 
+    // Organic Hunter pet food: buy/keep diet-matched food for active Hunter pets when cheatFreeFoodAndWater is disabled.
+    if (!sPlayerbotAIConfig.cheatFreeFoodAndWater &&
+        bot->getClass() == CLASS_HUNTER &&
+        proto->Quality <= ITEM_QUALITY_NORMAL &&
+        (proto->Class == ITEM_CLASS_CONSUMABLE || (proto->Class == ITEM_CLASS_TRADE_GOODS && proto->FoodType != 0)))
+    {
+        Pet* pet = bot->GetPet();
+        if (pet && pet->getPetType() == HUNTER_PET &&
+            pet->HaveInDiet(proto) &&
+            pet->GetCurrentFoodBenefitLevel(proto->ItemLevel) > 0 &&
+            proto->ItemLevel + 15 >= pet->GetLevel() &&
+            proto->ItemLevel <= bot->GetLevel() + 5 &&
+            proto->RequiredLevel <= bot->GetLevel())
+        {
+            uint32 dietFoodCount = 0;
+            auto countDietFood = [&](Item* invItem)
+            {
+                if (!invItem)
+                    return;
+                ItemPrototype const* invProto = invItem->GetProto();
+                if (!invProto || invProto->Quality > ITEM_QUALITY_NORMAL)
+                    return;
+                if (invProto->Class != ITEM_CLASS_CONSUMABLE &&
+                    !(invProto->Class == ITEM_CLASS_TRADE_GOODS && invProto->FoodType != 0))
+                    return;
+                if (pet->HaveInDiet(invProto) && pet->GetCurrentFoodBenefitLevel(invProto->ItemLevel) > 0)
+                    dietFoodCount += invItem->GetCount();
+            };
+
+            for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+                countDietFood(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+            for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+            {
+                if (Item* bagItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag))
+                {
+                    if (bagItem->IsBag())
+                    {
+                        Bag const* pBag = static_cast<Bag const*>(bagItem);
+                        for (uint32 slot = 0; slot < pBag->GetBagSize(); ++slot)
+                            countDietFood(pBag->GetItemByPos(slot));
+                    }
+                }
+            }
+
+            if (proto->Class == ITEM_CLASS_CONSUMABLE)
+            {
+                if (dietFoodCount < 10u)
+                    return ItemUsage::ITEM_USAGE_USE;
+                if (dietFoodCount < 20u)
+                    return ItemUsage::ITEM_USAGE_KEEP;
+            }
+            else if (dietFoodCount < 10u)
+            {
+                return ItemUsage::ITEM_USAGE_KEEP;
+            }
+        }
+    }
+
     if (proto->Class == ITEM_CLASS_REAGENT &&
-        !(sPlayerbotAIConfig.livingEconomyOverhaul && ai->HasCheat(BotCheatMask::item)) &&
+        !(sPlayerbotAIConfig.livingEconomyOverhaul && ai->HasCheat(BotCheatMask::item) && sPlayerbotAIConfig.cheatFreeClassReagents) &&
         SpellsUsingItem(proto->ItemId, bot).size())
     {
         float stacks = CurrentStacks(ai, proto);
@@ -1419,17 +1505,30 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
                     currentAmmoProto = sObjectMgr.GetItemPrototype(currentAmmoId);
 
                 float betterAmmoStacks = BetterStacks(proto, "ammo"); // how much better ammo we have
-                float needAmmo = (bot->getClass() == CLASS_HUNTER) ? 8 : (isThrownAmmo ? 1 : 2);
+                float needAmmo = 1.0f;
+                if (ai->HasCheat(BotCheatMask::item) && sPlayerbotAIConfig.cheatFreeAmmo)
+                {
+                    needAmmo = 1.0f;
+                }
+                else if (bot->getClass() == CLASS_HUNTER)
+                {
+                    needAmmo = 6.0f; // ~1,200 arrows/bullets (6 stacks of 200) for organic Hunter quiver replenishment
+                }
+                else if (isThrownAmmo)
+                {
+                    needAmmo = std::max<float>(1.0f, 40.0f / static_cast<float>(std::max<uint32>(1u, proto->GetMaxStackSize())));
+                }
+                else
+                {
+                    needAmmo = sPlayerbotAIConfig.cheatFreeAmmo ? 2.0f : 1.0f; // 1 stack of pulling arrows/bullets
+                }
 
-                if (ai->HasCheat(BotCheatMask::item))
-                    needAmmo = 1;
-
-                                    // fallback: equip any ammo if no ammo equipped
+                // fallback: equip any ammo if no ammo equipped
                 if (!currentAmmoId)
                 {
-                                    // check if this proto exists in bags
-                if (ai->HasItemInInventory(proto->ItemId))
-                return ItemUsage::ITEM_USAGE_EQUIP;
+                    // check if this proto exists in bags
+                    if (ai->HasItemInInventory(proto->ItemId))
+                        return ItemUsage::ITEM_USAGE_EQUIP;
                 }
 
                 // If no better ammo exists
@@ -1449,13 +1548,22 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
                     }
                 }
 
-                // If this ammo is already equipped or after equipping
-                float totalStacks = betterAmmoStacks + CurrentStacks(ai, proto);
+                // Don't buy obsolete low-tier ammo if bot already carries at least 1 stack of better ammo
+                if (!sPlayerbotAIConfig.cheatFreeAmmo && betterAmmoStacks >= 1.0f && proto->ItemLevel + 20 < bot->GetLevel())
+                {
+                    // Allow falling through to vendor/AH/none
+                }
+                else
+                {
+                    // If this ammo is already equipped or after equipping
+                    float totalStacks = betterAmmoStacks + CurrentStacks(ai, proto);
+                    float keepMargin = (bot->getClass() == CLASS_HUNTER && !sPlayerbotAIConfig.cheatFreeAmmo) ? 2.0f : 1.0f;
 
-                if (totalStacks < needAmmo)            // Not enough ammo, buy more
-                    return ItemUsage::ITEM_USAGE_AMMO;
-                else if (totalStacks < needAmmo + 1)   // Enough ammo, but keep it
-                    return ItemUsage::ITEM_USAGE_KEEP;
+                    if (totalStacks < needAmmo)                 // Not enough ammo, buy more
+                        return ItemUsage::ITEM_USAGE_AMMO;
+                    else if (totalStacks < needAmmo + keepMargin) // Enough ammo, keep buffer
+                        return ItemUsage::ITEM_USAGE_KEEP;
+                }
             }
         }
     }
@@ -1484,7 +1592,8 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
             (proto->AllowableClass & bot->getClassMask()) &&
             bot->CanUseItem(proto) == EQUIP_ERR_OK)
         {
-            uint32 levelWindow = (bot->GetLevel() == maxExpansionCharacterLevel) ? 10 : 6;
+            uint32 levelWindow = (bot->GetLevel() == maxExpansionCharacterLevel ||
+                (!sPlayerbotAIConfig.cheatFreePoisons && bot->getClass() == CLASS_ROGUE)) ? 10 : 6;
             if (proto->RequiredLevel + levelWindow >= bot->GetLevel())
             {
                 float stacks = CurrentStacks(ai, proto);
@@ -3319,7 +3428,7 @@ void ItemUsageValue::PopulateProfessionReagentIds()
         if (!skillInfo)
             continue;
 
-        if (skillInfo->categoryId == SKILL_CATEGORY_PROFESSION || skillInfo->categoryId == SKILL_CATEGORY_SECONDARY)
+        if (skillInfo->categoryId == SKILL_CATEGORY_PROFESSION || skillInfo->categoryId == SKILL_CATEGORY_SECONDARY || skillInfo->id == SKILL_POISONS)
         {
             for (uint32 j = 0; j < sSkillLineAbilityStore.GetNumRows(); ++j)
             {
@@ -3481,90 +3590,36 @@ bool ItemUsageValue::IsItemUsedToCraftAnything(ItemPrototype const* proto)
     return m_allReagentItemIdsForCraftingSkills.count(proto->ItemId) > 0;
 }
 
-uint32 ItemUsageValue::GetAHMedianBuyoutPricePerItem(ItemPrototype const* proto)
+uint32 ItemUsageValue::GetAHMedianBuyoutPricePerItem(ItemPrototype const* proto, Player* bot)
 {
-    if (sPlayerbotAIConfig.shouldQueryAHListingsOutsideOfAH)
-    {
-        std::vector<float> prices;
+    if (!proto || !sPlayerbotAIConfig.shouldQueryAHListingsOutsideOfAH)
+        return 0;
 
-        for (auto& auction : sRandomPlayerbotMgr.GetAhPrices(proto->ItemId))
-        {
-            if (!auction.itemCount || !auction.buyout)
-                continue;
+    if (bot)
+        return sFactionMarketLedger.GetFactionMedianBuyout(bot, proto->ItemId);
 
-            prices.push_back((float)auction.buyout / (float)auction.itemCount);
-        }
-
-        if (prices.empty())
-            return 0;
-
-        size_t n = prices.size() / 2;
-        std::nth_element(prices.begin(), prices.begin() + n, prices.end());
-        return static_cast<uint32>(prices[n]);
-    }
-
+    ItemMarketStats st;
+    if (sFactionMarketLedger.GetItemStats(MarketFaction::Alliance, proto->ItemId, st) && st.medianUnitBuyout > 0)
+        return st.medianUnitBuyout;
+    if (sFactionMarketLedger.GetItemStats(MarketFaction::Horde, proto->ItemId, st) && st.medianUnitBuyout > 0)
+        return st.medianUnitBuyout;
     return 0;
 }
 
-uint32 ItemUsageValue::GetAHListingLowestBuyoutPricePerItem(ItemPrototype const* proto)
+uint32 ItemUsageValue::GetAHListingLowestBuyoutPricePerItem(ItemPrototype const* proto, Player* bot)
 {
-    if (sPlayerbotAIConfig.shouldQueryAHListingsOutsideOfAH)
-    {
-        bool hasPrice = false;
-        float minPrice = 0.0f;
+    if (!proto || !sPlayerbotAIConfig.shouldQueryAHListingsOutsideOfAH)
+        return 0;
 
-        for (auto& auction : sRandomPlayerbotMgr.GetAhPrices(proto->ItemId))
-        {
-            if (!auction.itemCount || !auction.buyout)
-                continue;
+    if (bot)
+        return sFactionMarketLedger.GetFactionLowestBuyout(bot, proto->ItemId);
 
-            float pricePerItem = static_cast<float>(auction.buyout) / static_cast<float>(auction.itemCount);
-            if (!hasPrice || pricePerItem < minPrice)
-            {
-                hasPrice = true;
-                minPrice = pricePerItem;
-            }
-        }
-
-        if (!hasPrice)
-            return 0;
-
-        return std::max(1u, static_cast<uint32>(minPrice));
-        /*
-        auto query = CharacterDatabase.PQuery(
-            "SELECT buyoutprice / item_count"
-            " FROM auction"
-            " WHERE item_template = '%u'"
-            " ORDER BY buyoutprice ASC"
-            " LIMIT 1",
-            proto->ItemId
-        );
-        if (query)
-        {
-            do
-            {
-                Field* fields = query->Fetch();
-
-                uint32 lowestBuyoutPrice = (fields[0].GetUInt32());
-
-                return lowestBuyoutPrice;
-            } while (query->NextRow());
-        }
-        */
-    }
-
+    ItemMarketStats st;
+    if (sFactionMarketLedger.GetItemStats(MarketFaction::Alliance, proto->ItemId, st) && st.lowestUnitBuyout > 0)
+        return st.lowestUnitBuyout;
+    if (sFactionMarketLedger.GetItemStats(MarketFaction::Horde, proto->ItemId, st) && st.lowestUnitBuyout > 0)
+        return st.lowestUnitBuyout;
     return 0;
-}
-
-static bool IsAuctionVisibleToBot(AuctionEntry const& auction, Player* bot)
-{
-    if (!bot || sWorld.getConfig(CONFIG_BOOL_ALLOW_TWO_SIDE_INTERACTION_AUCTION) || !auction.auctionHouseEntry)
-        return true;
-
-    uint32 const houseId = auction.GetHouseId();
-    if (bot->GetTeam() == ALLIANCE)
-        return houseId == 1 || houseId == 2 || houseId == 3;
-    return houseId == 4 || houseId == 5 || houseId == 6;
 }
 
 uint32 ItemUsageValue::GetFactionAHListingCount(ItemPrototype const* proto, Player* bot)
@@ -3572,16 +3627,7 @@ uint32 ItemUsageValue::GetFactionAHListingCount(ItemPrototype const* proto, Play
     if (!proto || !sPlayerbotAIConfig.shouldQueryAHListingsOutsideOfAH)
         return 0;
 
-    uint32 count = 0;
-    for (auto const& auction : sRandomPlayerbotMgr.GetAhPrices(proto->ItemId))
-    {
-        if (!auction.itemCount || !auction.buyout)
-            continue;
-        if (!IsAuctionVisibleToBot(auction, bot))
-            continue;
-        ++count;
-    }
-    return count;
+    return sFactionMarketLedger.GetFactionListingCount(bot, proto->ItemId);
 }
 
 uint32 ItemUsageValue::GetFactionAHLowestBuyoutPerItem(ItemPrototype const* proto, Player* bot)
@@ -3589,24 +3635,7 @@ uint32 ItemUsageValue::GetFactionAHLowestBuyoutPerItem(ItemPrototype const* prot
     if (!proto || !sPlayerbotAIConfig.shouldQueryAHListingsOutsideOfAH)
         return 0;
 
-    bool hasPrice = false;
-    float minPrice = 0.0f;
-    for (auto const& auction : sRandomPlayerbotMgr.GetAhPrices(proto->ItemId))
-    {
-        if (!auction.itemCount || !auction.buyout)
-            continue;
-        if (!IsAuctionVisibleToBot(auction, bot))
-            continue;
-
-        float pricePerItem = static_cast<float>(auction.buyout) / static_cast<float>(auction.itemCount);
-        if (!hasPrice || pricePerItem < minPrice)
-        {
-            hasPrice = true;
-            minPrice = pricePerItem;
-        }
-    }
-
-    return hasPrice ? std::max(1u, static_cast<uint32>(minPrice)) : 0u;
+    return sFactionMarketLedger.GetFactionLowestBuyout(bot, proto->ItemId);
 }
 
 uint32 ItemUsageValue::GetAHFloorPricePerItem(ItemPrototype const* proto)
@@ -3626,24 +3655,37 @@ uint32 ItemUsageValue::GetAHFloorPricePerItem(ItemPrototype const* proto)
 
 bool ItemUsageValue::AreCurrentAHListingsTooCheap(ItemPrototype const* proto, Player* bot)
 {
+    if (!proto)
+        return false;
+
+    ItemMarketStats stats;
+    bool const hasStats = sPlayerbotAIConfig.shouldQueryAHListingsOutsideOfAH &&
+        sFactionMarketLedger.GetItemStats(bot, proto->ItemId, stats);
+
     if (sPlayerbotAIConfig.livingEconomyOverhaul)
     {
         bool const isEndgameGood = sPlayerbotAIConfig.endgameEconomyAndResistance && IsEndgameHighValueTradeGood(proto->ItemId);
         bool const isRawTradeGood = ((proto->Class == ITEM_CLASS_TRADE_GOODS || isEndgameGood) && !IsItemSoldByAnyVendor(proto));
-        uint32 const factionLots = GetFactionAHListingCount(proto, bot);
-        uint32 const maxLots = isRawTradeGood ? 60u : (proto->Class == ITEM_CLASS_TRADE_GOODS ? 45u : 12u);
+        uint32 const factionLots = hasStats ? stats.activeListingCount : 0u;
+        uint32 maxLots = isRawTradeGood ? 60u : (proto->Class == ITEM_CLASS_TRADE_GOODS ? 45u : 12u);
+        if (hasStats && stats.scarcityScore > 1.5f)
+            maxLots = (maxLots * 5u) / 4u;
         if (factionLots >= maxLots)
             return true;
 
-        uint32 const lowestUnit = GetFactionAHLowestBuyoutPerItem(proto, bot);
+        // Guard against a single underpriced outlier triggering an undercut-to-vendor cliff:
+        // compare clearing/median price first when available, only halting on true market saturation.
+        uint32 const marketAnchor = hasStats
+            ? (stats.ewmaClearingPrice > 0 ? stats.ewmaClearingPrice : (stats.medianUnitBuyout > 0 ? stats.medianUnitBuyout : stats.lowestUnitBuyout))
+            : 0u;
         uint32 const floorPrice = GetAHFloorPricePerItem(proto);
-        if (lowestUnit > 0 && lowestUnit <= floorPrice && (!isRawTradeGood || factionLots >= 25u))
+        if (marketAnchor > 0 && marketAnchor <= floorPrice && (!isRawTradeGood || factionLots >= 25u))
             return true;
 
         return false;
     }
 
-    uint32 lowestAhItemListingBuyoutPrice = GetAHListingLowestBuyoutPricePerItem(proto);
+    uint32 lowestAhItemListingBuyoutPrice = hasStats ? stats.lowestUnitBuyout : GetAHListingLowestBuyoutPricePerItem(proto, bot);
     uint32 lowestAcceptapleAhBuyoutPrice = GetBotAHSellMinPrice(proto);
 
     //check if AH listings are already at the bottom price (with a 1% margin for possible calculation errors and is generally better)
@@ -3732,7 +3774,11 @@ bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const*
 
         if (proto->Class == ItemClass::ITEM_CLASS_PROJECTILE)
         {
-            //white projectile class is trash
+            // Crafted Engineering projectiles (e.g. Heavy/Solid/Mithril/Thorium bullets & arrows) are real AH goods when organic ammo is enabled.
+            if (!sPlayerbotAIConfig.cheatFreeAmmo && !GetAllReagentItemIdsForCraftingItem(proto).empty())
+                return true;
+
+            // Plain vendor white projectiles are not worth AH listing
             return false;
         }
 
@@ -3777,9 +3823,9 @@ bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const*
     return false;
 }
 
-bool ItemUsageValue::IsWorthBuyingFromVendorToResellAtAH(ItemPrototype const* proto, bool isLimitedSupply)
+bool ItemUsageValue::IsWorthBuyingFromVendorToResellAtAH(ItemPrototype const* proto, bool isLimitedSupply, Player* bot)
 {
-    if (proto->Bonding == ItemBondingType::BIND_WHEN_PICKED_UP)
+    if (!proto || proto->Bonding == ItemBondingType::BIND_WHEN_PICKED_UP)
     {
         return false;
     }
@@ -3789,7 +3835,7 @@ bool ItemUsageValue::IsWorthBuyingFromVendorToResellAtAH(ItemPrototype const* pr
         return false;
     }
 
-    if (AreCurrentAHListingsTooCheap(proto))
+    if (AreCurrentAHListingsTooCheap(proto, bot))
     {
         return false;
     }
@@ -3823,7 +3869,10 @@ bool ItemUsageValue::IsWorthBuyingFromVendorToResellAtAH(ItemPrototype const* pr
         return false;
     }
 
-    if (GetAHMedianBuyoutPricePerItem(proto) > static_cast<uint32>(proto->BuyPrice * 1.1f))
+    uint32 const marketPrice = bot
+        ? sFactionMarketLedger.GetFactionClearingOrMarketPrice(bot, proto->ItemId)
+        : GetAHMedianBuyoutPricePerItem(proto, nullptr);
+    if (marketPrice > static_cast<uint32>(proto->BuyPrice * 1.15f))
     {
         return true;
     }
@@ -3875,11 +3924,28 @@ bool ItemUsageValue::IsWorthBuyingFromVendorToResellAtAH(ItemPrototype const* pr
     return false;
 }
 
-bool ItemUsageValue::IsWorthBuyingFromAhToResellAtAH(ItemPrototype const* proto, uint32 totalCost, uint32 itemCount)
+bool ItemUsageValue::IsWorthBuyingFromAhToResellAtAH(ItemPrototype const* proto, uint32 totalCost, uint32 itemCount, Player* bot)
 {
-    uint32 pricePerItem = totalCost / itemCount;
+    if (!proto || itemCount == 0)
+        return false;
 
-    //bottom half is probably always worth buying? That should reduce oversupply
+    uint32 const pricePerItem = totalCost / itemCount;
+    if (bot)
+    {
+        ItemMarketStats stats;
+        if (sFactionMarketLedger.GetItemStats(bot, proto->ItemId, stats))
+        {
+            // Never flip into an oversupplied or stale market.
+            if (stats.activeListingCount >= 25u && stats.salesCount24h == 0u)
+                return false;
+
+            uint32 const fairMarket = sFactionMarketLedger.GetFactionClearingOrMarketPrice(bot, proto->ItemId);
+            if (fairMarket > 0)
+                return pricePerItem <= static_cast<uint32>((static_cast<uint64>(fairMarket) * 75ull) / 100ull);
+        }
+    }
+
+    // Fallback when no live faction market anchor exists yet.
     return pricePerItem <= GetBotAHSellMinPrice(proto) + ((GetBotAHSellMaxPrice(proto) - GetBotAHSellMinPrice(proto)) / 2);
 }
 
@@ -3971,54 +4037,62 @@ uint32 ItemUsageValue::GetCraftingFee(ItemPrototype const* proto)
 
 uint32 ItemUsageValue::DesiredPricePerItem(Player* bot, const ItemPrototype* proto, uint32 count, uint32 priceModifier)
 {
-    AuctionEntry lowestPrice;
+    if (!proto)
+        return 1;
 
-    lowestPrice.Id = 0;
+    ItemMarketStats stats;
+    bool const hasStats = sFactionMarketLedger.GetItemStats(bot, proto->ItemId, stats);
 
-    std::vector<AuctionEntry> auctions;
-
-    for (auto& auction : sRandomPlayerbotMgr.GetAhPrices(proto->ItemId))
+    uint32 lowestOtherUnitPrice = 0;
+    std::vector<IndexedAuctionEntry> cheapestLots;
+    sFactionMarketLedger.FindCheapestAuctionsForItem(bot, proto->ItemId, cheapestLots, 8u);
+    uint32 const botGuidLow = bot ? bot->GetGUIDLow() : 0u;
+    for (IndexedAuctionEntry const& lot : cheapestLots)
     {
-        float pricePerItem = float(auction.buyout) / float(auction.itemCount);
-
-        if (auction.itemCount != count)
+        if (lot.ownerGuidLow == botGuidLow)
             continue;
-
-        if (lowestPrice.Id == 0 || pricePerItem < float(lowestPrice.buyout) / float(lowestPrice.itemCount))
-            lowestPrice = auction;
+        if (count > 0 && lot.itemCount == count)
+        {
+            lowestOtherUnitPrice = lot.unitBuyout;
+            break;
+        }
+        if (lowestOtherUnitPrice == 0)
+            lowestOtherUnitPrice = lot.unitBuyout;
     }
 
-    uint32 lowestBuyoutItemPricePerItem = float(lowestPrice.buyout) / float(lowestPrice.itemCount);
+    uint32 const marketAnchor = hasStats
+        ? (stats.ewmaClearingPrice > 0 && stats.medianUnitBuyout > 0
+            ? static_cast<uint32>((static_cast<uint64>(stats.ewmaClearingPrice) * 6ull + static_cast<uint64>(stats.medianUnitBuyout) * 4ull) / 10ull)
+            : (stats.ewmaClearingPrice > 0 ? stats.ewmaClearingPrice : stats.medianUnitBuyout))
+        : 0u;
 
     uint32 maxAhPrice = GetBotAHSellMaxPrice(proto);
     uint32 minAhPrice = GetBotAHSellMinPrice(proto);
 
     if (!maxAhPrice)
     {
-        minAhPrice = lowestBuyoutItemPricePerItem;
-        maxAhPrice = GetAHMedianBuyoutPricePerItem(proto) * 1.5f;
+        minAhPrice = std::max<uint32>(1u, lowestOtherUnitPrice ? lowestOtherUnitPrice : marketAnchor);
+        uint32 const refMedian = marketAnchor ? marketAnchor : minAhPrice;
+        maxAhPrice = static_cast<uint32>(refMedian * 1.5f);
         if (!maxAhPrice)
-            maxAhPrice = minAhPrice * 1.5f;
+            maxAhPrice = minAhPrice * 3u / 2u;
     }
 
-    uint32 desiredPricePerItem = minAhPrice + static_cast<uint32>((maxAhPrice - minAhPrice) * priceModifier / 100);
+    uint32 desiredPricePerItem = minAhPrice + static_cast<uint32>((maxAhPrice > minAhPrice ? (maxAhPrice - minAhPrice) : 0u) * priceModifier / 100u);
 
-    if (lowestBuyoutItemPricePerItem > 0 && lowestPrice.owner != bot->GetDbGuid())
+    // Anti-undercut-cliff pricing: ignore single-lot lowball outliers (< 70% of clearing/median) and anchor to live clearing/median.
+    if (marketAnchor > 0 && (lowestOtherUnitPrice == 0 || lowestOtherUnitPrice < (marketAnchor * 70u) / 100u))
     {
-        uint32 undercutByMoney = std::max(static_cast<uint32>(1), static_cast<uint32>(lowestBuyoutItemPricePerItem * frand(0.0f, 0.1f)));
-
-        if (undercutByMoney < lowestBuyoutItemPricePerItem)
-        {
-            desiredPricePerItem = lowestBuyoutItemPricePerItem - undercutByMoney;
-        }
-        else
-        {
-            desiredPricePerItem = lowestBuyoutItemPricePerItem - 1;
-        }
+        float const scarcityFactor = hasStats ? std::clamp(0.90f + 0.12f * stats.scarcityScore, 0.90f, 1.25f) : 1.0f;
+        desiredPricePerItem = static_cast<uint32>(static_cast<double>(marketAnchor) * scarcityFactor);
+    }
+    else if (lowestOtherUnitPrice > 0)
+    {
+        uint32 const undercutByMoney = std::max<uint32>(1u, static_cast<uint32>(lowestOtherUnitPrice * frand(0.01f, 0.05f)));
+        desiredPricePerItem = (undercutByMoney < lowestOtherUnitPrice) ? (lowestOtherUnitPrice - undercutByMoney) : std::max<uint32>(1u, lowestOtherUnitPrice - 1u);
     }
 
-    desiredPricePerItem = std::max(minAhPrice, desiredPricePerItem);
-
+    desiredPricePerItem = std::max<uint32>(std::max<uint32>(1u, minAhPrice), desiredPricePerItem);
     return desiredPricePerItem;
 }
 

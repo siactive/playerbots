@@ -5,6 +5,7 @@
 #include "MountValues.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/BotBudgetPlanner.h"
 #include "playerbot/RandomItemMgr.h"
 #include "SharedValueContext.h"
 #include "Globals/Conditions.h"
@@ -60,7 +61,8 @@ uint32 VendorHasUsefulItemValue::GetSpecialEquipVendorBudget(PlayerbotAI* ai, It
     if (IsWarriorStarterPullWeapon(bot, proto, price))
         return freeAmmoMoney;
 
-    uint32 budget = freeGearMoney;
+    BotBudgetSnapshot const snap = BotBudgetPlanner::ComputeBudget(ai);
+    uint32 budget = std::max<uint32>(freeGearMoney, BotBudgetPlanner::GetFreeMoneyFor(ai, BudgetCategory::GearUpgrade, snap));
 
     bool const isHunterRanged = (bot->getClass() == CLASS_HUNTER &&
         (proto->SubClass == ITEM_SUBCLASS_WEAPON_BOW ||
@@ -84,75 +86,36 @@ uint32 VendorHasUsefulItemValue::GetSpecialEquipVendorBudget(PlayerbotAI* ai, It
         proto->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD &&
         ItemUsageValue::NeedsReserveTankShield(bot, proto);
 
-    if (sPlayerbotAIConfig.livingEconomyOverhaul &&
-        !ai->HasCheat(BotCheatMask::gold) &&
-        isReserveTankShield)
+    if (sPlayerbotAIConfig.livingEconomyOverhaul && !ai->HasCheat(BotCheatMask::gold))
     {
-        AiObjectContext* context = ai->GetAiObjectContext();
         uint32 const lvl = bot->GetLevel();
-        bool const activeTank = PlayerbotAI::IsTank(bot);
-        bool const mountGuardOk = activeTank || lvl < 32 ||
-            (context && AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount) == 0);
-        if (mountGuardOk && context)
+        uint32 const essentialReserve = snap.repairReserve + snap.ammoReserve + std::min<uint32>(snap.classSpellsReserve, snap.totalMoney / 3u);
+        uint32 const spare = (snap.totalMoney > essentialReserve) ? (snap.totalMoney - essentialReserve) : 0u;
+
+        if (isReserveTankShield && (PlayerbotAI::IsTank(bot) || !snap.inMountRamp))
         {
-            uint32 const rawMoney = bot->GetMoney();
-            uint32 const repairNeed = AI_VALUE(uint32, "max repair cost");
-            uint32 const ammoNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
-            uint32 const spellNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::spells);
-            uint32 const reserve = repairNeed + ammoNeed + std::min<uint32>(spellNeed, rawMoney / 3u);
-            if (rawMoney > reserve)
-            {
-                uint32 const spare = rawMoney - reserve;
-                uint32 const slice = (spare * 50u) / 100u;
-                uint32 const cap = lvl < 16 ? 1500u : (lvl < 25 ? 5000u : (lvl < 38 ? 17000u : 45000u));
-                budget = std::max<uint32>(budget, std::min<uint32>(slice, cap));
-            }
+            uint32 const cap = lvl < 16 ? 1500u : (lvl < 25 ? 5000u : (lvl < 38 ? 17000u : 45000u));
+            budget = std::max<uint32>(budget, std::min<uint32>(spare / 2u, cap));
         }
-    }
-
-    if (sPlayerbotAIConfig.livingEconomyOverhaul &&
-        !ai->HasCheat(BotCheatMask::gold) &&
-        (isHunterRanged || isCasterWand || isBareHandedMhWeapon) &&
-        proto->Class == ITEM_CLASS_WEAPON &&
-        proto->Quality >= ITEM_QUALITY_NORMAL &&
-        proto->RequiredLevel <= bot->GetLevel() &&
-        bot->CanUseItem(proto) == EQUIP_ERR_OK)
-    {
-        AiObjectContext* context = ai->GetAiObjectContext();
-        Item* eqItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
-        ItemPrototype const* eqProto = eqItem ? eqItem->GetProto() : nullptr;
-
-        float const newDps = CalcItemProtoDps(proto);
-        float const oldDps = CalcItemProtoDps(eqProto);
-        bool const majorUpgrade = isBareHandedMhWeapon ||
-            !eqProto ||
-            eqProto->Quality == ITEM_QUALITY_POOR ||
-            (proto->ItemLevel >= eqProto->ItemLevel + 4 && newDps >= oldDps * 1.25f);
-
-        if (majorUpgrade && context)
+        else if ((isHunterRanged || isCasterWand || isBareHandedMhWeapon) &&
+            proto->Class == ITEM_CLASS_WEAPON &&
+            proto->Quality >= ITEM_QUALITY_NORMAL &&
+            proto->RequiredLevel <= lvl &&
+            bot->CanUseItem(proto) == EQUIP_ERR_OK)
         {
-            uint32 const lvl = bot->GetLevel();
-            bool const mountGuardOk = (isBareHandedMhWeapon ||
-                lvl < 38 ||
-                AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount) == 0 ||
-                !eqProto ||
+            Item* eqItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+            ItemPrototype const* eqProto = eqItem ? eqItem->GetProto() : nullptr;
+            float const newDps = CalcItemProtoDps(proto);
+            float const oldDps = CalcItemProtoDps(eqProto);
+            bool const majorUpgrade = isBareHandedMhWeapon || !eqProto ||
                 eqProto->Quality == ITEM_QUALITY_POOR ||
-                proto->ItemLevel >= eqProto->ItemLevel + 10);
-
-            if (mountGuardOk)
+                (proto->ItemLevel >= eqProto->ItemLevel + 4 && newDps >= oldDps * 1.25f);
+            bool const mountGuardOk = isBareHandedMhWeapon || !snap.inMountRamp || !eqProto ||
+                eqProto->Quality == ITEM_QUALITY_POOR || proto->ItemLevel >= eqProto->ItemLevel + 10;
+            if (majorUpgrade && mountGuardOk)
             {
-                uint32 const rawMoney = bot->GetMoney();
-                uint32 const repairNeed = AI_VALUE(uint32, "max repair cost");
-                uint32 const ammoNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
-                uint32 const spellNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::spells);
-                uint32 const reserve = repairNeed + ammoNeed + std::min<uint32>(spellNeed, rawMoney / 3u);
-                if (rawMoney > reserve)
-                {
-                    uint32 const spare = rawMoney - reserve;
-                    uint32 const slice = (spare * 60u) / 100u;
-                    uint32 const cap = lvl < 16 ? 2000u : (lvl < 20 ? 4500u : (lvl < 29 ? 8500u : (lvl < 38 ? 20000u : 30000u)));
-                    budget = std::max<uint32>(budget, std::min<uint32>(slice, cap));
-                }
+                uint32 const cap = lvl < 16 ? 2000u : (lvl < 20 ? 4500u : (lvl < 29 ? 8500u : (lvl < 38 ? 20000u : 30000u)));
+                budget = std::max<uint32>(budget, std::min<uint32>((spare * 60u) / 100u, cap));
             }
         }
     }
@@ -172,10 +135,8 @@ uint32 VendorHasUsefulItemValue::GetSpecialTradeskillVendorBudget(PlayerbotAI* a
     if (ai->HasCheat(BotCheatMask::gold))
         return 10000000u;
 
-    if (freeTradeskillMoney >= price)
-        return freeTradeskillMoney;
-
-    if (!sPlayerbotAIConfig.livingEconomyOverhaul)
+    Player* bot = ai->GetBot();
+    if (!bot)
         return freeTradeskillMoney;
 
     if (NeedsProfessionReagentsValue::IsSecondarySkillBook(proto->ItemId))
@@ -183,16 +144,31 @@ uint32 VendorHasUsefulItemValue::GetSpecialTradeskillVendorBudget(PlayerbotAI* a
         if (outMaxHeld)
             *outMaxHeld = 1u;
 
-        Player* bot = ai->GetBot();
-        if (!bot)
-            return 0u;
-
         uint32 const taughtSpell = ItemUsageValue::GetRecipeSpell(proto);
         if ((taughtSpell && bot->HasSpell(taughtSpell)) || bot->HasItemCount(proto->ItemId, 1, true))
             return 0u;
 
-        return std::max<uint32>(freeTradeskillMoney, NeedsProfessionReagentsValue::GetSecondarySkillBookBudget(ai));
+        return std::max<uint32>(freeTradeskillMoney, BotBudgetPlanner::GetFreeMoneyFor(ai, BudgetCategory::SecondarySkillBook));
     }
+
+    // Organic Rogue poison brewing materials (vials/dusts/essences at Poison Vendors) use the dedicated Poisons budget.
+    if (!sPlayerbotAIConfig.cheatFreePoisons && bot->getClass() == CLASS_ROGUE &&
+        ItemUsageValue::IsItemUsedBySkill(proto, SKILL_POISONS))
+    {
+        uint32 const buyStep = std::max<uint32>(1u, proto->BuyCount);
+        uint32 const maxHeld = std::min<uint32>(protoMaxStack, std::max<uint32>(buyStep, 10u));
+        if (outMaxHeld)
+            *outMaxHeld = maxHeld;
+        if (ai->GetInventoryItemsCountWithId(proto->ItemId) + buyStep > maxHeld)
+            return 0u;
+        return std::max<uint32>(freeTradeskillMoney, BotBudgetPlanner::GetFreeMoneyFor(ai, BudgetCategory::Poisons));
+    }
+
+    if (freeTradeskillMoney >= price)
+        return freeTradeskillMoney;
+
+    if (!sPlayerbotAIConfig.livingEconomyOverhaul)
+        return freeTradeskillMoney;
 
     if (proto->Class != ITEM_CLASS_TRADE_GOODS &&
         proto->Class != ITEM_CLASS_REAGENT &&
@@ -201,11 +177,6 @@ uint32 VendorHasUsefulItemValue::GetSpecialTradeskillVendorBudget(PlayerbotAI* a
 
     if (!ItemUsageValue::IsItemSoldByAnyVendor(proto) ||
         ItemUsageValue::IsItemSoldByAnyVendorButHasLimitedMaxCount(proto))
-        return freeTradeskillMoney;
-
-    Player* bot = ai->GetBot();
-    AiObjectContext* context = ai->GetAiObjectContext();
-    if (!bot || !context)
         return freeTradeskillMoney;
 
     uint32 const buyStep = std::max<uint32>(1u, proto->BuyCount);
@@ -218,35 +189,7 @@ uint32 VendorHasUsefulItemValue::GetSpecialTradeskillVendorBudget(PlayerbotAI* a
     if (heldCount + buyStep > maxHeld)
         return 0u;
 
-    uint32 const rawMoney = bot->GetMoney();
-    uint32 const lvl = bot->GetLevel();
-    uint32 const baseReserve = AI_VALUE(uint32, "max repair cost") +
-        AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
-    uint32 reserve = baseReserve;
-    if (lvl >= 30u)
-    {
-        uint32 const mountNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount);
-        if (mountNeed > 0)
-        {
-            if (lvl < 40u && rawMoney <= baseReserve + mountNeed)
-            {
-                // 85% Protected Mount Vault at lvl 30-39: keep 85%+ of liquid gold locked for Apprentice Riding + Mount
-                // while allowing up to 15s for vendor crafting threads, vials, coal, and spices so professions don't freeze.
-                if (rawMoney <= baseReserve + 1 * GOLD)
-                    return freeTradeskillMoney;
-                uint32 const protectedVault = std::max<uint32>(baseReserve, static_cast<uint32>((static_cast<uint64>(rawMoney) * 85ull) / 100ull));
-                uint32 const workingSpare = rawMoney > protectedVault ? (rawMoney - protectedVault) : 0u;
-                return std::max<uint32>(freeTradeskillMoney, std::min<uint32>(workingSpare, 1500u));
-            }
-            reserve += mountNeed;
-        }
-    }
-    if (rawMoney <= reserve)
-        return freeTradeskillMoney;
-
-    uint32 const spare = rawMoney - reserve;
-    uint32 const levelCap = (lvl < 20u) ? 500u : ((lvl < 40u) ? 2500u : 10000u);
-    return std::max<uint32>(freeTradeskillMoney, std::min<uint32>(spare / 3u, levelCap));
+    return std::max<uint32>(freeTradeskillMoney, BotBudgetPlanner::GetFreeMoneyFor(ai, BudgetCategory::VendorCatalyst));
 }
 
 VendorMap* VendorMapValue::Calculate()

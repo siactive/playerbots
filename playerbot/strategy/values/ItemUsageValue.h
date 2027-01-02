@@ -172,15 +172,15 @@ namespace ai
         /*
         * Median buyout price for current listings of the item on AH
         */
-        static uint32 GetAHMedianBuyoutPricePerItem(ItemPrototype const* proto);
-        static uint32 GetAHListingLowestBuyoutPricePerItem(ItemPrototype const* proto);
+        static uint32 GetAHMedianBuyoutPricePerItem(ItemPrototype const* proto, Player* bot = nullptr);
+        static uint32 GetAHListingLowestBuyoutPricePerItem(ItemPrototype const* proto, Player* bot = nullptr);
         static uint32 GetFactionAHListingCount(ItemPrototype const* proto, Player* bot);
         static uint32 GetFactionAHLowestBuyoutPerItem(ItemPrototype const* proto, Player* bot);
         static uint32 GetAHFloorPricePerItem(ItemPrototype const* proto);
         static bool AreCurrentAHListingsTooCheap(ItemPrototype const* proto, Player* bot = nullptr);
         static bool IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const* proto, Player* bot);
-        static bool IsWorthBuyingFromVendorToResellAtAH(ItemPrototype const* proto, bool isLimitedSupply);
-        static bool IsWorthBuyingFromAhToResellAtAH(ItemPrototype const* proto, uint32 totalCost, uint32 itemCount);
+        static bool IsWorthBuyingFromVendorToResellAtAH(ItemPrototype const* proto, bool isLimitedSupply, Player* bot = nullptr);
+        static bool IsWorthBuyingFromAhToResellAtAH(ItemPrototype const* proto, uint32 totalCost, uint32 itemCount, Player* bot = nullptr);
 
         static uint32 GetItemBaseValue(ItemPrototype const* proto, uint8 maxReagentLevel = 5);
 

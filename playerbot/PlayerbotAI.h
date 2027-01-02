@@ -743,6 +743,11 @@ public:
     bool HasCheat(BotCheatMask mask) const;
     bool HasFreeCraftingCheat() const;
     static bool IsTradeCraftSpell(uint32 spellId);
+    uint32 GetEquippedAmmoCount() const;
+    bool NeedsAmmoRestock(uint32 threshold = 150) const;
+    bool IsAmmoReadyForGroup(uint32 minAmmo = 400) const;
+    bool NeedsFoodOrWaterRestock() const;
+    bool NeedsPoisonRestock() const;
     BotCheatMask GetCheat() { return cheatMask; }
     void SetCheat(BotCheatMask mask) { cheatMask = mask; }
 

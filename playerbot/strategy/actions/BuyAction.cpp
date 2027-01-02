@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "BuyAction.h"
+#include "playerbot/BotBudgetPlanner.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/strategy/values/ItemCountValue.h"
 #include "playerbot/strategy/values/BudgetValues.h"
@@ -82,7 +83,7 @@ bool BuyAction::Execute(Event& event)
                 auto pmo = sPerformanceMonitor.start(PERF_MON_VALUE, "IsWorthBuyingFromVendorToResellAtAH", ai);
 
                 // if item is worth selling to AH? 
-                bool canFlipAH = ItemUsageValue::IsWorthBuyingFromVendorToResellAtAH(proto, tItem->maxcount > 0);
+                bool canFlipAH = ItemUsageValue::IsWorthBuyingFromVendorToResellAtAH(proto, tItem->maxcount > 0, bot);
 
                 pmo.reset();
 
@@ -142,6 +143,14 @@ bool BuyAction::Execute(Event& event)
                         RESET_AI_VALUE2(uint32, "free money for", moneyKey);
                         uint32 const freeSkillMoney = AI_VALUE2(uint32, "free money for", moneyKey);
                         money = VendorHasUsefulItemValue::GetSpecialTradeskillVendorBudget(ai, proto, price, freeSkillMoney, &skillMaxHeld);
+                    }
+                    else if (usage == ItemUsage::ITEM_USAGE_USE &&
+                        !sPlayerbotAIConfig.cheatFreePoisons &&
+                        bot->getClass() == CLASS_ROGUE &&
+                        (proto->AllowableClass & CLASSMASK_ALL_PLAYABLE) != CLASSMASK_ALL_PLAYABLE &&
+                        (proto->AllowableClass & bot->getClassMask()))
+                    {
+                        money = BotBudgetPlanner::GetFreeMoneyFor(ai, BudgetCategory::Poisons);
                     }
                     else
                     {

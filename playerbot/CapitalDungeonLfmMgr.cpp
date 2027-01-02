@@ -90,6 +90,9 @@ namespace
         if (!HasGoodDurability(bot))
             return false;
 
+        if (!ai->IsAmmoReadyForGroup(400u))
+            return false;
+
         return true;
     }
 
@@ -3449,7 +3452,8 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
                 !m->IsBeingTeleported() && !m->InBattleGround() && !m->IsTaxiFlying() && !m->IsInCombat() &&
                 m->GetMapId() == bot->GetMapId() && m->IsWithinDistInMap(bot, 600.0f) &&
                 !m->HasAura(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS) && HasGoodDurability(m) &&
-                m->GetPlayerbotAI() && m->GetPlayerbotAI()->AllowActivity(TRAVEL_ACTIVITY);
+                m->GetPlayerbotAI() && m->GetPlayerbotAI()->AllowActivity(TRAVEL_ACTIVITY) &&
+                m->GetPlayerbotAI()->IsAmmoReadyForGroup(400u);
             if (isCohesive)
             {
                 ++cohesiveReady;
@@ -3516,7 +3520,7 @@ void CapitalDungeonLfmMgr::DispatchPreformedCapitalSquads(time_t now)
             if (m->HasAura(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS) || !HasGoodDurability(m))
                 return;
             PlayerbotAI* mAi = m->GetPlayerbotAI();
-            if (!mAi || mAi->HasRealPlayerMaster() || !mAi->AllowActivity(TRAVEL_ACTIVITY))
+            if (!mAi || mAi->HasRealPlayerMaster() || !mAi->AllowActivity(TRAVEL_ACTIVITY) || !mAi->IsAmmoReadyForGroup(400u))
                 return;
             if (!mAi->CanAcquireGoalLease(GoalTier::DungeonOrRaid, GoalKind::DungeonLfm) ||
                 sRandomPlayerbotMgr.GetCapitalRaidLfmMgr().HasActiveRaidCommitment(m))

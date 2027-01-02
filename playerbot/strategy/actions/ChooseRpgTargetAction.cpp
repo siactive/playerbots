@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "ChooseRpgTargetAction.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/BotBudgetPlanner.h"
 #include "playerbot/strategy/values/PossibleRpgTargetsValue.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/TravelMgr.h"
@@ -626,6 +627,92 @@ bool ChooseRpgTargetAction::IsTownMaintenanceTravelTarget(PlayerbotAI* ai, Trave
     }
 }
 
+uint32 ChooseRpgTargetAction::GetMinAmmoRestockCopper(uint8 level)
+{
+    if (level < 10)
+        return 10u;
+    if (level < 25)
+        return 50u;
+    if (level < 40)
+        return 200u;
+    return 500u;
+}
+
+uint32 ChooseRpgTargetAction::GetMinSustenanceRestockCopper(uint8 level)
+{
+    if (level < 5)
+        return 25u;
+    if (level < 15)
+        return 50u;
+    if (level < 25)
+        return 200u;
+    if (level < 35)
+        return 500u;
+    if (level < 45)
+        return 1000u;
+    return 2000u;
+}
+
+uint32 ChooseRpgTargetAction::GetMinPoisonRestockCopper(uint8 level)
+{
+    return level < 20 ? 0xFFFFFFFFu : 500u;
+}
+
+bool ChooseRpgTargetAction::NeedsAffordableAmmoRestock(PlayerbotAI* ai, uint32 threshold)
+{
+    if (!ai || !ai->GetBot() || sPlayerbotAIConfig.cheatFreeAmmo)
+        return false;
+
+    if (!ai->NeedsAmmoRestock(threshold))
+        return false;
+
+    if (ai->HasCheat(BotCheatMask::gold))
+        return true;
+
+    Player* bot = ai->GetBot();
+    return BotBudgetPlanner::GetFreeMoneyFor(ai, BudgetCategory::Ammo) >= GetMinAmmoRestockCopper(bot->GetLevel());
+}
+
+bool ChooseRpgTargetAction::NeedsAffordableSustenanceRestock(PlayerbotAI* ai)
+{
+    if (!ai || !ai->GetBot() || sPlayerbotAIConfig.cheatFreeFoodAndWater)
+        return false;
+
+    if (!ai->NeedsFoodOrWaterRestock())
+        return false;
+
+    if (ai->HasCheat(BotCheatMask::gold))
+        return true;
+
+    Player* bot = ai->GetBot();
+    return BotBudgetPlanner::GetFreeMoneyFor(ai, BudgetCategory::Sustenance) >= GetMinSustenanceRestockCopper(bot->GetLevel());
+}
+
+bool ChooseRpgTargetAction::NeedsAffordablePoisonRestock(PlayerbotAI* ai)
+{
+    if (!ai || !ai->GetBot() || sPlayerbotAIConfig.cheatFreePoisons)
+        return false;
+
+    Player* bot = ai->GetBot();
+    if (bot->getClass() != CLASS_ROGUE || bot->GetLevel() < 20)
+        return false;
+
+    if (!ai->NeedsPoisonRestock())
+        return false;
+
+    if (ai->HasCheat(BotCheatMask::gold))
+        return true;
+
+    return BotBudgetPlanner::GetFreeMoneyFor(ai, BudgetCategory::Poisons) >= GetMinPoisonRestockCopper(bot->GetLevel());
+}
+
+bool ChooseRpgTargetAction::HasAffordableOrganicRestockNeed(PlayerbotAI* ai, uint32 ammoThreshold)
+{
+    return NeedsAffordableAmmoRestock(ai, ammoThreshold) ||
+        NeedsAffordableSustenanceRestock(ai) ||
+        NeedsAffordablePoisonRestock(ai);
+}
+
 bool ChooseRpgTargetAction::IsTownErrandStepSatisfied(PlayerbotAI* ai, TownErrandStep step)
 {
     if (!ai)
@@ -665,7 +752,23 @@ bool ChooseRpgTargetAction::IsTownErrandStepSatisfied(PlayerbotAI* ai, TownErran
         case TownErrandStep::Bank:
             return !AI_VALUE(bool, "should bank deposit") && !AI_VALUE(bool, "should bank withdraw");
         case TownErrandStep::VendorBuy:
-            return !AI_VALUE(bool, "can buy") || AI_VALUE(uint8, "bag space") >= 95;
+        {
+            if (!ai->HasStrategy("rpg vendor", BotState::BOT_STATE_NON_COMBAT))
+                return true;
+            if (AI_VALUE2_EXISTS(int32, "manual int", "town plan vendor visits", 0) >= 3)
+                return true;
+            uint8 const bagSpace = AI_VALUE(uint8, "bag space");
+            if (AI_VALUE(bool, "can buy") && bagSpace < 95)
+                return false;
+            if (!AI_VALUE(bool, "should repair"))
+            {
+                if (NeedsAffordableAmmoRestock(ai, 1000u))
+                    return false;
+                if (bagSpace < 98 && (NeedsAffordableSustenanceRestock(ai) || NeedsAffordablePoisonRestock(ai)))
+                    return false;
+            }
+            return true;
+        }
         case TownErrandStep::ClassTrainer:
         {
             if (inCapital)
@@ -752,6 +855,10 @@ void ChooseRpgTargetAction::CompleteTownErrandPlan(PlayerbotAI* ai, bool expireT
 
     time_t const now = time(nullptr);
     SET_AI_VALUE2(time_t, "manual time", "last town plan completed", now);
+    SET_AI_VALUE2(int32, "manual int", "town plan vendor visits", 0);
+
+    if (HasAffordableOrganicRestockNeed(ai, 400u))
+        SET_AI_VALUE2(time_t, "manual time", "last organic restock trip", now);
 
     TravelTarget* tt = AI_VALUE(TravelTarget*, "travel target");
 
@@ -843,10 +950,11 @@ bool ChooseRpgTargetAction::BuildOrRefreshTownErrandPlan(PlayerbotAI* ai, Travel
 
     bool const isUrgent = ai->HasGoalLease(GoalKind::UrgentRepair) ||
         (AI_VALUE(bool, "can repair") && TravelMgr::IsUrgentRepairNeeded(ai));
+    bool const isUrgentAmmo = (bot->getClass() == CLASS_HUNTER) && NeedsAffordableAmmoRestock(ai, 150u);
 
     time_t const now = time(nullptr);
     time_t const lastPlanDone = AI_VALUE2_EXISTS(time_t, "manual time", "last town plan completed", 0);
-    if (!isUrgent && lastPlanDone != 0 && (now - lastPlanDone) < 60)
+    if (!isUrgent && !isUrgentAmmo && lastPlanDone != 0 && (now - lastPlanDone) < 60)
     {
         CompleteTownErrandPlan(ai, true);
         return false;
@@ -854,6 +962,8 @@ bool ChooseRpgTargetAction::BuildOrRefreshTownErrandPlan(PlayerbotAI* ai, Travel
 
     if (!isUrgent && !ai->CanAcquireGoalLease(GoalTier::TownErrand, GoalKind::TownErrandPlan))
         return false;
+
+    SET_AI_VALUE2(int32, "manual int", "town plan vendor visits", 0);
 
     bool const inCapital = WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
     TravelDestinationPurpose const triggerPurpose = target->GetDestination()
@@ -890,7 +1000,20 @@ bool ChooseRpgTargetAction::BuildOrRefreshTownErrandPlan(PlayerbotAI* ai, Travel
         steps.push_back(TownErrandStep::AhSell);
     }
 
+    bool const hasPriorCleanup = !steps.empty();
+    bool const hasVendorStrategy = ai->HasStrategy("rpg vendor", BotState::BOT_STATE_NON_COMBAT);
+
     if (!IsTownErrandStepSatisfied(ai, TownErrandStep::AhBuy))
+    {
+        steps.push_back(TownErrandStep::AhBuy);
+    }
+    else if (inCapital && hasPriorCleanup && hasVendorStrategy &&
+             !(sPlayerbotAIConfig.livingEconomyOverhaul &&
+               AI_VALUE2_EXISTS(time_t, "manual time", "last capital ah shop", 0) != 0 &&
+               (now - AI_VALUE2_EXISTS(time_t, "manual time", "last capital ah shop", 0)) < 300) &&
+             (BotBudgetPlanner::GetFreeMoneyFor(ai, BudgetCategory::AhTradeGoods) > 0 ||
+              BotBudgetPlanner::GetFreeMoneyFor(ai, BudgetCategory::GearUpgrade) > 0 ||
+              HasAffordableOrganicRestockNeed(ai, 1000u)))
     {
         steps.push_back(TownErrandStep::AhBuy);
     }
@@ -901,7 +1024,15 @@ bool ChooseRpgTargetAction::BuildOrRefreshTownErrandPlan(PlayerbotAI* ai, Travel
         steps.push_back(TownErrandStep::Bank);
     }
 
-    if (AI_VALUE(bool, "can buy") && AI_VALUE(uint8, "bag space") < 90)
+    bool const hasPriorAny = !steps.empty();
+    bool const rawRestockNeed =
+        (!sPlayerbotAIConfig.cheatFreeAmmo && ai->NeedsAmmoRestock(1000u)) ||
+        (!sPlayerbotAIConfig.cheatFreeFoodAndWater && ai->NeedsFoodOrWaterRestock()) ||
+        (!sPlayerbotAIConfig.cheatFreePoisons && bot->getClass() == CLASS_ROGUE && bot->GetLevel() >= 20 && ai->NeedsPoisonRestock());
+
+    if (hasVendorStrategy &&
+        (!IsTownErrandStepSatisfied(ai, TownErrandStep::VendorBuy) ||
+         (hasPriorAny && (rawRestockNeed || AI_VALUE(bool, "can buy")))))
     {
         steps.push_back(TownErrandStep::VendorBuy);
     }

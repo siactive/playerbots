@@ -3,7 +3,9 @@
 #include "playerbot/PlayerbotFactory.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/strategy/actions/GenericActions.h"
+#include "Entities/Bag.h"
 #include "HunterActions.h"
+#include <algorithm>
 
 using namespace ai;
 
@@ -33,12 +35,78 @@ bool CastViperStingAction::isUseful()
 bool FeedPetAction::Execute(Event& event)
 {
     Pet* pet = bot->GetPet();
-    if (pet && pet->getPetType() == HUNTER_PET && pet->GetHappinessState() != HAPPY)
+    if (!pet || pet->getPetType() != HUNTER_PET || !pet->IsAlive() || pet->GetHappinessState() == HAPPY)
+        return false;
+
+    uint32 const maxHappiness = pet->GetMaxPower(POWER_HAPPINESS);
+    uint32 const targetMax = maxHappiness ? maxHappiness : (HAPPINESS_LEVEL_SIZE * 3);
+
+    if (sPlayerbotAIConfig.cheatFreeFoodAndWater && ai->HasCheat(BotCheatMask::item))
     {
-        uint32 maxHappiness = pet->GetMaxPower(POWER_HAPPINESS);
-        pet->SetPower(POWER_HAPPINESS, maxHappiness ? maxHappiness : HAPPINESS_LEVEL_SIZE * 3);
+        pet->SetPower(POWER_HAPPINESS, targetMax);
+        return true;
     }
 
+    if (bot->IsInCombat())
+        return false;
+
+    Item* bestFood = nullptr;
+    uint32 bestScore = UINT32_MAX;
+
+    auto considerItem = [&](Item* item)
+    {
+        if (!item)
+            return;
+        ItemPrototype const* proto = item->GetProto();
+        if (!proto || !pet->HaveInDiet(proto))
+            return;
+        if (proto->Class != ITEM_CLASS_CONSUMABLE && proto->Class != ITEM_CLASS_TRADE_GOODS)
+            return;
+        if (proto->Bonding == BIND_QUEST_ITEM || proto->StartQuest > 0)
+            return;
+        uint32 const benefit = pet->GetCurrentFoodBenefitLevel(proto->ItemLevel);
+        if (benefit == 0)
+            return;
+
+        uint32 score = proto->SellPrice;
+        if (proto->Class == ITEM_CLASS_TRADE_GOODS)
+            score += 50000u;
+        if (proto->Quality > ITEM_QUALITY_NORMAL)
+            score += 100000u;
+        if (!bestFood || score < bestScore)
+        {
+            bestFood = item;
+            bestScore = score;
+        }
+    };
+
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        considerItem(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+
+    for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+    {
+        if (Item* bagItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag))
+        {
+            if (bagItem->IsBag())
+            {
+                Bag* pBag = static_cast<Bag*>(bagItem);
+                for (uint8 slot = 0; slot < pBag->GetBagSize(); ++slot)
+                    considerItem(pBag->GetItemByPos(slot));
+            }
+        }
+    }
+
+    if (!bestFood)
+        return false;
+
+    uint32 const benefit = pet->GetCurrentFoodBenefitLevel(bestFood->GetProto()->ItemLevel);
+    uint32 consumeCount = 1u;
+    bot->DestroyItemCount(*bestFood, consumeCount, true);
+
+    uint32 const curHap = pet->GetPower(POWER_HAPPINESS);
+    uint32 const gain = std::max<uint32>(benefit * 1000u, HAPPINESS_LEVEL_SIZE);
+    pet->SetPower(POWER_HAPPINESS, std::min<uint32>(targetMax, curHap + gain));
+    SetDuration(3000);
     return true;
 }
 
@@ -93,7 +161,7 @@ bool HunterEquipAmmoAction::Execute(Event& event)
         return bot->GetUInt32Value(PLAYER_AMMO_ID) == bestAmmo->ItemId;
     }
 
-    if (!ai->HasCheat(BotCheatMask::item))
+    if (!sPlayerbotAIConfig.cheatFreeAmmo || !ai->HasCheat(BotCheatMask::item))
         return false;
 
     PlayerbotFactory(bot, bot->GetLevel(), 0).InitAmmo();

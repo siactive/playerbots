@@ -1,6 +1,7 @@
 #include "CraftValues.h"
 #include "ItemUsageValue.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/FactionMarketLedger.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/PlayerbotAI.h"
@@ -227,6 +228,10 @@ bool CraftSpellsValue::IsMarketFinishedGood(ItemPrototype const* proto)
     if (proto->Class == ITEM_CLASS_CONSUMABLE && !ItemUsageValue::IsBandage(proto))
         return true;
 
+    if (!sPlayerbotAIConfig.cheatFreeAmmo && proto->Class == ITEM_CLASS_PROJECTILE &&
+        !ItemUsageValue::GetAllReagentItemIdsForCraftingItem(proto).empty())
+        return true;
+
     if (proto->Class == ITEM_CLASS_TRADE_GOODS)
     {
         if (proto->SubClass == ITEM_SUBCLASS_EXPLOSIVES || proto->SubClass == ITEM_SUBCLASS_DEVICES)
@@ -293,8 +298,14 @@ uint8 CraftSpellsValue::GetCraftMarketTier(uint32 spellId, Player* bot)
 
     if (IsMarketFinishedGood(proto))
     {
-        uint32 const factionLots = ItemUsageValue::GetFactionAHListingCount(proto, bot);
-        return factionLots < 6u ? 2 : 3;
+        uint32 const factionLots = sFactionMarketLedger.GetFactionListingCount(bot, proto->ItemId);
+        float const scarcity = sFactionMarketLedger.GetFactionScarcityScore(bot, proto->ItemId);
+        bool const isOrganicNeedCraft =
+            (!sPlayerbotAIConfig.cheatFreeAmmo && proto->Class == ITEM_CLASS_PROJECTILE) ||
+            (!sPlayerbotAIConfig.cheatFreeFoodAndWater && ItemUsageValue::IsHpFoodOrDrink(proto));
+        if (isOrganicNeedCraft && factionLots < 3u && scarcity >= 1.3f)
+            return 1;
+        return (factionLots < 6u || scarcity >= 1.5f) ? 2 : 3;
     }
 
     if (proto->Class == ITEM_CLASS_TRADE_GOODS || ItemUsageValue::IsBandage(proto))
@@ -920,17 +931,23 @@ bool ShouldCraftSpellValue::Calculate()
                             break;
                         }
 
-                        if (ItemUsageValue::GetFactionAHListingCount(outProto, bot) >= 6u)
+                        ItemMarketStats outStats;
+                        bool const hasOutStats = sFactionMarketLedger.GetItemStats(bot, outProto->ItemId, outStats);
+                        uint32 const factionLots = hasOutStats ? outStats.activeListingCount : 0u;
+                        bool const isCraftedAmmo = (!sPlayerbotAIConfig.cheatFreeAmmo && outProto->Class == ITEM_CLASS_PROJECTILE);
+                        uint32 const maxLots = isCraftedAmmo
+                            ? 12u
+                            : ((hasOutStats && outStats.scarcityScore >= 1.5f) ? 10u : 6u);
+                        if (factionLots >= maxLots)
                         {
                             needItem = false;
                             break;
                         }
 
                         int32 const bp = pSpellInfo->EffectBasePoints[i];
-                        uint32 const outCount = (bp >= 0 && bp < 20) ? uint32(bp + 1) : 1u;
-                        uint32 const marketUnit = std::max<uint32>(
-                            ItemUsageValue::GetFactionAHLowestBuyoutPerItem(outProto, bot),
-                            ItemUsageValue::GetBotSellPrice(outProto, bot));
+                        uint32 const outCount = (bp >= 0 && bp < 500) ? uint32(bp + 1) : 1u;
+                        uint32 const liveOutUnit = sFactionMarketLedger.GetFactionClearingOrMarketPrice(bot, outProto->ItemId);
+                        uint32 const marketUnit = std::max<uint32>(liveOutUnit, ItemUsageValue::GetBotSellPrice(outProto, bot));
                         uint64 const outputVal = uint64(marketUnit) * outCount;
 
                         uint64 reagentVal = 0;
@@ -939,10 +956,26 @@ bool ShouldCraftSpellValue::Calculate()
                             if (!pSpellInfo->Reagent[r] || !pSpellInfo->ReagentCount[r])
                                 continue;
                             if (ItemPrototype const* rProto = sObjectMgr.GetItemPrototype(pSpellInfo->Reagent[r]))
-                                reagentVal += uint64(ItemUsageValue::GetItemBaseValue(rProto)) * pSpellInfo->ReagentCount[r];
+                            {
+                                uint32 rUnit = 0;
+                                if (ItemUsageValue::IsItemSoldByAnyVendor(rProto) &&
+                                    !ItemUsageValue::IsItemSoldByAnyVendorButHasLimitedMaxCount(rProto) &&
+                                    rProto->BuyPrice > 0)
+                                {
+                                    rUnit = rProto->BuyPrice;
+                                }
+                                else
+                                {
+                                    rUnit = sFactionMarketLedger.GetFactionClearingOrMarketPrice(bot, rProto->ItemId);
+                                    if (rUnit == 0)
+                                        rUnit = ItemUsageValue::GetItemBaseValue(rProto);
+                                }
+                                reagentVal += uint64(rUnit) * pSpellInfo->ReagentCount[r];
+                            }
                         }
 
-                        needItem = (outputVal > reagentVal);
+                        needItem = (outputVal > reagentVal) ||
+                            (hasOutStats && outStats.scarcityScore >= 1.8f && outputVal * 100ull >= reagentVal * 90ull);
                     }
                     else
                     {
@@ -951,6 +984,10 @@ bool ShouldCraftSpellValue::Calculate()
                     break;
                 }
                 case ItemUsage::ITEM_USAGE_AMMO:
+                {
+                    needItem = !sPlayerbotAIConfig.cheatFreeAmmo || !ai->HasCheat(BotCheatMask::item);
+                    break;
+                }
                 case ItemUsage::ITEM_USAGE_VENDOR:
                 case ItemUsage::ITEM_USAGE_FORCE_GREED:
                 {

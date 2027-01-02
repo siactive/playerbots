@@ -12,6 +12,7 @@
 #include "playerbot/strategy/actions/TrainerAction.h"
 #include "playerbot/strategy/actions/BattleGroundJoinAction.h"
 #include "playerbot/strategy/actions/RpgSubActions.h"
+#include "playerbot/strategy/actions/ChooseRpgTargetAction.h"
 #include "playerbot/TravelMgr.h"
 #include "AI/ScriptDevAI/ScriptDevAIMgr.h"
 #include "Entities/GossipDef.h"
@@ -255,8 +256,20 @@ bool RpgBuyTrigger::IsActive()
     if (guidP.IsHostileTo(bot))
         return false;
 
-    if (!AI_VALUE(bool, "can buy"))
-        return false;
+    bool const canBuy = AI_VALUE(bool, "can buy");
+    if (!canBuy)
+    {
+        if (!ai->HasStrategy("rpg vendor", BotState::BOT_STATE_NON_COMBAT) || AI_VALUE(bool, "should repair"))
+            return false;
+
+        bool const organicRestock =
+            ChooseRpgTargetAction::NeedsAffordableAmmoRestock(ai, 1000u) ||
+            (AI_VALUE(uint8, "bag space") < 98 &&
+             (ChooseRpgTargetAction::NeedsAffordableSustenanceRestock(ai) ||
+              ChooseRpgTargetAction::NeedsAffordablePoisonRestock(ai)));
+        if (!organicRestock)
+            return false;
+    }
 
     if (!AI_VALUE2(bool, "vendor has useful item", guidP.GetEntry()))
         return false;

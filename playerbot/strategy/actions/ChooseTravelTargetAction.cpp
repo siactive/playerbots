@@ -11,13 +11,212 @@
 #include "playerbot/strategy/values/FreeMoveValues.h"
 #include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
+#include "playerbot/strategy/values/LootValues.h"
+#include "playerbot/strategy/actions/ChooseRpgTargetAction.h"
+#include "playerbot/FactionMarketLedger.h"
 #ifdef GenerateBotTests
 #include "playerbot/strategy/tests/TravelProbe.h"
 #endif
 #include "Guilds/GuildMgr.h"
+#include <algorithm>
+#include <cmath>
 #include <iomanip>
+#include <shared_mutex>
+#include <unordered_set>
 
 using namespace ai;
+
+namespace
+{
+    bool IsDemandGuidedGatherPurpose(TravelDestinationPurpose purpose)
+    {
+        return purpose == TravelDestinationPurpose::GatherHerbalism ||
+            purpose == TravelDestinationPurpose::GatherMining ||
+            purpose == TravelDestinationPurpose::GatherSkinning;
+    }
+
+    // Thread-safe cached extraction of direct loot item IDs for herb/vein GOs and skinnable creatures.
+    // Stage A / multi-thread safe; zero per-call DB or loot-table scans after first visit per entry.
+    std::vector<uint32> GetGatherDestinationLootItems(int32 entry, TravelDestinationPurpose purpose)
+    {
+        if (entry == 0 || !IsDemandGuidedGatherPurpose(purpose))
+            return {};
+
+        int64 const cacheKey = (static_cast<int64>(static_cast<uint32>(purpose)) << 33) ^
+            static_cast<int64>(static_cast<uint32>(entry));
+
+        static std::shared_mutex s_gatherLootMutex;
+        static std::unordered_map<int64, std::vector<uint32>> s_gatherLootCache;
+
+        {
+            std::shared_lock<std::shared_mutex> readLock(s_gatherLootMutex);
+            auto it = s_gatherLootCache.find(cacheKey);
+            if (it != s_gatherLootCache.end())
+                return it->second;
+        }
+
+        std::vector<uint32> items;
+        LootTemplateAccess const* lTemplate = nullptr;
+        if (purpose == TravelDestinationPurpose::GatherSkinning && entry > 0)
+        {
+            lTemplate = DropMapValue::GetLootTemplate(
+                ObjectGuid(HIGHGUID_UNIT, static_cast<uint32>(entry), uint32(1)), LOOT_SKINNING);
+        }
+        else if (entry < 0)
+        {
+            lTemplate = DropMapValue::GetLootTemplate(
+                ObjectGuid(HIGHGUID_GAMEOBJECT, static_cast<uint32>(-entry), uint32(1)), LOOT_CORPSE);
+        }
+
+        if (lTemplate)
+        {
+            auto addEntry = [&](LootStoreItem const& lItem)
+            {
+                if (lItem.mincountOrRef > 0 && lItem.itemid > 0 &&
+                    std::find(items.begin(), items.end(), lItem.itemid) == items.end())
+                {
+                    items.push_back(lItem.itemid);
+                }
+            };
+
+            for (LootStoreItem const& lItem : lTemplate->Entries)
+                addEntry(lItem);
+
+            for (LootLootGroupAccess const& group : lTemplate->Groups)
+            {
+                for (LootStoreItem const& lItem : group.ExplicitlyChanced)
+                    addEntry(lItem);
+                for (LootStoreItem const& lItem : group.EqualChanced)
+                    addEntry(lItem);
+            }
+        }
+
+        std::unique_lock<std::shared_mutex> writeLock(s_gatherLootMutex);
+        auto [it, inserted] = s_gatherLootCache.emplace(cacheKey, std::move(items));
+        return it->second;
+    }
+
+    // Resolve level/class-appropriate vendor entries for organic restock (arrows/bullets/thrown, poisons, food/water)
+    // so overworld restock trips head straight to an actual Bowyer/Gunsmith/Poison/Food vendor.
+    void CollectOrganicRestockVendorEntries(PlayerbotAI* ai, Player* bot, AiObjectContext* context, std::vector<int32>& outEntries)
+    {
+        outEntries.clear();
+        if (!ai || !bot || !context)
+            return;
+
+        uint8 const level = bot->GetLevel();
+        std::vector<uint32> probeItemIds;
+
+        bool const inCapital = WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
+        uint32 const ammoThreshold = (bot->getClass() == CLASS_HUNTER && inCapital) ? 400u : 150u;
+
+        bool checkAmmo = ChooseRpgTargetAction::NeedsAffordableAmmoRestock(ai, ammoThreshold);
+        Player* ammoBot = checkAmmo ? bot : nullptr;
+        if (!checkAmmo && !sPlayerbotAIConfig.cheatFreeAmmo && bot->GetGroup() && ai->IsGroupLeader())
+        {
+            for (Group::MemberSlot const& slot : bot->GetGroup()->GetMemberSlots())
+            {
+                if (slot.guid == bot->GetObjectGuid())
+                    continue;
+                Player* member = sObjectMgr.GetPlayer(slot.guid);
+                if (!member || !member->IsInWorld() || member->getClass() != CLASS_HUNTER ||
+                    member->GetMap() != bot->GetMap() ||
+                    !member->IsWithinDistInMap(bot, sPlayerbotAIConfig.sightDistance))
+                    continue;
+                PlayerbotAI* mAi = member->GetPlayerbotAI();
+                if (mAi && !mAi->HasRealPlayerMaster() &&
+                    ChooseRpgTargetAction::NeedsAffordableAmmoRestock(mAi, 100u))
+                {
+                    checkAmmo = true;
+                    ammoBot = member;
+                    break;
+                }
+            }
+        }
+
+        if (checkAmmo && ammoBot)
+        {
+            uint8 const ammoLvl = ammoBot->GetLevel();
+            Item const* ranged = ammoBot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+            uint32 const sub = (ranged && ranged->GetProto()) ? ranged->GetProto()->SubClass : 0u;
+            if (sub == ITEM_SUBCLASS_WEAPON_GUN)
+            {
+                if (ammoLvl >= 40)      probeItemIds = { 11284u, 3033u };
+                else if (ammoLvl >= 25) probeItemIds = { 3033u, 2519u };
+                else if (ammoLvl >= 10) probeItemIds = { 2519u, 2516u };
+                else                    probeItemIds = { 2516u };
+            }
+            else if (sub == ITEM_SUBCLASS_WEAPON_THROWN)
+            {
+                static constexpr uint32 kThrownIds[] = { 15327u, 15326u, 3137u, 3135u, 3108u, 3107u, 2946u, 2947u };
+                for (uint32 id : kThrownIds)
+                {
+                    ItemPrototype const* p = sObjectMgr.GetItemPrototype(id);
+                    if (p && p->RequiredLevel <= ammoLvl)
+                    {
+                        probeItemIds.push_back(id);
+                        if (probeItemIds.size() >= 2u)
+                            break;
+                    }
+                }
+            }
+            else
+            {
+                if (ammoLvl >= 40)      probeItemIds = { 11285u, 3030u };
+                else if (ammoLvl >= 25) probeItemIds = { 3030u, 2515u };
+                else if (ammoLvl >= 10) probeItemIds = { 2515u, 2512u };
+                else                    probeItemIds = { 2512u };
+            }
+        }
+        else if (ChooseRpgTargetAction::NeedsAffordablePoisonRestock(ai))
+        {
+            probeItemIds = { 5140u, 8923u, 8924u, 5173u };
+        }
+        else if (ChooseRpgTargetAction::NeedsAffordableSustenanceRestock(ai))
+        {
+            bool const usesMana = (bot->GetPowerType() == POWER_MANA);
+            if (usesMana)
+            {
+                static constexpr uint32 kWaterIds[] = { 8766u, 1645u, 1708u, 1205u, 1179u, 159u };
+                for (uint32 id : kWaterIds)
+                {
+                    ItemPrototype const* p = sObjectMgr.GetItemPrototype(id);
+                    if (p && p->RequiredLevel <= level)
+                    {
+                        probeItemIds.push_back(id);
+                        if (probeItemIds.size() >= 2u)
+                            break;
+                    }
+                }
+            }
+            static constexpr uint32 kFoodIds[] = { 8952u, 4599u, 3771u, 3770u, 2287u, 117u };
+            for (uint32 id : kFoodIds)
+            {
+                ItemPrototype const* p = sObjectMgr.GetItemPrototype(id);
+                if (p && p->RequiredLevel <= level)
+                {
+                    probeItemIds.push_back(id);
+                    if (probeItemIds.size() >= (usesMana ? 4u : 2u))
+                        break;
+                }
+            }
+        }
+
+        if (probeItemIds.empty())
+            return;
+
+        std::unordered_set<int32> seen;
+        for (uint32 itemId : probeItemIds)
+        {
+            std::list<int32> vendorEntries = GAI_VALUE2(std::list<int32>, "item vendor list", itemId);
+            for (int32 entry : vendorEntries)
+            {
+                if (seen.insert(entry).second)
+                    outEntries.push_back(entry);
+            }
+        }
+    }
+}
 
 static bool IsSoloPureNodeGatherer(PlayerbotAI* ai, Player* bot)
 {
@@ -194,9 +393,20 @@ bool ChooseTravelTargetAction::Execute(Event& event)
     {
         if (sPlayerbotAIConfig.livingEconomyOverhaul && futureTravelPurpose == "skill book vendor")
             SET_AI_VALUE2(time_t, "manual time", "last skill book vendor trip", time(nullptr) - 1500);
+        if (AI_VALUE2(std::string, "manual string", "future travel detail") == "organic restock")
+        {
+            SET_AI_VALUE2(time_t, "manual time", "last organic restock trip", time(nullptr));
+            SET_AI_VALUE2(std::string, "manual string", "future travel detail", std::string());
+        }
         SET_AI_VALUE2(bool, "no active travel destinations", futureTravelPurpose, true);
         ai->TellDebug(ai->GetMaster(), "No target set", "debug travel");
         return false;
+    }
+
+    if (AI_VALUE2(std::string, "manual string", "future travel detail") == "organic restock")
+    {
+        SET_AI_VALUE2(time_t, "manual time", "last organic restock trip", time(nullptr));
+        SET_AI_VALUE2(std::string, "manual string", "future travel detail", std::string());
     }
 
     if (futureTravelPurpose == "craft station")
@@ -585,28 +795,107 @@ TravelPoint ChooseTravelTargetAction::PickBestTarget(Player* bot, Player* reques
     bool const urgentNearestRepair = sPlayerbotAIConfig.livingEconomyOverhaul &&
         !forced &&
         !info.GetBoolValue("can fight equal");
+    bool const urgentNearestAmmo = !forced && bot && bot->getClass() == CLASS_HUNTER &&
+        ChooseRpgTargetAction::NeedsAffordableAmmoRestock(botAi, 150u);
+
+    std::shared_ptr<const MarketSnapshot> marketSnap;
+    MarketFaction const botMarketFaction = bot ? GetMarketFactionForBot(bot) : MarketFaction::Neutral;
 
     for (auto& [partition, travelPointList] : partitionedList)
     {
         botAi->TellDebug(requester, "Found " + std::to_string(travelPointList.size()) + " points at range " + PrintPartion(partition), "debug travel");
 
-        if (urgentNearestRepair && travelPointList.size() > 1)
+        bool sortedUrgent = false;
+        if ((urgentNearestRepair || urgentNearestAmmo) && travelPointList.size() > 1)
         {
-            bool hasRepairPoint = false;
+            bool hasUrgentPoint = false;
             for (auto const& pt : travelPointList)
             {
-                if (std::get<0>(pt) && std::get<0>(pt)->GetPurpose() == TravelDestinationPurpose::Repair)
+                if (!std::get<0>(pt))
+                    continue;
+                TravelDestinationPurpose const ptPurpose = std::get<0>(pt)->GetPurpose();
+                if ((urgentNearestRepair && ptPurpose == TravelDestinationPurpose::Repair) ||
+                    (urgentNearestAmmo && ptPurpose == TravelDestinationPurpose::Vendor))
                 {
-                    hasRepairPoint = true;
+                    hasUrgentPoint = true;
                     break;
                 }
             }
-            if (hasRepairPoint)
+            if (hasUrgentPoint)
             {
                 std::sort(travelPointList.begin(), travelPointList.end(), [](const TravelPoint& a, const TravelPoint& b)
                     {
                         return std::get<2>(a) < std::get<2>(b);
                     });
+                sortedUrgent = true;
+            }
+        }
+        if (!sortedUrgent && sPlayerbotAIConfig.livingEconomyOverhaul && !forced && bot && travelPointList.size() > 1)
+        {
+            // Demand-guided gathering: softly weight herb/vein/skin destinations within the partition by
+            // FactionMarketLedger scarcityScore (bounded 1.0x..1.5x) via weighted random permutation.
+            bool hasGatherPoint = false;
+            for (auto const& pt : travelPointList)
+            {
+                if (std::get<0>(pt) && IsDemandGuidedGatherPurpose(std::get<0>(pt)->GetPurpose()))
+                {
+                    hasGatherPoint = true;
+                    break;
+                }
+            }
+
+            if (hasGatherPoint)
+            {
+                if (!marketSnap)
+                    marketSnap = sFactionMarketLedger.GetSnapshot();
+
+                if (marketSnap)
+                {
+                    FactionMarketData const& factionData = marketSnap->GetFaction(botMarketFaction);
+                    std::vector<std::pair<float, TravelPoint>> weightedPoints;
+                    weightedPoints.reserve(travelPointList.size());
+
+                    for (auto const& pt : travelPointList)
+                    {
+                        float demandWeight = 1.0f;
+                        TravelDestination* dest = std::get<0>(pt);
+                        if (dest && IsDemandGuidedGatherPurpose(dest->GetPurpose()))
+                        {
+                            std::vector<uint32> const lootItems = GetGatherDestinationLootItems(dest->GetEntry(), dest->GetPurpose());
+                            float maxScarcity = 1.0f;
+                            bool matchedAny = false;
+                            for (uint32 itemId : lootItems)
+                            {
+                                auto it = factionData.items.find(itemId);
+                                if (it != factionData.items.end())
+                                {
+                                    float const sc = std::clamp(it->second.scarcityScore, 0.0f, 3.0f);
+                                    if (!matchedAny || sc > maxScarcity)
+                                    {
+                                        maxScarcity = sc;
+                                        matchedAny = true;
+                                    }
+                                }
+                            }
+                            if (matchedAny)
+                                demandWeight = 1.0f + maxScarcity * (0.5f / 3.0f);
+                        }
+
+                        // Efraimidis-Spirakis weighted random key: P(first) strictly proportional to demandWeight (1.0..1.5).
+                        float const u = std::max(0.001f, frand(0.001f, 1.0f));
+                        float const randKey = std::pow(u, 1.0f / demandWeight);
+                        weightedPoints.emplace_back(randKey, pt);
+                    }
+
+                    std::sort(weightedPoints.begin(), weightedPoints.end(),
+                        [](std::pair<float, TravelPoint> const& a, std::pair<float, TravelPoint> const& b)
+                        {
+                            return a.first > b.first;
+                        });
+
+                    for (size_t i = 0; i < weightedPoints.size(); ++i)
+                        travelPointList[i] = weightedPoints[i].second;
+                }
             }
         }
 
@@ -1093,12 +1382,39 @@ bool RequestTravelTargetAction::Execute(Event& event)
 
     ai->TellDebug(ai->GetMaster(), "Getting new destination ranges for " + TravelDestinationPurposeName.at(actionPurpose), "debug travel");
 
-    *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, purpose = actionPurpose]() { return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)purpose); });
+    bool isOrganicRestockTrip = false;
+    std::vector<int32> restockVendorEntries;
+    if (actionPurpose == TravelDestinationPurpose::Vendor &&
+        !ai->HasRealPlayerMaster() &&
+        !AI_VALUE(bool, "should sell"))
+    {
+        CollectOrganicRestockVendorEntries(ai, bot, context, restockVendorEntries);
+        if (!restockVendorEntries.empty() ||
+            ChooseRpgTargetAction::HasAffordableOrganicRestockNeed(ai, WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) ? 400u : 150u))
+            isOrganicRestockTrip = true;
+    }
+
+    if (!restockVendorEntries.empty())
+    {
+        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async,
+            [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, entries = std::move(restockVendorEntries)]()
+            {
+                PartitionedTravelList list = sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::Vendor, entries, false);
+                if (list.empty())
+                    list = sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::Vendor);
+                return list;
+            });
+    }
+    else
+    {
+        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::async, [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, purpose = actionPurpose]() { return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)purpose); });
+    }
 
     AI_VALUE(TravelTarget*, "travel target")->SetStatus(TravelStatus::TRAVEL_STATUS_PREPARE);
     SET_AI_VALUE2(std::string, "manual string", "future travel purpose", getQualifier());
     SET_AI_VALUE2(std::string, "manual string", "future travel condition", event.getSource());
     SET_AI_VALUE2(int, "manual int", "future travel relevance", relevance * 100);
+    SET_AI_VALUE2(std::string, "manual string", "future travel detail", isOrganicRestockTrip ? std::string("organic restock") : std::string());
 
     return true;
 }
@@ -1159,7 +1475,11 @@ bool RequestTravelTargetAction::isUseful() {
             purposeHint == TravelDestinationPurpose::AH || purposeHint == TravelDestinationPurpose::Mail ||
             (sPlayerbotAIConfig.livingEconomyOverhaul && purposeHint == TravelDestinationPurpose::Bank))
         {
+            bool const urgentHunterAmmo = (purposeHint == TravelDestinationPurpose::Vendor &&
+                bot->getClass() == CLASS_HUNTER &&
+                ChooseRpgTargetAction::NeedsAffordableAmmoRestock(ai, 150u));
             bool urgent = (purposeHint == TravelDestinationPurpose::Repair && AI_VALUE(bool, "should repair")) ||
+                urgentHunterAmmo ||
                 ((purposeHint == TravelDestinationPurpose::Vendor || purposeHint == TravelDestinationPurpose::AH) && AI_VALUE(uint8, "bag space") > 90);
 
             if (!urgent && NeedQuestObjectiveValue::HasIncompleteObjective(ai) &&
@@ -1183,6 +1503,10 @@ bool RequestTravelTargetAction::isAllowed() const
     case TravelDestinationPurpose::Repair:
         return AI_VALUE(bool, "should repair") ? true : (urand(1, 100) < 90);
     case TravelDestinationPurpose::Vendor:
+        if (bot->getClass() == CLASS_HUNTER &&
+            ChooseRpgTargetAction::NeedsAffordableAmmoRestock(ai, WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) ? 400u : 150u))
+            return true;
+        return urand(1, 100) < 90;
     case TravelDestinationPurpose::AH:
         return urand(1, 100) < 90;
     case TravelDestinationPurpose::Mail:

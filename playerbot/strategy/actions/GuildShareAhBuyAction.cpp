@@ -1,5 +1,7 @@
 #include "playerbot/playerbot.h"
 #include "GuildShareAhBuyAction.h"
+#include "playerbot/BotBudgetPlanner.h"
+#include "playerbot/FactionMarketLedger.h"
 #include "playerbot/strategy/values/BudgetValues.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "playerbot/ServerFacade.h"
@@ -214,7 +216,7 @@ bool GuildShareAhBuyAction::Execute(Event& event)
     for (const auto& entry : shareList)
         finishedItemIds.insert(entry.itemId);
 
-    uint32 availableBudget = AI_VALUE2(uint32, "free money for", uint32(NeedMoneyFor::guild));
+    uint32 availableBudget = BotBudgetPlanner::GetFreeMoneyFor(ai, BudgetCategory::GuildShare);
 
     struct AuctionCandidate
     {
@@ -228,60 +230,97 @@ bool GuildShareAhBuyAction::Execute(Event& event)
     AuctionCandidate bestCandidate = { nullptr, 0, 0, 0, false };
     uint32 bestPricePerItem = std::numeric_limits<uint32>::max();
 
-    AuctionHouseObject::AuctionEntryMapBounds bounds = auctionHouse->GetAuctionsBounds();
-    for (auto itr = bounds.first; itr != bounds.second; ++itr)
+    MarketFaction const ahFaction = GetMarketFactionForHouse(ahEntry->houseId);
+    std::vector<IndexedAuctionEntry> indexedEntries;
+    indexedEntries.reserve(10);
+
+    for (auto const& [neededItemId, neededCount] : neededItems)
     {
-        AuctionEntry* auction = itr->second;
-        if (!auction || auction->buyout == 0)
-            continue; // Skip auctions with no buyout
-
-        if (auction->owner == bot->GetGUIDLow())
+        if (neededCount == 0)
             continue;
 
-        Item* item = sAuctionMgr.GetAItem(auction->itemGuidLow);
-        if (!item)
+        ItemPrototype const* neededProto = sObjectMgr.GetItemPrototype(neededItemId);
+        if (!neededProto)
             continue;
 
-        uint32 auctionItemId = item->GetProto()->ItemId;
-        uint32 auctionCount = item->GetCount();
-
-        auto it = neededItems.find(auctionItemId);
-        if (it == neededItems.end())
-            continue;
-
-        // Don't buy more than we actually need
-        if (auctionCount > it->second)
-            continue;
-
-        if (auction->buyout > availableBudget || auction->buyout > bot->GetMoney())
-            continue;
-
-        ItemPosCountVec dest;
-        InventoryResult msg = bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, auctionItemId, auctionCount);
-        if (msg != EQUIP_ERR_OK)
-            continue;
-
-        bool isFinished = finishedItemIds.count(auctionItemId) > 0;
-        uint32 pricePerItem = auction->buyout / auctionCount;
-
-        // Prioritize items over crafting materials
-        if (bestCandidate.auction)
+        // Fair-price cap via FactionMarketLedger: refuse gouged listings > 1.5x live clearing/median (or 3x base value).
+        ItemMarketStats st;
+        uint32 fairMarket = 0;
+        if (sFactionMarketLedger.GetItemStats(ahFaction, neededItemId, st))
         {
-            if (bestCandidate.isFinishedItem && !isFinished)
+            if (st.ewmaClearingPrice > 0 && st.medianUnitBuyout > 0)
+                fairMarket = static_cast<uint32>((static_cast<uint64>(st.ewmaClearingPrice) * 6ull + static_cast<uint64>(st.medianUnitBuyout) * 4ull) / 10ull);
+            else if (st.ewmaClearingPrice > 0)
+                fairMarket = st.ewmaClearingPrice;
+            else
+                fairMarket = st.medianUnitBuyout;
+        }
+        uint32 const baseCap = std::max<uint32>(100u, ItemUsageValue::GetItemBaseValue(neededProto) * 3u);
+        uint32 const fairUnitCap = fairMarket > 0
+            ? std::max<uint32>(baseCap, static_cast<uint32>((static_cast<uint64>(fairMarket) * 3ull) / 2ull))
+            : baseCap;
+
+        if (!sFactionMarketLedger.FindCheapestAuctionsForItem(ahFaction, neededItemId, indexedEntries, 10u))
+            continue;
+
+        for (IndexedAuctionEntry const& entry : indexedEntries)
+        {
+            if (entry.ownerGuidLow == bot->GetGUIDLow())
                 continue;
 
-            if (!bestCandidate.isFinishedItem && isFinished)
+            AuctionEntry* auction = auctionHouse->GetAuction(entry.auctionId);
+            if (!auction || auction->buyout == 0)
+                continue; // Skip expired/bought/no-buyout auctions
+
+            if (auction->owner == bot->GetGUIDLow())
+                continue;
+
+            Item* item = sAuctionMgr.GetAItem(auction->itemGuidLow);
+            if (!item)
+                continue;
+
+            uint32 const auctionItemId = item->GetProto()->ItemId;
+            uint32 const auctionCount = item->GetCount();
+            if (auctionItemId != neededItemId || auctionCount == 0)
+                continue;
+
+            // Don't buy more than we actually need
+            if (auctionCount > neededCount)
+                continue;
+
+            if (auction->buyout > availableBudget || auction->buyout > bot->GetMoney())
+                continue;
+
+            uint32 const pricePerItem = auction->buyout / auctionCount;
+            if (pricePerItem > fairUnitCap)
+                continue;
+
+            ItemPosCountVec dest;
+            InventoryResult msg = bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, auctionItemId, auctionCount);
+            if (msg != EQUIP_ERR_OK)
+                continue;
+
+            bool isFinished = finishedItemIds.count(auctionItemId) > 0;
+
+            // Prioritize finished items over crafting materials
+            if (bestCandidate.auction)
+            {
+                if (bestCandidate.isFinishedItem && !isFinished)
+                    continue;
+
+                if (!bestCandidate.isFinishedItem && isFinished)
+                {
+                    bestPricePerItem = pricePerItem;
+                    bestCandidate = { auction, auctionItemId, auction->buyout, auctionCount, isFinished };
+                    continue;
+                }
+            }
+
+            if (pricePerItem < bestPricePerItem)
             {
                 bestPricePerItem = pricePerItem;
                 bestCandidate = { auction, auctionItemId, auction->buyout, auctionCount, isFinished };
-                continue;
             }
-        }
-
-        if (pricePerItem < bestPricePerItem)
-        {
-            bestPricePerItem = pricePerItem;
-            bestCandidate = { auction, auctionItemId, auction->buyout, auctionCount, isFinished };
         }
     }
 

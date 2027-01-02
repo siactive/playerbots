@@ -328,13 +328,35 @@ void PlayerbotFactory::Refresh()
     if (!ai->HasCheat(BotCheatMask::item))
         return;
 
-    InitAmmo();
-    InitFood();
+    bool changed = false;
+    if (sPlayerbotAIConfig.cheatFreeAmmo)
+    {
+        InitAmmo();
+        changed = true;
+    }
+    if (sPlayerbotAIConfig.cheatFreeFoodAndWater)
+    {
+        InitFood();
+        changed = true;
+    }
     if (sPlayerbotAIConfig.cheatFreePotions)
+    {
         InitPotions();
-    InitReagents();
-    AddConsumables();
-    if(sRandomPlayerbotMgr.GetDatabaseDelay("CharacterDatabase") < 10 * IN_MILLISECONDS)
+        changed = true;
+    }
+    if (sPlayerbotAIConfig.cheatFreeCrafting)
+    {
+        InitReagents();
+        changed = true;
+    }
+    if ((bot->getClass() == CLASS_ROGUE && sPlayerbotAIConfig.cheatFreePoisons) ||
+        (bot->getClass() != CLASS_ROGUE && sPlayerbotAIConfig.cheatFreePotions))
+    {
+        AddConsumables();
+        changed = true;
+    }
+
+    if (changed && sRandomPlayerbotMgr.GetDatabaseDelay("CharacterDatabase") < 10 * IN_MILLISECONDS)
         bot->SaveToDB();
 }
 

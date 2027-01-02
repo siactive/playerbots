@@ -106,6 +106,12 @@ void RpgHelper::AfterExecute(bool doDelay, bool waitForGroup, std::string nextAc
             RESET_AI_VALUE2(bool, "should travel named", "trainer trade");
 
             GuidPosition const curTarget = guidP();
+            if (curTarget.IsCreature())
+                RESET_AI_VALUE2(bool, "vendor has useful item", curTarget.GetEntry());
+            context->ClearValues("item usage");
+            context->ClearValues("free money for");
+            context->ClearValues("money needed for");
+
             std::string const curTargetKey = std::to_string(curTarget.GetRawValue());
             std::string const prevTargetKey = AI_VALUE2(std::string, "manual string", "rpg service chain target");
             int32 chainCount = (prevTargetKey == curTargetKey)
@@ -116,6 +122,30 @@ void RpgHelper::AfterExecute(bool doDelay, bool waitForGroup, std::string nextAc
             {
                 TownErrandPlan& plan = ai->GetTownErrandPlan();
                 uint32 const nowSec = ai::NowGoalLeaseSec();
+
+                // Rogue organic poison brewing: right after buying poison reagents at a vendor,
+                // immediately brew poisons in place before leaving/advancing the VendorBuy step.
+                if (doDelay && chainCount < 4 &&
+                    bot->getClass() == CLASS_ROGUE &&
+                    !sPlayerbotAIConfig.cheatFreePoisons &&
+                    ai->NeedsPoisonRestock() &&
+                    plan.IsActive(nowSec) &&
+                    plan.CurrentStep() == TownErrandStep::VendorBuy)
+                {
+                    if (Trigger* craftTrig = context->GetTrigger("rpg craft"))
+                    {
+                        if (craftTrig->IsActive())
+                        {
+                            ++chainCount;
+                            SET_AI_VALUE2(std::string, "manual string", "rpg service chain target", curTargetKey);
+                            SET_AI_VALUE2(int32, "manual int", "rpg service chain count", chainCount);
+                            SET_AI_VALUE(std::string, "next rpg action", "rpg craft");
+                            setDelay(waitForGroup);
+                            return;
+                        }
+                    }
+                }
+
                 while (plan.IsActive(nowSec) && ChooseRpgTargetAction::IsTownErrandStepSatisfied(ai, plan.CurrentStep()))
                     plan.AdvanceStep(nowSec);
 
@@ -130,11 +160,18 @@ void RpgHelper::AfterExecute(bool doDelay, bool waitForGroup, std::string nextAc
                 if (!doDelay)
                 {
                     SET_AI_VALUE2(int32, "manual int", "rpg service chain count", 0);
-                    plan.SkipStep(nowSec);
-                    if (!plan.IsActive(nowSec))
+                    // For VendorBuy, allow visiting another vendor in town (e.g. Innkeeper -> Bowyer/Poison Vendor)
+                    // up to the bounded visit cap (3) instead of aborting the whole step on one vendor.
+                    bool const deferVendorSkip = (plan.CurrentStep() == TownErrandStep::VendorBuy &&
+                        AI_VALUE2_EXISTS(int32, "manual int", "town plan vendor visits", 0) + 1 < 3);
+                    if (!deferVendorSkip)
                     {
-                        ChooseRpgTargetAction::CompleteTownErrandPlan(ai, true);
-                        return;
+                        plan.SkipStep(nowSec);
+                        if (!plan.IsActive(nowSec))
+                        {
+                            ChooseRpgTargetAction::CompleteTownErrandPlan(ai, true);
+                            return;
+                        }
                     }
                     nextAction = "rpg cancel";
                 }
@@ -339,7 +376,16 @@ bool RpgCancelAction::Execute(Event& event)
         // Only ignore cancelledTarget if the plan is done or this NPC still matches the active step
         // (failed/stalled), so a small-town blacksmith left for Mail stays eligible for VendorBuy later.
         if (cancelledTarget && (!plan.IsActive(nowSec) || ChooseRpgTargetAction::DoesTargetMatchTownErrandStep(ai, cancelledTarget, plan.CurrentStep())))
+        {
             AI_VALUE(std::set<ObjectGuid>&, "ignore rpg target").insert(cancelledTarget);
+            if (plan.IsActive(nowSec) && plan.CurrentStep() == TownErrandStep::VendorBuy)
+            {
+                int32 const visits = AI_VALUE2_EXISTS(int32, "manual int", "town plan vendor visits", 0) + 1;
+                SET_AI_VALUE2(int32, "manual int", "town plan vendor visits", visits);
+                if (visits >= 3)
+                    plan.SkipStep(nowSec);
+            }
+        }
 
         if (!plan.IsActive(nowSec))
         {
@@ -1221,9 +1267,14 @@ bool RpgCraftAction::Execute(Event& event)
             ? Event("rpg action", chat->formatWorldobject(nearbyStationGo))
             : ActionEvent(event));
 
+    bool const roguePoisonChain = (bot->getClass() == CLASS_ROGUE &&
+        !sPlayerbotAIConfig.cheatFreePoisons &&
+        ai->NeedsPoisonRestock());
     bool doAction = ai->DoSpecificAction(ActionName(), craftEvent, true);
-    if ((sPlayerbotAIConfig.livingEconomyOverhaul || sPlayerbotAIConfig.endgameEconomyAndResistance) &&
-        doAction && (matchesTargetFocus || nearbyStationGo != nullptr))
+    if (doAction &&
+        (((sPlayerbotAIConfig.livingEconomyOverhaul || sPlayerbotAIConfig.endgameEconomyAndResistance) &&
+          (matchesTargetFocus || nearbyStationGo != nullptr)) ||
+         (roguePoisonChain && ai->NeedsPoisonRestock())))
     {
         ObjectGuid const curTarget = targetGuidP;
         if (curTarget != lastCraftTarget)
@@ -1232,7 +1283,8 @@ bool RpgCraftAction::Execute(Event& event)
             craftChainCount = 0;
         }
 
-        if (craftChainCount < 8)
+        uint8 const maxCraftChain = (matchesTargetFocus || nearbyStationGo != nullptr) ? 8u : 6u;
+        if (craftChainCount < maxCraftChain)
         {
             ++craftChainCount;
             rpg->AfterExecute(doAction, true, "rpg craft");

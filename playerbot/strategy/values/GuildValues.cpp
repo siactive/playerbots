@@ -9,6 +9,7 @@
 #include "playerbot/strategy/values/VendorValues.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/BotBudgetPlanner.h"
 #include "Guilds/GuildMgr.h"
 #include <mutex>
 #include <shared_mutex>
@@ -1175,43 +1176,7 @@ bool NeedsProfessionReagentsValue::IsSecondarySkillBook(uint32 itemId)
 
 uint32 NeedsProfessionReagentsValue::GetSecondarySkillBookBudget(PlayerbotAI* ai)
 {
-    if (!ai)
-        return 0u;
-
-    if (ai->HasCheat(BotCheatMask::gold))
-        return 10000000u;
-
-    Player* bot = ai->GetBot();
-    AiObjectContext* context = ai->GetAiObjectContext();
-    if (!bot || !context)
-        return 0u;
-
-    uint32 const rawMoney = bot->GetMoney();
-    uint32 const repairAndAmmo =
-        AI_VALUE(uint32, "repair cost") +
-        AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::ammo);
-    uint32 const spellNeed = AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::spells);
-    bool hasEligibleSecondaryBookSkill = false;
-    static constexpr SkillType kBookSkills[] = { SKILL_FISHING, SKILL_COOKING, SKILL_FIRST_AID };
-    for (SkillType sk : kBookSkills)
-    {
-        if (!bot->HasSkill(sk))
-            continue;
-        uint16 const cur = bot->GetSkillValuePure(sk);
-        uint16 const mx = bot->GetSkillMaxPure(sk);
-        if ((mx == 150 && cur >= 140) ||
-            (sk == SKILL_FIRST_AID && ((cur >= 180 && !bot->HasSpell(7929)) || (cur >= 210 && !bot->HasSpell(10840)))))
-        {
-            hasEligibleSecondaryBookSkill = true;
-            break;
-        }
-    }
-    // Reserve actual current repair bill + ammo, and drop spell/mount starvation once eligible (140+/150 or bandage manuals)
-    // so 22s-1g permanent secondary rank unlocks are not blocked by 19-slot hypothetical wipe costs or 70g-100g mount targets.
-    uint32 reserve = repairAndAmmo + (hasEligibleSecondaryBookSkill ? 0u : std::min<uint32>(spellNeed, rawMoney / 2u));
-    if (bot->GetLevel() >= 36 && rawMoney < repairAndAmmo + 3 * GOLD)
-        reserve += AI_VALUE2(uint32, "money needed for", (uint32)NeedMoneyFor::mount);
-    return rawMoney > reserve ? (rawMoney - reserve) : 0u;
+    return BotBudgetPlanner::GetFreeMoneyFor(ai, BudgetCategory::SecondarySkillBook);
 }
 
 std::vector<uint32> NeedsProfessionReagentsValue::GetNeededSecondarySkillBooks(PlayerbotAI* ai, bool checkCooldown)

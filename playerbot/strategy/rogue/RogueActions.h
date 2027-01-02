@@ -443,6 +443,8 @@ namespace ai
 
         bool Execute(Event& event) override
         {
+            bool const freePoisons = ai->HasCheat(BotCheatMask::item) && sPlayerbotAIConfig.cheatFreePoisons;
+
             // Pick a poison item
             uint32 poisonLevel = 0;
             uint32 poisonItemId = 0;
@@ -454,7 +456,7 @@ namespace ai
                 if (proto && (bot->GetLevel() >= proto->RequiredLevel) && (poisonLevel < proto->RequiredLevel))
                 {
                     // Check if the bot has the poison in the bag
-                    if (ai->HasCheat(BotCheatMask::item) || bot->HasItemCount(itemId, 1))
+                    if (freePoisons || bot->HasItemCount(itemId, 1))
                     {
                         poisonItemId = itemId;
                         poisonLevel = proto->RequiredLevel;
@@ -466,7 +468,7 @@ namespace ai
             if (poisonItemId > 0)
             {
                 const uint8 weaponSlot = mainHand ? EQUIPMENT_SLOT_MAINHAND : EQUIPMENT_SLOT_OFFHAND;
-                if (ai->HasCheat(BotCheatMask::item))
+                if (freePoisons)
                 {
                     Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, weaponSlot);
                     if (weapon)
@@ -527,13 +529,15 @@ namespace ai
             if (!weapon || !weapon->GetProto() || weapon->GetProto()->Class != ITEM_CLASS_WEAPON)
                 return false;
 
+            bool const freePoisons = ai->HasCheat(BotCheatMask::item) && sPlayerbotAIConfig.cheatFreePoisons;
+
             // Check if poison item is in bag
             for (const uint32 itemId : poisonItemIds)
             {
                 const ItemPrototype* proto = sObjectMgr.GetItemPrototype(itemId);
                 if (proto && (bot->GetLevel() >= proto->RequiredLevel))
                 {
-                    if (ai->HasCheat(BotCheatMask::item) || bot->HasItemCount(itemId, 1))
+                    if (freePoisons || bot->HasItemCount(itemId, 1))
                     {
                         return true;
                     }

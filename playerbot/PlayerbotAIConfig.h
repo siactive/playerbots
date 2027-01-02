@@ -216,6 +216,11 @@ public:
     float usePotionChance;
     bool cheatFreePotions;
     bool cheatFreeCrafting;
+    bool cheatFreeAmmo = false;
+    bool cheatFreeFoodAndWater = false;
+    bool cheatFreePoisons = false;
+    bool cheatFreeClassReagents = true;
+    bool cheatFreeSoulShards = true;
     float attackEmoteChance;
     bool randomBotAutoCreate;
     uint32 minRandomBots, maxRandomBots;

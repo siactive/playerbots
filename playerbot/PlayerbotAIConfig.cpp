@@ -182,6 +182,11 @@ bool PlayerbotAIConfig::Initialize()
     usePotionChance = config.GetFloatDefault("AiPlayerbot.UsePotionChance", 1.0f);
     cheatFreePotions = config.GetBoolDefault("AiPlayerbot.CheatFreePotions", true);
     cheatFreeCrafting = config.GetBoolDefault("AiPlayerbot.CheatFreeCrafting", true);
+    cheatFreeAmmo = config.GetBoolDefault("AiPlayerbot.CheatFreeAmmo", false);
+    cheatFreeFoodAndWater = config.GetBoolDefault("AiPlayerbot.CheatFreeFoodAndWater", false);
+    cheatFreePoisons = config.GetBoolDefault("AiPlayerbot.CheatFreePoisons", false);
+    cheatFreeClassReagents = config.GetBoolDefault("AiPlayerbot.CheatFreeClassReagents", true);
+    cheatFreeSoulShards = config.GetBoolDefault("AiPlayerbot.CheatFreeSoulShards", true);
     attackEmoteChance = config.GetFloatDefault("AiPlayerbot.AttackEmoteChance", 0.0f);
 
     jumpNoCombatChance = config.GetFloatDefault("AiPlayerbot.JumpNoCombatChance", 0.5f);

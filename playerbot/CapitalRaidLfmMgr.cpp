@@ -95,6 +95,9 @@ namespace
         if (!HasGoodRaidDurability(bot))
             return false;
 
+        if (!ai->IsAmmoReadyForGroup(400u))
+            return false;
+
         return true;
     }
 

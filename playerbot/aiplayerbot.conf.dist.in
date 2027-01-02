@@ -137,9 +137,17 @@ AiPlayerbot.RandomBotAccountCount = 200
 
 # --- Economy & Potions ---
 # Set to 0 so bots only drink potions or craft/enchant using real reagents/tools they loot, craft, or buy on AH
-# (while preserving item cheats for arrows, food/water, soul shards, and class spell reagents). C++ defaults: 1.
+# Granular consumable / crafting / QoL cheat toggles (effective when bot/randombot has the 'item' cheat):
+# Organic defaults (0): Oils/Stones/Potions, Crafting, Ammo/Thrown (BG emergency white-arrow fallback only),
+# Food/Water/Pet Food, and Rogue Poisons are acquired organically via vendors/AH/crafting.
+# QoL defaults (1): Class spell reagents (Arcane Powder, Ankhs, Symbols, etc.) and Warlock Soul Shards (6265).
 # AiPlayerbot.CheatFreePotions = 1
 # AiPlayerbot.CheatFreeCrafting = 1
+# AiPlayerbot.CheatFreeAmmo = 0
+# AiPlayerbot.CheatFreeFoodAndWater = 0
+# AiPlayerbot.CheatFreePoisons = 0
+# AiPlayerbot.CheatFreeClassReagents = 1
+# AiPlayerbot.CheatFreeSoulShards = 1
 
 # --- Symmetric World PvP Raids & Town Guard Defense ---
 # AiPlayerbot.WorldPvp.Enabled = 1

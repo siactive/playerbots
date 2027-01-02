@@ -2,6 +2,7 @@
 
 #include "playerbot/playerbot.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/FactionMarketLedger.h"
 #include "playerbot/PlayerbotFactory.h"
 #include "strategy/values/LastMovementValue.h"
 #include "strategy/values/MaintenanceValues.h"
@@ -1025,6 +1026,7 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     if (time(nullptr) > (MirrorAhTimer + 10))
     {
         MirrorAhTimer = time(nullptr);
+        sFactionMarketLedger.RefreshFromAuctionHouse();
         MirrorAh();
     }
 

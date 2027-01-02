@@ -11,6 +11,7 @@
 #include "Mails/Mail.h"
 #include "Maps/SpawnGroupDefines.h"
 #include "playerbot/strategy/actions/ChooseTravelTargetAction.h"
+#include "playerbot/strategy/actions/ChooseRpgTargetAction.h"
 #include "playerbot/RandomPlayerbotMgr.h"
 
 using namespace ai;
@@ -478,6 +479,50 @@ bool NeedTravelPurposeValue::Calculate()
                 return true;
             if (((!ai->HasRealPlayerMaster() && !bot->GetGroup()) || AI_VALUE2(bool, "has strategy", "free")) && AI_VALUE(bool, "should sell") && AI_VALUE(bool, "can sell"))
                 return true;
+        }
+        // Organic restock travel (ammo / sustenance / poisons) gated strictly by BotBudgetPlanner affordability + cooldown.
+        if (!inDungeon && !bot->InBattleGround() && !ai->HasRealPlayerMaster() &&
+            ai->HasStrategy("rpg vendor", BotState::BOT_STATE_NON_COMBAT) &&
+            (!bot->GetGroup() || ai->IsGroupLeader() || AI_VALUE2(bool, "has strategy", "free")))
+        {
+            time_t const now = time(nullptr);
+            time_t const lastRestockTrip = AI_VALUE2_EXISTS(time_t, "manual time", "last organic restock trip", 0);
+            bool const inCapital = WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL);
+            bool const isHunter = (bot->getClass() == CLASS_HUNTER);
+            uint32 const ammoThreshold = (isHunter && inCapital) ? 400u : 150u;
+            time_t const ammoCooldown = isHunter ? (inCapital ? 300 : 180) : 600;
+
+            if (ChooseRpgTargetAction::NeedsAffordableAmmoRestock(ai, ammoThreshold) &&
+                (!lastRestockTrip || (now - lastRestockTrip) >= ammoCooldown))
+                return true;
+
+            // Group leader: guide party to vendor if a nearby following Hunter member is critically low (< 100 ammo) and can afford restock.
+            if (!sPlayerbotAIConfig.cheatFreeAmmo && bot->GetGroup() && ai->IsGroupLeader() &&
+                (!lastRestockTrip || (now - lastRestockTrip) >= 300))
+            {
+                for (Group::MemberSlot const& slot : bot->GetGroup()->GetMemberSlots())
+                {
+                    if (slot.guid == bot->GetObjectGuid())
+                        continue;
+                    Player* member = sObjectMgr.GetPlayer(slot.guid);
+                    if (!member || !member->IsInWorld() || member->getClass() != CLASS_HUNTER ||
+                        member->GetMap() != bot->GetMap() ||
+                        !member->IsWithinDistInMap(bot, sPlayerbotAIConfig.sightDistance))
+                        continue;
+                    PlayerbotAI* mAi = member->GetPlayerbotAI();
+                    if (mAi && !mAi->HasRealPlayerMaster() &&
+                        ChooseRpgTargetAction::NeedsAffordableAmmoRestock(mAi, 100u))
+                        return true;
+                }
+            }
+
+            if (AI_VALUE(uint8, "bag space") < 95 &&
+                (!lastRestockTrip || (now - lastRestockTrip) >= 600))
+            {
+                if (ChooseRpgTargetAction::NeedsAffordableSustenanceRestock(ai) ||
+                    ChooseRpgTargetAction::NeedsAffordablePoisonRestock(ai))
+                    return true;
+            }
         }
         break;
     case TravelDestinationPurpose::AH:

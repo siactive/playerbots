@@ -709,6 +709,8 @@ namespace ai
     public:
         DrinkAction(PlayerbotAI* ai) : UseAction(ai, "drink") {}
 
+        bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreeFoodAndWater; }
+
         bool Execute(Event& event) override
         {
             if (sServerFacade.IsInCombat(bot))
@@ -717,7 +719,7 @@ namespace ai
             if (!bot->HasMana())
                 return false;
 
-            if (ai->HasCheat(BotCheatMask::item))
+            if (ai->HasCheat(BotCheatMask::item) && sPlayerbotAIConfig.cheatFreeFoodAndWater)
             {
                 if (bot->IsNonMeleeSpellCasted(true))
                     return false;
@@ -796,7 +798,11 @@ namespace ai
 
         bool isPossible() override
         {
-            return !sServerFacade.IsInCombat(bot) && UseAction::isPossible();
+            if (sServerFacade.IsInCombat(bot) || !UseAction::isPossible())
+                return false;
+            if (!ai->HasCheat(BotCheatMask::item) || !sPlayerbotAIConfig.cheatFreeFoodAndWater)
+                return !AI_VALUE2(std::list<Item*>, "inventory items", name).empty();
+            return true;
         }
     };
 
@@ -805,12 +811,14 @@ namespace ai
     public:
         EatAction(PlayerbotAI* ai) : UseAction(ai, "food") {}
 
+        bool RequireOwnedItem() const override { return !sPlayerbotAIConfig.cheatFreeFoodAndWater; }
+
         bool Execute(Event& event) override
         {
             if (sServerFacade.IsInCombat(bot))
                 return false;
 
-            if (ai->HasCheat(BotCheatMask::item))
+            if (ai->HasCheat(BotCheatMask::item) && sPlayerbotAIConfig.cheatFreeFoodAndWater)
             {
                 if (bot->IsNonMeleeSpellCasted(true))
                     return false;
@@ -872,7 +880,11 @@ namespace ai
 
         bool isPossible() override
         {
-            return !sServerFacade.IsInCombat(bot) && UseAction::isPossible();
+            if (sServerFacade.IsInCombat(bot) || !UseAction::isPossible())
+                return false;
+            if (!ai->HasCheat(BotCheatMask::item) || !sPlayerbotAIConfig.cheatFreeFoodAndWater)
+                return !AI_VALUE2(std::list<Item*>, "inventory items", name).empty();
+            return true;
         }
     };
 }

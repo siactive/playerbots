@@ -191,19 +191,38 @@ bool RequiresItemToUse(const ItemPrototype* itemProto, PlayerbotAI* ai, Player* 
     if (!ai->HasCheat(BotCheatMask::item))
         return true;
 
+    if (IsFood(itemProto) || IsDrink(itemProto) ||
+        ItemUsageValue::IsHpFoodOrDrink(itemProto) || ItemUsageValue::IsManaFoodOrDrink(itemProto))
+    {
+        return !sPlayerbotAIConfig.cheatFreeFoodAndWater;
+    }
+
+    if (itemProto->Class == ITEM_CLASS_CONSUMABLE &&
+        (itemProto->AllowableClass & CLASSMASK_ALL_PLAYABLE) != CLASSMASK_ALL_PLAYABLE &&
+        (itemProto->AllowableClass & (1 << (CLASS_ROGUE - 1))) != 0)
+    {
+        return !sPlayerbotAIConfig.cheatFreePoisons;
+    }
+
     if (!sPlayerbotAIConfig.cheatFreePotions)
     {
-        if (ItemUsageValue::IsHealingPotion(itemProto) || ItemUsageValue::IsManaPotion(itemProto) || ItemUsageValue::IsBandage(itemProto))
+        // In Classic 1.12.1 (ClassicDB), potions, elixirs, flasks, scrolls, bandages, healthstones,
+        // weapon oils, and sharpening/weightstones all share ITEM_CLASS_CONSUMABLE (mostly SubClass 0).
+        // Food/drink and Rogue poisons are already handled by their dedicated flags above.
+        if (itemProto->Class == ITEM_CLASS_CONSUMABLE ||
+            ItemUsageValue::IsHealingPotion(itemProto) ||
+            ItemUsageValue::IsManaPotion(itemProto) ||
+            ItemUsageValue::IsBandage(itemProto))
             return true;
 
-        // Classic Healthstones use SubClass 6 (ITEM_SUBCLASS_ITEM_ENHANCEMENT) + SPELL_EFFECT_HEAL
-        if (itemProto->Class == ITEM_CLASS_CONSUMABLE && itemProto->SubClass == ITEM_SUBCLASS_ITEM_ENHANCEMENT)
+        // Oils, Sharpening Stones, Weightstones (temporary weapon enchants classified as trade goods)
+        if (itemProto->Class == ITEM_CLASS_TRADE_GOODS && itemProto->Spells[0].SpellId)
         {
-            for (int j = 0; j < MAX_ITEM_PROTO_SPELLS; ++j)
+            if (SpellEntry const* sp = sServerFacade.LookupSpellInfo(itemProto->Spells[0].SpellId))
             {
-                if (SpellEntry const* sp = itemProto->Spells[j].SpellId ? sServerFacade.LookupSpellInfo(itemProto->Spells[j].SpellId) : nullptr)
+                for (int j = 0; j < MAX_EFFECT_INDEX; ++j)
                 {
-                    if (sp->Effect[0] == SPELL_EFFECT_HEAL || sp->Effect[1] == SPELL_EFFECT_HEAL || sp->Effect[2] == SPELL_EFFECT_HEAL)
+                    if (sp->Effect[j] == SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY)
                         return true;
                 }
             }
