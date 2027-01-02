@@ -1,8 +1,15 @@
-# Custom Changes (`siactive/playerbots`)
+# Living Azeroth — Custom Changes (`siactive/playerbots`, `living-azeroth`)
 
-This fork of [`cmangos/playerbots`](https://github.com/cmangos/playerbots) (based on `a65fd59c`) is built to run **paired** with [`siactive/mangos-classic`](https://github.com/siactive/mangos-classic) (`local-custom` branch) to make a Vanilla 1.12.1 realm feel alive with **2,000–2,300+ autonomous bots**.
+> [!IMPORTANT]
+> **Vanilla 1.12.1-Only Hard-Fork Compatibility Notice (`living-azeroth`):**
+> - The **`living-azeroth`** branch (renamed from `local-custom`) is a permanent **CMaNGOS Classic (Vanilla 1.12.1)-only hard fork** requiring paired **`siactive/mangos-classic` (`living-azeroth`) + `siactive/playerbots` (`living-azeroth`)**.
+> - TBC (`MANGOSBOT_ONE`), WotLK (`MANGOSBOT_TWO`), Death Knight, bundled `ahbot`, and non-CMaNGOS (`MANGOS`) code have been permanently removed — this branch **will not compile** on TBC, WotLK, or stock upstream `cmangos/mangos-classic`.
+> - For the last pre-hard-fork multi-expansion-compatible snapshot, use branch **`archive/pre-vanilla-hardfork`** or tag **`v2-pre-vanilla-fork-baseline`** (`master` remains untouched at the upstream `cmangos/playerbots` fork point).
+> - **Phase 1 Organic Living-World Defaults:** Enables owned `GoalLease` arbitration, bounded `TownErrandPlan` checklists, shared per-map `SquadBlackboard` coordination, `FactionMarketLedger` live faction AH valuation/scarcity tracking, `BotBudgetPlanner`, and organic consumable defaults (`CheatFreeAmmo = 0`, `CheatFreeFoodAndWater = 0`, `CheatFreePoisons = 0`), while `CheatFreeClassReagents = 1`, `CheatFreeSoulShards = 1`, `taxi`, and `breath` remain QoL-exempt by default (`BUILD_PLAYERBOTS_TESTS = OFF`).
 
-Every new `aiplayerbot.conf` setting defaults to **stock upstream behavior** (`0` / off, or `CheatFree* = 1`) until you turn it on.
+This fork of [`cmangos/playerbots`](https://github.com/cmangos/playerbots) (based on `a65fd59c`) is built to run **paired** with [`siactive/mangos-classic`](https://github.com/siactive/mangos-classic) (`living-azeroth` branch) to make a Vanilla 1.12.1 realm feel alive with **2,000–2,300+ autonomous bots**.
+
+Legacy opt-in feature flags default to stock behavior until enabled, while the Phase 1 granular organic economy toggles default to the Living Azeroth Vanilla settings (`CheatFreeAmmo = 0`, `CheatFreeFoodAndWater = 0`, `CheatFreePoisons = 0`, `CheatFreeClassReagents = 1`, `CheatFreeSoulShards = 1`).
 
 ---
 
@@ -37,7 +44,7 @@ Every new `aiplayerbot.conf` setting defaults to **stock upstream behavior** (`0
 
 ## 4. Real Player-Driven Economy & Professions (1–300)
 
-- **Real Consumable & Crafting Demand (`CheatFreePotions = 0`, `CheatFreeCrafting = 0`):** Bots consume real healing/mana potions, elixirs, sharpening stones, oils, armor kits, and crafting mats instead of spawning freebies—creating genuine demand across the Auction House. (Quality-of-life cheats remain for Hunter ammo, food/water, soul shards, and class reagents.)
+- **Real Consumable, Ammo, Food/Water, Poison & Crafting Demand (`CheatFreePotions = 0`, `CheatFreeCrafting = 0`, `CheatFreeAmmo = 0`, `CheatFreeFoodAndWater = 0`, `CheatFreePoisons = 0`):** Bots buy, craft, and consume real potions, elixirs, flasks, sharpening stones, oils, armor kits, bandages, food, water, Hunter pet food, Engineering/vendor ammo, thrown weapons, and Rogue poisons instead of conjuring freebies (with a BG-only emergency white-ammo safety net for Hunters, while `taxi`, `breath`, vendor class spell reagents `CheatFreeClassReagents = 1`, and Warlock Soul Shards `CheatFreeSoulShards = 1` stay QoL-exempt). Powered by **`FactionMarketLedger`** (double-buffered faction-scoped clearing prices, scarcity scores, and O(1) indexed buying), **`BotBudgetPlanner`** (single read-only budgeting source of truth), live-cost crafting, and demand-guided gathering.
 - **A Healthy Faction-Linked Auction House (`LivingEconomyOverhaul`):**
   - Bots buy and sell across linked faction AHs (`1,2,3` Alliance / `4,5,6` Horde) while staying off Neutral Goblin AHs when cross-faction AH is off.
   - Fixes deposit math (Vanilla `5%` per 2h instead of `180%`), prices Enchanting dusts accurately, tracks multi-page raw-material depth (up to 60 lots per Trade Good), uses realistic scarcity markups and `1–5%` undercuts, enforces sensible white-item price ceilings, and prioritizes real gear/bag/wand upgrades over junk.
@@ -66,7 +73,7 @@ Every new `aiplayerbot.conf` setting defaults to **stock upstream behavior** (`0
 ## 6. All 19 Classic 5-Man Dungeons, Scarlet Monastery & Polite LFM
 
 - **Capital & Overworld `1T/1H/3D` LFM (`CapitalDungeonLfm.*`):** Bots advertise real 5-man groups in `/4 LFG`, `/2 Trade`, and `/1 General`—both in capital cities and leveling zones—and politely whisper eligible solo real players (`lfm join`, `lfm pass`, `lfm list`, `lfm status`, `lfm stop`). When you join, **lead automatically transfers to you** while bots keep filling the remaining slots to 5/5.
-- **Cohesive Pack-by-Pack Dungeon Runs & Faction-Separated Exterior Rallying:** Tank-led pulls (with flexible leveling tanks/healers under level 50), verified dry-land exterior rally points for all 19 Classic dungeons and 7 Classic raids (separating Alliance vs. Horde by `180–600y` with deterministic per-group spot variance so squads stage safely outside elite caves in parallel and push in together), kill-refreshed 20-minute boss timers, leader regroup waits when a healer is drinking or catching up, entrance corpse runs, BG-queue blocking during runs, and tight `9y` wander leashes.
+- **Cohesive Pack-by-Pack Dungeon Runs, `SquadBlackboard` & Faction-Separated Exterior Rallying:** Shared per-map **`SquadBlackboard`** coordinates MT/OT vs. Raid healer triage (with incoming-heal effective-HP scoring), interrupt claim rotations, shared CC/focus locks, bounded pull-state holds, cleared-breadcrumb retreat paths, and sticky dungeon/raid roles. Tank-led pulls (with flexible leveling tanks/healers under level 50), verified dry-land exterior rally points for all 19 Classic dungeons and 7 Classic raids (separating Alliance vs. Horde by `180–600y` with deterministic per-group spot variance so squads stage safely outside elite caves in parallel and push in together), kill-refreshed 20-minute boss timers, leader regroup waits when a healer is drinking or catching up, entrance corpse runs, BG-queue blocking during runs, and tight `9y` wander leashes.
 - **Tight-Room Safety & Tactical Marks (`SmartRtiAndCc`, `FairHumanGroupLoot`):**
   - Blocks fears and wild gap-closers when unaggroed packs are nearby, prioritizes and snares fleeing humanoids, skips pulls while patrols walk by, and scores packs by neighbor density.
   - Auto-falls back `{skull}` → `{cross}`, uses real class CC (*Sap*, *Freezing Trap*, *Seduction*, *Polymorph*, *Shackle*), protects human-marked CC targets, pulls around corners for LoS, passes with full bags, defers BoE Rare+ & 12–16 slot bags to humans, and follows Classic cross-role anti-ninja roll rules.
@@ -111,7 +118,7 @@ Every new `aiplayerbot.conf` setting defaults to **stock upstream behavior** (`0
 - **Safe Level-Gated Travel (`SafeTravelAndGraduation`):** Blocks low-level bots from flying into high-level hubs (`> level + 5`), clamps home-territory guard walk penalties, unlocks natural Tier-2 home-zone and Northern Stranglethorn Vale (`Lvl 30–35`) graduation, updates stale innkeeper homebinds automatically, keeps Level `10+` bots out of Level-1 walled starter nurseries (and stops broken-gear bots from grabbing grey starter quests), applies solo and grouped capital errand cooldowns, and dissolves stale `> 4` level-spread overworld bot parties so neither bot stalls out of their bracket.
 - **Opposite-Faction Safety (`AvoidOppositeFactionHomeZones`):** Keeps routine leveling, gathering, exploration, sub-40 quest pickups/objectives (including Neutral Ratchet → Barrens traps), sub-45 overland walk routing, and graveyard revives out of enemy home territories while leaving dungeons and Level `28+` World PvP raids untouched.
 - **Transport, Teleport & Memory Fixes:** Fixes Undercity/Thunder Bluff/Thousand Needles/Tram elevators, prevents post-portal dungeon void-walking, blocks bogus cross-map/AV flight wormholes and taxi gold leaks, eliminates `PortalNode` and `RpgItemTrigger` memory leaks (cutting private memory growth significantly in 45-minute soaks), guards timed logouts during pending invites, and makes multi-threaded BG/LFG/static maps safe.
-- **Dual-Layer Cave Navigation & 10-Tier Intent Arbitration (`IntentLeaseAndMacroRoute`):** Keeps long-distance travel paths (`macroPath`) separate from short combat chases/flees so bots fighting inside multi-story mines and caves (Deadmines, Wailing Caverns, Uldaman, Sunken Temple, Maraudon, Blackrock Mountain) resume the exact underground floor waypoint after combat instead of snapping to surface nodes overhead; scores nearby starting nodes by total route time with branch-and-bound pruning; and protects active town errands, quest turn-ins, skill-book journeys, repairs, and dungeon/raid runs from being hijacked by ambient crowd/duel/event coordinators.
+- **Dual-Layer Cave Navigation, Owned `GoalLease` & Bounded `TownErrandPlan` (`IntentLeaseAndMacroRoute` + Phase 1 M1A):** Explicit `MoveChannel::Macro` vs. `MoveChannel::Tactical` keeps long-distance travel paths (`macroPath`) strictly isolated from combat chases/flees/town steps so multi-story cave routes resume cleanly after combat; inline `GoalLease` arbitration with automatic preemption teardown unifies World Events, Capital Gate Duels, Living World Crowds, World PvP Defense, Dungeon/Raid LFM, BGs, and WorldBuffTravel with zero zombie slots; and bounded `TownErrandPlan` checklists complete repair/sell/mail/AH/bank/buy/trainer/craft stops in order and release the bot back into the world immediately.
 
 ---
 
@@ -128,8 +135,13 @@ All options below are documented in `playerbot/aiplayerbot.conf.dist.in` with th
 | `AiPlayerbot.TravelDirectPathMaxAttempts` | `40` | `5` | Limits upfront direct walk probes before using TravelNodes |
 | `AiPlayerbot.TravelDirectPathMaxDist` | `0` | `1000` | Max distance (yd) for direct walk probes |
 | `AiPlayerbot.TravelPathDiagInterval` | `0` | `60`–`300` | Interval (sec) for `[TravelPath]` diagnostic logs |
-| `AiPlayerbot.CheatFreePotions` | `1` | `0` | Makes bots loot, craft, or buy real potions |
+| `AiPlayerbot.CheatFreePotions` | `1` | `0` | Makes bots loot, craft, or buy real potions, elixirs, stones, oils, and bandages |
 | `AiPlayerbot.CheatFreeCrafting` | `1` | `0` | Makes bots gather/buy real crafting mats and tools |
+| `AiPlayerbot.CheatFreeAmmo` | `0` | `0` | `0` = organic Hunter ammo & Warrior/Rogue thrown (BG-only emergency white ammo safety net) |
+| `AiPlayerbot.CheatFreeFoodAndWater` | `0` | `0` | `0` = organic food, water, and Hunter pet food (Mage conjure still preferred first) |
+| `AiPlayerbot.CheatFreePoisons` | `0` | `0` | `0` = organic Rogue poisons (buy poison mats & brew real poisons) |
+| `AiPlayerbot.CheatFreeClassReagents` | `1` | `1` | `1` = QoL exempt for vendor class spell reagents (prevents bot gold drain/softlocks) |
+| `AiPlayerbot.CheatFreeSoulShards` | `1` | `1` | `1` = QoL exempt for Warlock Soul Shards (`6265`) |
 | `AiPlayerbot.AvoidOppositeFactionHomeZones` | `0` | `1` | Keeps leveling and revives out of enemy home zones |
 | `AiPlayerbot.ProfessionProgressionFixes` | `0` | `1` | Fixes AH deposits, enchanting values, reagents, and profession synergy |
 | `AiPlayerbot.LivingEconomyOverhaul` | `0` | `1` | Enables full faction AH depth, crafting stations, rank-ups, and mail flow |
@@ -263,7 +275,7 @@ All options below are documented in `playerbot/aiplayerbot.conf.dist.in` with th
 
 ---
 
-## 4b. Tracks 1–5 Audit Remediation (`eb9097cf`, `local-custom`)
+## 4b. Tracks 1–5 Audit Remediation (`eb9097cf`, `living-azeroth`)
 
 Paired with `siactive/mangos-classic@2d79779ba`.
 
@@ -275,7 +287,7 @@ Paired with `siactive/mangos-classic@2d79779ba`.
 
 ---
 
-## 4c. Part 6 Classic Raid Mechanics (`bbc894d9`, `local-custom`)
+## 4c. Part 6 Classic Raid Mechanics (`bbc894d9`, `living-azeroth`)
 
 Paired with `siactive/mangos-classic@944b371f3` (Part 6 ScriptDevAI/DB/Orb fixes).
 
@@ -294,7 +306,7 @@ Paired with `siactive/mangos-classic@944b371f3` (Part 6 ScriptDevAI/DB/Orb fixes
 
 ---
 
-## 4d. Scarlet Monastery 4-Wing Overhaul (`cdd93a2e`, `local-custom`)
+## 4d. Scarlet Monastery 4-Wing Overhaul (`cdd93a2e`, `living-azeroth`)
 
 `PlayerBots`-only update (`0` core edits, `0` DB migrations, `SenseThreads = 8`-safe).
 
@@ -304,7 +316,7 @@ Paired with `siactive/mangos-classic@944b371f3` (Part 6 ScriptDevAI/DB/Orb fixes
 
 ---
 
-## 4e. Mid-Tier Classic Dungeons Boss Strategies (`caa9a411`, `local-custom`)
+## 4e. Mid-Tier Classic Dungeons Boss Strategies (`caa9a411`, `living-azeroth`)
 
 `PlayerBots`-only update (`0` core edits, `0` DB migrations, `SenseThreads = 8`-safe, O(1) `GetMapId()`-gated). Added `ClassicMidDungeon{Strategies,Triggers,Actions}.{h,cpp}` registered in `StrategyContext.h`, `TriggerContext.h`, `ActionContext.h`, and `DungeonStrategy.cpp` — **8 per-dungeon coordinators + 24 boss fight strategies**:
 
@@ -319,7 +331,7 @@ Paired with `siactive/mangos-classic@944b371f3` (Part 6 ScriptDevAI/DB/Orb fixes
 
 ---
 
-## 4f. High-Tier Endgame Classic Dungeons (+ UBRS) Boss Strategies (`3820f536`, `local-custom`)
+## 4f. High-Tier Endgame Classic Dungeons (+ UBRS) Boss Strategies (`3820f536`, `living-azeroth`)
 
 `PlayerBots`-only update (`0` core edits, `0` DB migrations, `SenseThreads = 8`-safe, O(1) `GetMapId()`-gated). Added `ClassicHighDungeon{Strategies,Triggers,Actions}.{h,cpp}` registered in `StrategyContext.h`, `TriggerContext.h`, `ActionContext.h`, and `DungeonStrategy.cpp` (**5 per-dungeon coordinators + 45 boss fight strategies covering 59 distinct boss NPCs**), plus a 3-line Baroness Anastari possession break exemption in `PossibleAttackTargetsValue::IsImmuneToDamage` (`(target->HasAura(17244) || target->HasAura(17246)) && target->GetHealthPercent() > 49.0f`).
 
@@ -331,7 +343,7 @@ Paired with `siactive/mangos-classic@944b371f3` (Part 6 ScriptDevAI/DB/Orb fixes
 
 ---
 
-## 4g. Live-Soak Economy, Mail, Dungeon LFM, `AsyncBotLogin` & RFC Regroup Fixes (`015436e6`, `63bd4e76`, `local-custom`)
+## 4g. Live-Soak Economy, Mail, Dungeon LFM, `AsyncBotLogin` & RFC Regroup Fixes (`015436e6`, `63bd4e76`, `living-azeroth`)
 
 `PlayerBots`-only update (`0` core edits, `0` DB migrations, `SenseThreads = 8`-safe).
 
@@ -342,7 +354,7 @@ Paired with `siactive/mangos-classic@944b371f3` (Part 6 ScriptDevAI/DB/Orb fixes
 
 ---
 
-## 4h. Broken-Gear Repair Pipeline, Signed `botLevel` Clamp & Slot-by-Slot Affordability (`e68da790`, `local-custom`)
+## 4h. Broken-Gear Repair Pipeline, Signed `botLevel` Clamp & Slot-by-Slot Affordability (`e68da790`, `living-azeroth`)
 
 `PlayerBots`-only update (`0` core edits, `0` DB migrations, `SenseThreads = 8`-safe).
 
@@ -352,7 +364,7 @@ Paired with `siactive/mangos-classic@944b371f3` (Part 6 ScriptDevAI/DB/Orb fixes
 
 ---
 
-## 4i. Complete 10/10 Molten Core Boss AI & 5 Low-Tier Classic Dungeons Boss Strategies (`7d3810e3`, `local-custom`)
+## 4i. Complete 10/10 Molten Core Boss AI & 5 Low-Tier Classic Dungeons Boss Strategies (`7d3810e3`, `living-azeroth`)
 
 `PlayerBots`-only update (`0` core edits, `0` DB migrations, `SenseThreads = 8`-safe, O(1) `GetMapId()`-gated).
 
@@ -361,7 +373,7 @@ Paired with `siactive/mangos-classic@944b371f3` (Part 6 ScriptDevAI/DB/Orb fixes
 
 ---
 
-## 4j. Broken-Weapon Urgent Repair Readiness, Class-Quest Leveling Parity & Starter-Nursery Exclusion (`d3a33384`, `local-custom`)
+## 4j. Broken-Weapon Urgent Repair Readiness, Class-Quest Leveling Parity & Starter-Nursery Exclusion (`d3a33384`, `living-azeroth`)
 
 `PlayerBots`-only update (`0` core edits, `0` DB migrations, `0` new `.conf` keys, `SenseThreads = 8`-safe).
 
@@ -371,7 +383,7 @@ Paired with `siactive/mangos-classic@944b371f3` (Part 6 ScriptDevAI/DB/Orb fixes
 
 ---
 
-## 4k. Opposite-Faction Home-Zone Ratchet Trap, World PvP Guard-Level Sanity, Booty Bay Expert Fishing & Local Armorer Speed (`fe0f5300`, `local-custom`)
+## 4k. Opposite-Faction Home-Zone Ratchet Trap, World PvP Guard-Level Sanity, Booty Bay Expert Fishing & Local Armorer Speed (`fe0f5300`, `living-azeroth`)
 
 `PlayerBots`-only update (`0` core edits, `0` DB migrations, `0` new `.conf` keys, `SenseThreads = 8`-safe).
 
@@ -381,7 +393,7 @@ Paired with `siactive/mangos-classic@944b371f3` (Part 6 ScriptDevAI/DB/Orb fixes
 
 ---
 
-## 4l. Deadmines Moonbrook Barn Spiral Pathing, Faction-Heartland LFM Affinity & Minimal-Tick Lockout Fixes (`2ef4ee32`, `local-custom`)
+## 4l. Deadmines Moonbrook Barn Spiral Pathing, Faction-Heartland LFM Affinity & Minimal-Tick Lockout Fixes (`2ef4ee32`, `living-azeroth`)
 
 Paired with `siactive/mangos-classic@f50f61213`.
 
@@ -391,7 +403,7 @@ Paired with `siactive/mangos-classic@f50f61213`.
 
 ---
 
-## 4m. 4-Pillar Architectural Overhaul: `MacroRoute` Persistence, `BotIntentLease` Preemption, Multi-Floor Cave `TravelNodes` & Lvl `25–45` Skill-Book / Mount-Vault Liquidity (`9aaa36f3`, `local-custom`)
+## 4m. 4-Pillar Architectural Overhaul: `MacroRoute` Persistence, `BotIntentLease` Preemption, Multi-Floor Cave `TravelNodes` & Lvl `25–45` Skill-Book / Mount-Vault Liquidity (`9aaa36f3`, `living-azeroth`)
 
 `PlayerBots`-only update (`0` core edits, `0` SQL schema migrations, `SenseThreads = 8` & `AsyncPathThreads = 6`-safe; new `AiPlayerbot.IntentLeaseAndMacroRoute` defaults to `false`/`0` in C++ & `.dist.in`).
 
@@ -402,7 +414,7 @@ Paired with `siactive/mangos-classic@f50f61213`.
 
 ---
 
-## 4n. 7-Hour Live-Soak Gap Fixes: WSG Multi-Floor Deadlock, Lvl 30+ LFM/AH Freeze & Dynamic Fishing `7732` Casts (`27019065`, `local-custom`)
+## 4n. 7-Hour Live-Soak Gap Fixes: WSG Multi-Floor Deadlock, Lvl 30+ LFM/AH Freeze & Dynamic Fishing `7732` Casts (`27019065`, `living-azeroth`)
 
 `PlayerBots`-only update (`0` core edits, `0` DB migrations, `SenseThreads = 8`-safe).
 
@@ -413,7 +425,7 @@ Paired with `siactive/mangos-classic@f50f61213`.
 
 ---
 
-## 4o. Residual Soak Bottlenecks: Stormwind AH/STV Wall, WSG BattleGroup & Tunnel Stalls & Fishing `150→225` Unblock (`06101ef1`, `local-custom`)
+## 4o. Residual Soak Bottlenecks: Stormwind AH/STV Wall, WSG BattleGroup & Tunnel Stalls & Fishing `150→225` Unblock (`06101ef1`, `living-azeroth`)
 
 `PlayerBots`-only update (`0` core edits, `0` DB migrations, `SenseThreads = 8`-safe).
 
@@ -423,7 +435,7 @@ Paired with `siactive/mangos-classic@f50f61213`.
 
 ---
 
-## 4p. WSG Stall Breaker & Deterministic Escort Cap, Expert Fishing `150→225` Unblock & Lvl `30–31` STV/Capital Loop Fixes (`c319a329`, `local-custom`)
+## 4p. WSG Stall Breaker & Deterministic Escort Cap, Expert Fishing `150→225` Unblock & Lvl `30–31` STV/Capital Loop Fixes (`c319a329`, `living-azeroth`)
 
 `PlayerBots`-only update (`0` core edits, `0` DB migrations, `0` new `.conf` keys, `SenseThreads = 8`-safe).
 
@@ -436,7 +448,7 @@ Paired with `siactive/mangos-classic@f50f61213`.
 
 ---
 
-## 4q. Bot Stealth Tracking & Visibility Hardening (`9770b0f9`, `local-custom`)
+## 4q. Bot Stealth Tracking & Visibility Hardening (`9770b0f9`, `living-azeroth`)
 
 `PlayerBots`-only update (`0` core edits, `0` DB migrations, `0` new `.conf` keys, `SenseThreads = 8`-safe).
 
@@ -446,7 +458,7 @@ Paired with `siactive/mangos-classic@f50f61213`.
 
 ---
 
-## 4r. WSG Roof-Jump `MoveTo2(noPath)`, Flag Z-Guard & Rogue/Feral Stealthed BG Whitelists (`d967aed4`, `local-custom`)
+## 4r. WSG Roof-Jump `MoveTo2(noPath)`, Flag Z-Guard & Rogue/Feral Stealthed BG Whitelists (`d967aed4`, `living-azeroth`)
 
 Paired with `siactive/mangos-classic@342e525da` (`0` DB migrations, `0` new `.conf` keys, `SenseThreads = 8`-safe).
 
@@ -456,7 +468,7 @@ Paired with `siactive/mangos-classic@342e525da` (`0` DB migrations, `0` new `.co
 
 ---
 
-## 4s. Strict `CheatFreePotions = 0` Enforcement & Combat Consumable AH Demand (`68885f28`, `local-custom`)
+## 4s. Strict `CheatFreePotions = 0` Enforcement & Combat Consumable AH Demand (`68885f28`, `living-azeroth`)
 
 `PlayerBots`-only update (`0` core edits, `0` DB migrations, `0` new `.conf` keys, `SenseThreads = 8`-safe).
 
@@ -465,7 +477,7 @@ Paired with `siactive/mangos-classic@342e525da` (`0` DB migrations, `0` new `.co
 
 ---
 
-## 4t. Dungeon/Raid LFM Entry-Timer Extension, Deadmines Non-Boss Exclusion & In-Dungeon Boss Jitter Guard (`e8438969`, `local-custom`)
+## 4t. Dungeon/Raid LFM Entry-Timer Extension, Deadmines Non-Boss Exclusion & In-Dungeon Boss Jitter Guard (`e8438969`, `living-azeroth`)
 
 `PlayerBots`-only update (`0` core edits, `0` DB migrations, `0` new `.conf` keys, `SenseThreads = 8`-safe).
 
@@ -475,7 +487,7 @@ Paired with `siactive/mangos-classic@342e525da` (`0` DB migrations, `0` new `.co
 
 ---
 
-## 4u. Blackfathom Deeps (`Map 48`) Pathing, 4-Shrine Wave Pacing & Kelris/Aku'mai Combat Trigger Fixes (`9226181e`, `local-custom`)
+## 4u. Blackfathom Deeps (`Map 48`) Pathing, 4-Shrine Wave Pacing & Kelris/Aku'mai Combat Trigger Fixes (`9226181e`, `living-azeroth`)
 
 `PlayerBots`-only update (`0` core edits, `0` DB migrations, `0` new `.conf` keys, boot-persisted `classicmangos.ai_playerbot_travelnode*`, `SenseThreads = 8`-safe).
 
@@ -485,7 +497,7 @@ Paired with `siactive/mangos-classic@342e525da` (`0` DB migrations, `0` new `.co
 
 ---
 
-## 4v. Safe Exterior Dungeon & Raid Rally System (`c6dc11d1`, `local-custom`)
+## 4v. Safe Exterior Dungeon & Raid Rally System (`c6dc11d1`, `living-azeroth`)
 
 `PlayerBots`-only update (`0` core edits, `0` DB migrations, `0` new `.conf` keys, `SenseThreads = 8`-safe).
 
@@ -495,7 +507,7 @@ Paired with `siactive/mangos-classic@342e525da` (`0` DB migrations, `0` new `.co
 
 ---
 
-## 4w. Exterior Rally Throughput, `wander`/Taxi Convergence & `negCache` Storm Fixes (`1aaad4e9` + `6960b311`, `local-custom`)
+## 4w. Exterior Rally Throughput, `wander`/Taxi Convergence & `negCache` Storm Fixes (`1aaad4e9` + `6960b311`, `living-azeroth`)
 
 `PlayerBots`-only update (`0` core edits, `0` DB migrations, `SenseThreads = 8`-safe; paired with `AiPlayerbot.CapitalDungeonLfm.EntryTimeoutSec = 900`).
 
@@ -505,7 +517,7 @@ Paired with `siactive/mangos-classic@342e525da` (`0` DB migrations, `0` new `.co
 
 ---
 
-## 4x. Exterior Dungeon Drought, Scattered-Squad Cleanup & `MoveTo2` Empty-Path Backoff (`e25fd9e7`, `local-custom`)
+## 4x. Exterior Dungeon Drought, Scattered-Squad Cleanup & `MoveTo2` Empty-Path Backoff (`e25fd9e7`, `living-azeroth`)
 
 `PlayerBots`-only update (`0` core edits, `0` DB migrations, `0` new `.conf` keys, `SenseThreads = 8`-safe; pairs cleanly with `AiPlayerbot.CapitalDungeonLfm.MaxPerDungeon = 6`).
 
@@ -515,7 +527,7 @@ Paired with `siactive/mangos-classic@342e525da` (`0` DB migrations, `0` new `.co
 
 ---
 
-## 4y. Phase M0A: Engine Performance/Flyweights, Travel/RPG/Events & Combat/LFM/Economy Fixes (`745ed977`, `local-custom`)
+## 4y. Phase M0A: Engine Performance/Flyweights, Travel/RPG/Events & Combat/LFM/Economy Fixes (`745ed977`, `living-azeroth`)
 
 Paired with `siactive/mangos-classic@eaad267e6` (`0` DB migrations, `0` new `.conf` keys, `SenseThreads = 8`-safe). Verified via 90-minute concurrent soak (`2,115` bots): RAM flatlined at `5.74 GiB` (vs prod `12.89 GB` @ 256m), EK avg `38.03 ms` (`-21.9%` vs concurrent prod `48.7 ms`), `sense.wall` `5.77 ms` (`-40.6%`), `aiTotal` `-33.9%`, `def` `0.20 ms` (`-96.7%`), `210` clean timed-churn rotations, `17` `DONE` dungeon progressions, `26` active duel-gate holders, `0` crashes/asserts.
 
@@ -526,13 +538,43 @@ Paired with `siactive/mangos-classic@eaad267e6` (`0` DB migrations, `0` new `.co
 
 ---
 
-## 4z. Milestone M0B: Clean Vanilla 1.12.1 Hard-Fork Strip, Test Gating & Multiboxer Overhead Cuts (`a104d710`, `local-custom`)
+## 4z. Milestone M0B: Clean Vanilla 1.12.1 Hard-Fork Strip, Test Gating & Multiboxer Overhead Cuts (`a104d710`, `living-azeroth`)
 
 Paired with `siactive/mangos-classic@49d2f1da7` + `142cba437` (`0` DB migrations, `0` new `.conf` keys, `SenseThreads = 8`-safe). Verified via 30-minute standalone parity soak (`2,258` bots: EK `32.49 ms`, Kal `29.99 ms`, RAM `2.616 MB/bot` / `5.91 GB` flatline, `165` timed-churn rotations, `0` starter-spawn leaks) + 5-minute `CLEAN_SHUTDOWN` verification (`2,297` bots, `0` crash dumps); Ninja build time `-16%` (`121s` vs `144s`, `-89` compile steps, `-398 KiB` binary, `0` warnings).
 
 - **76 Non-Vanilla Files Deleted & `BUILD_PLAYERBOTS_TESTS` Gating (`CMakeLists.txt`, `BotTests.h`, `PlayerbotMgr.{h,cpp}`):** Permanently removed `strategy/deathknight/` (20 files), bundled `ahbot/` (15 files), TBC/WotLK conf & SQL fossils (`aiplayerbot.conf.dist.in.{tbc,wotlk}`, `sql/world/{tbc,wotlk}/`, `database_merge_{tbc,wotlk}.sql` — 14 files), `Karazhan*`/`Mechanar*` dungeons (12 files), and 15 TBC/WotLK-only systems (`ArenaTeamActions`, `BuyGuildBankTabAction`, `GuildBankAction`, `GlyphAction`/`Triggers`/`Values`, `VehicleActions`, `RuneForgeValues`) — removing `1,727,861` lines (`~55.8K` C++/.conf LOC + `1.67M` SQL fossils). Gated `strategy/tests/*` and `BotTests.{h,cpp}` behind `option(BUILD_PLAYERBOTS_TESTS "Build PlayerBots unit tests" OFF)` with inline no-op `LogAnalysis` stubs and clean `.bot test` / `.rndbot runtest` stubs.
 - **Full Preprocessor & Dead Expansion Code Strip (235 modified files across all 9 Classic classes, root `playerbot/`, `RandomItemMgr`, and `strategy/{actions,triggers,values,generic}/`):** Resolved all `MANGOSBOT_ZERO`/`MANGOSBOT_ONE`/`MANGOSBOT_TWO`/`CMANGOS`/`MANGOS`/`CLASS_DEATH_KNIGHT` `#ifdef`/`#elif` blocks to clean Vanilla 1.12.1 CMaNGOS C++; removed dead glyph/gem caches (`BuildGlyphCache`/`GetGlyphs`/`GetGemsList`/`CalculateGemWeight`/`CalculateSocketWeight`, `PremadeSpecGlyp`, `AddGems`/`InitGems`), Dark Portal/TBC racial/Arena/EoTS/IoC/Vehicle/Milling/Prospecting code paths, while keeping all Vanilla human chat commands/services and LFM/LFG intact.
 - **Autonomous-Bot Multiboxer Overhead Cuts (`PlayerbotAI.{h,cpp}`, `AiFactory.cpp`):** Lazily initialized `masterIncomingPacketHandlers` (18) & `masterOutgoingPacketHandlers` (1) via `EnsureMasterPacketHandlersInitialized()` (`std::call_once` + atomic) only when a real player master is attached and skipped polling both queues on masterless autonomous bots; gated `sPlayerbotDbStore.Load(this)` in `PlayerbotAI::ResetStrategies()` on `(HasRealPlayerMaster() || !sRandomPlayerbotMgr.IsRandomBot(bot))` so autonomous random bots never run synchronous map-thread DB queries; and fixed `AiFactory::AddDefaultNonCombatStrategies` so solo autonomous bots and autonomous group leaders omit unnecessary `wander`/`follow`/`follow jump`.
+
+---
+
+## 5a. Phase 1 (`M1A`): Owned `GoalLease` Scheduler, Subordinate `TownErrandPlan` & `MoveChannel` (`da73e43a`, `living-azeroth`)
+
+`PlayerBots`-only update (`31` files, `+3,427 / -381`, `0` core edits, `SenseThreads = 8`-safe). Verified via 30-minute concurrent soak (`2,238–2,292` bots): `CLEAN_SHUTDOWN`, `0` crashes/asserts/errors, EK `34.29 ms` / Kal `30.61 ms`, RAM `2.607 MB/bot`, `in_capitals` `-40` (`1,019 → 979`), AH `+163` (`>2×` M0B), `234` clean churn rotations with `0` zombie director slots.
+
+- **Inline `GoalLease` & `TownErrandPlan` Core (`GoalLease.{h,cpp}`, `PlayerbotAI.{h,cpp}`, `WorldBuffTravelStrategy.cpp`, `BattleGroundJoinAction.cpp`):** Added lock-free Stage-A-readable `GoalLease` (`GoalKind`, 10-tier `GoalTier`, `TryAcquireGoalLease`, `PreemptGoalLease`, `RenewGoalLease`, `ReleaseGoalLease*`, `ReleaseAllGoalLeases` on `~PlayerbotAI()` / logout) and `TownErrandPlan` inline on `PlayerbotAI`, with process-wide lock-free `OnGoalLeasePreempted` callback dispatch fired before installing the new lease. Wired `WorldBuffTravel` and `BGJoinAction` onto `GoalLease`.
+- **Unified World Directors, Subordinate RPG Errands & Explicit `MoveChannel` (`TravelMgr.{h,cpp}`, `RandomPlayerbotMgr.{h,cpp}`, `TravelStrategy.cpp`, `ChooseTravelTargetAction.cpp`, `MoveToTravelTargetAction.cpp`, `MovementActions.{h,cpp}`, `RpgStrategy.cpp`, `ChooseRpgTargetAction.{h,cpp}`, `MoveToRpgTargetAction.cpp`, `RpgSubActions.{h,cpp}`, `RpgTriggers.cpp`):** Routed `TravelMgr::GetActiveBotIntentTier()` and `TravelActionMultiplier` through `GoalLease` (fixing `TRAVEL_STATUS_PREPARE` fallthrough); registered `RandomPlayerbotMgr::OnGoalLeasePreempted` to synchronously clean up all 4 world directors (`AmbientCrowd`, `DuelGate`, `WorldEvent`, `WorldPvpDefense`) on preemption or logout; subordinated `ChooseRpgTargetAction`/`MoveToRpgTargetAction` to `TravelTarget` + deterministic bounded `TownErrandPlan` checklists (`Repair -> VendorSell -> Mail -> AhSell -> AhBuy -> Bank -> VendorBuy -> ClassTrainer -> TradeTrainer -> CraftStation`) that release immediately on completion; and added explicit `MoveChannel::Macro` vs. `MoveChannel::Tactical` in `MoveTo2`/`ResolveMovePath` so tactical movement never clobbers `lastMove.macroPath`.
+- **LFM/Grouping Unification, `SOLO` Unlock & Fake-Shout Cleanup (`CapitalDungeonLfmMgr.{h,cpp}`, `CapitalRaidLfmMgr.{h,cpp}`, `InviteToGroupAction.cpp`, `LeaveGroupAction.cpp`, `LfgActions.cpp`, `SuggestWhatToDoAction.cpp`):** Wired Dungeon/Raid LFM into `GoalLease` + preemption teardown; allowed `GrouperType::SOLO` bots to join LFM dungeons/raids as members (guarded `LeaveFarAwayAction` against kicking committed `SOLO` runners); unified `InviteNearby`/`InviteGuild`/`LfgJoin`/`LfgAction` around `GetActiveGoalTier()`; and suppressed cosmetic fake `SuggestWhatToDoAction` shouts when `llmReactiveChat || capitalDungeonLfmEnabled`.
+
+---
+
+## 5b. Phase 1 (`M1B`): Shared Per-Map `SquadBlackboard` Coordination (`a4e56232`, `living-azeroth`)
+
+`PlayerBots`-only update (`29` files, `+3,099 / -190`, `0` core edits, `SenseThreads = 8`-safe). Verified via 30-minute concurrent soak (`2,240` bots): `CLEAN_SHUTDOWN`, `0` crashes/asserts/deadlocks, EK `31.60 ms` / Kal `35.04 ms`, RAM `2.630 MB/bot`, **`in_dungeons` `63 → 96` (`+52%`)** across `40` active instances with **`16` boss `DONE` kills** (`SFK 8/8`, `DM 2/9`, `WC 1/7`) and only `12` dungeon corpses.
+
+- **Per-Map `SquadBlackboard` Infrastructure (`SquadBlackboard.{h,cpp}`, `PlayerbotAI.{h,cpp}`, `RandomPlayerbotMgr.{h,cpp}`):** Composite `(groupKey, mapId, instanceId)` `SquadBoardKey` boards cached inline on `PlayerbotAI` (lock-free Stage A `std::shared_lock` reads, Stage-B-only mutations, zero lock-order inversion with `ObjectMgr::m_groupMapMutex`, 30s `PruneStaleGroups()` with 5m grace) implementing fixed-capacity POD slots for incoming-heal reservations (`[40]`), interrupt claims (`[16]` + `ClassifyInterruptSpell`), sticky tank/healer/side/task encounter rosters (`tankSlots[8]`, `healerSlots[16]`, `sideAssign[40]`, `StickyTaskSlot[24]`), pull state machine + cleared-breadcrumb trail (`[4]`), and shared CC claims (`[16]`) + focus target; wired into `PlayerbotAI::CastSpell` / `InterruptSpell` / `OnCombatStarted` / `OnCombatEnded`.
+- **Healer Triage, Coordinated Interrupts, Shared CC/Focus & Breadcrumb Flee (`PartyMemberToHeal.cpp`, `EnemyHealerTargetValue.cpp`, `GenericTriggers.cpp`, `GenericSpellActions.{h,cpp}`, `CcTargetValue.cpp`, `AoeValues.cpp`, `DpsTargetValue.cpp`, `PullStrategy.cpp`, `PullActions.cpp`, `ChooseTargetActions.{h,cpp}`, `FleeManager.{h,cpp}`):** Replaced naive `healerIndex % N` with sticky `TankHealer`/`RaidHealer` triage + incoming-heal effective-HP scoring; added post-cast interrupt & CC claim deduplication; skipped CC-claimed mobs in `CcTargetValue`/`AoeValues`/`DpsTargetValue` with focus-target & bounded `<= 4s` pull-hold synergy; recorded cleared dungeon breadcrumbs on tank pulls and biased `FleeManager` retreat scoring toward cleared space (plus fixed `intersectsOri` `2π` wrap-around).
+- **Sticky Dungeon & Raid Encounter Roles (`DungeonStrategy.cpp`, `MoltenCoreDungeon{Strategies,Actions}.cpp`, `NaxxramasDungeonActions.cpp`, `TempleOfAhnqirajDungeon{Strategies,Actions}.cpp`, `BlackwingLairDungeon{Strategies,Actions,Triggers}.cpp`):** Replaced volatile `myIdx % N` / GUID-mod encounter shuffles across MC (MT/OT/Golemagg/Garr Banish/Majordomo Poly), Naxxramas (Four Horsemen corners, Gothik Live/Dead sides, Razuvious Understudies, KT P3 Shackle), AQ40 (Twin Emperors sides/Warlocks), BWL (tank slots + O(1) `AI_VALUE2("spell id", ...)` replacement for linear `FindBotSpellEntryByActionName` scan), and 5-man dungeon lock/item/looter designations.
+
+---
+
+## 5c. Phase 1 (`M1C`): `FactionMarketLedger`, `BotBudgetPlanner` & Organic Consumables/Ammo (`4364d54e`, `living-azeroth`)
+
+Paired with `siactive/mangos-classic@9979ff5cc` (`32` PlayerBots files, `+3,162 / -874`, `SenseThreads = 8`-safe). Verified via 30-minute concurrent economy soak (`2,207–2,240` bots): `CLEAN_SHUTDOWN`, `0` crashes/asserts/deadlocks, EK `32.65 ms` / Kal `33.09 ms`, RAM `2.604 MB/bot`, **AH `2,770 → 3,019` (`+249`; Neutral `0`)**, **crafted Engineering projectiles `0 → 50` lots (`10,000` units)**, **`213+` real consumable lots bought**, **`11/11` Dungeon Hunters `>= 400` ammo (`avg 881.8`)**, **`97.0%` active lvl 20+ Rogues carrying real poisons**, and `in_dungeons` `96 → 113` (`+18%`).
+
+- **`FactionMarketLedger` & `BotBudgetPlanner` (`FactionMarketLedger.{h,cpp}`, `BotBudgetPlanner.{h,cpp}`, `RandomPlayerbotMgr.cpp`):** Double-buffered immutable per-faction `MarketSnapshot` (`Alliance`/`Horde`/`Neutral`) updated every 10s with rolling EWMA clearing prices (from core `AuctionHouseMgr` sale/expiry hooks), scarcity scores (`0.1..3.0`), per-item cheapest lots (`auctionsByItem`), and category slices (`equip`, `recipe`, `bag`, `tradeGood`, `consumable`, `ammo`) — zero `m_ahActionMutex` on Stage A reads; single read-only `BotBudgetPlanner` unifying real repair, sustenance, ammo, poison, catalyst, skill-training, and `85%` Protected Mount Vault budgets across `BudgetValues`, `AhAction`, `VendorValues`, and `GuildValues`.
+- **Granular Organic Consumables & QoL Split (`PlayerbotAIConfig.{h,cpp}`, `aiplayerbot.conf.dist.in`, `PlayerbotAI.{h,cpp}`, `PlayerbotFactory.cpp`, `UseItemAction.{h,cpp}`, `BuyAction.cpp`, `HunterActions.cpp`, `RogueActions.h`, `ItemUsageValue.{h,cpp}`):** Added `CheatFreeAmmo=0`, `CheatFreeFoodAndWater=0`, `CheatFreePoisons=0`, `CheatFreeClassReagents=1`, `CheatFreeSoulShards=1`; removed `PlayerbotFactory::Refresh()` free conjuring and closed `SubClass==0` / `HasSpellItems()` consumable bypasses while preserving a BG-only emergency 200-arrow/bullet floor for Hunters, Mage conjure preference, and `taxi`/`breath`/class-reagent/Soul-Shard QoL exemptions.
+- **Live-Cost Crafting, O(1) Faction AH Buying, Restock `TownErrandPlan`, LFM Ammo Gate & Demand-Guided Gathering (`AhAction.cpp`, `GuildShareAhBuyAction.cpp`, `CraftValues.cpp`, `ChooseRpgTargetAction.{h,cpp}`, `RpgSubActions.cpp`, `RpgTriggers.cpp`, `TravelValues.cpp`, `ChooseTravelTargetAction.cpp`, `CapitalDungeonLfmMgr.cpp`, `CapitalRaidLfmMgr.cpp`):** Anchored AH selling against clearing/median prices (preventing undercut-to-vendor cliffs), replaced O(N) `std::map::next` random sampling with O(1)/O(K) `FactionMarketLedger` slices, capped `GuildShareAhBuyAction` against clearing/median prices, switched `ShouldCraftSpellValue` to live faction reagent/output costs (incl. Engineering ammo & Cooking food), integrated organic ammo/food/water/pet-food/poison restock into `TownErrandPlan` + `< 150` overworld restock travel, gated Hunter dungeon/raid LFM on `IsAmmoReadyForGroup(400)`, and added `1.0×..1.5×` scarcity bonuses to Herbalism/Mining/Skinning destination selection.
 
 ---
 
