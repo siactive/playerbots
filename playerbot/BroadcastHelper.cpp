@@ -7,6 +7,26 @@
 
 using namespace ai;
 
+namespace
+{
+    bool ShouldDeferToReactiveLlm(PlayerbotAI* ai, Player* bot)
+    {
+        if (!sPlayerbotAIConfig.llmReactiveChat || sPlayerbotAIConfig.llmEnabled == 0 || !ai || !bot || !bot->IsInWorld())
+            return false;
+
+        if (bot->GetGroup() && PlayerbotAI::GroupHasOnlineRealPlayer(bot->GetGroup()))
+            return true;
+
+        if (bot->GetGuildId() && PlayerbotAI::GuildHasOnlineRealPlayer(bot->GetGuildId()))
+            return true;
+
+        if (bot->GetMap() && bot->GetMap()->HasActiveZone(bot->GetZoneId()))
+            return true;
+
+        return false;
+    }
+}
+
 BroadcastHelper::BroadcastHelper() {}
 
 uint8 BroadcastHelper::GetLocale()
@@ -224,6 +244,9 @@ bool BroadcastHelper::BroadcastLootingItem(
     ItemQualifier& itemQualifier
     )
 {
+    if (proto && proto->Quality >= ITEM_QUALITY_RARE && ShouldDeferToReactiveLlm(ai, bot))
+        return false;
+
     std::map<std::string, std::string> placeholders;
     placeholders["%item_link"] = ai->GetChatHelper()->formatItem(itemQualifier);
     AreaTableEntry const* current_area = ai->GetCurrentArea();
@@ -663,6 +686,9 @@ bool BroadcastHelper::BroadcastLevelup(
     Player* bot
 )
 {
+    if (ShouldDeferToReactiveLlm(ai, bot))
+        return false;
+
     uint32 level = bot->GetLevel();
 
     std::map<std::string, std::string> placeholders;

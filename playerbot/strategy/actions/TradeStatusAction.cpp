@@ -5,6 +5,7 @@
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomPlayerbotMgr.h"
+#include "playerbot/BotSocialMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/CraftValues.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
@@ -66,6 +67,9 @@ bool TradeStatusAction::Execute(Event& event)
         if (CheckTrade())
         {
             int32 botMoney = CalculateCost(bot, true);
+            uint32 const tradeSpellId = bot->GetTradeData() ? bot->GetTradeData()->GetSpell() : 0u;
+            bool const isServiceTrade = sPlayerbotAIConfig.playerServicesEnabled && !trader->GetPlayerbotAI() &&
+                (tradeSpellId != 0 || PlayerServiceAction::IsServiceProviderOrPending(bot, trader));
 
             std::map<uint32, uint32> givenItemIds, takenItemIds;
             // the trade data may also be gone after a trade refused for lack of room:
@@ -97,6 +101,34 @@ bool TradeStatusAction::Execute(Event& event)
             {
                 sRandomPlayerbotMgr.SetTradeDiscount(bot, trader, discount);
                 return false;
+            }
+
+            {
+                std::string tradeNote;
+                if (tradeSpellId == 1804u)
+                {
+                    tradeNote = "picked lockbox";
+                }
+                else if (tradeSpellId != 0u)
+                {
+                    SpellEntry const* spInfo = sSpellTemplate.LookupEntry<SpellEntry>(tradeSpellId);
+                    tradeNote = (spInfo && spInfo->SpellName[0]) ? ("enchanted " + std::string(spInfo->SpellName[0])) : "enchanted item";
+                }
+                else if (!takenItemIds.empty())
+                {
+                    ItemPrototype const* p = sObjectMgr.GetItemPrototype(takenItemIds.begin()->first);
+                    tradeNote = p ? (isServiceTrade ? ("shared " + std::string(p->Name1)) : std::string(p->Name1)) : "trade";
+                }
+                else if (!givenItemIds.empty())
+                {
+                    ItemPrototype const* p = sObjectMgr.GetItemPrototype(givenItemIds.begin()->first);
+                    tradeNote = p ? std::string(p->Name1) : "trade";
+                }
+                else
+                {
+                    tradeNote = isServiceTrade ? "player service" : "trade";
+                }
+                sBotSocialMgr.RecordTrade(bot, trader, tradeNote);
             }
 
             for (std::map<uint32, uint32>::iterator i = givenItemIds.begin(); i != givenItemIds.end(); ++i)

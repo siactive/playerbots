@@ -2,10 +2,13 @@
 #include "playerbot/playerbot.h"
 #include "InviteToGroupAction.h"
 #include "playerbot/AiFactory.h"
+#include "playerbot/AutonomousGuildMgr.h"
+#include "playerbot/BotSocialMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/strategy/values/Formations.h"
 #include "Guilds/GuildMgr.h"
+#include <algorithm>
 #include <limits>
 #include <unordered_set>
 
@@ -363,12 +366,13 @@ namespace ai
         if (candidates.empty())
             return nullptr;
 
-        if (grouperType < GrouperType::LEADER_4)
+        if (candidates.size() == 1u)
             return candidates.front();
 
         bool hasTank = false;
         bool hasHealer = false;
-        GetGroupRoleState(group, hasTank, hasHealer);
+        if (grouperType >= GrouperType::LEADER_4)
+            GetGroupRoleState(group, hasTank, hasHealer);
 
         uint32 maxMembers = uint8(grouperType);
         if (bot->GetLevel() < 58 && grouperType > GrouperType::LEADER_5)
@@ -386,30 +390,46 @@ namespace ai
         uint32 const slotsRemaining = (maxMembers > currentMembers) ? (maxMembers - currentMembers) : 0;
 
         Player* bestCandidate = nullptr;
-        int bestScore = -1;
+        int bestScore = std::numeric_limits<int>::min();
         float bestDist = std::numeric_limits<float>::max();
         uint32 const botGuildId = bot->GetGuildId();
+        uint32 const botGuidLow = bot->GetGUIDLow();
+        uint32 guildEventMapId = 0;
+        bool const hasGuildDungeonEvent = (botGuildId != 0 && sAutonomousGuildMgr.HasActiveGuildDungeonEvent(botGuildId, guildEventMapId));
 
         for (Player* candidate : candidates)
         {
-            bool const safeToInspect = ai->IsSafe(candidate);
-            bool const isTank = safeToInspect && PlayerbotAI::IsTank(candidate, false);
-            bool const isHealer = safeToInspect && PlayerbotAI::IsHeal(candidate, false);
-
             int score = 0;
-            if (!safeToInspect)
-                score = 40;
-            else if (!hasTank && isTank)
-                score = 100;
-            else if (!hasHealer && isHealer)
-                score = 80;
-            else if (!isTank && !isHealer)
-                score = 60;
-            else
-                score = (slotsRemaining <= 2) ? 10 : 30;
+            if (grouperType >= GrouperType::LEADER_4)
+            {
+                bool const safeToInspect = ai->IsSafe(candidate);
+                bool const isTank = safeToInspect && PlayerbotAI::IsTank(candidate, false);
+                bool const isHealer = safeToInspect && PlayerbotAI::IsHeal(candidate, false);
+
+                if (!safeToInspect)
+                    score = 40;
+                else if (!hasTank && isTank)
+                    score = 100;
+                else if (!hasHealer && isHealer)
+                    score = 80;
+                else if (!isTank && !isHealer)
+                    score = 60;
+                else
+                    score = (slotsRemaining <= 2) ? 10 : 30;
+            }
 
             if (botGuildId && candidate->GetGuildId() == botGuildId)
+            {
                 score += 25;
+                if (hasGuildDungeonEvent)
+                    score += 30;
+            }
+
+            // Social-aware grouping: favor friends, dungeon buddies, and matching PvE playstyles.
+            int16 const affinity = sBotSocialMgr.GetAffinity(botGuidLow, candidate->GetGUIDLow());
+            score += std::clamp<int>(static_cast<int>(affinity) / 2, -20, 35);
+            if (sBotSocialMgr.GetPlaystyleFlags(candidate->GetGUIDLow()) & PlaystyleFlag::PvE_DungeonRat)
+                score += 15;
 
             float const dist = (candidate->GetMapId() == bot->GetMapId())
                 ? sServerFacade.GetDistance2d(bot, candidate)
@@ -573,7 +593,7 @@ namespace ai
 
             eligibleCandidates.push_back(player);
 
-            if (grouperType < GrouperType::LEADER_4)
+            if (grouperType < GrouperType::LEADER_4 && eligibleCandidates.size() >= 10u)
                 break;
         }
 
@@ -773,7 +793,7 @@ namespace ai
 
             eligibleCandidates.push_back(player);
 
-            if (grouperType < GrouperType::LEADER_4)
+            if (grouperType < GrouperType::LEADER_4 && eligibleCandidates.size() >= 10u)
                 break;
         }
 

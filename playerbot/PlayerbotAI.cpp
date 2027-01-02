@@ -49,6 +49,7 @@
 #include "Guilds/GuildMgr.h"
 #include "Chat/ChannelMgr.h"
 #include "PlayerbotLLMInterface.h"
+#include "playerbot/AutonomousGuildMgr.h"
 #include "strategy/values/Stances.h"
 
 #include <boost/algorithm/string.hpp>
@@ -1134,6 +1135,9 @@ void PlayerbotAI::RunPreEngineMaintenance(uint32 elapsed, bool minimal)
 
     MovementAction::RideUpdate(this);
 
+    // Drain validated LLM gameplay/social intents outside Stage A
+    DrainLlmIntents();
+
     // Update facing
     UpdateFaceTarget(elapsed, minimal);
 }
@@ -2215,6 +2219,40 @@ void PlayerbotAI::OnDeath()
         SET_AI_VALUE2(bool, "manual bool", "enemies near graveyard", false);
         ChangeEngine(BotState::BOT_STATE_DEAD);
 
+        // Persistent social mood & episodic wipe memory (works in both bot-only and human-grouped dungeons)
+        if (!bot->InBattleGround())
+        {
+            Map* map = bot->GetMap();
+            Group* grp = bot->GetGroup();
+            bool recordedWipe = false;
+            if (grp && map && map->IsDungeon())
+            {
+                uint32 sameMapCount = 0;
+                uint32 deadCount = 0;
+                for (Group::MemberSlot const& slot : grp->GetMemberSlots())
+                {
+                    Player* member = map->GetPlayer(slot.guid);
+                    if (!member || !IsSafe(member))
+                        continue;
+                    ++sameMapCount;
+                    if (!member->IsAlive())
+                        ++deadCount;
+                }
+                if (deadCount >= 2 || sameMapCount <= 2)
+                {
+                    std::string locName;
+                    if (MapEntry const* me = sMapStore.LookupEntry(bot->GetMapId()))
+                        locName = me->name[0];
+                    if (locName.empty())
+                        locName = "a dungeon";
+                    sBotSocialMgr.RecordWipe(bot, locName);
+                    recordedWipe = true;
+                }
+            }
+            if (!recordedWipe)
+                sBotSocialMgr.AdjustMood(bot->GetGUIDLow(), -2);
+        }
+
         if (sPlayerbotAIConfig.llmReactiveChat && !bot->InBattleGround())
         {
             if (Group* grp = bot->GetGroup(); grp && GroupHasOnlineRealPlayer(grp))
@@ -2489,6 +2527,16 @@ void PlayerbotAI::LogKillEvents()
 
     auto logIfDead = [this, map, logging](ObjectGuid guid)
     {
+        if (guid.IsPlayer())
+        {
+            Player* victim = map->GetPlayer(guid);
+            if (!victim || victim->IsAlive() || victim == bot || victim->GetTeam() == bot->GetTeam())
+                return;
+            if (CountProgressKill(guid))
+                sBotSocialMgr.RecordPvpKill(bot, victim);
+            return;
+        }
+
         if (!guid.IsCreature())
             return;
 
@@ -2504,6 +2552,30 @@ void PlayerbotAI::LogKillEvents()
                 killTimes.pop_front();
             while (killTimes.size() > 200)
                 killTimes.pop_front();
+
+            // Persistent episodic memory & teammate affinity for dungeon/raid/world boss kills
+            bool const isTrackedBoss = creature->IsWorldBoss() ||
+                (creature->GetCreatureInfo()->ExtraFlags & CREATURE_EXTRA_FLAG_INSTANCE_BIND) != 0 ||
+                (map->IsDungeon() && creature->GetCreatureInfo()->Rank == CREATURE_ELITE_RAREELITE);
+            if (isTrackedBoss && !bot->InBattleGround())
+            {
+                std::vector<uint32> teammateGuids;
+                if (Group* grp = bot->GetGroup())
+                {
+                    teammateGuids.reserve(grp->GetMembersCount());
+                    for (Group::MemberSlot const& slot : grp->GetMemberSlots())
+                    {
+                        if (slot.guid == bot->GetObjectGuid())
+                            continue;
+                        if (Player* mate = map->GetPlayer(slot.guid))
+                        {
+                            if (IsSafe(mate))
+                                teammateGuids.push_back(mate->GetGUIDLow());
+                        }
+                    }
+                }
+                sBotSocialMgr.RecordBossKill(bot, creature->GetName(), teammateGuids, map->IsRaid());
+            }
 
             if (sPlayerbotAIConfig.llmReactiveChat && !bot->InBattleGround())
             {
@@ -3146,9 +3218,20 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
     case MSG_CHANNEL_UPDATE:
     case SMSG_SPELL_DELAYED:
     case SMSG_MESSAGECHAT:
+    case SMSG_DUEL_WINNER:
     {
         std::lock_guard<std::mutex> guard(m_deferredOutgoingMutex);
         m_deferredOutgoingPackets.emplace_back(packet);
+        return;
+    }
+    case SMSG_LEVELUP_INFO:
+    case SMSG_LOOT_ROLL_WON:
+    {
+        {
+            std::lock_guard<std::mutex> guard(m_deferredOutgoingMutex);
+            m_deferredOutgoingPackets.emplace_back(packet);
+        }
+        botOutgoingPacketHandlers.AddPacket(packet);
         return;
     }
     case SMSG_EMOTE: // do not react to NPC emotes
@@ -3311,11 +3394,64 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
             IncreaseAIInternalUpdateDelay(delaytime);
 		return;
 	}
+    case SMSG_LEVELUP_INFO:
+    {
+        WorldPacket p(packet);
+        p.rpos(0);
+        if (p.size() >= sizeof(uint32))
+        {
+            uint32 newLevel = 0;
+            p >> newLevel;
+            if (newLevel > 0 && (newLevel % 10 == 0 || newLevel == 60))
+                sBotSocialMgr.RecordLevelMilestone(bot, newLevel);
+        }
+        return;
+    }
+    case SMSG_DUEL_WINNER:
+    {
+        WorldPacket p(packet);
+        p.rpos(0);
+        if (p.size() >= 3 && p.size() <= 256)
+        {
+            uint8 reason = 0;
+            std::string winnerName, loserName;
+            p >> reason >> winnerName >> loserName;
+            if (winnerName == bot->GetName() && !loserName.empty())
+            {
+                if (Player* opp = sObjectAccessor.FindPlayerByName(loserName.c_str()))
+                    sBotSocialMgr.RecordDuelResult(bot, opp, true);
+            }
+            else if (loserName == bot->GetName() && !winnerName.empty())
+            {
+                if (Player* opp = sObjectAccessor.FindPlayerByName(winnerName.c_str()))
+                    sBotSocialMgr.RecordDuelResult(bot, opp, false);
+            }
+        }
+        return;
+    }
+    case SMSG_LOOT_ROLL_WON:
+    {
+        WorldPacket p(packet);
+        p.rpos(0);
+        if (p.size() >= 34)
+        {
+            ObjectGuid lootGuid, targetGuid;
+            uint32 itemSlot = 0, itemId = 0, randomSuffix = 0, randomPropertyId = 0;
+            uint8 rollNumber = 0, rollType = 0;
+            p >> lootGuid >> itemSlot >> itemId >> randomSuffix >> randomPropertyId >> targetGuid >> rollNumber >> rollType;
+            if (targetGuid == bot->GetObjectGuid() && itemId != 0)
+            {
+                if (ItemPrototype const* proto = sObjectMgr.GetItemPrototype(itemId))
+                {
+                    if (proto->Quality >= ITEM_QUALITY_RARE && proto->Name1 && proto->Name1[0])
+                        sBotSocialMgr.RecordLootWin(bot, proto->Name1);
+                }
+            }
+        }
+        return;
+    }
     case SMSG_MESSAGECHAT: // do not react to self or if not ready to reply
     {
-        if (!AllowActivity())
-            return;
-
         WorldPacket p(packet);
         if (!p.empty() && p.GetOpcode() == SMSG_MESSAGECHAT)
         {
@@ -3370,6 +3506,25 @@ void PlayerbotAI::ProcessDeferredOutgoingPacket(const WorldPacket& packet)
             p >> textLen >> message >> chatTag;
 
             if (message.empty())
+                return;
+
+            // Record every non-addon player conversation line into the shared recent-chat ring buffer
+            // BEFORE reply cooldowns or AllowActivity() skips (deduped across bots inside BotSocialMgr; strictly in-memory, zero SQL).
+            if (lang != LANG_ADDON && msgtype != CHAT_MSG_RAID_WARNING && guid1.IsPlayer())
+            {
+                std::string ringSenderName;
+                if (guid1 == bot->GetObjectGuid())
+                    ringSenderName = bot->GetName();
+                else if (Player* senderPlr = sObjectAccessor.FindPlayer(guid1))
+                    ringSenderName = senderPlr->GetName();
+                else
+                    ringSenderName = "Someone";
+                uint32 const otherGuidForKey = (msgtype == CHAT_MSG_WHISPER || msgtype == CHAT_MSG_WHISPER_INFORM) ? guid1.GetCounter() : 0U;
+                uint32 const chanKey = ai::BotSocialMgr::MakeChannelKeyForPlayer(bot, msgtype, chanName, otherGuidForKey);
+                sBotSocialMgr.RecordChannelLine(chanKey, ringSenderName, message, guid1.GetCounter());
+            }
+
+            if (!AllowActivity())
                 return;
 
             // Phase 5 Epic AV: Real-player /bg, /rw & /raid tactical keyword nudges (120s team-scoped, deduped in core)
@@ -5062,6 +5217,13 @@ std::string PlayerbotAI::BuildGuildContextPrompt(Player const* bot)
     };
 
     char const* vibe = kGuildVibes[guildId % (sizeof(kGuildVibes) / sizeof(kGuildVibes[0]))];
+    ai::GuildCulture culture;
+    bool const hasCulture = sAutonomousGuildMgr.GetGuildCulture(guildId, culture);
+    if (hasCulture)
+        vibe = ai::AutonomousGuildMgr::GuildIdentityToString(culture.identity);
+
+    ai::BotProfile prof;
+    bool const hasProf = sBotSocialMgr.TryGetProfile(bot->GetGUIDLow(), prof);
 
     int32 const rankId = guild->GetRank(bot->GetObjectGuid());
     std::string const rankName = (rankId >= 0) ? guild->GetRankName(static_cast<uint32>(rankId)) : "";
@@ -5090,7 +5252,11 @@ std::string PlayerbotAI::BuildGuildContextPrompt(Player const* bot)
     oss << "Guild context: you belong to <" << guild->GetName() << ">";
     if (!rankName.empty())
         oss << " (rank: " << rankName << ")";
+    if (hasProf && prof.guildRole != ai::BotGuildRole::Member)
+        oss << ", guild role: " << ai::BotSocialMgr::GuildRoleToString(prof.guildRole);
     oss << ", vibe: " << vibe << ", " << onlineCount << " online";
+    if (hasCulture && culture.activeEventKind != ai::GuildEventKind::None && !culture.activeEventLabel.empty())
+        oss << ", active guild event: " << ai::AutonomousGuildMgr::GuildEventKindToString(culture.activeEventKind) << " (" << culture.activeEventLabel << ")";
     std::string motd = guild->GetMOTD();
     if (!motd.empty())
     {
@@ -5131,7 +5297,7 @@ bool PlayerbotAI::GroupHasOnlineRealPlayer(Group const* group)
     return false;
 }
 
-std::string PlayerbotAI::BuildGroundedContextPrompt(Player const* bot, ChatChannelSource source)
+std::string PlayerbotAI::BuildGroundedContextPrompt(Player const* bot, ChatChannelSource source, uint32 focusOtherGuid)
 {
     if (!sPlayerbotAIConfig.llmReactiveChat || !bot || !bot->IsInWorld())
         return "";
@@ -5296,6 +5462,50 @@ std::string PlayerbotAI::BuildGroundedContextPrompt(Player const* bot, ChatChann
             if (i > 0)
                 oss << ", ";
             oss << profs[i];
+        }
+    }
+
+    // 6. Persistent personality profile, speaker relationship, and top episodic memories (Stage-A safe)
+    ai::BotProfile prof;
+    if (sBotSocialMgr.TryGetProfile(bot->GetGUIDLow(), prof))
+    {
+        oss << "; Mood: " << ai::BotSocialMgr::MoodToString(prof.mood);
+        if (!prof.currentGoal.empty())
+            oss << "; Goal: " << prof.currentGoal;
+        oss << "; Playstyle: " << ai::BotSocialMgr::PlaystyleFlagsToString(prof.playstyleFlags);
+        if (prof.guildRole != ai::BotGuildRole::Member)
+            oss << "; Guild role: " << ai::BotSocialMgr::GuildRoleToString(prof.guildRole);
+    }
+
+    if (focusOtherGuid != 0 && focusOtherGuid != bot->GetGUIDLow())
+    {
+        ai::SocialEdge edge;
+        if (sBotSocialMgr.GetRelationship(bot->GetGUIDLow(), focusOtherGuid, edge))
+        {
+            oss << "; History with speaker: affinity " << static_cast<int32>(edge.affinity);
+            if (edge.sharedDungeons > 0)
+                oss << ", " << edge.sharedDungeons << " shared dungeons";
+            if (edge.sharedTrades > 0)
+                oss << ", " << edge.sharedTrades << " trades";
+            if (edge.flags & ai::PvpRival)
+                oss << ", PvP rival";
+            else if (edge.flags & ai::Friend)
+                oss << ", friend";
+            if (!edge.lastContext.empty())
+                oss << " (last: " << edge.lastContext << ")";
+        }
+    }
+
+    std::vector<ai::EpisodicMemory> memories;
+    sBotSocialMgr.GetRelevantMemories(bot->GetGUIDLow(), focusOtherGuid, memories, 3);
+    if (!memories.empty())
+    {
+        oss << "; Recent memories: ";
+        for (size_t i = 0; i < memories.size(); ++i)
+        {
+            if (i > 0)
+                oss << " | ";
+            oss << memories[i].summary;
         }
     }
 
@@ -10974,6 +11184,165 @@ void PlayerbotAI::QueueChatResponse(uint32 msgType, ObjectGuid guid1, ObjectGuid
     if (!noDelay)
         delaySec = customMaxDelaySec > 0 ? urand(0, customMaxDelaySec) : urand(inCombat ? 15 : 10, inCombat ? 30 : 20);
     chatReplies.push(ChatQueuedReply(msgType, guid1.GetCounter(), guid2.GetCounter(), message, chanName, name, time(0) + delaySec));
+}
+
+void PlayerbotAI::QueueLlmIntent(const ai::LlmIntentRequest& req)
+{
+    std::lock_guard<std::mutex> lock(m_llmIntentsMutex);
+    if (m_pendingLlmIntents.size() < 8)
+        m_pendingLlmIntents.push_back(req);
+}
+
+void PlayerbotAI::QueueLlmIntent(uint32 botGuidLow, const ai::LlmIntentRequest& req)
+{
+    sRandomPlayerbotMgr.QueueBotLlmIntent(botGuidLow, req);
+}
+
+void PlayerbotAI::DrainLlmIntents()
+{
+    std::deque<ai::LlmIntentRequest> pending;
+    {
+        std::lock_guard<std::mutex> lock(m_llmIntentsMutex);
+        if (m_pendingLlmIntents.empty())
+            return;
+        pending.swap(m_pendingLlmIntents);
+    }
+
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
+        return;
+
+    uint32 const nowSec = static_cast<uint32>(time(nullptr));
+
+    for (ai::LlmIntentRequest const& req : pending)
+    {
+        switch (req.type)
+        {
+        case ai::LlmIntentRequest::Type::MemoryNote:
+        {
+            if (!req.arg.empty())
+                sBotSocialMgr.AddMemory(bot->GetGUIDLow(), req.speakerGuid.GetCounter(), ai::MemoryKind::ChatNote, 4, req.arg);
+            break;
+        }
+        case ai::LlmIntentRequest::Type::AffinityNudge:
+        {
+            int8 const clampedDelta = std::clamp<int8>(req.delta, -5, 5);
+            if (clampedDelta != 0 && req.speakerGuid.IsPlayer() && req.speakerGuid != bot->GetObjectGuid())
+            {
+                Player* sp = sObjectAccessor.FindPlayer(req.speakerGuid);
+                bool const isHuman = (sp && sp->isRealPlayer());
+                sBotSocialMgr.RecordInteraction(bot->GetGUIDLow(), req.speakerGuid.GetCounter(), clampedDelta,
+                    ai::SOCIAL_FLAG_NONE, req.arg.empty() ? "chat" : req.arg, isHuman);
+            }
+            break;
+        }
+        case ai::LlmIntentRequest::Type::InviteSpeaker:
+        {
+            if (nowSec - m_lastLlmIntentActionAtSec < 60)
+                break;
+            if (!bot->IsAlive() || bot->IsInCombat() || bot->InBattleGround() || bot->InBattleGroundQueue())
+                break;
+            if (HasRealPlayerMaster() || !CanAcquireGoalLease(ai::GoalTier::QuestAndGather))
+                break;
+            if (Group* grp = bot->GetGroup())
+            {
+                if (grp->IsFull() || !grp->IsLeader(bot->GetObjectGuid()))
+                    break;
+            }
+            if (!req.speakerGuid.IsPlayer() || req.speakerGuid == bot->GetObjectGuid())
+                break;
+
+            Player* speaker = sObjectAccessor.FindPlayer(req.speakerGuid);
+            if (!speaker || !speaker->IsInWorld() || !speaker->IsAlive() || speaker->GetTeam() != bot->GetTeam())
+                break;
+            if (speaker->GetGroup() || speaker->GetGroupInvite() || speaker->InBattleGround())
+                break;
+            if (std::abs(static_cast<int32>(bot->GetLevel()) - static_cast<int32>(speaker->GetLevel())) > 10)
+                break;
+            if (!speaker->GetPlayerbotAI() && !GetSecurity()->CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_INVITE, true, speaker))
+                break;
+
+            m_lastLlmIntentActionAtSec = nowSec;
+            ObjectGuid const speakerGuid = speaker->GetObjectGuid();
+            std::string const speakerName = speaker->GetName();
+            bool const isSpeakerHuman = speaker->isRealPlayer();
+
+            RunInWorldThread([speakerGuid, speakerName](Player* inviter)
+            {
+                Player* target = sObjectMgr.GetPlayer(speakerGuid);
+                if (!inviter || !target || !inviter->IsInWorld() || !target->IsInWorld())
+                    return;
+                if (target->GetGroup() || target->GetGroupInvite() || inviter->GetTeam() != target->GetTeam())
+                    return;
+                if (Group* grp = inviter->GetGroup(); grp && (grp->IsFull() || !grp->IsLeader(inviter->GetObjectGuid())))
+                    return;
+
+                WorldPacket p;
+                uint32 rolesMask = 0;
+                p << speakerName;
+                p << rolesMask;
+                inviter->GetSession()->HandleGroupInviteOpcode(p);
+            });
+
+            sBotSocialMgr.RecordInteraction(bot->GetGUIDLow(), speakerGuid.GetCounter(), 3, ai::Friend, "invited from chat", isSpeakerHuman);
+            break;
+        }
+        case ai::LlmIntentRequest::Type::OfferService:
+        {
+            if (nowSec - m_lastLlmIntentActionAtSec < 60)
+                break;
+            if (!bot->IsAlive() || bot->IsInCombat() || bot->InBattleGround())
+                break;
+            if (!req.speakerGuid.IsPlayer() || req.speakerGuid == bot->GetObjectGuid())
+                break;
+
+            Player* speaker = sObjectAccessor.FindPlayer(req.speakerGuid);
+            if (!speaker || !speaker->IsInWorld() || !speaker->IsAlive() || speaker->GetTeam() != bot->GetTeam())
+                break;
+            if (speaker->GetMapId() != bot->GetMapId() || speaker->GetInstanceId() != bot->GetInstanceId())
+                break;
+            if (bot->GetDistance(speaker) > 35.0f)
+                break;
+
+            std::string svc = req.arg;
+            for (char& c : svc)
+                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+
+            bool validService = false;
+            bool isBuffService = false;
+            if (svc.find("water") != std::string::npos || svc.find("food") != std::string::npos || svc.find("drink") != std::string::npos)
+                validService = (bot->getClass() == CLASS_MAGE);
+            else if (svc.find("portal") != std::string::npos || svc.find("port") != std::string::npos)
+                validService = (bot->getClass() == CLASS_MAGE && bot->GetLevel() >= 40);
+            else if (svc.find("summon") != std::string::npos)
+                validService = (bot->getClass() == CLASS_WARLOCK && bot->GetLevel() >= 20);
+            else if (svc.find("enchant") != std::string::npos)
+                validService = bot->HasSkill(SKILL_ENCHANTING);
+            else if (svc.find("lockpick") != std::string::npos || svc.find("lockbox") != std::string::npos)
+                validService = (bot->getClass() == CLASS_ROGUE && bot->HasSkill(SKILL_LOCKPICKING));
+            else if (svc.find("buff") != std::string::npos)
+            {
+                validService = (bot->getClass() == CLASS_PRIEST || bot->getClass() == CLASS_MAGE ||
+                                bot->getClass() == CLASS_DRUID || bot->getClass() == CLASS_PALADIN);
+                isBuffService = validService;
+            }
+
+            if (!validService)
+                break;
+
+            m_lastLlmIntentActionAtSec = nowSec;
+            if (isBuffService && bot->GetDistance(speaker) <= 30.0f)
+                DoSpecificAction("buff", Event("llm offer service", "", speaker), true);
+
+            sBotSocialMgr.RecordInteraction(bot->GetGUIDLow(), speaker->GetGUIDLow(), 4, ai::TrustedCrafter,
+                "offered " + svc, speaker->isRealPlayer());
+            sBotSocialMgr.AddMemory(bot->GetGUIDLow(), speaker->GetGUIDLow(), ai::MemoryKind::ChatNote, 5,
+                "Offered " + svc + " to " + std::string(speaker->GetName()));
+            break;
+        }
+        default:
+            break;
+        }
+    }
 }
 
 bool PlayerbotAI::PlayAttackEmote(float chanceMultiplier)

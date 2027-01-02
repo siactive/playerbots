@@ -9,6 +9,8 @@
 #include "Groups/Group.h"
 #include "Server/DBCStores.h"
 #include "World/World.h"
+#include "playerbot/AutonomousGuildMgr.h"
+#include "playerbot/BotSocialMgr.h"
 #include "playerbot/BroadcastHelper.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomPlayerbotMgr.h"
@@ -1188,6 +1190,12 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
         uint32 mapId;
     };
 
+    struct CompletedRaidRun
+    {
+        std::string raidName;
+        std::vector<ObjectGuid> memberGuids;
+    };
+
     std::vector<LeaderHandoff> handoffs;
     std::vector<uint32> toErase;
     std::vector<Group*> convertToRaidGroups;
@@ -1198,6 +1206,7 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
     std::vector<uint32> pendingStripWorldBuffGroupIds;
     std::vector<std::pair<uint32, ObjectGuid>> pendingPreemptedMembers;
     std::vector<LeaseRenewal> leasesToRenew;
+    std::vector<CompletedRaidRun> completedRaidRuns;
     std::unordered_set<uint32> activeCampaignGroupIds;
 
     {
@@ -1551,6 +1560,15 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
                 if (camp.enteredRaid && inTargetRaidCount == 0 && deadMemberCount == 0 && !anyTeleporting &&
                     (now - camp.enteredRaidAt) >= 120)
                 {
+                    if (group)
+                    {
+                        CompletedRaidRun run;
+                        run.raidName = camp.displayName;
+                        for (auto const& slot : group->GetMemberSlots())
+                            run.memberGuids.push_back(slot.guid);
+                        if (run.memberGuids.size() >= 2u)
+                            completedRaidRuns.push_back(std::move(run));
+                    }
                     collectCampaignLeases(camp, group);
                     ClearGroupOrdersLocked(group, camp.leaderGuid);
                     toErase.push_back(id);
@@ -1652,6 +1670,29 @@ void CapitalRaidLfmMgr::ReconcileAndPassLeadership(time_t now)
     {
         if (Player* m = sObjectMgr.GetPlayer(botGuid))
             StripWorldBuffTravelAndClearForcedTarget(m);
+    }
+
+    // Record persistent raid completion social ties & episodic memories outside m_mutex.
+    for (CompletedRaidRun const& run : completedRaidRuns)
+    {
+        std::vector<Player*> onlineMembers;
+        std::vector<uint32> coreTeammates;
+        onlineMembers.reserve(run.memberGuids.size());
+        coreTeammates.reserve(std::min<size_t>(run.memberGuids.size(), 10u));
+
+        for (ObjectGuid const& mGuid : run.memberGuids)
+        {
+            if (coreTeammates.size() < 10u)
+                coreTeammates.push_back(mGuid.GetCounter());
+            if (Player* m = sObjectMgr.GetPlayer(mGuid))
+            {
+                if (m->IsInWorld() && !m->isRealPlayer())
+                    onlineMembers.push_back(m);
+            }
+        }
+
+        for (Player* m : onlineMembers)
+            sBotSocialMgr.RecordBossKill(m, run.raidName, coreTeammates, true);
     }
 
     for (auto const& h : handoffs)
@@ -2340,11 +2381,27 @@ void CapitalRaidLfmMgr::RecruitRaidBots(time_t now)
                 }
 
                 if (sameGuild)
+                {
                     score += 100;
+                    GuildCulture gc;
+                    if (sAutonomousGuildMgr.GetGuildCulture(inviterGuildId, gc) &&
+                        gc.activeEventKind == GuildEventKind::GuildRaidNight &&
+                        gc.activeEventTarget == static_cast<int32>(slot.mapId))
+                        score += 30;
+                }
                 if (inCapital)
                     score += 40;
                 if (sameContinent)
                     score += 25;
+
+                // Social-aware raid recruiting: favor friends/dungeon buddies and raiders.
+                int16 const affinity = sBotSocialMgr.GetAffinity(actualInviter->GetGUIDLow(), candidate->GetGUIDLow());
+                score += std::clamp<int>(static_cast<int>(affinity) / 2, -20, 35);
+                uint16 const pFlags = sBotSocialMgr.GetPlaystyleFlags(candidate->GetGUIDLow());
+                if (pFlags & PlaystyleFlag::Raider)
+                    score += 15;
+                else if (pFlags & PlaystyleFlag::PvE_DungeonRat)
+                    score += 8;
 
                 if (PlayerbotAI* candAi = candidate->GetPlayerbotAI())
                 {

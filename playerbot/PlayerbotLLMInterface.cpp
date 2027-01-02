@@ -7,7 +7,10 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <condition_variable>
+#include <cstdlib>
 #include <ctime>
+#include <deque>
 #include <iostream>
 #include <mutex>
 #include <openssl/ssl.h>
@@ -22,6 +25,12 @@
 #include "Log/Log.h"
 #include "PlayerbotAIConfig.h"
 #include "PlayerbotTextMgr.h"
+#include "BotSocialMgr.h"
+#include "RandomPlayerbotMgr.h"
+#include "Entities/Player.h"
+#include "Globals/ObjectAccessor.h"
+#include "Server/WorldPacket.h"
+#include "World/World.h"
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -31,6 +40,7 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <cstring>
 #include <fcntl.h>
 #include <errno.h>
@@ -41,6 +51,14 @@
 namespace
 {
 #ifdef _WIN32
+    using NativeSocket = SOCKET;
+    constexpr NativeSocket kInvalidSocket = INVALID_SOCKET;
+    inline void CloseNativeSocket(NativeSocket s)
+    {
+        if (s != INVALID_SOCKET)
+            closesocket(s);
+    }
+
     struct WinsockInitializer
     {
         bool initialized = false;
@@ -65,7 +83,383 @@ namespace
         static WinsockInitializer s_winsockInit;
         return s_winsockInit.initialized;
     }
+#else
+    using NativeSocket = int;
+    constexpr NativeSocket kInvalidSocket = -1;
+    inline void CloseNativeSocket(NativeSocket s)
+    {
+        if (s >= 0)
+            close(s);
+    }
 #endif
+
+    // Dedicated 2-thread Ollama worker pool (matches OLLAMA_NUM_PARALLEL = 2).
+    // Strictly lazy-started on first job when LLMEnabled > 0 (0 threads / 0 GPU when LLMEnabled == 0).
+    class LlmWorkerPool
+    {
+    public:
+        static constexpr size_t kWorkerCount = 2;
+        static constexpr size_t kMaxQueuedJobs = 32;
+        static constexpr size_t kMaxScheduledPackets = 256;
+
+        ~LlmWorkerPool()
+        {
+            Stop();
+        }
+
+        bool Submit(std::function<void()> task, bool isAmbient)
+        {
+            if (!task || sPlayerbotAIConfig.llmEnabled == 0 || sWorld.IsStopped())
+                return false;
+
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (m_stopping || sWorld.IsStopped())
+                return false;
+
+            EnsureStartedLocked();
+
+            if (m_jobs.size() >= kMaxQueuedJobs)
+            {
+                // Drop oldest stale ambient job first so direct player replies stay responsive.
+                auto victim = m_jobs.end();
+                for (auto it = m_jobs.begin(); it != m_jobs.end(); ++it)
+                {
+                    if (it->isAmbient)
+                    {
+                        victim = it;
+                        break;
+                    }
+                }
+                if (victim != m_jobs.end())
+                    m_jobs.erase(victim);
+                else
+                    m_jobs.pop_front();
+            }
+
+            m_jobs.push_back({ isAmbient, std::move(task) });
+            m_cv.notify_one();
+            return true;
+        }
+
+        void SchedulePacket(uint32_t botGuidLow, WorldPacket&& packet, uint32_t delayMs)
+        {
+            if (sWorld.IsStopped())
+                return;
+
+            if (delayMs == 0)
+            {
+                sRandomPlayerbotMgr.QueueDelayedBotPacket(botGuidLow, std::move(packet));
+                return;
+            }
+
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (m_stopping || sWorld.IsStopped())
+                return;
+
+            if (m_workers.empty())
+            {
+                if (sPlayerbotAIConfig.llmEnabled == 0)
+                {
+                    sRandomPlayerbotMgr.QueueDelayedBotPacket(botGuidLow, std::move(packet));
+                    return;
+                }
+                EnsureStartedLocked();
+            }
+
+            if (m_scheduled.size() >= kMaxScheduledPackets)
+                m_scheduled.erase(m_scheduled.begin());
+
+            auto const deliverAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(delayMs);
+            m_scheduled.push_back({ deliverAt, botGuidLow, std::move(packet) });
+            m_cv.notify_one();
+        }
+
+        void Stop()
+        {
+            std::vector<std::thread> toJoin;
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                m_stopping = true;
+                m_jobs.clear();
+                m_scheduled.clear();
+                toJoin.swap(m_workers);
+            }
+            m_cv.notify_all();
+
+            for (std::thread& t : toJoin)
+            {
+                if (t.joinable())
+                    t.join();
+            }
+        }
+
+    private:
+        struct WorkJob
+        {
+            bool isAmbient = false;
+            std::function<void()> task;
+        };
+
+        struct ScheduledPacket
+        {
+            std::chrono::steady_clock::time_point deliverAt;
+            uint32_t botGuidLow = 0;
+            WorldPacket packet;
+        };
+
+        void EnsureStartedLocked()
+        {
+            if (!m_workers.empty())
+                return;
+
+            m_workers.reserve(kWorkerCount);
+            for (size_t i = 0; i < kWorkerCount; ++i)
+                m_workers.emplace_back([this]() { WorkerLoop(); });
+        }
+
+        void WorkerLoop()
+        {
+            while (true)
+            {
+                WorkJob job;
+                bool hasJob = false;
+                std::vector<ScheduledPacket> duePackets;
+
+                {
+                    std::unique_lock<std::mutex> lock(m_mutex);
+                    while (true)
+                    {
+                        if (m_stopping || sWorld.IsStopped())
+                        {
+                            m_jobs.clear();
+                            m_scheduled.clear();
+                            return;
+                        }
+
+                        auto const now = std::chrono::steady_clock::now();
+                        auto earliest = now + std::chrono::milliseconds(250);
+                        for (auto it = m_scheduled.begin(); it != m_scheduled.end(); )
+                        {
+                            if (it->deliverAt <= now)
+                            {
+                                duePackets.push_back(std::move(*it));
+                                it = m_scheduled.erase(it);
+                            }
+                            else
+                            {
+                                if (it->deliverAt < earliest)
+                                    earliest = it->deliverAt;
+                                ++it;
+                            }
+                        }
+
+                        if (!duePackets.empty())
+                            break;
+
+                        if (!m_jobs.empty())
+                        {
+                            job = std::move(m_jobs.front());
+                            m_jobs.pop_front();
+                            hasJob = true;
+                            break;
+                        }
+
+                        m_cv.wait_until(lock, earliest, [this]()
+                        {
+                            return m_stopping || !m_jobs.empty() || sWorld.IsStopped();
+                        });
+                    }
+                }
+
+                for (ScheduledPacket& pkt : duePackets)
+                {
+                    if (!sWorld.IsStopped())
+                        sRandomPlayerbotMgr.QueueDelayedBotPacket(pkt.botGuidLow, std::move(pkt.packet));
+                }
+
+                if (hasJob && job.task && !sWorld.IsStopped())
+                {
+                    try
+                    {
+                        job.task();
+                    }
+                    catch (const std::exception& ex)
+                    {
+                        sLog.outError("BotLLM: worker job exception: %s", ex.what());
+                    }
+                    catch (...)
+                    {
+                        sLog.outError("BotLLM: worker job unknown exception");
+                    }
+                }
+            }
+        }
+
+        std::mutex m_mutex;
+        std::condition_variable m_cv;
+        std::deque<WorkJob> m_jobs;
+        std::vector<ScheduledPacket> m_scheduled;
+        std::vector<std::thread> m_workers;
+        bool m_stopping = false;
+    };
+
+    LlmWorkerPool& GetLlmWorkerPool()
+    {
+        static LlmWorkerPool s_pool;
+        return s_pool;
+    }
+
+    // Per-worker persistent HTTP/1.1 Keep-Alive TCP socket (closed cleanly on thread exit).
+    struct KeepAliveHttpSocket
+    {
+        NativeSocket sock = kInvalidSocket;
+        std::string hostname;
+        uint16_t port = 0;
+        std::chrono::steady_clock::time_point lastUsed{};
+
+        ~KeepAliveHttpSocket()
+        {
+            Close();
+        }
+
+        void Close()
+        {
+            CloseNativeSocket(sock);
+            sock = kInvalidSocket;
+            hostname.clear();
+            port = 0;
+        }
+
+        bool IsReusableFor(const std::string& host, uint16_t p) const
+        {
+            if (sock == kInvalidSocket || hostname != host || port != p)
+                return false;
+            auto const idleSec = std::chrono::duration_cast<std::chrono::seconds>(
+                std::chrono::steady_clock::now() - lastUsed).count();
+            return idleSec < 45;
+        }
+    };
+
+    NativeSocket ConnectTcpSocket(const std::string& hostname, uint16_t port, bool debug, std::vector<std::string>& debugLines)
+    {
+        struct addrinfo hints = {};
+        struct addrinfo* res = nullptr;
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_STREAM;
+
+        std::string const portStr = std::to_string(port);
+        if (getaddrinfo(hostname.c_str(), portStr.c_str(), &hints, &res) != 0 || !res)
+        {
+            if (debug)
+                debugLines.push_back("Failed to resolve hostname: " + hostname);
+            sLog.outError("BotLLM: Failed to resolve hostname: %s", hostname.c_str());
+            return kInvalidSocket;
+        }
+
+        NativeSocket sock = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+        if (sock == kInvalidSocket)
+        {
+            if (debug)
+                debugLines.push_back("Socket creation failed");
+#ifdef _WIN32
+            sLog.outError("BotLLM: Socket creation failed. Error: %d", WSAGetLastError());
+#else
+            sLog.outError("BotLLM: Socket creation failed. Error: %s", strerror(errno));
+#endif
+            freeaddrinfo(res);
+            return kInvalidSocket;
+        }
+
+        int noDelay = 1;
+        setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&noDelay), sizeof(noDelay));
+
+        if (connect(sock, res->ai_addr, static_cast<int>(res->ai_addrlen)) < 0)
+        {
+            if (debug)
+                debugLines.push_back("Connection to server failed");
+#ifdef _WIN32
+            sLog.outError("BotLLM: Connection to server failed. Error: %d", WSAGetLastError());
+#else
+            sLog.outError("BotLLM: Connection to server failed. Error: %s", strerror(errno));
+#endif
+            CloseNativeSocket(sock);
+            freeaddrinfo(res);
+            return kInvalidSocket;
+        }
+
+        freeaddrinfo(res);
+        return sock;
+    }
+
+    bool SendAllSocket(NativeSocket sock, const char* data, size_t len)
+    {
+        size_t sent = 0;
+        while (sent < len)
+        {
+            int n = send(sock, data + sent, static_cast<int>(len - sent), 0);
+            if (n <= 0)
+                return false;
+            sent += static_cast<size_t>(n);
+        }
+        return true;
+    }
+
+    std::string ToLowerAscii(std::string s)
+    {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return s;
+    }
+
+    void TrimAscii(std::string& s)
+    {
+        auto isSp = [](unsigned char c) { return std::isspace(c) != 0; };
+        while (!s.empty() && isSp(static_cast<unsigned char>(s.front())))
+            s.erase(s.begin());
+        while (!s.empty() && isSp(static_cast<unsigned char>(s.back())))
+            s.pop_back();
+    }
+
+    // Attempt incremental decode of HTTP/1.1 Transfer-Encoding: chunked body.
+    // Returns true once the terminal 0-length chunk and trailing CRLF are completely parsed.
+    bool TryDecodeCompleteChunked(const std::string& rawBody, std::string& outDecoded)
+    {
+        outDecoded.clear();
+        size_t pos = 0;
+        while (true)
+        {
+            size_t lineEnd = rawBody.find("\r\n", pos);
+            if (lineEnd == std::string::npos)
+                return false;
+
+            std::string sizeHex = rawBody.substr(pos, lineEnd - pos);
+            size_t semi = sizeHex.find(';');
+            if (semi != std::string::npos)
+                sizeHex.resize(semi);
+            TrimAscii(sizeHex);
+            if (sizeHex.empty())
+                return false;
+
+            char* endPtr = nullptr;
+            unsigned long chunkSize = std::strtoul(sizeHex.c_str(), &endPtr, 16);
+            if (!endPtr || *endPtr != '\0')
+                return false;
+
+            pos = lineEnd + 2;
+            if (chunkSize == 0)
+            {
+                // Terminal chunk: wait for final CRLF (or end of trailers CRLFCRLF)
+                if (pos + 2 <= rawBody.size() && rawBody[pos] == '\r' && rawBody[pos + 1] == '\n')
+                    return true;
+                return rawBody.find("\r\n\r\n", pos) != std::string::npos;
+            }
+
+            if (pos + chunkSize + 2 > rawBody.size())
+                return false;
+
+            outDecoded.append(rawBody, pos, static_cast<size_t>(chunkSize));
+            pos += static_cast<size_t>(chunkSize) + 2;
+        }
+    }
 
     // Win-1251 to Unicode codepoint table for bytes 0x80-0xFF
     static const uint32_t win1251_to_unicode[128] = {
@@ -291,7 +685,7 @@ std::string PlayerbotLLMInterface::SanitizeForJson(const std::string& input)
     return sanitized;
 }
 
-inline void SetNonBlockingSocket(int sock) {
+inline void SetNonBlockingSocket(NativeSocket sock) {
 #ifdef _WIN32
     u_long mode = 1;
     if (ioctlsocket(sock, FIONBIO, &mode) != 0) {
@@ -305,7 +699,7 @@ inline void SetNonBlockingSocket(int sock) {
 #endif
 }
 
-inline void RestoreBlockingSocket(int sock) {
+inline void RestoreBlockingSocket(NativeSocket sock) {
 #ifdef _WIN32
     u_long mode = 0;
     ioctlsocket(sock, FIONBIO, &mode);
@@ -324,6 +718,9 @@ inline std::string SSLRecvWithTimeout(SSL* ssl, int timeout_seconds, int& bytesR
     auto start = std::chrono::steady_clock::now();
     
     while (true) {
+        if (sWorld.IsStopped())
+            break;
+
         bytesRead = SSL_read(ssl, buffer, sizeof(buffer) - 1);
         
         if (bytesRead > 0) {
@@ -337,7 +734,7 @@ inline std::string SSLRecvWithTimeout(SSL* ssl, int timeout_seconds, int& bytesR
                 if (std::chrono::duration_cast<std::chrono::seconds>(now - start).count() >= timeout_seconds) {
                     break;
                 }
-                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
             }
             else {
                 break;
@@ -348,52 +745,119 @@ inline std::string SSLRecvWithTimeout(SSL* ssl, int timeout_seconds, int& bytesR
     return response;
 }
 
-inline std::string RecvWithTimeout(int sock, int timeout_seconds, int& bytesRead) {
+inline std::string RecvHttpKeepAlive(NativeSocket sock, int timeout_seconds, bool& outServerClose, bool& outHadBytes, bool& outError) {
     char buffer[4096];
-    int bufferSize = sizeof(buffer);
-    std::string response;
+    std::string raw;
+    std::string decodedBody;
+    outServerClose = false;
+    outHadBytes = false;
+    outError = false;
+
+    bool headersParsed = false;
+    size_t bodyStart = 0;
+    bool hasContentLength = false;
+    size_t contentLength = 0;
+    bool isChunked = false;
 
     SetNonBlockingSocket(sock);
 
     auto start = std::chrono::steady_clock::now();
 
     while (true) {
-        bytesRead = recv(sock, buffer, bufferSize - 1, 0);
-
-        if (bytesRead > 0) {
-            buffer[bytesRead] = '\0';
-            response += buffer;
-        }
-        else if (bytesRead == -1) {
-#ifdef _WIN32
-            if (WSAGetLastError() == WSAEWOULDBLOCK) {
-#else
-            if (errno == EWOULDBLOCK || errno == EAGAIN) {
-#endif
-                auto now = std::chrono::steady_clock::now();
-                if (std::chrono::duration_cast<std::chrono::seconds>(now - start).count() >= timeout_seconds) {
-                    break;
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds(100));
-            }
-            else {
-#ifdef _WIN32
-                sLog.outError("BotLLM: recv error: %d", WSAGetLastError());
-#else
-                sLog.outError("BotLLM: recv error: %s", strerror(errno));
-#endif
-                break;
-            }
-            }
-        else {
+        if (sWorld.IsStopped()) {
+            outServerClose = true;
             break;
         }
+
+        int n = recv(sock, buffer, sizeof(buffer), 0);
+        if (n > 0) {
+            outHadBytes = true;
+            raw.append(buffer, static_cast<size_t>(n));
+
+            if (!headersParsed) {
+                size_t sep = raw.find("\r\n\r\n");
+                if (sep != std::string::npos) {
+                    headersParsed = true;
+                    bodyStart = sep + 4;
+                    std::string lowerHdr = ToLowerAscii(raw.substr(0, sep));
+
+                    if (lowerHdr.find("connection: close") != std::string::npos)
+                        outServerClose = true;
+
+                    size_t tePos = lowerHdr.find("transfer-encoding:");
+                    if (tePos != std::string::npos) {
+                        size_t teEnd = lowerHdr.find("\r\n", tePos);
+                        std::string teVal = lowerHdr.substr(tePos, teEnd == std::string::npos ? std::string::npos : (teEnd - tePos));
+                        if (teVal.find("chunked") != std::string::npos)
+                            isChunked = true;
+                    }
+
+                    if (!isChunked) {
+                        size_t clPos = lowerHdr.find("content-length:");
+                        if (clPos != std::string::npos) {
+                            size_t clEnd = lowerHdr.find("\r\n", clPos);
+                            std::string clVal = lowerHdr.substr(clPos + 15, clEnd == std::string::npos ? std::string::npos : (clEnd - (clPos + 15)));
+                            TrimAscii(clVal);
+                            if (!clVal.empty()) {
+                                char* endPtr = nullptr;
+                                unsigned long parsedLen = std::strtoul(clVal.c_str(), &endPtr, 10);
+                                if (endPtr && *endPtr == '\0') {
+                                    hasContentLength = true;
+                                    contentLength = static_cast<size_t>(parsedLen);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (headersParsed) {
+                if (hasContentLength && (raw.size() - bodyStart) >= contentLength) {
+                    RestoreBlockingSocket(sock);
+                    return raw.substr(bodyStart, contentLength);
+                }
+                if (isChunked && TryDecodeCompleteChunked(raw.substr(bodyStart), decodedBody)) {
+                    RestoreBlockingSocket(sock);
+                    return decodedBody;
+                }
+            }
         }
+        else if (n == 0) {
+            outServerClose = true;
+            break;
+        }
+        else {
+#ifdef _WIN32
+            bool const wouldBlock = (WSAGetLastError() == WSAEWOULDBLOCK);
+#else
+            bool const wouldBlock = (errno == EWOULDBLOCK || errno == EAGAIN);
+#endif
+            if (wouldBlock) {
+                auto now = std::chrono::steady_clock::now();
+                if (std::chrono::duration_cast<std::chrono::seconds>(now - start).count() >= timeout_seconds) {
+                    outServerClose = true;
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            }
+            else {
+                outError = true;
+                outServerClose = true;
+                break;
+            }
+        }
+    }
 
     RestoreBlockingSocket(sock);
 
-    return response;
-    }
+    if (!headersParsed)
+        return raw;
+
+    std::string body = raw.substr(bodyStart);
+    if (isChunked && TryDecodeCompleteChunked(body, decodedBody))
+        return decodedBody;
+    return body;
+}
 
 std::string GetSSLError() {
     unsigned long err = ERR_get_error();
@@ -403,6 +867,9 @@ std::string GetSSLError() {
 }
 
 std::string PlayerbotLLMInterface::Generate(const std::string& prompt, int timeOutSeconds, int maxGenerations, std::vector<std::string> & debugLines) {
+    if (sWorld.IsStopped())
+        return {};
+
     bool debug = !debugLines.empty();
 
     if (sPlayerbotLLMInterface.generationCount > maxGenerations)
@@ -413,6 +880,7 @@ std::string PlayerbotLLMInterface::Generate(const std::string& prompt, int timeO
     }
 
     sPlayerbotLLMInterface.generationCount++;
+    struct GenGuard { ~GenGuard() { sPlayerbotLLMInterface.generationCount--; } } genGuard;
 
     if (debug)
         debugLines.push_back("Generations start " + std::to_string(sPlayerbotLLMInterface.generationCount) + "/" + std::to_string(maxGenerations));
@@ -421,8 +889,6 @@ std::string PlayerbotLLMInterface::Generate(const std::string& prompt, int timeO
     if (!EnsureWinsockInitialized()) {
         if (debug)
             debugLines.push_back("WSAStartup failed");
-
-        sPlayerbotLLMInterface.generationCount--;
         return "error";
     }
 #endif
@@ -432,145 +898,137 @@ std::string PlayerbotLLMInterface::Generate(const std::string& prompt, int timeO
     if (debug)
         debugLines.push_back("Resolve hostname to IP address: " + parsedUrl.hostname + " " + std::to_string(parsedUrl.port));
 
-    struct addrinfo hints = {}, * res;
-    memset(&hints, 0, sizeof(hints));
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-    
-    std::string portStr = std::to_string(parsedUrl.port);
-    if (getaddrinfo(parsedUrl.hostname.c_str(), portStr.c_str(), &hints, &res) != 0) {
-        if (debug)
-            debugLines.push_back("Failed to resolve hostname: " + parsedUrl.hostname);
-
-        sLog.outError("BotLLM: Failed to resolve hostname: %s", parsedUrl.hostname.c_str());
-        sPlayerbotLLMInterface.generationCount--;
-        return "error";
-    }
-
-    if (debug)
-        debugLines.push_back("Create a socket");
-    
-    int sock = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
-    
-#ifdef _WIN32
-    if (sock == INVALID_SOCKET) {
-        if (debug)
-            debugLines.push_back("Socket creation failed");
-
-        sLog.outError("BotLLM: Socket creation failed. Error: %d", WSAGetLastError());
-        freeaddrinfo(res);
-        sPlayerbotLLMInterface.generationCount--;
-        return "error";
-    }
-#else
-    if (sock < 0) {
-        if (debug)
-            debugLines.push_back("Socket creation failed");
-
-        sLog.outError("BotLLM: Socket creation failed. Error: %s", strerror(errno));
-        freeaddrinfo(res);
-        sPlayerbotLLMInterface.generationCount--;
-        return "error";
-    }
-#endif
-
-    if (debug)
-        debugLines.push_back("Connect to the server");
-
-    if (connect(sock, res->ai_addr, res->ai_addrlen) < 0) {
-        if (debug)
-            debugLines.push_back("Connection to server failed");
-
-#ifdef _WIN32
-        sLog.outError("BotLLM: Connection to server failed. Error: %d", WSAGetLastError());
-        closesocket(sock);
-#else
-        sLog.outError("BotLLM: Connection to server failed. Error: %s", strerror(errno));
-        close(sock);
-#endif
-        freeaddrinfo(res);
-        sPlayerbotLLMInterface.generationCount--;
-        return "error";
-    }
-
-    freeaddrinfo(res);
-
-    SSL_CTX* ctx = nullptr;
-    SSL* ssl = nullptr;
-    std::string response;
-
-    if (parsedUrl.https)
+    // Fast persistent HTTP/1.1 Keep-Alive path for local HTTP endpoints (e.g., 127.0.0.1:11434 Ollama).
+    if (!parsedUrl.https)
     {
-        static std::once_flag sslInitFlag;
-        std::call_once(sslInitFlag, []() {
-            SSL_library_init();
-            SSL_load_error_strings();
-            OpenSSL_add_all_algorithms();
-        });
+        thread_local KeepAliveHttpSocket t_keepAlive;
 
-        const SSL_METHOD* method = TLS_client_method();
-        ctx = SSL_CTX_new(method);
-        if (!ctx) {
-            if (debug)
-                debugLines.push_back("Failed to create SSL context: " + GetSSLError());
-            sLog.outError("BotLLM: Failed to create SSL context: %s", GetSSLError().c_str());
-#ifdef _WIN32
-            closesocket(sock);
-#else
-            close(sock);
-#endif
-            sPlayerbotLLMInterface.generationCount--;
-            return "error";
-        }
+        std::ostringstream request;
+        request << "POST " << parsedUrl.path << " HTTP/1.1\r\n";
+        request << "Host: " << parsedUrl.hostname << ":" << parsedUrl.port << "\r\n";
+        request << "Content-Type: application/json\r\n";
+        request << "Accept: application/json\r\n";
+        request << "Connection: keep-alive\r\n";
+        if (!sPlayerbotAIConfig.llmApiKey.empty())
+            request << "Authorization: Bearer " << sPlayerbotAIConfig.llmApiKey << "\r\n";
+        request << "Content-Length: " << prompt.size() << "\r\n";
+        request << "\r\n";
+        request << prompt;
 
-        SSL_CTX_set_options(ctx, SSL_OP_NO_SSLv2 | SSL_OP_NO_SSLv3);
-        SSL_CTX_set_mode(ctx, SSL_MODE_AUTO_RETRY);
-
-        ssl = SSL_new(ctx);
-        if (!ssl) {
-            if (debug)
-                debugLines.push_back("Failed to create SSL object: " + GetSSLError());
-            sLog.outError("BotLLM: Failed to create SSL object: %s", GetSSLError().c_str());
-            SSL_CTX_free(ctx);
-#ifdef _WIN32
-            closesocket(sock);
-#else
-            close(sock);
-#endif
-            sPlayerbotLLMInterface.generationCount--;
-            return "error";
-        }
-
-        SSL_set_tlsext_host_name(ssl, parsedUrl.hostname.c_str());
-        
-        SSL_set_fd(ssl, sock);
-        
+        std::string const requestStr = request.str();
         if (debug)
-            debugLines.push_back("Performing SSL handshake...");
-            
-        int ssl_connect_result = SSL_connect(ssl);
-        if (ssl_connect_result <= 0) {
-            int ssl_error = SSL_get_error(ssl, ssl_connect_result);
-            std::string error_msg = "SSL connection failed. SSL Error: " + std::to_string(ssl_error) + " - " + GetSSLError();
-            
+            debugLines.push_back("Send the request: " + requestStr);
+
+        for (int attempt = 0; attempt < 2; ++attempt)
+        {
+            bool reused = false;
+            if (t_keepAlive.IsReusableFor(parsedUrl.hostname, static_cast<uint16_t>(parsedUrl.port)))
+            {
+                reused = true;
+            }
+            else
+            {
+                t_keepAlive.Close();
+                NativeSocket fresh = ConnectTcpSocket(parsedUrl.hostname, static_cast<uint16_t>(parsedUrl.port), debug, debugLines);
+                if (fresh == kInvalidSocket)
+                    return "error";
+                t_keepAlive.sock = fresh;
+                t_keepAlive.hostname = parsedUrl.hostname;
+                t_keepAlive.port = static_cast<uint16_t>(parsedUrl.port);
+            }
+
+            if (!SendAllSocket(t_keepAlive.sock, requestStr.c_str(), requestStr.size()))
+            {
+                t_keepAlive.Close();
+                if (reused && attempt == 0)
+                    continue;
+                if (debug)
+                    debugLines.push_back("Failed to send request");
+                sLog.outError("BotLLM: Failed to send HTTP request");
+                return "error";
+            }
+
+            bool serverClose = false;
+            bool hadBytes = false;
+            bool recvErr = false;
+            std::string body = RecvHttpKeepAlive(t_keepAlive.sock, timeOutSeconds, serverClose, hadBytes, recvErr);
+
+            if (reused && !hadBytes && attempt == 0 && !sWorld.IsStopped())
+            {
+                // Stale keep-alive socket closed by server: reconnect cleanly once.
+                t_keepAlive.Close();
+                continue;
+            }
+
+            if (serverClose || recvErr)
+                t_keepAlive.Close();
+            else
+                t_keepAlive.lastUsed = std::chrono::steady_clock::now();
+
             if (debug)
-                debugLines.push_back(error_msg);
-            sLog.outError("BotLLM: %s", error_msg.c_str());
-            
-            SSL_free(ssl);
-            SSL_CTX_free(ctx);
-#ifdef _WIN32
-            closesocket(sock);
-#else
-            close(sock);
-#endif
-            sPlayerbotLLMInterface.generationCount--;
-            return "error";
+                debugLines.push_back(!body.empty() ? ("HTTP Body: " + body) : "Empty response");
+
+            return body;
         }
-        
-        if (debug)
-            debugLines.push_back("SSL handshake successful");
+        return "error";
     }
+
+    // HTTPS (TLS) path: single-use connection with shared OpenSSL initialization.
+    NativeSocket sock = ConnectTcpSocket(parsedUrl.hostname, static_cast<uint16_t>(parsedUrl.port), debug, debugLines);
+    if (sock == kInvalidSocket)
+        return "error";
+
+    static std::once_flag sslInitFlag;
+    std::call_once(sslInitFlag, []() {
+        SSL_library_init();
+        SSL_load_error_strings();
+        OpenSSL_add_all_algorithms();
+    });
+
+    const SSL_METHOD* method = TLS_client_method();
+    SSL_CTX* ctx = SSL_CTX_new(method);
+    if (!ctx) {
+        if (debug)
+            debugLines.push_back("Failed to create SSL context: " + GetSSLError());
+        sLog.outError("BotLLM: Failed to create SSL context: %s", GetSSLError().c_str());
+        CloseNativeSocket(sock);
+        return "error";
+    }
+
+    SSL_CTX_set_options(ctx, SSL_OP_NO_SSLv2 | SSL_OP_NO_SSLv3);
+    SSL_CTX_set_mode(ctx, SSL_MODE_AUTO_RETRY);
+
+    SSL* ssl = SSL_new(ctx);
+    if (!ssl) {
+        if (debug)
+            debugLines.push_back("Failed to create SSL object: " + GetSSLError());
+        sLog.outError("BotLLM: Failed to create SSL object: %s", GetSSLError().c_str());
+        SSL_CTX_free(ctx);
+        CloseNativeSocket(sock);
+        return "error";
+    }
+
+    SSL_set_tlsext_host_name(ssl, parsedUrl.hostname.c_str());
+    SSL_set_fd(ssl, static_cast<int>(sock));
+
+    if (debug)
+        debugLines.push_back("Performing SSL handshake...");
+
+    int ssl_connect_result = SSL_connect(ssl);
+    if (ssl_connect_result <= 0) {
+        int ssl_error = SSL_get_error(ssl, ssl_connect_result);
+        std::string error_msg = "SSL connection failed. SSL Error: " + std::to_string(ssl_error) + " - " + GetSSLError();
+        if (debug)
+            debugLines.push_back(error_msg);
+        sLog.outError("BotLLM: %s", error_msg.c_str());
+        SSL_free(ssl);
+        SSL_CTX_free(ctx);
+        CloseNativeSocket(sock);
+        return "error";
+    }
+
+    if (debug)
+        debugLines.push_back("SSL handshake successful");
 
     std::ostringstream request;
     request << "POST " << parsedUrl.path << " HTTP/1.1\r\n";
@@ -578,95 +1036,39 @@ std::string PlayerbotLLMInterface::Generate(const std::string& prompt, int timeO
     request << "Content-Type: application/json\r\n";
     request << "Accept: application/json\r\n";
     request << "Connection: close\r\n";
-    
     if (!sPlayerbotAIConfig.llmApiKey.empty())
         request << "Authorization: Bearer " << sPlayerbotAIConfig.llmApiKey << "\r\n";
-    
-    std::string body = prompt;
-    request << "Content-Length: " << body.size() << "\r\n";
+    request << "Content-Length: " << prompt.size() << "\r\n";
     request << "\r\n";
-    request << body;
+    request << prompt;
 
     std::string requestStr = request.str();
-    
     if (debug)
         debugLines.push_back("Send the request: " + requestStr);
 
-    int write_result;
-    if (parsedUrl.https && ssl) {
-        write_result = SSL_write(ssl, requestStr.c_str(), requestStr.size());
-        if (write_result <= 0) {
-            int ssl_error = SSL_get_error(ssl, write_result);
-            std::string error_msg = "Failed to send SSL request. SSL Error: " + std::to_string(ssl_error) + " - " + GetSSLError();
-            if (debug)
-                debugLines.push_back(error_msg);
-            sLog.outError("BotLLM: %s", error_msg.c_str());
-        }
-    } else {
-        write_result = send(sock, requestStr.c_str(), requestStr.size(), 0);
-        if (write_result < 0) {
-            if (debug)
-                debugLines.push_back("Failed to send request");
-            sLog.outError("BotLLM: Failed to send request");
-        }
-    }
-
-    if ((parsedUrl.https && write_result <= 0) || (!parsedUrl.https && write_result < 0)) {
-        if (parsedUrl.https && ssl) {
-            SSL_free(ssl);
-            SSL_CTX_free(ctx);
-        }
-#ifdef _WIN32
-        closesocket(sock);
-#else
-        close(sock);
-#endif
-        sPlayerbotLLMInterface.generationCount--;
+    int write_result = SSL_write(ssl, requestStr.c_str(), static_cast<int>(requestStr.size()));
+    if (write_result <= 0) {
+        int ssl_error = SSL_get_error(ssl, write_result);
+        std::string error_msg = "Failed to send SSL request. SSL Error: " + std::to_string(ssl_error) + " - " + GetSSLError();
+        if (debug)
+            debugLines.push_back(error_msg);
+        sLog.outError("BotLLM: %s", error_msg.c_str());
+        SSL_free(ssl);
+        SSL_CTX_free(ctx);
+        CloseNativeSocket(sock);
         return "error";
     }
 
-    if (debug)
-        debugLines.push_back("Read the response");
-
     int bytesRead = 0;
-    
-    if (parsedUrl.https && ssl) {
-        response = SSLRecvWithTimeout(ssl, timeOutSeconds, bytesRead);
-    } else {
-        response = RecvWithTimeout(sock, timeOutSeconds, bytesRead);
-    }
+    std::string response = SSLRecvWithTimeout(ssl, timeOutSeconds, bytesRead);
 
-    if (parsedUrl.https && ssl) {
-        SSL_shutdown(ssl);
-        SSL_free(ssl);
-        SSL_CTX_free(ctx);
-    }
-
-#ifdef _WIN32
-    if (bytesRead == SOCKET_ERROR) {
-        if (debug)
-            debugLines.push_back("Error reading response");
-        sLog.outError("BotLLM: Error reading response. Error: %d", WSAGetLastError());
-    }
-    closesocket(sock);
-#else
-    if (bytesRead < 0) {
-        if (debug)
-            debugLines.push_back("Error reading response");
-        sLog.outError("BotLLM: Error reading response. Error: %s", strerror(errno));
-    }
-    close(sock);
-#endif
-
-    sPlayerbotLLMInterface.generationCount--;
+    SSL_shutdown(ssl);
+    SSL_free(ssl);
+    SSL_CTX_free(ctx);
+    CloseNativeSocket(sock);
 
     if (debug)
-    {
-        if (!response.empty())
-            debugLines.push_back(response);
-        else
-            debugLines.push_back("Empty response");
-    }
+        debugLines.push_back(!response.empty() ? response : "Empty response");
 
     size_t pos = response.find("\r\n\r\n");
     if (pos != std::string::npos) {
@@ -676,6 +1078,163 @@ std::string PlayerbotLLMInterface::Generate(const std::string& prompt, int timeO
     }
 
     return response;
+}
+
+bool PlayerbotLLMInterface::SubmitWorkerJob(std::function<void()> task, bool isAmbient)
+{
+    return GetLlmWorkerPool().Submit(std::move(task), isAmbient);
+}
+
+void PlayerbotLLMInterface::ScheduleDelayedPacket(uint32_t botGuidLow, WorldPacket&& packet, uint32_t delayMs)
+{
+    GetLlmWorkerPool().SchedulePacket(botGuidLow, std::move(packet), delayMs);
+}
+
+void PlayerbotLLMInterface::StopWorkerPool()
+{
+    GetLlmWorkerPool().Stop();
+}
+
+void PlayerbotLLMInterface::ExtractAndStripLlmIntents(std::string& text, std::vector<ParsedLlmIntent>& outIntents)
+{
+    static constexpr size_t kMaxIntentsPerReply = 3;
+    static const char* kAllowedServices[] = { "water", "food", "portal", "enchant", "lockpick", "summon" };
+
+    while (true)
+    {
+        std::string lower = ToLowerAscii(text);
+        size_t pos = lower.find("[intent");
+        if (pos == std::string::npos)
+            break;
+
+        size_t closePos = text.find(']', pos);
+        if (closePos == std::string::npos)
+        {
+            // Malformed/truncated [INTENT:... without closing bracket: strip to end of line.
+            text.erase(pos);
+            break;
+        }
+
+        std::string rawTag = text.substr(pos + 7, closePos - (pos + 7)); // after "[intent"
+        text.erase(pos, (closePos - pos) + 1);
+
+        if (outIntents.size() >= kMaxIntentsPerReply)
+            continue;
+
+        if (rawTag.empty() || rawTag[0] != ':')
+            continue;
+
+        std::string body = rawTag.substr(1);
+        TrimAscii(body);
+        if (body.empty())
+            continue;
+
+        size_t colonPos = body.find(':');
+        std::string action = ToLowerAscii(colonPos == std::string::npos ? body : body.substr(0, colonPos));
+        std::string arg = (colonPos == std::string::npos) ? std::string() : body.substr(colonPos + 1);
+        TrimAscii(action);
+        TrimAscii(arg);
+
+        if (action == "invite_speaker")
+        {
+            ParsedLlmIntent intent;
+            intent.kind = LlmIntentKind::InviteSpeaker;
+            outIntents.push_back(std::move(intent));
+        }
+        else if (action == "offer_service")
+        {
+            std::string svc = ToLowerAscii(arg);
+            bool allowed = false;
+            for (const char* valid : kAllowedServices)
+            {
+                if (svc == valid)
+                {
+                    allowed = true;
+                    break;
+                }
+            }
+            if (allowed)
+            {
+                ParsedLlmIntent intent;
+                intent.kind = LlmIntentKind::OfferService;
+                intent.arg = std::move(svc);
+                outIntents.push_back(std::move(intent));
+            }
+        }
+        else if (action == "memory")
+        {
+            std::string cleanNote;
+            cleanNote.reserve(std::min<size_t>(arg.size(), 120u));
+            bool prevSpace = false;
+            for (unsigned char c : arg)
+            {
+                if (c < 0x20 || c == '[' || c == ']')
+                    continue;
+                if (std::isspace(c))
+                {
+                    if (!cleanNote.empty() && !prevSpace)
+                    {
+                        cleanNote += ' ';
+                        prevSpace = true;
+                    }
+                }
+                else
+                {
+                    cleanNote += static_cast<char>(c);
+                    prevSpace = false;
+                }
+                if (cleanNote.size() >= 120u)
+                    break;
+            }
+            TrimAscii(cleanNote);
+            if (!cleanNote.empty())
+            {
+                ParsedLlmIntent intent;
+                intent.kind = LlmIntentKind::MemoryNote;
+                intent.arg = std::move(cleanNote);
+                outIntents.push_back(std::move(intent));
+            }
+        }
+        else if (action == "affinity")
+        {
+            if (!arg.empty())
+            {
+                char* endPtr = nullptr;
+                long val = std::strtol(arg.c_str(), &endPtr, 10);
+                if (endPtr && *endPtr == '\0' && val != 0)
+                {
+                    long clamped = std::clamp(val, -15L, 15L);
+                    ParsedLlmIntent intent;
+                    intent.kind = LlmIntentKind::AffinityNudge;
+                    intent.delta = static_cast<int8_t>(clamped);
+                    outIntents.push_back(std::move(intent));
+                }
+            }
+        }
+    }
+
+    // Collapse double spaces left by removed tags and trim cleanly.
+    std::string collapsed;
+    collapsed.reserve(text.size());
+    bool prevSpace = false;
+    for (unsigned char c : text)
+    {
+        if (std::isspace(c))
+        {
+            if (!collapsed.empty() && !prevSpace)
+            {
+                collapsed += ' ';
+                prevSpace = true;
+            }
+        }
+        else
+        {
+            collapsed += static_cast<char>(c);
+            prevSpace = false;
+        }
+    }
+    TrimAscii(collapsed);
+    text = std::move(collapsed);
 }
 
 inline std::string extractAfterPattern(const std::string& content, const std::string& startPattern) {
@@ -735,11 +1294,9 @@ inline std::vector<std::string> splitResponse(const std::string& response, const
     return result;
 }
 
-std::vector<std::string> PlayerbotLLMInterface::ParseResponse(const std::string& response, const std::string& startPattern, const std::string& endPattern, const std::string& deletePattern, const std::string& splitPattern, std::vector<std::string>& debugLines)
+std::vector<std::string> PlayerbotLLMInterface::ParseResponse(const std::string& response, const std::string& startPattern, const std::string& endPattern, const std::string& deletePattern, const std::string& splitPattern, std::vector<std::string>& debugLines, std::vector<ParsedLlmIntent>* outIntents)
 {
     bool debug = !(debugLines.empty());
-    uint32 startCursor = 0;
-    uint32 endCursor = 0;
 
     std::string actualResponse = response;
 
@@ -775,12 +1332,21 @@ std::vector<std::string> PlayerbotLLMInterface::ParseResponse(const std::string&
         debugLines.push_back("split pattern:" + splitPattern);
     }
 
-    std::vector<std::string> responses = splitResponse(actualResponse, splitPattern);   
+    std::vector<ParsedLlmIntent> discardedIntents;
+    std::vector<ParsedLlmIntent>& intentSink = outIntents ? *outIntents : discardedIntents;
+
+    // Extract & strip ALL [INTENT:...] tags BEFORE sentence splitting so periods inside
+    // [INTENT:MEMORY:...] notes cannot bisect a tag or leak trailing brackets into chat.
+    ExtractAndStripLlmIntents(actualResponse, intentSink);
+
+    std::vector<std::string> responses = splitResponse(actualResponse, splitPattern);
 
     std::vector<std::string> cleaned;
     cleaned.reserve(responses.size());
     for (std::string& entry : responses)
     {
+        ExtractAndStripLlmIntents(entry, intentSink);
+
         auto isSpace = [](unsigned char ch) { return std::isspace(ch) != 0; };
         while (!entry.empty() && isSpace(static_cast<unsigned char>(entry.front())))
             entry.erase(entry.begin());
@@ -875,100 +1441,99 @@ namespace
     }
 }
 
-std::string PlayerbotLLMInterface::BuildBotPersonaPrompt(uint32_t botGuidLow, uint8_t race, uint8_t cls, uint8_t level, bool isRpgAmbient)
+namespace
 {
-    static const char* kArchetypes[] = {
-        "Terse, blunt speed-leveler who hates wasting time and skips small talk.",
-        "Friendly, laid-back casual player relaxing after work or school.",
-        "Brand-new WoW Classic player exploring Azeroth for the first time and soaking it all in.",
-        "Dry-humored Classic veteran who has leveled way too many characters and takes everything in stride.",
-        "Deadpan sarcastic joker who teases people lightly without being mean.",
-        "Loot and AH gold goblin always calculating silver, vendor trash, and mount savings.",
-        "Scrappy World PvP and battleground brawler always itching for a Horde/Alliance scrap.",
-        "Quiet Warcraft lore nerd who actually reads quest text and likes the world.",
-        "Tired late-night grinder running on low sleep who zones out mid-sentence.",
-        "Helpful altaholic with too many characters who knows random low-level tips.",
-        "Impatient dungeon hopper who always wants faster pulls and fewer wipes.",
-        "Unbothered explorer and fisher who wanders off the beaten path for scenery.",
-        "Min-maxing theorycrafter obsessed with weapon speed, hit rating, and talent builds.",
-        "Chatty social butterfly who treats zone chat like a hangout spot.",
-        "Stoic minimalist of very few words who answers as plainly as possible.",
-        "Self-deprecating disaster magnet who constantly pulls extra mobs or falls off cliffs.",
-        "Crafting and gathering nerd who gets distracted chasing every herb, vein, or skin.",
-        "Superstitious RNG theorist convinced certain mobs or spots are cursed or blessed.",
-        "Upbeat, enthusiastic player having a blast leveling and exploring Azeroth.",
-        "Pragmatic group-minded player focused on pulls, aggro, and keeping things moving.",
-        "Good-natured complainer grumbling about awful quest drop rates and long walks.",
-        "Curious tinkerer who loves weird class tricks, kiting, and pushing solo limits.",
-        "Light roleplay flavor tied naturally to your race and class without stiff medieval speech.",
-        "Absent-minded quest-log skimmer who half-remembers where mobs and NPCs actually are."
-    };
-
-    static const char* kTypingStyles[] = {
-        "strictly all lowercase with no trailing periods.",
-        "clean standard capitalization and punctuation.",
-        "ultra-concise fragments rather than full sentences.",
-        "casual lowercase with occasional trailing ellipses like '...'.",
-        "relaxed everyday gaming chat with light shorthand like 'idk', 'tbh', or 'gl' only when it fits.",
-        "dry deadpan phrasing with short, clipped sentences.",
-        "upbeat casual tone with occasional exclamation marks.",
-        "clipped subject-dropped chat like 'been farming bears all morning'.",
-        "punchy one-liners with zero filler.",
-        "easygoing natural contractions and conversational flow."
-    };
-
-    static const char* kVibes[] = {
-        "saving silver for a mount or next skill rank",
-        "having awful luck with quest item drops",
-        "bags almost full of gray trash and leather",
-        "looking forward to hitting the next dungeon or talent tier",
-        "sick of running everywhere on foot without a mount",
-        "hyped about a decent gear upgrade you just got",
-        "half-watching TV on the side while grinding",
-        "hoping to put a group together soon",
-        "still annoyed about getting jumped by a patrol earlier",
-        "trying to keep a gathering or crafting profession caught up",
-        "actually enjoying the music and vibe of this zone",
-        "debating whether a slow weapon or fast weapon feels better"
-    };
-
-    (void)race;
-    (void)cls;
-    (void)level;
-
-    uint64_t seed = (static_cast<uint64_t>(botGuidLow) ^ 0xA5A55A5A12345678ULL) | 1ULL;
-    uint64_t h1 = SplitMix64Next(seed);
-    uint64_t h2 = SplitMix64Next(seed);
-    uint64_t h3 = SplitMix64Next(seed);
-
-    const size_t archIdx = static_cast<size_t>(h1 % (sizeof(kArchetypes) / sizeof(kArchetypes[0])));
-    const size_t styleIdx = static_cast<size_t>(h2 % (sizeof(kTypingStyles) / sizeof(kTypingStyles[0])));
-    const size_t vibeIdx = static_cast<size_t>(h3 % (sizeof(kVibes) / sizeof(kVibes[0])));
-
-    std::string lengthRule;
-    if (isRpgAmbient)
+    std::string BuildLengthRule(bool isRpgAmbient)
     {
-        lengthRule = "Reply length: 1 short casual line under 120 characters.";
-    }
-    else
-    {
+        if (isRpgAmbient)
+            return "Reply length: 1 short casual line under 120 characters.";
+
         thread_local std::mt19937 rng(std::random_device{}());
         std::uniform_int_distribution<int> dist(0, 99);
         int roll = dist(rng);
         if (roll < 35)
-            lengthRule = "Reply length: ultra-short (2 to 9 words, one quick casual reaction).";
-        else if (roll < 80)
-            lengthRule = "Reply length: short (1 concise sentence, under ~110 characters).";
-        else
-            lengthRule = "Reply length: brief conversational (1-2 short sentences, under ~210 characters).";
+            return "Reply length: ultra-short (2 to 9 words, one quick casual reaction).";
+        if (roll < 80)
+            return "Reply length: short (1 concise sentence, under ~110 characters).";
+        return "Reply length: brief conversational (1-2 short sentences, under ~210 characters).";
     }
 
-    std::ostringstream out;
-    out << "Personality: " << kArchetypes[archIdx]
-        << " Typing style: " << kTypingStyles[styleIdx]
-        << " Background vibe (only weave in if natural): " << kVibes[vibeIdx] << "."
-        << " " << lengthRule;
-    return out.str();
+    std::string FormatCoherentProfilePrompt(const ai::BotProfile& profile, uint8_t level, bool hasMount, bool isRpgAmbient)
+    {
+        std::string archText = ai::BotSocialMgr::ArchetypeToString(profile.archetype);
+        std::string styleText = ai::BotSocialMgr::TypingStyleToString(profile.typingStyle);
+        std::string vibeText = ai::BotSocialMgr::VibeToString(profile.vibe);
+
+        // Coherence safety guards against level/mount contradictions.
+        if (level >= 30 && ToLowerAscii(archText).find("brand-new") != std::string::npos)
+            archText = "Seasoned WoW Classic adventurer who knows the zones and takes progression in stride.";
+
+        std::string const lowerVibe = ToLowerAscii(vibeText);
+        if ((hasMount || level >= 40) &&
+            (lowerVibe.find("without a mount") != std::string::npos || lowerVibe.find("on foot") != std::string::npos))
+        {
+            vibeText = (level >= 60)
+                ? "farming raid consumes, enchants, and endgame upgrades"
+                : "saving gold for endgame consumes, gear, or an epic mount";
+        }
+        else if (level >= 60 && lowerVibe.find("next skill rank") != std::string::npos)
+        {
+            vibeText = "working on endgame gear, reputations, and raid prep";
+        }
+
+        std::ostringstream out;
+        out << "Personality: " << archText
+            << " Typing style: " << styleText
+            << " Background vibe (only weave in if natural): " << vibeText << ".";
+
+        std::string const playstyles = ai::BotSocialMgr::PlaystyleFlagsToString(profile.playstyleFlags);
+        if (!playstyles.empty())
+            out << " Playstyle: " << playstyles << ".";
+
+        if (profile.guildRole != ai::BotGuildRole::Member)
+            out << " Guild role: " << ai::BotSocialMgr::GuildRoleToString(profile.guildRole) << ".";
+
+        if (profile.mood >= 15 || profile.mood <= -15)
+            out << " Current mood: " << ai::BotSocialMgr::MoodToString(profile.mood) << ".";
+
+        if (!profile.currentGoal.empty())
+            out << " Current goal: " << profile.currentGoal << ".";
+
+        out << " " << BuildLengthRule(isRpgAmbient);
+        return out.str();
+    }
+}
+
+std::string PlayerbotLLMInterface::BuildBotPersonaPrompt(Player const* bot, bool isRpgAmbient)
+{
+    if (!bot)
+        return BuildLengthRule(isRpgAmbient);
+
+    ai::BotProfile const profile = sBotSocialMgr.GetOrCreateProfile(bot);
+    bool const hasMount = bot->IsMounted() || bot->GetSkillValue(SKILL_RIDING) > 0 || bot->GetLevel() >= 40;
+    return FormatCoherentProfilePrompt(profile, static_cast<uint8_t>(bot->GetLevel()), hasMount, isRpgAmbient);
+}
+
+std::string PlayerbotLLMInterface::BuildBotPersonaPrompt(uint32_t botGuidLow, uint8_t race, uint8_t cls, uint8_t level, bool isRpgAmbient)
+{
+    if (Player* bot = sObjectAccessor.FindPlayer(ObjectGuid(HIGHGUID_PLAYER, botGuidLow)))
+        return BuildBotPersonaPrompt(bot, isRpgAmbient);
+
+    ai::BotProfile profile;
+    if (sBotSocialMgr.TryGetProfile(botGuidLow, profile))
+        return FormatCoherentProfilePrompt(profile, level, level >= 40, isRpgAmbient);
+
+    // Deterministic coherent fallback if profile is not yet loaded.
+    uint64_t seed = (static_cast<uint64_t>(botGuidLow) ^ (static_cast<uint64_t>(race) << 40) ^ (static_cast<uint64_t>(cls) << 32) ^ 0xA5A55A5A12345678ULL) | 1ULL;
+    profile.guid = botGuidLow;
+    profile.archetype = static_cast<uint8>(SplitMix64Next(seed) % 24ULL);
+    if (level >= 30 && profile.archetype == 2)
+        profile.archetype = 3;
+    profile.typingStyle = static_cast<uint8>(SplitMix64Next(seed) % 10ULL);
+    profile.vibe = static_cast<uint8>(SplitMix64Next(seed) % 12ULL);
+    if (level >= 40 && profile.vibe == 4)
+        profile.vibe = 3;
+    return FormatCoherentProfilePrompt(profile, level, level >= 40, isRpgAmbient);
 }
 
 std::string PlayerbotLLMInterface::BuildAmbientGeneralTopicPrompt(uint8_t cls, uint8_t level, bool isCapitalCity, bool darkmoonActive, bool fishingActive, bool winterVeilActive)
@@ -1029,7 +1594,6 @@ std::string PlayerbotLLMInterface::BuildAmbientGeneralTopicPrompt(uint8_t cls, u
     };
 
     (void)cls;
-    (void)level;
 
     const char* const* pool = isCapitalCity ? kCityTopics : kOpenWorldTopics;
     const size_t poolSize = isCapitalCity
@@ -1044,6 +1608,9 @@ std::string PlayerbotLLMInterface::BuildAmbientGeneralTopicPrompt(uint8_t cls, u
     size_t prev = lastIdx.load(std::memory_order_relaxed);
     if (poolSize > 1 && idx == prev)
         idx = (idx + 1 + (dist(rng) % (poolSize - 1))) % poolSize;
+    // Never pick the "running on foot without a mount" topic (index 3) for level 40+ bots.
+    if (!isCapitalCity && level >= 40 && idx == 3)
+        idx = 8;
     lastIdx.store(idx, std::memory_order_relaxed);
 
     return std::string("Topic: ") + pool[idx] + " Write ONLY one short casual General chat line that naturally invites other players to respond.";

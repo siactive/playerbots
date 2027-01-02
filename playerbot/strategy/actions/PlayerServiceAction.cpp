@@ -1,6 +1,7 @@
 #include "playerbot/playerbot.h"
 #include "PlayerServiceAction.h"
 #include "playerbot/RandomPlayerbotMgr.h"
+#include "playerbot/BotSocialMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "Grids/CellImpl.h"
@@ -567,7 +568,10 @@ bool PlayerServiceAction::Execute(Event& event)
             return true;
         }
         std::string summonCmd = param.empty() ? "summon" : ("summon " + param);
-        return ai->DoSpecificAction("cast", Event("player service", summonCmd, requester), true);
+        bool const castOk = ai->DoSpecificAction("cast", Event("player service", summonCmd, requester), true);
+        if (castOk)
+            sBotSocialMgr.RecordTrade(bot, requester, "summoning ritual");
+        return castOk;
     }
 
     if (!bot->IsWithinDistInMap(requester, 45.0f))
@@ -664,7 +668,8 @@ bool PlayerServiceAction::Execute(Event& event)
         {
             if (bot->IsMoving())
                 ai->StopMoving();
-            ai->CastSpell(portalSpellId, bot);
+            if (ai->CastSpell(portalSpellId, bot))
+                sBotSocialMgr.RecordTrade(bot, requester, "portal to " + cityName);
             ai->Whisper("Opening a portal to " + cityName + " right now!", requester->GetName());
             return true;
         }
@@ -798,6 +803,7 @@ void PlayerServiceAction::TickActiveServices()
                     if (bot->IsMoving())
                         ai->StopMoving();
                     ai->CastSpell(svc.spellId, bot);
+                    sBotSocialMgr.RecordTrade(bot, plr, "portal to " + svc.cityName);
                     ai->Whisper("Portal to " + svc.cityName + " coming right up!", plr->GetName());
 
                     std::lock_guard<std::mutex> lock(s_serviceMutex);
@@ -964,6 +970,7 @@ void PlayerServiceAction::TickActiveServices()
             std::unique_ptr<WorldPacket> packet(new WorldPacket(CMSG_GAMEOBJ_USE));
             *packet << portal->GetObjectGuid();
             helper->GetSession()->QueuePacket(std::move(packet));
+            sBotSocialMgr.RecordTrade(helper, plr, "helped summoning portal");
             s_ritualClickCooldown[helper->GetGUIDLow()] = now + 5;
         }
     }

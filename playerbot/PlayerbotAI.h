@@ -10,6 +10,7 @@
 #include "BotState.h"
 #include "GoalLease.h"
 #include "SquadBlackboard.h"
+#include "BotSocialMgr.h"
 #include "PlayerTalentSpec.h"
 #include <atomic>
 #include <bitset>
@@ -479,6 +480,9 @@ public:
 	std::string HandleRemoteCommand(std::string command);
     void HandleCommand(uint32 type, const std::string& text, Player& fromPlayer, const uint32 lang = LANG_UNIVERSAL);
     void QueueChatResponse(uint32 msgType, ObjectGuid guid1, ObjectGuid guid2, std::string message, std::string chanName, std::string name, bool noDelay = false, uint32 customMaxDelaySec = 0);
+    void QueueLlmIntent(const ai::LlmIntentRequest& req);
+    static void QueueLlmIntent(uint32 botGuidLow, const ai::LlmIntentRequest& req);
+    void DrainLlmIntents();
 	void HandleBotOutgoingPacket(const WorldPacket& packet);
     void HandleMasterIncomingPacket(const WorldPacket& packet);
     void HandleMasterOutgoingPacket(const WorldPacket& packet);
@@ -540,7 +544,7 @@ public:
     ChatChannelSource GetChatChannelSource(Player* bot, uint32 type, std::string channelName);
     static std::string BuildAvBattleContextPrompt(Player const* bot);
     static std::string BuildGuildContextPrompt(Player const* bot);
-    static std::string BuildGroundedContextPrompt(Player const* bot, ChatChannelSource source = ChatChannelSource::SRC_UNDEFINED);
+    static std::string BuildGroundedContextPrompt(Player const* bot, ChatChannelSource source = ChatChannelSource::SRC_UNDEFINED, uint32 focusOtherGuid = 0);
     static bool GuildHasOnlineRealPlayer(uint32 guildId);
     static bool GroupHasOnlineRealPlayer(Group const* group);
     bool SayToGuild(std::string msg, bool likePlayer = false);
@@ -896,6 +900,9 @@ protected:
     std::queue<ChatCommandHolder> chatCommands;
     std::queue<ChatQueuedReply> chatReplies;
     std::mutex chatRepliesMutex;
+    std::deque<ai::LlmIntentRequest> m_pendingLlmIntents;
+    std::mutex m_llmIntentsMutex;
+    uint32 m_lastLlmIntentActionAtSec = 0;
     PacketHandlingHelper botOutgoingPacketHandlers;
     PacketHandlingHelper masterIncomingPacketHandlers;
     PacketHandlingHelper masterOutgoingPacketHandlers;

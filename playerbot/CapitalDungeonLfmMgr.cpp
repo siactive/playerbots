@@ -9,6 +9,8 @@
 #include "Groups/Group.h"
 #include "Server/DBCStores.h"
 #include "World/World.h"
+#include "playerbot/AutonomousGuildMgr.h"
+#include "playerbot/BotSocialMgr.h"
 #include "playerbot/BroadcastHelper.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomPlayerbotMgr.h"
@@ -1596,6 +1598,12 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
         uint32 mapId;
     };
 
+    struct CompletedDungeonRun
+    {
+        std::string dungeonName;
+        std::vector<ObjectGuid> memberGuids;
+    };
+
     std::vector<LeaderHandoff> handoffs;
     std::vector<uint32> toErase;
     std::vector<std::pair<ObjectGuid, std::string>> fullPartyAnnouncements;
@@ -1604,6 +1612,7 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
     std::vector<uint32> pendingLeaseReleaseGroupIds;
     std::vector<std::pair<uint32, ObjectGuid>> pendingPreemptedMembers;
     std::vector<LeaseRenewal> leasesToRenew;
+    std::vector<CompletedDungeonRun> completedRuns;
     std::unordered_set<uint32> activeCampaignGroupIds;
 
     {
@@ -1963,6 +1972,15 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
                 if (camp.enteredDungeon && inTargetDungeonCount == 0 && deadMemberCount == 0 && !anyTeleporting &&
                     (now - camp.enteredDungeonAt) >= 90)
                 {
+                    if (group)
+                    {
+                        CompletedDungeonRun run;
+                        run.dungeonName = camp.displayName;
+                        for (auto const& slot : group->GetMemberSlots())
+                            run.memberGuids.push_back(slot.guid);
+                        if (run.memberGuids.size() >= 2u)
+                            completedRuns.push_back(std::move(run));
+                    }
                     collectCampaignLeases(camp, group);
                     ClearGroupOrdersLocked(group, camp.leaderGuid);
                     toErase.push_back(id);
@@ -2044,6 +2062,28 @@ void CapitalDungeonLfmMgr::ReconcileAndPassLeadership(time_t now)
     {
         if (Player* m = sObjectMgr.GetPlayer(ren.botGuid))
             AcquireDungeonLease(m, ren.durationSec, ren.mapId);
+    }
+
+    // Record persistent DungeonBuddy social ties & episodic clear memories outside m_mutex.
+    for (CompletedDungeonRun const& run : completedRuns)
+    {
+        std::vector<Player*> onlineMembers;
+        std::vector<uint32> allGuids;
+        onlineMembers.reserve(run.memberGuids.size());
+        allGuids.reserve(run.memberGuids.size());
+
+        for (ObjectGuid const& mGuid : run.memberGuids)
+        {
+            allGuids.push_back(mGuid.GetCounter());
+            if (Player* m = sObjectMgr.GetPlayer(mGuid))
+            {
+                if (m->IsInWorld() && !m->isRealPlayer())
+                    onlineMembers.push_back(m);
+            }
+        }
+
+        for (Player* m : onlineMembers)
+            sBotSocialMgr.RecordDungeonClear(m, run.dungeonName, allGuids);
     }
 
     // Disband failed scattered bot-only squads on WorldThread outside m_mutex so aborted/timed-out
@@ -2482,6 +2522,10 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
 
                 bool const sameContinent = (spec.preferredMapId == UINT32_MAX || spec.preferredMapId == leaderMap);
                 bool const hasQuest = BotHasIncompleteDungeonQuest(leader, spec.mapId);
+                uint32 guildEventMapId = 0;
+                bool const matchesGuildEvent = (leader->GetGuildId() != 0 &&
+                    sAutonomousGuildMgr.HasActiveGuildDungeonEvent(leader->GetGuildId(), guildEventMapId) &&
+                    guildEventMapId == spec.mapId);
 
                 // Low-level home-continent dungeons (< 30: RFC, DM, WC, SFK, Stockade, BFD, Gnomer) stay
                 // same-continent so Undercity/Darnassus leaders don't strand groups at zeppelin towers/docks,
@@ -2490,16 +2534,16 @@ void CapitalDungeonLfmMgr::SeedNewCampaigns(time_t now)
                     continue;
 
                 // Overworld leaders only seed dungeons on their current continent, and only when standing in the
-                // dungeon's host zone, holding a quest for it, or when nobody is running it yet (e.g. DM, WC).
+                // dungeon's host zone, holding a quest for it, matching a guild event, or when nobody is running it yet.
                 if (!leaderInCapital)
                 {
                     if (spec.preferredMapId != leaderMap)
                         continue;
-                    if (leaderZone != spec.hostZoneId && !hasQuest && curForDungeon != 0)
+                    if (leaderZone != spec.hostZoneId && !hasQuest && !matchesGuildEvent && curForDungeon != 0)
                         continue;
                 }
 
-                if (hasQuest)
+                if (hasQuest || matchesGuildEvent)
                     (sameContinent ? sameContQuest : otherContQuest).push_back(&spec);
                 else if (curForDungeon == 0)
                     (sameContinent ? sameContZero : otherContZero).push_back(&spec);
@@ -3069,7 +3113,19 @@ void CapitalDungeonLfmMgr::RecruitCapitalBots(time_t now)
                 score = 25;
 
             if (sameGuild)
+            {
                 score += 40;
+                uint32 guildEventMapId = 0;
+                if (sAutonomousGuildMgr.HasActiveGuildDungeonEvent(inviterGuildId, guildEventMapId) &&
+                    guildEventMapId == slot.mapId)
+                    score += 30;
+            }
+
+            // Social-aware recruiting: favor known friends/dungeon buddies and PvE dungeon rats.
+            int16 const affinity = sBotSocialMgr.GetAffinity(actualInviter->GetGUIDLow(), candidate->GetGUIDLow());
+            score += std::clamp<int>(static_cast<int>(affinity) / 2, -20, 35);
+            if (sBotSocialMgr.GetPlaystyleFlags(candidate->GetGUIDLow()) & PlaystyleFlag::PvE_DungeonRat)
+                score += 15;
 
             if (PlayerbotAI* candAi = candidate->GetPlayerbotAI())
             {

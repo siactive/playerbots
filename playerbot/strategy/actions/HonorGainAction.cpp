@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "HonorGainAction.h"
+#include "playerbot/BotSocialMgr.h"
 
 
 
@@ -44,6 +45,17 @@ bool HonorGainAction::Execute(Event& event)
 
         if (player)
         {
+            if (honorPointsActual > 0)
+            {
+                ai::SocialEdge existingEdge;
+                uint64 const nowSec = static_cast<uint64>(time(nullptr));
+                bool const recentlyRecorded = sBotSocialMgr.GetRelationship(bot->GetGUIDLow(), player->GetGUIDLow(), existingEdge) &&
+                    (existingEdge.flags & ai::SocialEdgeFlag::PvpRival) &&
+                    existingEdge.lastInteractionAt + 5ULL >= nowSec;
+                if (!recentlyRecorded)
+                    sBotSocialMgr.RecordPvpKill(bot, player);
+            }
+
             if (!bot->InBattleGround()
                 )
             {

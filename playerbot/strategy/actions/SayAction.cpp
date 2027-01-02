@@ -9,10 +9,11 @@
 #include <regex>
 #include <boost/algorithm/string.hpp>
 #include "playerbot/PlayerbotLLMInterface.h"
+#include "playerbot/BotSocialMgr.h"
 
 using namespace ai;
 
-std::unordered_set<std::string> noReplyMsgs = { "all ?", "attack", "attack rti", "bank", "c", "co ?", "de ?", "dead ?", "do accept invitation", "enchant", "faction", "flee", "follow", "food", "give leader", "guard", "guild leave", "help", "home", "items", "join", "jump", "leave", "lfg", "lfm", "lfm accept", "lfm cancel", "lfm decline", "lfm info", "lfm join", "lfm list", "lfm no", "lfm pass", "lfm status", "lfm stop", "lfm yes", "lockpick", "loot", "los", "nc ?", "pet aggressive", "pet defensive", "pet passive", "pet follow", "pet stay", "pet attack", "pet dismiss", "pet call", "portal", "pull", "pull rti", "place totems", "quests", "quests co", "quests in", "quests all", "react ?", "release", "repair", "reset", "reset ai", "reset strats", "revive", "ritual", "roll feedback", "rtsc", "rtsc cancel", "rtsc select", "skill", "spells", "stats", "stay", "summon", "talents", "talk", "trainer" "trainer learn", "u go", "unlock", "water", "who", "where" };
+std::unordered_set<std::string> noReplyMsgs = { "all ?", "attack", "attack rti", "bank", "c", "co ?", "de ?", "dead ?", "do accept invitation", "enchant", "faction", "flee", "follow", "food", "give leader", "guard", "guild leave", "help", "home", "items", "join", "jump", "leave", "lfg", "lfm", "lfm accept", "lfm cancel", "lfm decline", "lfm info", "lfm join", "lfm list", "lfm no", "lfm pass", "lfm status", "lfm stop", "lfm yes", "lockpick", "loot", "los", "nc ?", "pet aggressive", "pet defensive", "pet passive", "pet follow", "pet stay", "pet attack", "pet dismiss", "pet call", "portal", "pull", "pull rti", "place totems", "quests", "quests co", "quests in", "quests all", "react ?", "release", "repair", "reset", "reset ai", "reset strats", "revive", "ritual", "roll feedback", "rtsc", "rtsc cancel", "rtsc select", "skill", "spells", "stats", "stay", "summon", "talents", "talk", "trainer", "trainer learn", "u go", "unlock", "water", "who", "where" };
 
 std::unordered_set<std::string> noReplyMsgParts = {  };
 
@@ -392,6 +393,182 @@ namespace
         }
         return delay;
     }
+
+    std::string BuildSharedChannelContext(Player const* bot, uint32 chatMsgType, std::string const& chanName, uint32 otherGuidLow, size_t limit)
+    {
+        if (!bot)
+            return "";
+
+        uint32 const chKey = ai::BotSocialMgr::MakeChannelKeyForPlayer(bot, chatMsgType, chanName, otherGuidLow);
+        std::vector<ai::RecentChannelLine> const lines = sBotSocialMgr.GetRecentChannelLines(chKey, limit);
+        if (lines.empty())
+            return "";
+
+        std::ostringstream out;
+        bool first = true;
+        for (ai::RecentChannelLine const& line : lines)
+        {
+            if (line.text.empty() || line.text.find("d:") != std::string::npos)
+                continue;
+            if (!first)
+                out << " | ";
+            out << line.senderName << ": " << line.text;
+            first = false;
+        }
+        return out.str();
+    }
+
+    std::string BuildFallbackSocialPrompt(Player const* bot, Player const* speaker)
+    {
+        if (!bot)
+            return "";
+
+        uint32 const botGuid = bot->GetGUIDLow();
+        uint32 const otherGuid = speaker ? speaker->GetGUIDLow() : 0u;
+        std::ostringstream out;
+
+        if (speaker && otherGuid != 0u && otherGuid != botGuid)
+        {
+            ai::SocialEdge edge;
+            if (sBotSocialMgr.GetRelationship(botGuid, otherGuid, edge))
+            {
+                out << "Relationship with " << speaker->GetName() << ": affinity " << edge.affinity;
+                if (edge.flags & ai::SocialEdgeFlag::Friend) out << ", friend";
+                if (edge.flags & ai::SocialEdgeFlag::DungeonBuddy) out << ", dungeon buddy";
+                if (edge.flags & ai::SocialEdgeFlag::GuildBuddy) out << ", guildmate";
+                if (edge.flags & ai::SocialEdgeFlag::TrustedCrafter) out << ", trusted crafter";
+                if (edge.flags & ai::SocialEdgeFlag::PvpRival) out << ", PvP rival";
+                if (!edge.lastContext.empty()) out << " (" << edge.lastContext << ")";
+                out << ".";
+            }
+        }
+
+        std::vector<ai::EpisodicMemory> mems;
+        sBotSocialMgr.GetRelevantMemories(botGuid, otherGuid, mems, 3);
+        if (!mems.empty())
+        {
+            if (!out.str().empty())
+                out << " ";
+            out << "Recent memories: ";
+            for (size_t i = 0; i < mems.size(); ++i)
+            {
+                if (i > 0)
+                    out << "; ";
+                out << mems[i].summary;
+            }
+            out << ".";
+        }
+        return out.str();
+    }
+
+    std::string BuildOptionalIntentHint(Player const* bot, Player const* speaker, ChatChannelSource src)
+    {
+        if (!bot || !speaker || !speaker->isRealPlayer())
+            return "";
+
+        if (src != ChatChannelSource::SRC_WHISPER &&
+            src != ChatChannelSource::SRC_SAY &&
+            src != ChatChannelSource::SRC_PARTY &&
+            src != ChatChannelSource::SRC_RAID &&
+            src != ChatChannelSource::SRC_GUILD)
+            return "";
+
+        std::vector<const char*> services;
+        if (bot->getClass() == CLASS_MAGE)
+        {
+            services.push_back("water");
+            services.push_back("food");
+            if (bot->GetLevel() >= 40)
+                services.push_back("portal");
+        }
+        if (bot->HasSkill(SKILL_ENCHANTING))
+            services.push_back("enchant");
+        if (bot->getClass() == CLASS_ROGUE && bot->HasSpell(1804))
+            services.push_back("lockpick");
+        if (bot->getClass() == CLASS_WARLOCK && bot->HasSpell(698))
+            services.push_back("summon");
+
+        std::ostringstream out;
+        out << "Optional hidden action tags (append at most one at the very end ONLY when genuinely natural; never mention tags): "
+            << "[INTENT:INVITE_SPEAKER], [INTENT:MEMORY:short note], [INTENT:AFFINITY:+5] or [INTENT:AFFINITY:-5]";
+        if (!services.empty())
+        {
+            out << ", or [INTENT:OFFER_SERVICE:<";
+            for (size_t i = 0; i < services.size(); ++i)
+            {
+                if (i > 0)
+                    out << "|";
+                out << services[i];
+            }
+            out << ">]";
+        }
+        out << ".";
+        return out.str();
+    }
+
+    bool SubmitPooledLlmChat(uint32 botGuidLow, ObjectGuid speakerGuid, bool isAmbient,
+        std::string json, WorldPacket chatTemplate, WorldPacket emoteTemplate, WorldPacket systemTemplate,
+        std::string startPattern, std::string endPattern, std::string deletePattern, std::string splitPattern,
+        bool debug, uint32 extraDelayMs)
+    {
+        return PlayerbotLLMInterface::SubmitWorkerJob(
+            [botGuidLow, speakerGuid, json = std::move(json), chatTemplate = std::move(chatTemplate),
+             emoteTemplate = std::move(emoteTemplate), systemTemplate = std::move(systemTemplate),
+             startPattern = std::move(startPattern), endPattern = std::move(endPattern),
+             deletePattern = std::move(deletePattern), splitPattern = std::move(splitPattern),
+             debug, extraDelayMs]() mutable
+            {
+                std::vector<std::string> debugLines;
+                if (debug)
+                    debugLines = { json };
+
+                time_t const startTime = time(nullptr);
+                std::string const response = PlayerbotLLMInterface::Generate(
+                    json, sPlayerbotAIConfig.llmGenerationTimeout, sPlayerbotAIConfig.llmMaxSimultaniousGenerations, debugLines);
+                time_t const timeAfter = time(nullptr);
+                uint32 const timeDiff = static_cast<uint32>(std::max<time_t>(0, timeAfter - startTime) * IN_MILLISECONDS);
+
+                std::vector<ParsedLlmIntent> parsedIntents;
+                std::vector<std::string> const lines = PlayerbotLLMInterface::ParseResponse(
+                    response, startPattern, endPattern, deletePattern, splitPattern, debugLines, &parsedIntents);
+
+                delayedPackets packets = ChatReplyAction::LinesToPackets(
+                    lines, chatTemplate, false, sPlayerbotAIConfig.llmTypingMsPerChar, emoteTemplate, timeDiff);
+
+                if (extraDelayMs > 0 && !packets.empty())
+                    packets.front().second += extraDelayMs;
+
+                if (!debugLines.empty())
+                {
+                    delayedPackets debugPackets = ChatReplyAction::LinesToPackets(debugLines, systemTemplate, true, 1);
+                    packets.insert(packets.begin(), debugPackets.begin(), debugPackets.end());
+                }
+
+                uint32 cumulativeDelayMs = 0;
+                for (auto& pkt : packets)
+                {
+                    cumulativeDelayMs += pkt.second;
+                    PlayerbotLLMInterface::ScheduleDelayedPacket(botGuidLow, std::move(pkt.first), cumulativeDelayMs);
+                }
+
+                for (ParsedLlmIntent const& intent : parsedIntents)
+                {
+                    ai::LlmIntentRequest req;
+                    req.speakerGuid = speakerGuid;
+                    req.arg = intent.arg;
+                    req.delta = intent.delta;
+                    switch (intent.kind)
+                    {
+                        case LlmIntentKind::InviteSpeaker: req.type = ai::LlmIntentRequest::Type::InviteSpeaker; break;
+                        case LlmIntentKind::OfferService:  req.type = ai::LlmIntentRequest::Type::OfferService; break;
+                        case LlmIntentKind::MemoryNote:    req.type = ai::LlmIntentRequest::Type::MemoryNote; break;
+                        case LlmIntentKind::AffinityNudge: req.type = ai::LlmIntentRequest::Type::AffinityNudge; break;
+                        default: continue;
+                    }
+                    PlayerbotAI::QueueLlmIntent(botGuidLow, req);
+                }
+            }, isAmbient);
+    }
 }
 
 delayedPackets ChatReplyAction::LinesToPackets(const std::vector<std::string>& lines, WorldPacket packetTemplate, bool debug, uint32 MsPerChar, WorldPacket emoteTemplate, uint32 timeDiff)
@@ -674,7 +851,7 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
 
                 std::string llmPromptCustom = AI_VALUE(std::string, "manual saved string::llmdefaultprompt");
                 if (sPlayerbotAIConfig.llmPersonasEnabled && llmPromptCustom.empty())
-                    llmPromptCustom = PlayerbotLLMInterface::BuildBotPersonaPrompt(bot->GetGUIDLow(), bot->getRace(), bot->getClass(), bot->GetLevel(), false);
+                    llmPromptCustom = PlayerbotLLMInterface::BuildBotPersonaPrompt(bot, false);
 
                 std::string const avContext = PlayerbotAI::BuildAvBattleContextPrompt(bot);
                 if (!avContext.empty())
@@ -689,10 +866,20 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
 
                 if (sPlayerbotAIConfig.llmReactiveChat)
                 {
-                    std::string const groundedContext = PlayerbotAI::BuildGroundedContextPrompt(bot, chatChannelSource);
+                    std::string const groundedContext = PlayerbotAI::BuildGroundedContextPrompt(bot, chatChannelSource, player->GetGUIDLow());
                     if (!groundedContext.empty())
                         llmPromptCustom = llmPromptCustom.empty() ? groundedContext : (llmPromptCustom + " " + groundedContext);
                 }
+                else
+                {
+                    std::string const socialCtx = BuildFallbackSocialPrompt(bot, player);
+                    if (!socialCtx.empty())
+                        llmPromptCustom = llmPromptCustom.empty() ? socialCtx : (llmPromptCustom + " " + socialCtx);
+                }
+
+                std::string const intentHint = BuildOptionalIntentHint(bot, player, chatChannelSource);
+                if (!intentHint.empty())
+                    llmPromptCustom = llmPromptCustom.empty() ? intentHint : (llmPromptCustom + " " + intentHint);
 
                 std::map<std::string, std::string> jsonFill;
                 jsonFill["<pre prompt>"] = sPlayerbotAIConfig.llmPrePrompt + " " + llmPromptCustom;
@@ -704,7 +891,9 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
                     prompt.second = BOT_TEXT2(prompt.second, placeholders);
                 }
 
-                std::string formattedContext = llmContext.empty() ? "" : ("Recent chat: " + llmContext);
+                std::string const sharedHistory = BuildSharedChannelContext(bot, type, chanName, player->GetGUIDLow(), 8);
+                std::string const combinedContext = !sharedHistory.empty() ? sharedHistory : llmContext;
+                std::string formattedContext = combinedContext.empty() ? "" : ("Recent chat: " + combinedContext);
                 uint32 currentLength = jsonFill["<pre prompt>"].size() + formattedContext.size() + jsonFill["<prompt>"].size();
                 PlayerbotLLMInterface::LimitContext(formattedContext, currentLength);
                 jsonFill["<context>"] = formattedContext;
@@ -792,9 +981,10 @@ void ChatReplyAction::ChatReplyDo(Player* bot, uint32 type, uint32 guid1, uint32
 
                 uint32 staggerMs = slotIdx > 0 ? (slotIdx * urand(1800, 3400)) : 0;
 
-                futurePackets futPackets = std::async(std::launch::async, ChatReplyAction::GenerateResponsePackets, json, chatTemplate, emoteTemplate, systemTemplate, startPattern, endPattern, deletePattern, splitPattern, debug, staggerMs);
-
-                PlayerbotAI::SendDelayedPacket(bot->GetGUIDLow(), std::move(futPackets));
+                SubmitPooledLlmChat(bot->GetGUIDLow(), player->GetObjectGuid(), !player->isRealPlayer(),
+                    std::move(json), std::move(chatTemplate), std::move(emoteTemplate), std::move(systemTemplate),
+                    std::move(startPattern), std::move(endPattern), std::move(deletePattern), std::move(splitPattern),
+                    debug, staggerMs);
             }
             else if (player != bot || sPlayerbotAIConfig.llmBotToBotChatChance)
             {
@@ -1123,6 +1313,9 @@ bool ChatReplyAction::HandleLFGQuestsReply(Player* bot, ChatChannelSource chatCh
 
 bool ChatReplyAction::SendGeneralResponse(Player* bot, ChatChannelSource chatChannelSource, std::string responseMessage, std::string name)
 {
+    if (responseMessage.empty())
+        return false;
+
     // send responds
     switch (chatChannelSource)
     {
@@ -1449,8 +1642,7 @@ std::string ChatReplyAction::GenerateReplyMessage(Player* bot, std::string incom
                 msg = "why is the sky blue?";
                 break;
             case 3:
-                msg = "dont ask me %s, im just a bot";
-                break;
+                return "";
             case 4:
                 msg = "your asking the wrong person";
                 break;
@@ -1546,8 +1738,7 @@ std::string ChatReplyAction::GenerateReplyMessage(Player* bot, std::string incom
                     msg = "how should i know %s";
                     break;
                 case 3:
-                    msg = "dont ask me %s, im just a bot";
-                    break;
+                    return "";
                 case 4:
                     msg = "your asking the wrong person";
                     break;
@@ -1807,7 +1998,7 @@ bool ChatReplyAction::QueueReactiveLlmChat(Player* bot, ChatChannelSource chatCh
     AiObjectContext* context = ai->GetAiObjectContext();
     std::string persona = context ? AI_VALUE(std::string, "manual saved string::llmdefaultprompt") : "";
     if (sPlayerbotAIConfig.llmPersonasEnabled && persona.empty())
-        persona = PlayerbotLLMInterface::BuildBotPersonaPrompt(bot->GetGUIDLow(), bot->getRace(), bot->getClass(), bot->GetLevel(), true);
+        persona = PlayerbotLLMInterface::BuildBotPersonaPrompt(bot, true);
 
     std::string const avContext = PlayerbotAI::BuildAvBattleContextPrompt(bot);
     if (!avContext.empty())
@@ -1820,7 +2011,7 @@ bool ChatReplyAction::QueueReactiveLlmChat(Player* bot, ChatChannelSource chatCh
             persona = persona.empty() ? guildContext : (persona + " " + guildContext);
     }
 
-    std::string const groundedContext = PlayerbotAI::BuildGroundedContextPrompt(bot, chatChannelSource);
+    std::string const groundedContext = PlayerbotAI::BuildGroundedContextPrompt(bot, chatChannelSource, 0u);
     if (!groundedContext.empty())
         persona = persona.empty() ? groundedContext : (persona + " " + groundedContext);
 
@@ -1832,7 +2023,12 @@ bool ChatReplyAction::QueueReactiveLlmChat(Player* bot, ChatChannelSource chatCh
     jsonFill["<pre prompt>"] = baseSys + (persona.empty() ? "" : (" " + persona));
     jsonFill["<prompt>"] = topicInstruction;
     jsonFill["<post prompt>"] = sPlayerbotAIConfig.llmPostPrompt;
-    jsonFill["<context>"] = "";
+
+    std::string const sharedHistory = BuildSharedChannelContext(bot, msgType, chanName, 0u, 6);
+    std::string formattedContext = sharedHistory.empty() ? "" : ("Recent chat: " + sharedHistory);
+    uint32 const contextLen = static_cast<uint32>(jsonFill["<pre prompt>"].size() + formattedContext.size() + jsonFill["<prompt>"].size());
+    PlayerbotLLMInterface::LimitContext(formattedContext, static_cast<int>(contextLen));
+    jsonFill["<context>"] = formattedContext;
 
     for (auto& p : jsonFill)
         p.second = BOT_TEXT2(p.second, placeholders);
@@ -1858,22 +2054,14 @@ bool ChatReplyAction::QueueReactiveLlmChat(Player* bot, ChatChannelSource chatCh
     WorldPacket emoteTemplate;
     WorldPacket systemTemplate = GetPacketTemplate(CMSG_MESSAGECHAT, CHAT_MSG_WHISPER, bot, bot);
 
-    futurePackets futPackets = std::async(std::launch::async, ChatReplyAction::GenerateResponsePackets,
-        json, chatTemplate, emoteTemplate, systemTemplate, startPattern, endPattern, deletePattern, splitPattern, debug, extraDelayMs);
-
-    PlayerbotAI::SendDelayedPacket(bot->GetGUIDLow(), std::move(futPackets));
-    return true;
+    return SubmitPooledLlmChat(bot->GetGUIDLow(), ObjectGuid(), true,
+        std::move(json), std::move(chatTemplate), std::move(emoteTemplate), std::move(systemTemplate),
+        std::move(startPattern), std::move(endPattern), std::move(deletePattern), std::move(splitPattern),
+        debug, extraDelayMs);
 }
 
 bool LootRollWonAction::Execute(Event& event)
 {
-    if (!sPlayerbotAIConfig.llmReactiveChat || bot->InBattleGround())
-        return false;
-
-    Group* grp = bot->GetGroup();
-    if (!grp || !PlayerbotAI::GroupHasOnlineRealPlayer(grp))
-        return false;
-
     WorldPacket p(event.getPacket());
     if (p.empty())
         return false;
@@ -1894,9 +2082,36 @@ bool LootRollWonAction::Execute(Event& event)
     if (!proto || proto->Quality < ITEM_QUALITY_RARE)
         return false;
 
-    std::string winnerName;
-    if (!sObjectMgr.GetPlayerNameByGUID(winnerGuid, winnerName))
-        winnerName = "someone";
+    // Record rare/epic loot wins into persistent episodic memory (deduped against PlayerbotAI deferred handler).
+    if (winnerGuid == bot->GetObjectGuid() && proto->Name1 && proto->Name1[0] != '\0')
+    {
+        uint64 const nowSec = static_cast<uint64>(time(nullptr));
+        std::vector<ai::EpisodicMemory> recentMems;
+        sBotSocialMgr.GetRelevantMemories(bot->GetGUIDLow(), 0u, recentMems, 4);
+        bool recentlyRecorded = false;
+        for (ai::EpisodicMemory const& m : recentMems)
+        {
+            if (m.kind == ai::MemoryKind::LootWin && m.createdAt + 5ULL >= nowSec &&
+                m.summary.find(proto->Name1) != std::string::npos)
+            {
+                recentlyRecorded = true;
+                break;
+            }
+        }
+        if (!recentlyRecorded)
+            sBotSocialMgr.RecordLootWin(bot, proto->Name1);
+    }
+
+    if (!sPlayerbotAIConfig.llmReactiveChat || bot->InBattleGround())
+        return false;
+
+    Group* grp = bot->GetGroup();
+    if (!grp || !PlayerbotAI::GroupHasOnlineRealPlayer(grp))
+        return false;
+
+    std::string winnerName = "someone";
+    if (Player* winnerPlr = sObjectAccessor.FindPlayer(winnerGuid))
+        winnerName = winnerPlr->GetName();
 
     std::string details;
     if (winnerGuid == bot->GetObjectGuid())

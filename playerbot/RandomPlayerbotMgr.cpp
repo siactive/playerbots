@@ -2,6 +2,8 @@
 
 #include "playerbot/playerbot.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/AutonomousGuildMgr.h"
+#include "playerbot/BotSocialMgr.h"
 #include "playerbot/FactionMarketLedger.h"
 #include "playerbot/PlayerbotFactory.h"
 #include "strategy/values/LastMovementValue.h"
@@ -820,12 +822,27 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 elapsed, bool minimal)
     {
         LogLiveMapPositions();
         DrainDelayedBotPackets();
+        DrainBotLlmIntents();
 
-        time_t const nowSquadPrune = time(nullptr);
-        if (nowSquadPrune - m_lastSquadPruneTime >= 30)
+        time_t const nowTick = time(nullptr);
+        if (nowTick - m_lastSquadPruneTime >= 30)
         {
-            m_lastSquadPruneTime = nowSquadPrune;
+            m_lastSquadPruneTime = nowTick;
             sSquadBlackboardMgr.PruneStaleGroups();
+        }
+
+        if (!m_lastSocialFlushTime)
+            m_lastSocialFlushTime = nowTick;
+        else if (nowTick - m_lastSocialFlushTime >= 120)
+        {
+            m_lastSocialFlushTime = nowTick;
+            sBotSocialMgr.FlushDirtyToDb(64);
+        }
+
+        if (nowTick - m_lastGuildDirectorTime >= 60)
+        {
+            m_lastGuildDirectorTime = nowTick;
+            sAutonomousGuildMgr.Update(static_cast<uint32>(nowTick));
         }
     }
 
@@ -1072,6 +1089,40 @@ void RandomPlayerbotMgr::DrainDelayedBotPackets()
             continue;
 
         session->QueuePacket(std::make_unique<WorldPacket>(std::move(entry.second)));
+    }
+}
+
+void RandomPlayerbotMgr::QueueBotLlmIntent(uint32 botGuidLow, const ai::LlmIntentRequest& req)
+{
+    if (!botGuidLow)
+        return;
+
+    std::lock_guard<std::mutex> guard(pendingBotLlmIntentsMutex);
+    if (pendingBotLlmIntents.size() < 256)
+        pendingBotLlmIntents.emplace_back(botGuidLow, req);
+}
+
+void RandomPlayerbotMgr::DrainBotLlmIntents()
+{
+    std::vector<std::pair<uint32, ai::LlmIntentRequest>> batch;
+    {
+        std::lock_guard<std::mutex> guard(pendingBotLlmIntentsMutex);
+        if (pendingBotLlmIntents.empty())
+            return;
+        batch.swap(pendingBotLlmIntents);
+    }
+
+    if (sWorld.IsStopped())
+        return;
+
+    for (auto const& entry : batch)
+    {
+        Player* bot = sObjectAccessor.FindPlayer(ObjectGuid(HIGHGUID_PLAYER, entry.first));
+        if (!bot || !bot->IsInWorld())
+            continue;
+
+        if (PlayerbotAI* ai = bot->GetPlayerbotAI())
+            ai->QueueLlmIntent(entry.second);
     }
 }
 
@@ -5897,6 +5948,7 @@ void RandomPlayerbotMgr::OnBotLoginInternal(Player * const bot)
     sLog.outDetail("%u/%d Bot %s logged in", GetPlayerbotsAmount(), sRandomPlayerbotMgr.GetMaxAllowedBotCount(), bot->GetName());
 
     ApplyActionHistorySize(bot);
+    sBotSocialMgr.GetOrCreateProfile(bot);
 	//if (loginProgressBar && playerBots.size() < sRandomPlayerbotMgr.GetMaxAllowedBotCount()) { loginProgressBar->step(); }
 	//if (loginProgressBar && playerBots.size() >= sRandomPlayerbotMgr.GetMaxAllowedBotCount() - 1) {
     //if (loginProgressBar && playerBots.size() + 1 >= sRandomPlayerbotMgr.GetMaxAllowedBotCount()) {

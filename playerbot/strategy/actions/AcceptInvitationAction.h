@@ -92,24 +92,6 @@ namespace ai
                 if (sPlayerbotAIConfig.safeTravelAndGraduation)
                     sTravelMgr.SetNullTravelTarget(AI_VALUE(TravelTarget*, "travel target"));
 
-                if (sPlayerbotAIConfig.inviteChat && (sRandomPlayerbotMgr.IsFreeBot(bot) || !ai->HasActivePlayerMaster()))
-                {
-                    std::map<std::string, std::string> placeholders;
-                    placeholders["%name"] = master->GetName();
-                    std::string reply;
-                    if (urand(0, 3))
-                        reply = BOT_TEXT2("Send me an invite %name!", placeholders);
-                    else
-                        reply = BOT_TEXT2("Sure I will join you.", placeholders);
-
-                    Guild* guild = sGuildMgr.GetGuildById(bot->GetGuildId());
-
-                    if (guild && master->IsInGuild(bot))
-                        guild->BroadcastToGuild(bot->GetSession(), reply, LANG_UNIVERSAL);
-                    else if (sServerFacade.GetDistance2d(bot, master) < sPlayerbotAIConfig.spellDistance * 1.5)
-                        bot->Say(reply, (bot->GetTeam() == ALLIANCE ? LANG_COMMON : LANG_ORCISH));
-                }
-
                 if (master->GetPlayerbotAI()->GetAiObjectContext())
                 {
                     if (Formation* masterFormation = MAI_VALUE(Formation*, "formation"))
