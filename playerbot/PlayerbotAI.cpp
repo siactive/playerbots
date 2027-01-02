@@ -8164,19 +8164,19 @@ bool PlayerbotAI::HasFreeCraftingCheat() const
     return HasCheat(BotCheatMask::item) && sPlayerbotAIConfig.cheatFreeCrafting;
 }
 
+bool PlayerbotAI::IsRoguePoisonSpell(uint32 spellId)
+{
+    SkillLineAbilityMapBounds bounds = sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(spellId);
+    for (SkillLineAbilityMap::const_iterator itr = bounds.first; itr != bounds.second; ++itr)
+    {
+        if (itr->second && itr->second->skillId == SKILL_POISONS)
+            return true;
+    }
+    return false;
+}
+
 namespace
 {
-    bool IsRoguePoisonSpell(uint32 spellId)
-    {
-        SkillLineAbilityMapBounds bounds = sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(spellId);
-        for (SkillLineAbilityMap::const_iterator itr = bounds.first; itr != bounds.second; ++itr)
-        {
-            if (itr->second && itr->second->skillId == SKILL_POISONS)
-                return true;
-        }
-        return false;
-    }
-
     bool IsVanillaRoguePoisonItem(uint32 itemId)
     {
         switch (itemId)

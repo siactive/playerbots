@@ -658,13 +658,15 @@ bool CraftRandomItemAction::Execute(Event& event)
         };
 
         bool const lowAlchemy = bot->GetSkillValue(SKILL_ALCHEMY) > 0 && bot->GetSkillValue(SKILL_ALCHEMY) < 50;
-        auto sortKey = [&](uint32 sid) -> std::tuple<uint8, uint8, uint8, uint8>
+        bool const prioritizeRoguePoisons = !sPlayerbotAIConfig.cheatFreePoisons && ai->NeedsPoisonRestock();
+        auto sortKey = [&](uint32 sid) -> std::tuple<uint8, uint8, uint8, uint8, uint8>
         {
+            uint8 const poisonPrio = (prioritizeRoguePoisons && PlayerbotAI::IsRoguePoisonSpell(sid)) ? 0u : 1u;
             uint8 const tier = CraftSpellsValue::GetCraftMarketTier(sid, bot);
             uint8 const toolPrio = (tier == 1u) ? 0u : 1u;
             uint8 const colorPrio = 3u - ShouldCraftSpellValue::GetSpellSkillUpColor(sid, bot);
             uint8 const sub = lowAlchemy ? starterAlchemyPriority(sid) : 1u;
-            return { toolPrio, colorPrio, tier, sub };
+            return { poisonPrio, toolPrio, colorPrio, tier, sub };
         };
 
         std::stable_sort(spellIds.begin(), spellIds.end(), [&](uint32 a, uint32 b)

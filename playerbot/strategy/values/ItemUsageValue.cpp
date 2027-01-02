@@ -920,15 +920,17 @@ ItemUsage ItemUsageValue::Calculate()
         }
         else
         {
+            uint8 const bagSpace = AI_VALUE(uint8, "bag space");
             uint8 const reagentBagThreshold = sPlayerbotAIConfig.professionProgressionFixes ? 80 : 50;
-            bool lowBagSpace = AI_VALUE(uint8, "bag space") > reagentBagThreshold;
+            bool lowBagSpace = bagSpace > reagentBagThreshold;
             bool const isRoguePoisonMat = !sPlayerbotAIConfig.cheatFreePoisons &&
                 bot->getClass() == CLASS_ROGUE &&
                 ai->HasSkill(SKILL_POISONS) &&
                 IsItemUsedBySkill(proto, SKILL_POISONS);
+            bool const checkPartnerReagents = lowBagSpace && !(isRoguePoisonMat && ai->NeedsPoisonRestock() && bagSpace < 95);
 
             if (proto->Class == ITEM_CLASS_TRADE_GOODS || proto->Class == ITEM_CLASS_MISC || proto->Class == ITEM_CLASS_REAGENT)
-                needItem = (!ai->HasFreeCraftingCheat() || isRoguePoisonMat) && IsItemNeededForUsefullCraft(proto, lowBagSpace, &usedByNonFirstAid);
+                needItem = (!ai->HasFreeCraftingCheat() || isRoguePoisonMat) && IsItemNeededForUsefullCraft(proto, checkPartnerReagents, &usedByNonFirstAid);
             else if (proto->Class == ITEM_CLASS_RECIPE)
             {
                 uint32 const recipeSpell = GetRecipeSpell(proto);
@@ -1594,6 +1596,14 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
         {
             uint32 levelWindow = (bot->GetLevel() == maxExpansionCharacterLevel ||
                 (!sPlayerbotAIConfig.cheatFreePoisons && bot->getClass() == CLASS_ROGUE)) ? 10 : 6;
+            if (!sPlayerbotAIConfig.cheatFreePoisons && bot->getClass() == CLASS_ROGUE)
+            {
+                // Crippling I (L20->L50) and Mind-numbing I/II (L24->L38->L52) have >10-level gaps between Vanilla ranks.
+                if (proto->ItemId == 3775)
+                    levelWindow = 31;
+                else if (proto->ItemId == 5237 || proto->ItemId == 6951)
+                    levelWindow = 15;
+            }
             if (proto->RequiredLevel + levelWindow >= bot->GetLevel())
             {
                 float stacks = CurrentStacks(ai, proto);

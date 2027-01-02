@@ -617,7 +617,13 @@ uint32 HasReagentsForValue::Calculate()
     uint32 spellId = stoi(getQualifier());
 
     bool const campfireCheat = sPlayerbotAIConfig.livingEconomyOverhaul && spellId == 818;
-    if (ai->HasCheat(BotCheatMask::item) && (sPlayerbotAIConfig.cheatFreeCrafting || campfireCheat || (!PlayerbotAI::IsTradeCraftSpell(spellId) && spellId != 818 && !(sPlayerbotAIConfig.endgameEconomyAndResistance && spellId == 19566))))
+    bool const roguePoisonSpell = PlayerbotAI::IsRoguePoisonSpell(spellId);
+    if (ai->HasCheat(BotCheatMask::item) &&
+        (campfireCheat ||
+         (roguePoisonSpell && sPlayerbotAIConfig.cheatFreePoisons) ||
+         (!roguePoisonSpell && (sPlayerbotAIConfig.cheatFreeCrafting ||
+          (!PlayerbotAI::IsTradeCraftSpell(spellId) && spellId != 818 &&
+           !(sPlayerbotAIConfig.endgameEconomyAndResistance && spellId == 19566))))))
         return true;
 
     const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);

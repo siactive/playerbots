@@ -502,8 +502,10 @@ namespace
             return false;
 
         PlayerbotAI* ai = bot->GetPlayerbotAI();
+        bool const roguePoisonSpell = PlayerbotAI::IsRoguePoisonSpell(spellInfo->Id);
         if (ai && ai->HasCheat(BotCheatMask::item) &&
-            (sPlayerbotAIConfig.cheatFreeCrafting || !PlayerbotAI::IsTradeCraftSpell(spellInfo->Id)))
+            ((roguePoisonSpell && sPlayerbotAIConfig.cheatFreePoisons) ||
+             (!roguePoisonSpell && (sPlayerbotAIConfig.cheatFreeCrafting || !PlayerbotAI::IsTradeCraftSpell(spellInfo->Id)))))
             return true;
 
         for (uint32 totem : spellInfo->Totem)

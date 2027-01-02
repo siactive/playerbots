@@ -27,6 +27,11 @@ float RpgActionMultiplier::GetValue(Action* action)
             if (nextAction == "rpg")
                 nextAction.clear();
 
+            if (name == "rpg craft" &&
+                ai->GetTownErrandPlan().CurrentStep() != TownErrandStep::CraftStation &&
+                nextAction != "rpg craft")
+                return 0.0f;
+
             if (!nextAction.empty() && name != nextAction)
                 return 0.1f;
             if (nextAction.empty() && name == "rpg cancel")
